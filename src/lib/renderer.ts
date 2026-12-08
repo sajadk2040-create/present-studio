@@ -40,11 +40,10 @@ import {
   expandBBox,
 } from './geo';
 import {
-  activeSourceIsDarkBase,
   activeSourceAttribution,
   activeSourceHasOverlay,
+  activeSourceIsDarkBase,
   defaultTileSource,
-  styledTile,
   tileCache,
   tileZoomForScale,
   type TileMode,
@@ -1953,7 +1952,6 @@ export class StageRenderer {
       }
     }
     let drawn = 0;
-    let retinted = false;
     for (let tx = x0; tx <= x1; tx += 1) {
       const wrapped = ((tx % max) + max) % max;
       for (let ty = y0; ty <= y1; ty += 1) {
@@ -1964,17 +1962,9 @@ export class StageRenderer {
         const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
-          // تم تیره: پایه‌ی تیره‌ی بی‌نوشته با نگاشت دو‌رنگ (زمینه‌ی مشکی + معابر
-          // فیروزه‌ای)؛ پایه‌ی روشن همان بازرنگ همیشگی را می‌گیرد.
-          const darkBase = pal.dark && activeSourceIsDarkBase(pal.dark);
-          const source = pal.dark
-            ? styledTile(image, pal.accent, `${pal.accent}|${z}/${wrapped}/${ty}`, {
-                mode: darkBase ? 'duotone' : 'night',
-                bg: pal.bgFrom,
-              })
-            : image;
-          retinted = true;
-          ctx.drawImage(source, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
+          // کاشی‌ها با ظاهر اصلی خودِ منبع رسم می‌شوند؛ هیچ بازرنگ/فیلتری روی
+          // نقشه اعمال نمی‌شود تا معابر و نام‌ها دقیقاً مثل خود سرویس باشند.
+          ctx.drawImage(image, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
           drawn += 1;
         } else {
           ctx.fillStyle = hexToRgba(pal.ink, 0.035);
@@ -1982,20 +1972,13 @@ export class StageRenderer {
         }
       }
     }
-    // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته (کاشی روشن OSM تیره‌تر می‌شود).
-    // در حالت دو‌رنگ، خودِ نگاشت رنگ کافی است؛ پوشش سنگین معابر را کدر می‌کرد.
+    // اگر تم صحنه تیره است ولی منبع کاشی روشن است، یک لایه‌ی تیره‌ی خنثی
+    // (بدون هیچ رنگی) روی نقشه می‌نشیند تا متن صحنه روی نقشه‌ی روشن خوانا بماند.
     const labelAlpha = ctx.globalAlpha;
-    if (drawn) {
-      ctx.fillStyle = hexToRgba(pal.bgFrom, retinted ? 0.06 : pal.dark ? 0.18 : 0.1);
-      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
-      // رنگ تأکیدی تم روی نقشه هم می‌نشیند تا با بقیه‌ی صحنه یکی شود
-      ctx.fillStyle = pal.accentSoft;
-      ctx.globalAlpha = labelAlpha * (retinted ? 0.08 : 0.18);
+    if (drawn && pal.dark && !activeSourceIsDarkBase(pal.dark)) {
+      ctx.fillStyle = 'rgba(7,12,18,0.5)';
       ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     }
-    // نام معابر و خیابان‌ها آخر از همه: بدون بازرنگ، با شفافیت کامل و روی پوشش تم،
-    // تا نام‌ها کاملاً خوانا بمانند (وگرنه پوشش تم روی آن‌ها هم می‌افتد)
-    ctx.globalAlpha = labelAlpha;
     if (drawn && activeSourceHasOverlay(pal.dark)) {
       const labelMode: TileMode = this.tileMode;
       for (let tx = x0; tx <= x1; tx += 1) {

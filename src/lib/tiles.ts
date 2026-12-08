@@ -353,12 +353,6 @@ export function tileSourceOrder(dark = true): number[] {
   ]);
 }
 
-/** آیا کاشی پایه‌ی منبع فعال خودش تیره است؟ (بازرنگ سبک‌تر) */
-export function activeSourceIsDarkBase(dark = true): boolean {
-  const index = defaultTileIndex(dark);
-  return Boolean(TILE_SOURCES[index]?.darkBase);
-}
-
 /**
  * آیا منبع فعال خودش لایه‌ی نام معابر دارد؟ اگر پایه نوشته‌هایش را داخل خودش
  * دارد (OSM)، کشیدن لایه‌ی برچسب اضافه باعث می‌شود نام‌ها دوبار روی هم بیفتند.
@@ -366,6 +360,12 @@ export function activeSourceIsDarkBase(dark = true): boolean {
 export function activeSourceHasOverlay(dark = true): boolean {
   const index = defaultTileIndex(dark);
   return Boolean(TILE_SOURCES[index]?.overlay);
+}
+
+/** آیا کاشی پایه‌ی منبع فعال خودش تیره است؟ (یا تیره‌ی روشن) */
+export function activeSourceIsDarkBase(dark = true): boolean {
+  const index = defaultTileIndex(dark);
+  return Boolean(TILE_SOURCES[index]?.darkBase);
 }
 
 /** برچسب منبعی که در حال استفاده است (برای نمایش در هر دو جا) */
@@ -797,207 +797,6 @@ class TileCache {
 
 export const tileCache = new TileCache();
 
-/* ----------------------- هم‌رنگ‌کردن کاشی با تم (دیوتون) ----------------------- */
-
-const tintedCache = new Map<string, HTMLCanvasElement>();
-
-export interface StyledTileOptions {
-  /**
-   * duotone: پایه‌ی تیره‌ی بی‌نوشته (CARTO Dark / Esri Dark) → تیرگی‌ها به رنگ
-   * پس‌زمینه‌ی تم و روشنایی‌ها (معابر) به رنگ تأکیدی نگاشت می‌شوند؛ نتیجه همان
-   * «نقشه‌ی ایران» است: زمینه‌ی تقریباً مشکی + خیابان‌های فیروزه‌ای.
-   * soft: فقط کمی هم‌رنگ‌کردن (وقتی نمی‌توان پیکسل‌ها را خواند).
-   * strong: پایه‌ی روشن با هم‌رنگ‌کردن کامل + تیره‌کردن.
-   * night: پایه‌ی روشن (OSM) در تم تیره → «حالت شب» قاعده‌محور: زمین تیره،
-   *   خیابان‌های سفید فیروزه‌ای، نوشته‌های تیره براق/سفید (خوانا)، آب و پارک تیره.
-   */
-  mode?: 'duotone' | 'soft' | 'strong' | 'night';
-  /** رنگ پس‌زمینه‌ی تم؛ تیرگی‌های نقشه به این رنگ نگاشت می‌شوند */
-  bg?: string;
-}
-
-function parseHex(value: string): [number, number, number] {
-  const text = value.trim().replace('#', '');
-  if (text.length === 3) {
-    return [
-      parseInt(text[0] + text[0], 16),
-      parseInt(text[1] + text[1], 16),
-      parseInt(text[2] + text[2], 16),
-    ];
-  }
-  const num = parseInt(text.slice(0, 6), 16);
-  if (Number.isNaN(num)) return [12, 18, 26];
-  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
-}
-
-/** کم‌کردن روشنایی پس‌زمینه‌ی تم تا نقشه به سیاهی بزند */
-function deepen([r, g, b]: [number, number, number], amount = 0.55): [number, number, number] {
-  const k = 1 - amount;
-  return [Math.round(r * k), Math.round(g * k), Math.round(b * k)];
-}
-
-/**
- * کاشی را به سبک نقشه‌ی ایران بازرنگ می‌کند: پس‌زمینه‌ی تیره، معابر با رنگ تأکیدی
- * (فیروزه‌ای). نام معابر لایه‌ی جداگانه‌ای دارد و این‌جا بازرنگ نمی‌شود، پس
- * خوانایی نوشته‌ها دست‌نخورده می‌ماند. نتیجه برای هر کاشی یک‌بار ساخته و کش
- * می‌شود تا هنگام پخش هزینه‌ی اضافه نداشته باشد.
- */
-export function styledTile(
-  image: HTMLImageElement,
-  accent: string,
-  key: string,
-  options: StyledTileOptions | boolean = {},
-): CanvasImageSource {
-  if (typeof document === 'undefined') return image;
-  const opts: StyledTileOptions =
-    typeof options === 'boolean' ? { mode: options ? 'soft' : 'strong' } : options;
-  const mode = opts.mode ?? 'strong';
-  const cacheKey = `${mode}|${opts.bg ?? ''}|${key}`;
-  const cached = tintedCache.get(cacheKey);
-  if (cached) return cached;
-  try {
-    const width = image.naturalWidth || image.width || 256;
-    const height = image.naturalHeight || image.height || 256;
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return image;
-    ctx.drawImage(image, 0, 0, width, height);
-
-    if (mode === 'soft') {
-      // کاشی پایه از قبل تیره و خوانا است؛ فقط کمی رنگ‌مایه می‌دهیم
-      ctx.globalCompositeOperation = 'color';
-      ctx.globalAlpha = 0.4;
-      ctx.fillStyle = accent;
-      ctx.fillRect(0, 0, width, height);
-      ctx.globalAlpha = 1;
-    } else if (mode === 'night') {
-      // حالت شب روی کاشی روشن: قاعده بر اساس روشنایی و اشباع رنگ
-      const base = deepen(parseHex(opts.bg ?? '#111a26'), 0.62);
-      const road = parseHex(accent);
-      let painted = false;
-      try {
-        const frame = ctx.getImageData(0, 0, width, height);
-        const data = frame.data;
-        for (let i = 0; i < data.length; i += 4) {
-          const r = data[i];
-          const g = data[i + 1];
-          const b = data[i + 2];
-          const max = Math.max(r, g, b) / 255;
-          const min = Math.min(r, g, b) / 255;
-          const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-          const sat = max > 0 ? (max - min) / max : 0;
-          let outR: number;
-          let outG: number;
-          let outB: number;
-          if (sat > 0.2 && lum > 0.12 && lum < 0.94) {
-            // آب، پارک، کاربری زمین: تیره با رگه‌ای از همان رنگ
-            outR = base[0] + (r - base[0]) * 0.16;
-            outG = base[1] + (g - base[1]) * 0.16;
-            outB = base[2] + (b - base[2]) * 0.16;
-          } else if (lum > 0.95) {
-            // خیابان (سفید) → رنگ تأکیدی روشن
-            outR = road[0] + (255 - road[0]) * 0.2;
-            outG = road[1] + (255 - road[1]) * 0.2;
-            outB = road[2] + (255 - road[2]) * 0.2;
-          } else if (lum > 0.8) {
-            // زمین/بلوک روشن → پس‌زمینه‌ی تیره
-            outR = base[0];
-            outG = base[1];
-            outB = base[2];
-          } else if (lum > 0.45) {
-            // حاشیه‌ی خیابان‌ها → بین زمینه و تأکیدی
-            const t = (0.8 - lum) / 0.35;
-            outR = base[0] + (road[0] - base[0]) * (0.35 + 0.35 * t);
-            outG = base[1] + (road[1] - base[1]) * (0.35 + 0.35 * t);
-            outB = base[2] + (road[2] - base[2]) * (0.35 + 0.35 * t);
-          } else {
-            // نوشته‌ها و خطوط تیره → روشن و خوانا
-            const k = Math.max(0, Math.min(1, (0.45 - lum) / 0.35));
-            outR = 210 + 45 * k;
-            outG = 240 + 15 * k;
-            outB = 236 + 19 * k;
-          }
-          data[i] = outR;
-          data[i + 1] = outG;
-          data[i + 2] = outB;
-        }
-        ctx.putImageData(frame, 0, 0);
-        painted = true;
-      } catch {
-        painted = false;
-      }
-      if (!painted) {
-        // بوم آلوده: نزدیک‌ترین حالت ترکیبی
-        ctx.globalCompositeOperation = 'color';
-        ctx.fillStyle = accent;
-        ctx.fillRect(0, 0, width, height);
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.globalAlpha = 0.8;
-        ctx.fillStyle = opts.bg ?? '#111a26';
-        ctx.fillRect(0, 0, width, height);
-        ctx.globalAlpha = 1;
-      }
-    } else if (mode === 'duotone') {
-      const tone = parseHex(accent);
-      const base = deepen(parseHex(opts.bg ?? '#111a26'), 0.6);
-      let painted = false;
-      try {
-        // نگاشت پیکسل‌به‌پیکسل: روشنایی → بین رنگ تم و رنگ تأکیدی
-        const frame = ctx.getImageData(0, 0, width, height);
-        const data = frame.data;
-        // پنجره‌ی روشنایی: زیر «lo» تیرگی (زمین) و بالای «hi» معابر اصلی
-        const lo = 0.075;
-        const hi = 0.32;
-        for (let i = 0; i < data.length; i += 4) {
-          const luminance =
-            (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
-          let t = (luminance - lo) / (hi - lo);
-          if (t < 0) t = 0;
-          else if (t > 1) t = 1;
-          // منحنی ملایم: خطوط فرعی هم دیده شوند ولی معابر اصلی درخشان بمانند
-          t = Math.pow(t, 0.9);
-          const glow = 0.16 * t * t * t;
-          data[i] = base[0] + (tone[0] - base[0]) * t + (255 - tone[0]) * glow;
-          data[i + 1] = base[1] + (tone[1] - base[1]) * t + (255 - tone[1]) * glow;
-          data[i + 2] = base[2] + (tone[2] - base[2]) * t + (255 - tone[2]) * glow;
-        }
-        ctx.putImageData(frame, 0, 0);
-        painted = true;
-      } catch {
-        // بوم آلوده (حالت plain) → روش ترکیبی بدون خواندن پیکسل
-        painted = false;
-      }
-      if (!painted) {
-        ctx.globalCompositeOperation = 'color';
-        ctx.fillStyle = accent;
-        ctx.fillRect(0, 0, width, height);
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.globalAlpha = 0.75;
-        ctx.fillStyle = opts.bg ?? '#111a26';
-        ctx.fillRect(0, 0, width, height);
-        ctx.globalAlpha = 1;
-      }
-    } else {
-      // ۱) رنگ‌مایه‌ی تأکیدی با حفظ روشنایی کاشی
-      ctx.globalCompositeOperation = 'color';
-      ctx.fillStyle = accent;
-      ctx.fillRect(0, 0, width, height);
-      // ۲) تیره‌کردن برای هم‌خوانی با پس‌زمینه‌ی تیره‌ی برنامه
-      ctx.globalCompositeOperation = 'multiply';
-      ctx.fillStyle = '#2b4256';
-      ctx.fillRect(0, 0, width, height);
-    }
-    ctx.globalCompositeOperation = 'source-over';
-    if (tintedCache.size > 900) tintedCache.clear();
-    tintedCache.set(cacheKey, canvas);
-    return canvas;
-  } catch {
-    return image;
-  }
-}
-
 export interface TileRequest {
   z: number;
   x: number;
@@ -1071,10 +870,6 @@ export async function preloadTiles(
   return { done, total, loaded, failed };
 }
 
-/** پاک‌کردن کش کاشی‌های هم‌رنگ (مثلاً وقتی رنگ تأکیدی عوض شود) */
-export function clearStyledTiles(): void {
-  tintedCache.clear();
-}
 
 /** سطح زوم کاشی مناسب برای مقیاس دوربین (پیکسل صفحه به ازای هر واحد جهان) */
 export function tileZoomForScale(scale: number, maxZoom = 19): number {

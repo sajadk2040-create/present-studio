@@ -12,7 +12,6 @@ import {
   TILE_SOURCES,
   activeSourceHasOverlay,
   activeSourceIsDarkBase,
-  styledTile,
   tileCache,
   type SourceProbe,
 } from '../lib/tiles';
@@ -285,28 +284,18 @@ export function StreetPicker({
         const sx = (tx / tiles - center.x) * scale + size.w / 2;
         const sy = (ty / tiles - center.y) * scale + size.h / 2;
         if (image) {
-          const darkBase = surface.dark && activeSourceIsDarkBase(surface.dark);
-          const source = surface.dark
-            ? styledTile(image, accent, `${accent}|${zoom}/${wrapped}/${ty}`, {
-                mode: darkBase ? 'duotone' : 'night',
-                bg: surface.bg,
-              })
-            : image;
-          ctx.drawImage(source, sx, sy, 256.8, 256.8);
+          // ظاهر اصلی منبع؛ بدون بازرنگ (همان چیزی که در پخش هم می‌بینید)
+          ctx.drawImage(image, sx, sy, 256.8, 256.8);
         }
       }
     }
 
-    // هماهنگ‌کردن کاشی‌ها با تم پروژه (همان کاری که بوم اصلی می‌کند).
-    // در حالت دو‌رنگ پوشش سبک‌تر است تا معابر کدر نشوند.
-    const retinted = Boolean(surface.dark);
-    ctx.fillStyle = surface.bg;
-    ctx.globalAlpha = surface.tintAlpha * (retinted ? 0.4 : 1);
-    ctx.fillRect(0, 0, size.w, size.h);
-    ctx.globalAlpha = retinted ? 0.04 : 0.06;
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, size.w, size.h);
     ctx.globalAlpha = 1;
+    // در تم تیره با کاشی روشن، یک لایه‌ی خنثی برای خوانایی
+    if (surface.dark && !activeSourceIsDarkBase(surface.dark)) {
+      ctx.fillStyle = 'rgba(7,12,18,0.5)';
+      ctx.fillRect(0, 0, size.w, size.h);
+    }
     // لایه‌ی نام معابر (خوانا، بدون بازرنگ) — فقط اگر پایه‌ی فعال نوشته ندارد
     if (activeSourceHasOverlay(surface.dark)) {
       for (let tx = x0; tx <= x1; tx += 1) {
