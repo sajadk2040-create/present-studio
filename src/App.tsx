@@ -1,0 +1,644 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { NarrationSettings, Project, Scene, SceneKind } from './types';
+import { createDemoProject } from './data/demo';
+import {
+  DEFAULT_SCENE_TEMPLATES,
+  autoDuration,
+  clearStoredProject,
+  duplicateScene,
+  loadStoredProject,
+  normalizeProject,
+  sceneSpans,
+  spanIndexAt,
+  storeProject,
+} from './lib/timeline';
+import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
+import { narrator, type NarratorInfo } from './lib/narration';
+import { usePlayer } from './hooks/usePlayer';
+import { Stage } from './components/Stage';
+import { Transport } from './components/Transport';
+import { Timeline } from './components/Timeline';
+import { SceneList } from './components/SceneList';
+import { Inspector } from './components/Inspector';
+import { NarrationPanel, ProjectPanel } from './components/SidePanels';
+import { ExportModal } from './components/ExportModal';
+import { HelpModal } from './components/HelpModal';
+import { KIND_LABEL, KindIcon } from './components/primitives';
+import {
+  ChartIcon,
+  DownloadIcon,
+  HelpIcon,
+  ListIcon,
+  MapIcon,
+  MicIcon,
+  SparkIcon,
+  TypeIcon,
+  FileIcon,
+} from './components/icons';
+
+type Tab = 'scenes' | 'scene' | 'project' | 'narration';
+
+const TAB_ICONS: Record<Tab, typeof MapIcon> = {
+  scenes: ListIcon,
+  scene: TypeIcon,
+  project: FileIcon,
+  narration: MicIcon,
+};
+
+const TAB_LABELS: Record<Tab, string> = {
+  scenes: 'صحنه‌ها',
+  scene: 'صحنه',
+  project: 'پروژه',
+  narration: 'نریشن',
+};
+
+export default function App() {
+  const [initial] = useState(() => loadStoredProject(createDemoProject()));
+  const [project, setProject] = useState<Project>(initial.project);
+  const [restored] = useState(initial.restored);
+  const [selectedId, setSelectedId] = useState(
+    initial.project.scenes[0]?.id ?? '',
+  );
+  const [tab, setTab] = useState<Tab>('scenes');
+  const [present, setPresent] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [provinces, setProvinces] = useState<ProvinceData | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [info, setInfo] = useState<NarratorInfo>(narrator.getInfo());
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<StageRenderer | null>(null);
+  const stageColumnRef = useRef<HTMLDivElement | null>(null);
+  const importRef = useRef<HTMLInputElement | null>(null);
+  const toastTimer = useRef<number | null>(null);
+
+  const spans = useMemo(() => sceneSpans(project), [project]);
+  const selectedIndex = Math.max(
+    0,
+    project.scenes.findIndex((scene) => scene.id === selectedId),
+  );
+  const selectedScene = project.scenes[selectedIndex] ?? project.scenes[0];
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  const handleSceneChange = useCallback(
+    (index: number) => {
+      const scene = project.scenes[index];
+      if (scene) setSelectedId(scene.id);
+    },
+    [project.scenes],
+  );
+
+  const player = usePlayer({
+    project,
+    spans,
+    rendererRef,
+    onSceneChange: handleSceneChange,
+  });
+
+  /* ---------- نقشه ---------- */
+  useEffect(() => {
+    let alive = true;
+    loadProvinces()
+      .then((data) => {
+        if (!alive) return;
+        setProvinces(data);
+      })
+      .catch(() => {
+        if (alive) setMapError('داده‌ی نقشه بارگذاری نشد. صفحه را دوباره باز کنید.');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (!rendererRef.current) {
+      rendererRef.current = new StageRenderer(canvas, provinces);
+    } else if (provinces) {
+      rendererRef.current.setProvinces(provinces);
+    }
+  }, [provinces]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const apply = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      rendererRef.current?.resize(rect.width, rect.height, dpr);
+    };
+    // اولین اندازه‌گیری پس از چیده‌شدن DOM
+    const initial = window.requestAnimationFrame(apply);
+    const observer = new ResizeObserver(apply);
+    observer.observe(canvas);
+    window.addEventListener('resize', apply);
+    return () => {
+      window.cancelAnimationFrame(initial);
+      observer.disconnect();
+      window.removeEventListener('resize', apply);
+    };
+  }, []);
+
+  /* ---------- ذخیره‌ی خودکار ---------- */
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      storeProject(project);
+      setSavedAt(
+        new Date().toLocaleTimeString('fa-IR', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      );
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [project]);
+
+  useEffect(() => {
+    const unsubscribe = narrator.subscribe(setInfo);
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (restored) showToast('پروژه‌ی ذخیره‌شده بازیابی شد.');
+    // فقط یک بار در شروع
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ---------- ویرایش پروژه ---------- */
+  const updateProject = useCallback((patch: Partial<Project>) => {
+    setProject((current) => {
+      const next = { ...current, ...patch };
+      if (patch.narration) {
+        // با تغییر سرعت صدا، مدت صحنه‌های «خودکار» هم به‌روز می‌شود
+        next.scenes = next.scenes.map((scene) =>
+          scene.autoDuration
+            ? { ...scene, duration: autoDuration(scene.narration, next.narration.rate) }
+            : scene,
+        );
+      }
+      return next;
+    });
+  }, []);
+
+  const updateScene = useCallback((scene: Scene) => {
+    setProject((current) => {
+      const normalized =
+        scene.autoDuration
+          ? {
+              ...scene,
+              duration: autoDuration(scene.narration, current.narration.rate),
+            }
+          : scene;
+      return {
+        ...current,
+        scenes: current.scenes.map((item) =>
+          item.id === normalized.id ? normalized : item,
+        ),
+      };
+    });
+  }, []);
+
+  const addScene = useCallback(
+    (kind: SceneKind) => {
+      const template = DEFAULT_SCENE_TEMPLATES[kind]();
+      setProject((current) => {
+        const index = current.scenes.findIndex((scene) => scene.id === selectedId);
+        const scenes = [...current.scenes];
+        scenes.splice(index + 1, 0, template);
+        return { ...current, scenes };
+      });
+      setSelectedId(template.id);
+      setTab('scene');
+      showToast(`صحنه‌ی «${KIND_LABEL[kind]}» افزوده شد.`);
+    },
+    [selectedId, showToast],
+  );
+
+  const deleteScene = useCallback(
+    (id: string) => {
+      setProject((current) => {
+        if (current.scenes.length <= 1) return current;
+        const scenes = current.scenes.filter((scene) => scene.id !== id);
+        return { ...current, scenes };
+      });
+      showToast('صحنه حذف شد.');
+    },
+    [showToast],
+  );
+
+  const duplicateSceneById = useCallback(
+    (id: string) => {
+      const source = project.scenes.find((scene) => scene.id === id);
+      if (!source) return;
+      const copy = duplicateScene(source);
+      setProject((current) => {
+        const index = current.scenes.findIndex((scene) => scene.id === id);
+        if (index < 0) return current;
+        const scenes = [...current.scenes];
+        scenes.splice(index + 1, 0, copy);
+        return { ...current, scenes };
+      });
+      setSelectedId(copy.id);
+      showToast('صحنه تکثیر شد.');
+    },
+    [project.scenes, showToast],
+  );
+
+  const moveScene = useCallback((id: string, direction: -1 | 1) => {
+    setProject((current) => {
+      const index = current.scenes.findIndex((scene) => scene.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= current.scenes.length) return current;
+      const scenes = [...current.scenes];
+      [scenes[index], scenes[target]] = [scenes[target], scenes[index]];
+      return { ...current, scenes };
+    });
+  }, []);
+
+  const selectScene = useCallback(
+    (index: number) => {
+      const scene = project.scenes[index];
+      if (!scene) return;
+      setSelectedId(scene.id);
+      player.seekScene(index);
+    },
+    [player, project.scenes],
+  );
+
+  const openSceneSettings = useCallback(
+    (index: number) => {
+      selectScene(index);
+      setTab('scene');
+    },
+    [selectScene],
+  );
+
+  const selectSceneKeepTab = useCallback(
+    (index: number) => {
+      const scene = project.scenes[index];
+      if (!scene) return;
+      setSelectedId(scene.id);
+    },
+    [project.scenes],
+  );
+
+  /* ---------- نریشن ---------- */
+  const previewNarration = useCallback(
+    (text: string) => {
+      const value = text.trim();
+      if (!value) {
+        showToast('برای این صحنه متنی نوشته نشده است.');
+        return;
+      }
+      narrator.preview(value, project.narration);
+      showToast('در حال خواندن نمونه…');
+    },
+    [project.narration, showToast],
+  );
+
+  const changeNarration = useCallback(
+    (patch: Partial<NarrationSettings>) => {
+      updateProject({ narration: { ...project.narration, ...patch } });
+    },
+    [project.narration, updateProject],
+  );
+
+  /* ---------- تمام‌صفحه ---------- */
+  const toggleFullscreen = useCallback(async () => {
+    const frame = document.getElementById('stage-frame');
+    if (!frame) return;
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await frame.requestFullscreen();
+    } catch {
+      showToast('تمام‌صفحه در این مرورگر ممکن نشد.');
+    }
+  }, [showToast]);
+
+  const togglePresent = useCallback(() => {
+    setPresent((value) => !value);
+  }, []);
+
+  /* ---------- میان‌بر‌ها ---------- */
+  useEffect(() => {
+    const isTyping = (target: EventTarget | null) => {
+      const element = target as HTMLElement | null;
+      if (!element || typeof element.tagName !== 'string') return false;
+      const tag = element.tagName.toLowerCase();
+      return (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        element.isContentEditable
+      );
+    };
+
+    const onKey = (event: KeyboardEvent) => {
+      if (isTyping(event.target)) return;
+      switch (event.key) {
+        case ' ':
+          event.preventDefault();
+          player.toggle();
+          break;
+        case 'ArrowRight':
+          event.preventDefault();
+          player.seek(player.time - (event.shiftKey ? 5 : 2));
+          break;
+        case 'ArrowLeft':
+          event.preventDefault();
+          player.seek(player.time + (event.shiftKey ? 5 : 2));
+          break;
+        case 'Home':
+          event.preventDefault();
+          player.restart();
+          break;
+        case 'End':
+          event.preventDefault();
+          player.seek(player.total);
+          break;
+        case 'f':
+        case 'F':
+          event.preventDefault();
+          void toggleFullscreen();
+          break;
+        case 'n':
+        case 'N':
+          event.preventDefault();
+          changeNarration({ enabled: !project.narration.enabled });
+          break;
+        case 'Escape':
+          setExportOpen(false);
+          setHelpOpen(false);
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [changeNarration, player, project.narration.enabled, toggleFullscreen]);
+
+  /* ---------- فایل ---------- */
+  const exportJson = useCallback(() => {
+    const blob = new Blob([JSON.stringify(project, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${project.title || 'presentation'}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+    showToast('فایل پروژه ذخیره شد.');
+  }, [project, showToast]);
+
+  const importJson = useCallback(() => importRef.current?.click(), []);
+
+  const onImportFile = useCallback(
+    async (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const next = normalizeProject(parsed, createDemoProject());
+        player.pause();
+        setProject(next);
+        setSelectedId(next.scenes[0]?.id ?? '');
+        showToast('پروژه بارگذاری شد.');
+      } catch {
+        showToast('فایل پروژه معتبر نیست.');
+      }
+    },
+    [player, showToast],
+  );
+
+  const loadDemo = useCallback(() => {
+    if (!window.confirm('پروژه‌ی فعلی با نمونه‌ی نمایشی جایگزین شود؟')) return;
+    player.pause();
+    const demo = createDemoProject();
+    setProject(demo);
+    setSelectedId(demo.scenes[0]?.id ?? '');
+    player.restart();
+    showToast('نمونه‌ی نمایشی بارگذاری شد.');
+  }, [player, showToast]);
+
+  const resetStorage = useCallback(() => {
+    if (!window.confirm('ذخیره‌ی محلی پاک شود و نمونه‌ی اولیه بازگردد؟')) return;
+    clearStoredProject();
+    const demo = createDemoProject();
+    setProject(demo);
+    setSelectedId(demo.scenes[0]?.id ?? '');
+    player.restart();
+    showToast('ذخیره‌ی محلی پاک شد.');
+  }, [player, showToast]);
+
+  const sceneIndexAtTime = spanIndexAt(spans, player.time);
+
+  return (
+    <div className={`app${present ? ' is-present' : ''}`} dir="rtl">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark">
+            <MapIcon size={19} />
+          </span>
+          <div className="brand-text">
+            <strong>پریزنتیشن استودیو</strong>
+            <span>ساخت گزارش ویدیویی فارسی</span>
+          </div>
+        </div>
+
+        <div className="topbar-project">
+          <input
+            className="project-title"
+            value={project.title}
+            onChange={(event) => updateProject({ title: event.target.value })}
+            aria-label="عنوان پروژه"
+          />
+          <span className="save-state">
+            <span className="save-dot" />
+            {savedAt ? `ذخیره شد ${savedAt}` : 'ذخیره‌ی خودکار'}
+          </span>
+        </div>
+
+        <div className="topbar-actions">
+          <button type="button" className="icon-text-btn" onClick={() => setHelpOpen(true)}>
+            <HelpIcon size={16} />
+            <span>راهنما</span>
+          </button>
+          <button
+            type="button"
+            className={`icon-text-btn${present ? ' is-active' : ''}`}
+            onClick={() => setPresent((value) => !value)}
+          >
+            <SparkIcon size={16} />
+            <span>{present ? 'خروج از نمایش' : 'حالت نمایش'}</span>
+          </button>
+          <button
+            type="button"
+            className="primary-btn"
+            onClick={() => {
+              player.pause();
+              setExportOpen(true);
+            }}
+          >
+            <DownloadIcon size={16} />
+            خروجی
+          </button>
+        </div>
+      </header>
+
+      <div className="workspace">
+        <main className="stage-column" ref={stageColumnRef}>
+          <Stage
+            canvasRef={canvasRef}
+            loading={!provinces && !mapError}
+            error={mapError}
+            playing={player.playing}
+            atStart={player.time < 0.05}
+            onToggle={player.toggle}
+            present={present}
+          />
+          <Transport
+            project={project}
+            sceneLabel={selectedScene?.title ?? ''}
+            sceneIndex={sceneIndexAtTime}
+            sceneCount={spans.length}
+            playing={player.playing}
+            time={player.time}
+            total={player.total}
+            onToggle={player.toggle}
+            onPrev={player.prev}
+            onNext={player.next}
+            onRestart={player.restart}
+            onSeek={player.seek}
+            onNarrationToggle={(enabled) => changeNarration({ enabled })}
+            onCaptionsToggle={(captions) => changeNarration({ captions })}
+            onVolume={(volume) => changeNarration({ volume })}
+            onFullscreen={toggleFullscreen}
+            onPresentToggle={togglePresent}
+            present={present}
+          />
+          <Timeline
+            spans={spans}
+            selectedIndex={selectedIndex}
+            time={player.time}
+            total={player.total}
+            onSelect={selectSceneKeepTab}
+            onSeek={(time) => player.seek(time)}
+          />
+        </main>
+
+        <aside className="sidebar">
+          <nav className="tabs">
+            {(Object.keys(TAB_LABELS) as Tab[]).map((key) => {
+              const Icon = TAB_ICONS[key];
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={`tab${tab === key ? ' is-active' : ''}`}
+                  onClick={() => setTab(key)}
+                >
+                  <Icon size={15} />
+                  {TAB_LABELS[key]}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="sidebar-body">
+            {tab === 'scenes' ? (
+              <SceneList
+                scenes={project.scenes}
+                spans={spans}
+                selectedId={selectedId}
+                onSelect={selectScene}
+                onOpen={openSceneSettings}
+                onAdd={addScene}
+                onDelete={deleteScene}
+                onDuplicate={duplicateSceneById}
+                onMove={moveScene}
+              />
+            ) : null}
+
+            {tab === 'scene' && selectedScene ? (
+              <Inspector
+                scene={selectedScene}
+                project={project}
+                onChange={updateScene}
+                onPreviewNarration={previewNarration}
+              />
+            ) : null}
+
+            {tab === 'project' ? (
+              <ProjectPanel
+                project={project}
+                onChange={updateProject}
+                onExportJson={exportJson}
+                onImportJson={importJson}
+                onLoadDemo={loadDemo}
+                onResetStorage={resetStorage}
+                savedAt={savedAt}
+              />
+            ) : null}
+
+            {tab === 'narration' ? (
+              <NarrationPanel
+                project={project}
+                info={info}
+                onChange={changeNarration}
+                onPreview={() => previewNarration(selectedScene?.narration ?? '')}
+              />
+            ) : null}
+          </div>
+
+          <div className="sidebar-foot">
+            <KindIcon kind={selectedScene?.kind ?? 'title'} size={14} />
+            <span>
+              {spans.length} صحنه · {Math.round(player.total)} ثانیه
+            </span>
+          </div>
+        </aside>
+      </div>
+
+      <input
+        ref={importRef}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={onImportFile}
+      />
+
+      {toast ? (
+        <div className="toast" role="status">
+          <ChartIcon size={15} />
+          {toast}
+        </div>
+      ) : null}
+
+      <ExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        project={project}
+        spans={spans}
+        provinces={provinces}
+        time={player.time}
+        onToast={showToast}
+      />
+      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+    </div>
+  );
+}

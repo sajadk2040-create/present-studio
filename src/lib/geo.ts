@@ -1,0 +1,409 @@
+import type { City, MapScene, Scene } from '../types';
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+export interface BBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+export interface Camera {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface Route {
+  pts: Pt[];
+  cum: number[];
+  length: number;
+  km: number;
+  bbox: BBox;
+  start: Pt;
+  end: Pt;
+}
+
+const D2R = Math.PI / 180;
+
+export const clamp = (v: number, min = 0, max = 1) => Math.min(max, Math.max(min, v));
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+export function smoothstep(t: number): number {
+  const x = clamp(t);
+  return x * x * (3 - 2 * x);
+}
+
+export function easeInOutSine(t: number): number {
+  const x = clamp(t);
+  return -(Math.cos(Math.PI * x) - 1) / 2;
+}
+
+/** تصویر مرکاتور: خروجی در بازه‌ی ۰..۱ */
+export function project(lng: number, lat: number): Pt {
+  const x = (lng + 180) / 360;
+  const s = Math.sin(clamp(lat, -85, 85) * D2R);
+  const y = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+  return { x, y };
+}
+
+export function projectCity(city: City): Pt {
+  return project(city.lon, city.lat);
+}
+
+export function haversineKm(a: City, b: City): number {
+  const R = 6371;
+  const dLat = (b.lat - a.lat) * D2R;
+  const dLon = (b.lon - a.lon) * D2R;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * D2R) * Math.cos(b.lat * D2R) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+export function bearingDeg(a: City, b: City): number {
+  const y = Math.sin((b.lon - a.lon) * D2R) * Math.cos(b.lat * D2R);
+  const x =
+    Math.cos(a.lat * D2R) * Math.sin(b.lat * D2R) -
+    Math.sin(a.lat * D2R) * Math.cos(b.lat * D2R) * Math.cos((b.lon - a.lon) * D2R);
+  return (Math.atan2(y, x) / D2R + 360) % 360;
+}
+
+/** درون‌یابی دایره‌ی عظیمه بین دو شهر */
+export function greatCircle(a: City, b: City, t: number): { lng: number; lat: number } {
+  const lat1 = a.lat * D2R;
+  const lon1 = a.lon * D2R;
+  const lat2 = b.lat * D2R;
+  const lon2 = b.lon * D2R;
+  const d =
+    2 *
+    Math.asin(
+      Math.sqrt(
+        Math.sin((lat2 - lat1) / 2) ** 2 +
+          Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2,
+      ),
+    );
+  if (d < 1e-9) return { lng: a.lon, lat: a.lat };
+  const f = clamp(t);
+  const A = Math.sin((1 - f) * d) / Math.sin(d);
+  const B = Math.sin(f * d) / Math.sin(d);
+  const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
+  const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
+  const z = A * Math.sin(lat1) + B * Math.sin(lat2);
+  return {
+    lat: Math.atan2(z, Math.sqrt(x * x + y * y)) / D2R,
+    lng: Math.atan2(y, x) / D2R,
+  };
+}
+
+export function bboxOf(points: Pt[]): BBox {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const point of points) {
+    if (point.x < minX) minX = point.x;
+    if (point.y < minY) minY = point.y;
+    if (point.x > maxX) maxX = point.x;
+    if (point.y > maxY) maxY = point.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+export function expandBBox(box: BBox, ratio: number): BBox {
+  const w = (box.maxX - box.minX) * ratio;
+  const h = (box.maxY - box.minY) * ratio;
+  return {
+    minX: box.minX - w,
+    minY: box.minY - h,
+    maxX: box.maxX + w,
+    maxY: box.maxY + h,
+  };
+}
+
+/**
+ * ساخت مسیر با قوس نرم.
+ * نقاط با فاصله‌ی یکنواخت بازنمونه‌برداری می‌شوند تا سرعت حرکت نشانگر ثابت بماند.
+ */
+export function buildRoute(from: City, to: City, arc: number, samples = 180): Route {
+  const raw: Pt[] = [];
+  const start = projectCity(from);
+  const end = projectCity(to);
+
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const chord = Math.hypot(dx, dy) || 1e-9;
+  // بردار عمود بر وتر
+  const nx = -dy / chord;
+  const ny = dx / chord;
+  const bulge = chord * clamp(arc, 0, 0.5);
+
+  for (let i = 0; i < samples; i += 1) {
+    const t = i / (samples - 1);
+    const geo = greatCircle(from, to, t);
+    const p = project(geo.lng, geo.lat);
+    const offset = Math.sin(Math.PI * t) * bulge;
+    raw.push({ x: p.x + nx * offset, y: p.y + ny * offset });
+  }
+
+  // بازنمونه‌برداری با طول یکنواخت
+  const cumRaw: number[] = [0];
+  for (let i = 1; i < raw.length; i += 1) {
+    cumRaw.push(cumRaw[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
+  }
+  const total = cumRaw[cumRaw.length - 1] || 1e-9;
+  const target = raw.length;
+  const pts: Pt[] = [];
+  let j = 0;
+  for (let i = 0; i < target; i += 1) {
+    const dist = (i / (target - 1)) * total;
+    while (j < cumRaw.length - 2 && cumRaw[j + 1] < dist) j += 1;
+    const segLen = cumRaw[j + 1] - cumRaw[j] || 1e-9;
+    const f = clamp((dist - cumRaw[j]) / segLen);
+    pts.push({
+      x: lerp(raw[j].x, raw[j + 1].x, f),
+      y: lerp(raw[j].y, raw[j + 1].y, f),
+    });
+  }
+
+  const cum: number[] = [0];
+  for (let i = 1; i < pts.length; i += 1) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  }
+
+  let bbox = expandBBox(bboxOf(pts), 0.06);
+  // مسیرهای بسیار کوتاه (مبدأ = مقصد) نباید دوربین را بی‌نهایت زوم کنند
+  const minSpan = 0.012;
+  if (bbox.maxX - bbox.minX < minSpan) {
+    const cx = (bbox.minX + bbox.maxX) / 2;
+    bbox = { ...bbox, minX: cx - minSpan / 2, maxX: cx + minSpan / 2 };
+  }
+  if (bbox.maxY - bbox.minY < minSpan) {
+    const cy = (bbox.minY + bbox.maxY) / 2;
+    bbox = { ...bbox, minY: cy - minSpan / 2, maxY: cy + minSpan / 2 };
+  }
+
+  return {
+    pts,
+    cum,
+    length: cum[cum.length - 1] || 1e-9,
+    km: haversineKm(from, to),
+    bbox,
+    start: pts[0],
+    end: pts[pts.length - 1],
+  };
+}
+
+export interface RoutePoint {
+  point: Pt;
+  angle: number;
+}
+
+/** نقطه و زاویه‌ی مماس در درصد پیشرفت مسیر */
+export function pointAtProgress(route: Route, progress: number): RoutePoint {
+  const p = clamp(progress);
+  const target = p * route.length;
+  let lo = 0;
+  let hi = route.cum.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (route.cum[mid] <= target) lo = mid;
+    else hi = mid;
+  }
+  const seg = route.cum[hi] - route.cum[lo] || 1e-9;
+  const f = clamp((target - route.cum[lo]) / seg);
+  const a = route.pts[lo];
+  const b = route.pts[hi];
+  const point = { x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f) };
+  const angle = Math.atan2(b.y - a.y, b.x - a.x);
+  return { point, angle };
+}
+
+/** بخش طی‌شده‌ی مسیر */
+export function partialPath(route: Route, progress: number): Pt[] {
+  const p = clamp(progress);
+  if (p <= 0) return [];
+  const target = p * route.length;
+  const out: Pt[] = [];
+  for (let i = 0; i < route.pts.length; i += 1) {
+    if (route.cum[i] > target) break;
+    out.push(route.pts[i]);
+  }
+  const last = pointAtProgress(route, p);
+  if (!out.length) out.push(route.start);
+  const tail = out[out.length - 1];
+  if (Math.hypot(tail.x - last.point.x, tail.y - last.point.y) > 1e-9) out.push(last.point);
+  return out;
+}
+
+export interface Inset {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export function fitCamera(
+  box: BBox,
+  width: number,
+  height: number,
+  marginPx = 170,
+  maxZoom = 8.2,
+  inset?: Inset,
+): Camera {
+  const w = Math.max(box.maxX - box.minX, 1e-6);
+  const h = Math.max(box.maxY - box.minY, 1e-6);
+  const left = inset ? inset.left : marginPx;
+  const right = inset ? inset.right : marginPx;
+  const top = inset ? inset.top : marginPx;
+  const bottom = inset ? inset.bottom : marginPx;
+  const usableW = Math.max(width - left - right, 120);
+  const usableH = Math.max(height - top - bottom, 120);
+  const scale = Math.min(usableW / w, usableH / h);
+  const z = Math.min(Math.log2(scale / Math.min(width, height)), maxZoom);
+
+  // مرکز قاب را داخل ناحیه‌ی آزاد (نه لزوماً وسط بوم) قرار بده
+  const freeCenterX = left + usableW / 2;
+  const freeCenterY = top + usableH / 2;
+  const centerX = (box.minX + box.maxX) / 2;
+  const centerY = (box.minY + box.maxY) / 2;
+
+  return {
+    x: centerX - (freeCenterX - width / 2) / scale,
+    y: centerY - (freeCenterY - height / 2) / scale,
+    z,
+  };
+}
+
+export function cameraScale(camera: Camera, width: number, height: number): number {
+  return Math.pow(2, camera.z) * Math.min(width, height);
+}
+
+export function mixCamera(a: Camera, b: Camera, t: number): Camera {
+  const f = smoothstep(t);
+  return {
+    x: lerp(a.x, b.x, f),
+    y: lerp(a.y, b.y, f),
+    z: lerp(a.z, b.z, f),
+  };
+}
+
+export interface SceneCamera {
+  camera: Camera;
+  progress: number;
+  focus: Pt;
+}
+
+const MOVE_START = 0.22;
+const MOVE_END = 0.84;
+
+export function routeProgressAt(u: number): number {
+  return easeInOutSine(clamp((u - MOVE_START) / (MOVE_END - MOVE_START)));
+}
+
+/**
+ * دوربین تحلیلی صحنه‌ی نقشه.
+ * چون مقدار از روی زمان محاسبه می‌شود (و نه با انباشت فریم‌به‌فریم)،
+ * پرش تصویر در جابه‌جایی نوار زمان یا افت فریم رخ نمی‌دهد.
+ */
+export function cameraForMapScene(
+  scene: MapScene,
+  route: Route,
+  localTime: number,
+  width: number,
+  height: number,
+): SceneCamera {
+  const u = clamp(scene.duration > 0 ? localTime / scene.duration : 0);
+  const progress = routeProgressAt(u);
+  const bias = scene.map.zoomBias || 0;
+  const marker = pointAtProgress(route, progress);
+
+  // ناحیه‌ی آزاد: کارت اطلاعات سمت راست و نوار زیرنویس پایین را خالی می‌گذاریم
+  const inset: Inset = { left: 150, right: 460, top: 190, bottom: 170 };
+
+  // نمای کامل مسیر؛ کف و سقف زوم را تعیین می‌کند
+  const fullFit = fitCamera(route.bbox, width, height, 0, 8.2, inset);
+
+  // قاب «مسیر باقی‌مانده» تا مقصد: با پیشرفت نشانگر، دوربین آرام نزدیک می‌شود
+  const target = progress * route.length;
+  const back = route.length * 0.06;
+  const remaining: Pt[] = [];
+  for (let i = 0; i < route.pts.length; i += 1) {
+    if (route.cum[i] >= target - back) remaining.push(route.pts[i]);
+  }
+  if (!remaining.length) remaining.push(route.end);
+
+  const raw = bboxOf(remaining);
+  const cx = (raw.minX + raw.maxX) / 2;
+  const cy = (raw.minY + raw.maxY) / 2;
+  const minSpan = Math.max(route.length * 0.32, 0.0032);
+  const halfW = Math.max((raw.maxX - raw.minX) / 2, minSpan / 2) * 1.16;
+  const halfH = Math.max((raw.maxY - raw.minY) / 2, minSpan / 2) * 1.16;
+  const box: BBox = {
+    minX: cx - halfW,
+    maxX: cx + halfW,
+    minY: cy - halfH,
+    maxY: cy + halfH,
+  };
+
+  const cap = Math.min(fullFit.z + 0.85 + bias * 0.5, 7.7);
+  const framed = fitCamera(box, width, height, 0, cap, inset);
+  // در آغاز صحنه کمی عقب‌تر می‌ایستیم تا مسیر کامل دیده شود
+  const intro = (1 - smoothstep(u / 0.16)) * 0.12;
+
+  return {
+    camera: {
+      x: framed.x,
+      y: framed.y,
+      z: clamp(framed.z - intro, fullFit.z - 0.2, 8.2),
+    },
+    progress,
+    focus: marker.point,
+  };
+}
+
+/** دوربین ثابت برای پس‌زمینه‌ی تزئینی (کل ایران) */
+export function iranBackdropCamera(
+  iranBox: BBox,
+  width: number,
+  height: number,
+): Camera {
+  return fitCamera(iranBox, width, height, 260, 6);
+}
+
+export function pointInPolygon(point: Pt, ring: Pt[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const xi = ring[i].x;
+    const yi = ring[i].y;
+    const xj = ring[j].x;
+    const yj = ring[j].y;
+    const intersects =
+      yi > point.y !== yj > point.y &&
+      point.x < ((xj - xi) * (point.y - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+export function scaleBarKm(camera: Camera, width: number, height: number): number {
+  const worldPerPx = 1 / cameraScale(camera, width, height);
+  const centerLat = 32;
+  const kmPerWorldX = 40075 * Math.cos(centerLat * D2R);
+  const km = worldPerPx * 150 * kmPerWorldX;
+  const steps = [10, 20, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000];
+  let best = steps[0];
+  for (const step of steps) {
+    if (step <= km) best = step;
+  }
+  return best;
+}
+
+export function routeCacheKey(scene: Scene): string {
+  if (scene.kind !== 'map') return scene.id;
+  return `${scene.map.from}->${scene.map.to}@${scene.map.arc.toFixed(3)}`;
+}

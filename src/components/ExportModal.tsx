@@ -1,0 +1,294 @@
+import { useMemo, useRef, useState } from 'react';
+import type { Project, SceneSpan } from '../types';
+import type { ProvinceData } from '../lib/renderer';
+import {
+  buildSrt,
+  downloadBlob,
+  pickVideoMime,
+  recordPresentation,
+  snapshotFrame,
+} from '../lib/exporter';
+import { faNumber, splitSentences, toFa } from '../lib/timeline';
+import {
+  CameraIcon,
+  CloseIcon,
+  DownloadIcon,
+  FileIcon,
+  WarningIcon,
+} from './icons';
+import { Select } from './primitives';
+
+interface ExportModalProps {
+  open: boolean;
+  onClose: () => void;
+  project: Project;
+  spans: SceneSpan[];
+  provinces: ProvinceData | null;
+  time: number;
+  onToast: (message: string) => void;
+}
+
+const RESOLUTIONS = [
+  { label: 'HD — ۱۲۸۰×۷۲۰', value: 1280 },
+  { label: 'Full HD — ۱۹۲۰×۱۰۸۰', value: 1920 },
+  { label: '2K — ۲۵۶۰×۱۴۴۰', value: 2560 },
+];
+
+function safeName(title: string): string {
+  return (title || 'presentation').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 60);
+}
+
+export function ExportModal({
+  open,
+  onClose,
+  project,
+  spans,
+  provinces,
+  time,
+  onToast,
+}: ExportModalProps) {
+  const [width, setWidth] = useState(1920);
+  const [fps, setFps] = useState(30);
+  const [recording, setRecording] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const cancelRef = useRef(false);
+
+  const mime = useMemo(() => pickVideoMime(), []);
+  const total = spans.length ? spans[spans.length - 1].end : 0;
+  const sentences = useMemo(
+    () => spans.reduce((sum, span) => sum + splitSentences(span.scene.narration).length, 0),
+    [spans],
+  );
+
+  if (!open) return null;
+
+  const startRecording = async () => {
+    if (!mime) {
+      setError('مرورگر شما ضبط ویدیو را پشتیبانی نمی‌کند. از کروم یا فایرفاکس به‌روز استفاده کنید.');
+      return;
+    }
+    cancelRef.current = false;
+    setRecording(true);
+    setError(null);
+    setProgress(0);
+    try {
+      const blob = await recordPresentation({
+        project,
+        spans,
+        provinces,
+        width,
+        height: Math.round((width * 9) / 16),
+        fps,
+        cancelled: () => cancelRef.current,
+        onProgress: (ratio, seconds) => {
+          setProgress(ratio);
+          setElapsed(seconds);
+        },
+      });
+      if (cancelRef.current) {
+        onToast('ضبط ویدیو لغو شد.');
+      } else if (blob.size > 0) {
+        downloadBlob(
+          blob,
+          `${safeName(project.title)}-${fps}fps.${mime.includes('mp4') ? 'mp4' : 'webm'}`,
+        );
+        onToast('ویدیو ساخته شد و دانلود شد.');
+      } else {
+        setError('فایل ویدیو خالی شد؛ دوباره تلاش کنید.');
+      }
+    } catch (recordError) {
+      setError(
+        recordError instanceof Error ? recordError.message : 'ساخت ویدیو ناموفق بود.',
+      );
+    } finally {
+      setRecording(false);
+      setProgress(0);
+      setElapsed(0);
+    }
+  };
+
+  const captureSnapshot = async () => {
+    try {
+      const blob = await snapshotFrame(project, spans, provinces, time, 1920);
+      downloadBlob(blob, `${safeName(project.title)}-frame.png`);
+      onToast('تصویر صحنه ذخیره شد.');
+    } catch {
+      onToast('ساخت تصویر ناموفق بود.');
+    }
+  };
+
+  const exportSrt = () => {
+    const srt = buildSrt(spans);
+    if (!srt.trim()) {
+      onToast('هیچ متن نریشنی برای ساخت زیرنویس وجود ندارد.');
+      return;
+    }
+    downloadBlob(
+      new Blob([srt], { type: 'text/plain;charset=utf-8' }),
+      `${safeName(project.title)}.srt`,
+    );
+    onToast('فایل زیرنویس ساخته شد.');
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={recording ? undefined : onClose}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="خروجی گرفتن"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="modal-head">
+          <div>
+            <h2>خروجی گرفتن</h2>
+            <p>ویدیو، تصویر، زیرنویس یا فایل پروژه</p>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            disabled={recording}
+            aria-label="بستن"
+          >
+            <CloseIcon size={18} />
+          </button>
+        </header>
+
+        <div className="modal-body">
+          <section className="export-section">
+            <div className="export-section-head">
+              <CameraIcon size={18} />
+              <div>
+                <h3>ویدیو (WebM)</h3>
+                <p>
+                  کل ارائه از ابتدا تا انتها با همان کیفیت تضمین‌شده ضبط می‌شود؛
+                  مدت ضبط برابر مدت ارائه است ({toFa(Math.round(total))} ثانیه).
+                </p>
+              </div>
+            </div>
+
+            <div className="export-controls">
+              <label className="mini-field">
+                <span>کیفیت</span>
+                <Select value={width} onChange={(event) => setWidth(Number(event.target.value))}>
+                  {RESOLUTIONS.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <label className="mini-field">
+                <span>نرخ فریم</span>
+                <Select value={fps} onChange={(event) => setFps(Number(event.target.value))}>
+                  <option value={24}>۲۴ fps</option>
+                  <option value={30}>۳۰ fps</option>
+                  <option value={60}>۶۰ fps</option>
+                </Select>
+              </label>
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={startRecording}
+                disabled={recording || !mime}
+              >
+                <DownloadIcon size={16} />
+                {recording ? 'در حال ضبط…' : 'ساخت ویدیو'}
+              </button>
+            </div>
+
+            {recording ? (
+              <div className="progress-block">
+                <div className="progress-bar">
+                  <span style={{ width: `${Math.round(progress * 100)}%` }} />
+                </div>
+                <div className="progress-meta">
+                  <span>{toFa(Math.round(progress * 100))}٪</span>
+                  <span>
+                    {toFa(elapsed.toFixed(0))} / {toFa(Math.round(total))} ثانیه
+                  </span>
+                  <button
+                    type="button"
+                    className="link-btn danger"
+                    onClick={() => {
+                      cancelRef.current = true;
+                    }}
+                  >
+                    لغو
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {!mime ? (
+              <p className="inline-warning">
+                <WarningIcon size={15} /> ضبط ویدیو در این مرورگر پشتیبانی نمی‌شود.
+              </p>
+            ) : null}
+            {error ? (
+              <p className="inline-warning">
+                <WarningIcon size={15} /> {error}
+              </p>
+            ) : null}
+
+            <p className="export-note">
+              صدای نریشن توسط موتور گفتار مرورگر پخش می‌شود و قابل ضبط در فایل ویدیو
+              نیست؛ ویدیو بی‌صدا است. برای صداگذاری از فایل زیرنویس SRT استفاده کنید.
+            </p>
+          </section>
+
+          <section className="export-section">
+            <div className="export-section-head">
+              <DownloadIcon size={18} />
+              <div>
+                <h3>فایل‌های دیگر</h3>
+                <p>تصویر صحنه، زیرنویس نریشن و فایل قابل ویرایش پروژه</p>
+              </div>
+            </div>
+            <div className="export-grid">
+              <button type="button" className="export-tile" onClick={captureSnapshot}>
+                <CameraIcon size={20} />
+                <strong>تصویر PNG</strong>
+                <span>فریم جاری با کیفیت ۱۹۲۰×۱۰۸۰</span>
+              </button>
+              <button type="button" className="export-tile" onClick={exportSrt}>
+                <FileIcon size={20} />
+                <strong>زیرنویس SRT</strong>
+                <span>
+                  {sentences
+                    ? `${toFa(sentences)} جمله با زمان‌بندی`
+                    : 'نریشنی برای زیرنویس ندارید'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="export-tile"
+                onClick={() => {
+                  downloadBlob(
+                    new Blob([JSON.stringify(project, null, 2)], {
+                      type: 'application/json;charset=utf-8',
+                    }),
+                    `${safeName(project.title)}.json`,
+                  );
+                  onToast('فایل پروژه ذخیره شد.');
+                }}
+              >
+                <FileIcon size={20} />
+                <strong>پروژه JSON</strong>
+                <span>برای پشتیبان‌گیری یا ویرایش</span>
+              </button>
+            </div>
+          </section>
+
+          <footer className="modal-foot">
+            <span>مدت کل ارائه: {toFa(Math.round(total))} ثانیه</span>
+            <span>{faNumber(spans.length)} صحنه</span>
+          </footer>
+        </div>
+      </div>
+    </div>
+  );
+}

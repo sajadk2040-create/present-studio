@@ -1,0 +1,273 @@
+import type { NarrationSettings, Project } from '../types';
+import type { NarratorInfo } from '../lib/narration';
+import { toFa } from '../lib/timeline';
+import {
+  Field,
+  Segmented,
+  Select,
+  Slider,
+  TextInput,
+  Toggle,
+} from './primitives';
+import {
+  CameraIcon,
+  CheckIcon,
+  DownloadIcon,
+  FileIcon,
+  MicIcon,
+  RefreshIcon,
+  SparkIcon,
+  WarningIcon,
+} from './icons';
+
+const ACCENTS = ['#38e8c8', '#4aa8ff', '#a78bfa', '#ff9f43', '#ff5d8f', '#c9f24d'];
+
+export function NarrationPanel({
+  project,
+  info,
+  onChange,
+  onPreview,
+}: {
+  project: Project;
+  info: NarratorInfo;
+  onChange: (patch: Partial<NarrationSettings>) => void;
+  onPreview: () => void;
+}) {
+  const persianVoices = info.voices.filter(
+    (voice) => /^fa/i.test(voice.lang) || /persian|farsi|فارسی/i.test(voice.name),
+  );
+  const otherVoices = info.voices.filter((voice) => !persianVoices.includes(voice));
+
+  return (
+    <div className="panel-section">
+      <div className="panel-title">
+        <MicIcon size={16} /> نریشن و صدا
+      </div>
+
+      <div className={`status-card${persianVoices.length ? ' is-ok' : ' is-warn'}`}>
+        <div className="status-head">
+          {persianVoices.length ? <CheckIcon size={16} /> : <WarningIcon size={16} />}
+          <span>
+            {!info.supported
+              ? 'مرورگر شما از گفتار پشتیبانی نمی‌کند.'
+              : persianVoices.length
+                ? `صدای فارسی آماده است (${toFa(persianVoices.length)} صدا)`
+                : 'صدای فارسی در این مرورگر پیدا نشد'}
+          </span>
+        </div>
+        <p>
+          {persianVoices.length
+            ? 'متن نریشن هر صحنه هنگام پخش به‌صورت خودکار خوانده می‌شود.'
+            : 'در کروم ویندوز/اندروید و سافاری مک معمولاً صدای فارسی موجود است. در غیر این صورت متن با صدای پیش‌فرض خوانده می‌شود و ممکن است تلفظ دقیق نباشد.'}
+        </p>
+        {info.error ? <p className="status-error">{info.error}</p> : null}
+        {info.warning ? <p className="status-error">{info.warning}</p> : null}
+      </div>
+
+      <div className="field-grid">
+        <Field label="صدای گوینده">
+          <Select
+            value={project.narration.voiceURI ?? ''}
+            onChange={(event) => onChange({ voiceURI: event.target.value || null })}
+          >
+            <option value="">انتخاب خودکار (فارسی)</option>
+            {persianVoices.length ? (
+              <optgroup label="فارسی">
+                {persianVoices.map((voice) => (
+                  <option key={voice.voiceURI} value={voice.voiceURI}>
+                    {voice.name} — {voice.lang}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+            {otherVoices.length ? (
+              <optgroup label="سایر زبان‌ها">
+                {otherVoices.map((voice) => (
+                  <option key={voice.voiceURI} value={voice.voiceURI}>
+                    {voice.name} — {voice.lang}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+          </Select>
+        </Field>
+      </div>
+
+      <Slider
+        label="سرعت گفتار"
+        value={project.narration.rate}
+        min={0.7}
+        max={1.6}
+        step={0.05}
+        format={(value) => `${toFa(value.toFixed(2))}×`}
+        onChange={(rate) => onChange({ rate })}
+        hint="مدت خودکار صحنه‌ها بر پایه‌ی همین سرعت حساب می‌شود."
+      />
+      <Slider
+        label="زیر و بمی صدا"
+        value={project.narration.pitch}
+        min={0.6}
+        max={1.4}
+        step={0.05}
+        format={(value) => toFa(value.toFixed(2))}
+        onChange={(pitch) => onChange({ pitch })}
+      />
+      <Slider
+        label="بلندی صدا"
+        value={project.narration.volume}
+        min={0}
+        max={1}
+        step={0.05}
+        format={(value) => `${toFa(Math.round(value * 100))}٪`}
+        onChange={(volume) => onChange({ volume })}
+      />
+
+      <Toggle
+        label="خواندن خودکار نریشن"
+        checked={project.narration.enabled}
+        onChange={(enabled) => onChange({ enabled })}
+        hint="اگر خاموش باشد، فقط زیرنویس نمایش داده می‌شود"
+      />
+      <Toggle
+        label="نمایش زیرنویس روی صحنه"
+        checked={project.narration.captions}
+        onChange={(captions) => onChange({ captions })}
+      />
+
+      <button type="button" className="soft-btn" onClick={onPreview}>
+        <MicIcon size={15} /> آزمایش صدا با متن صحنه‌ی جاری
+      </button>
+
+      {info.speaking ? (
+        <div className="speaking-indicator">
+          <span className="pulse-dot" /> در حال خواندن…
+        </div>
+      ) : null}
+
+      <div className="note-card">
+        <SparkIcon size={15} />
+        <p>
+          صدا از موتور گفتار خودِ مرورگر استفاده می‌کند و به اینترنت وابسته نیست؛
+          بعضی مرورگرها فهرست صداها را با تأخیر کوتاه بارگذاری می‌کنند. اگر
+          صدایی نمی‌شنوید، یک بار روی دکمه‌ی پخش کلیک کنید تا مجوز پخش صدا فعال شود.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function ProjectPanel({
+  project,
+  onChange,
+  onExportJson,
+  onImportJson,
+  onLoadDemo,
+  onResetStorage,
+  savedAt,
+}: {
+  project: Project;
+  onChange: (patch: Partial<Project>) => void;
+  onExportJson: () => void;
+  onImportJson: () => void;
+  onLoadDemo: () => void;
+  onResetStorage: () => void;
+  savedAt: string | null;
+}) {
+  return (
+    <div className="panel-section">
+      <div className="panel-title">
+        <FileIcon size={16} /> تنظیمات پروژه
+      </div>
+      <Field label="عنوان پروژه">
+        <TextInput
+          value={project.title}
+          onChange={(event) => onChange({ title: event.target.value })}
+        />
+      </Field>
+      <Field label="زیرعنوان / دوره">
+        <TextInput
+          value={project.subtitle}
+          onChange={(event) => onChange({ subtitle: event.target.value })}
+        />
+      </Field>
+      <Field label="نام برند" hint="بالای هر صحنه نمایش داده می‌شود">
+        <TextInput
+          value={project.brand}
+          onChange={(event) => onChange({ brand: event.target.value })}
+        />
+      </Field>
+
+      <Field label="پوسته">
+        <Segmented
+          options={[
+            { value: 'midnight', label: 'شبانه' },
+            { value: 'graphite', label: 'گرافیتی' },
+            { value: 'sand', label: 'روشن' },
+          ]}
+          value={project.theme}
+          onChange={(theme) => onChange({ theme })}
+        />
+      </Field>
+
+      <div className="field">
+        <span className="field-label">رنگ لهجه</span>
+        <div className="swatches">
+          {ACCENTS.map((color) => (
+            <button
+              key={color}
+              type="button"
+              className={`swatch${project.accent.toLowerCase() === color ? ' is-active' : ''}`}
+              style={{ background: color }}
+              aria-label={color}
+              onClick={() => onChange({ accent: color })}
+            />
+          ))}
+          <label className="swatch custom">
+            <input
+              type="color"
+              value={project.accent}
+              onChange={(event) => onChange({ accent: event.target.value })}
+            />
+          </label>
+        </div>
+      </div>
+
+      <Toggle
+        label="نوار پیشرفت پایین صحنه"
+        checked={project.showProgress}
+        onChange={(showProgress) => onChange({ showProgress })}
+      />
+      <Toggle
+        label="امضای برند در گوشه"
+        checked={project.watermark}
+        onChange={(watermark) => onChange({ watermark })}
+      />
+
+      <div className="divider" />
+      <div className="panel-title small">
+        <CameraIcon size={15} /> فایل پروژه
+      </div>
+      <div className="button-row">
+        <button type="button" className="soft-btn" onClick={onExportJson}>
+          <DownloadIcon size={14} /> خروجی JSON
+        </button>
+        <button type="button" className="soft-btn" onClick={onImportJson}>
+          <FileIcon size={14} /> ورود JSON
+        </button>
+      </div>
+      <div className="button-row">
+        <button type="button" className="soft-btn" onClick={onLoadDemo}>
+          <RefreshIcon size={14} /> نمونه‌ی نمایشی
+        </button>
+        <button type="button" className="soft-btn danger" onClick={onResetStorage}>
+          پاک‌کردن ذخیره‌ی محلی
+        </button>
+      </div>
+
+      <div className="save-note">
+        <CheckIcon size={13} />
+        {savedAt ? `ذخیره‌ی خودکار در این مرورگر — ${savedAt}` : 'ذخیره‌ی خودکار فعال است'}
+      </div>
+    </div>
+  );
+}

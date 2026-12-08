@@ -1,0 +1,27 @@
+{
+  "name": "present-studio",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "استودیوی ساخت گزارش و ارائه ویدیویی فارسی با نقشه تعاملی و نریشن",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "map:build": "node scripts/build-map.mjs",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@fontsource/vazirmatn": "^5.3.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^5.0.0",
+    "iran-geojson": "^1.0.0",
+    "typescript": "^5.6.3",
+    "vite": "^7.1.0"
+  }
+}
