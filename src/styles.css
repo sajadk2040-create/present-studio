@@ -2392,3 +2392,25 @@ kbd {
   line-height: 1.9;
   color: var(--muted);
 }
+
+.picker-manual .picker-manual-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.picker-manual .picker-manual-row .input {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.picker-manual {
+  grid-column: span 2;
+}
+
+.picker-status.is-probe {
+  bottom: auto;
+  top: 46px;
+  border-color: rgba(56, 232, 200, 0.4);
+}

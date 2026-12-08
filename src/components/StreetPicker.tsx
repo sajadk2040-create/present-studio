@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { createPortal } from 'react-dom';
 import { project } from '../lib/geo';
 import { TILE_SOURCES, tileCache } from '../lib/tiles';
-import { CITY_MAP } from '../data/cities';
+import { CITIES, CITY_MAP } from '../data/cities';
 import { toFa } from '../lib/timeline';
 import { CityPicker } from './CityPicker';
 import { CloseIcon, MinusIcon, PlusIcon, TargetIcon, WarningIcon } from './icons';
@@ -28,6 +28,50 @@ interface StreetPickerProps {
 
 const MIN_ZOOM = 4;
 const MAX_ZOOM = 18;
+
+/** خواندن مختصات از متن ساده یا لینک نقشه (گوگل‌مپ، OSM، نشان و…) */
+export function parseCoordinates(input: string): { lat: number; lon: number } | null {
+  const text = String(input)
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/،/g, ',')
+    .replace(/٫/g, '.');
+  const numeric = '(-?\\d+(?:\\.\\d+)?)';
+
+  // OpenStreetMap: #map=17/29.6116/52.5311
+  let match = text.match(new RegExp(`#map=[\\d.]+\\/${numeric}\\/${numeric}`));
+  if (match) {
+    const lat = Number(match[1]);
+    const lon = Number(match[2]);
+    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon };
+  }
+
+  // گوگل‌مپ: @29.6116,52.5311,17z و ?q=29.6116,52.5311
+  match = text.match(new RegExp(`@${numeric},${numeric}`));
+  if (match) {
+    const lat = Number(match[1]);
+    const lon = Number(match[2]);
+    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon };
+  }
+  match = text.match(new RegExp(`[?&](?:q|query|ll|center|destination)=${numeric},\\s*${numeric}`));
+  if (match) {
+    const lat = Number(match[1]);
+    const lon = Number(match[2]);
+    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon };
+  }
+
+  // متن ساده: «29.6116, 52.5311» یا «29.6116 52.5311»
+  const numbers = text.match(/-?\d+(?:\.\d+)?/g);
+  if (!numbers || numbers.length < 2) return null;
+  let lat = Number(numbers[0]);
+  let lon = Number(numbers[1]);
+  if (Math.abs(lat) > 90 && Math.abs(lon) <= 90) {
+    [lat, lon] = [lon, lat];
+  }
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { lat, lon };
+}
 
 function unproject(x: number, y: number): { lat: number; lon: number } {
   const lon = x * 360 - 180;
@@ -69,6 +113,8 @@ export function StreetPicker({
     pending: 0,
   });
   const [drawError, setDrawError] = useState<string | null>(null);
+  const [manual, setManual] = useState('');
+  const [probe, setProbe] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -150,6 +196,25 @@ export function StreetPicker({
     // شبکه‌ی خیابانی شماتیک (وقتی هیچ کاشی‌ای بارگذاری نشده)
     const stats = tileCache.stats();
     if (!stats.loaded) {
+      // شهرهای اطراف به‌عنوان مرجع مکانی
+      ctx.font = '500 11px Vazirmatn, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      CITIES.forEach((city) => {
+        const world = project(city.lon, city.lat);
+        const x = (world.x - center.x) * scale + size.w / 2;
+        const y = (world.y - center.y) * scale + size.h / 2;
+        if (x < -60 || y < -30 || x > size.w + 60 || y > size.h + 30) return;
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(56,232,200,0.75)';
+        ctx.fill();
+        ctx.shadowColor = 'rgba(3,6,11,0.9)';
+        ctx.shadowBlur = 4;
+        ctx.fillStyle = 'rgba(233,242,251,0.75)';
+        ctx.fillText(city.name, x, y - 8);
+        ctx.shadowBlur = 0;
+      });
+      ctx.textAlign = 'right';
       ctx.lineCap = 'round';
       const spacing = 116;
       for (let x = ((center.x * scale) % spacing + spacing) % spacing; x < size.w; x += spacing) {
@@ -276,6 +341,49 @@ export function StreetPicker({
     });
   };
 
+  const testTiles = async () => {
+    setProbe('در حال آزمایش دسترسی به سرور نقشه…');
+    const source = TILE_SOURCES[sourceIndex] ?? TILE_SOURCES[0];
+    const z = 6;
+    const url = source.url(z, 39, 25);
+    try {
+      const started = Date.now();
+      const response = await fetch(url, { mode: 'cors', cache: 'no-store' });
+      const ms = Date.now() - started;
+      setProbe(
+        response.ok
+          ? `دسترسی برقرار است (${response.status} در ${toFa(ms)} میلی‌ثانیه). اگر نقشه نمی‌آید، منبع دیگری را امتحان کنید.`
+          : `سرور پاسخ داد ولی خطا: HTTP ${response.status}.`,
+      );
+    } catch (error) {
+      const name = error instanceof Error ? error.name : '';
+      setProbe(
+        name === 'TypeError'
+          ? 'درخواست به سرور نقشه مسدود شد (شبکه، فیلتر یا محدودیت مرورگر). اجرای برنامه به‌صورت محلی یا منبع دیگر را امتحان کنید.'
+          : `خطا در دسترسی: ${error instanceof Error ? error.message : 'نامشخص'}`,
+      );
+    }
+  };
+
+  const addManualPoint = () => {
+    const parsed = parseCoordinates(manual);
+    if (!parsed) {
+      setManual('');
+      return;
+    }
+    const { lat, lon } = parsed;
+    setPoints((current) => {
+      const next = [...current];
+      if (next.length >= maxPoints) next.shift();
+      next.push({ lat, lon, label: labels[next.length] ?? `نقطه ${next.length + 1}` });
+      return next;
+    });
+    const world = project(lon, lat);
+    setCenter({ x: world.x, y: world.y });
+    setManual('');
+    setTick((value) => value + 1);
+  };
+
   const jumpToCity = (id: string) => {
     setCityId(id);
     const city = CITY_MAP[id];
@@ -371,10 +479,14 @@ export function StreetPicker({
                   <>
                     <WarningIcon size={14} />
                     <span>کاشی‌های نقشه بارگذاری نشد؛ اینترنت را بررسی کنید یا منبع نقشه را عوض کنید.</span>
+                    <button type="button" className="link-btn" onClick={testTiles}>
+                      آزمایش دسترسی
+                    </button>
                     <button
                       type="button"
                       className="link-btn"
                       onClick={() => {
+                        tileCache.resetFailed();
                         setStatus({ loaded: 0, failed: 0, pending: 0 });
                         setSourceIndex((value) => (value + 1) % TILE_SOURCES.length);
                         setTick((value) => value + 1);
@@ -389,6 +501,14 @@ export function StreetPicker({
                     <span>در حال بارگذاری نقشه…</span>
                   </>
                 )}
+              </div>
+            ) : null}
+            {probe ? (
+              <div className="picker-status is-probe">
+                <span>{probe}</span>
+                <button type="button" className="link-btn" onClick={() => setProbe(null)}>
+                  بستن
+                </button>
               </div>
             ) : null}
             {drawError ? (
@@ -422,6 +542,32 @@ export function StreetPicker({
                 />
               </label>
             ))}
+            <label className="mini-field picker-manual">
+              <span>یا مختصات را وارد کنید (عرض، طول)</span>
+              <div className="picker-manual-row">
+                <input
+                  className="input"
+                  dir="ltr"
+                  placeholder="29.61160, 52.53110"
+                  value={manual}
+                  onChange={(event) => setManual(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      addManualPoint();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={addManualPoint}
+                  disabled={!manual.trim()}
+                >
+                  افزودن نقطه
+                </button>
+              </div>
+            </label>
             <div className="picker-coords">
               {points.map((point, index) => (
                 <span key={index} dir="ltr">

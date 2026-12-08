@@ -35,11 +35,32 @@ export const TILE_SOURCES: TileSource[] = [
     url: (z, x, y) =>
       `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`,
   },
+  {
+    name: 'esri',
+    label: 'خیابانی (Esri)',
+    attribution: '© Esri · OpenStreetMap',
+    maxZoom: 19,
+    url: (z, x, y) =>
+      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
+  },
+  {
+    name: 'wikimedia',
+    label: 'روشن (Wikimedia)',
+    attribution: '© OpenStreetMap · Wikimedia',
+    maxZoom: 19,
+    url: (z, x, y) => `https://maps.wikimedia.org/osm-intl/${z}/${x}/${y}.png`,
+  },
 ];
 
 export const DEFAULT_TILE_SOURCE = TILE_SOURCES[0];
 
-type Entry = { image: HTMLImageElement | null; failed: boolean; sourceIndex: number };
+type Entry = {
+  image: HTMLImageElement | null;
+  failed: boolean;
+  sourceIndex: number;
+  /** اگر درخواست CORS رد شود، بار دوم بدون crossOrigin امتحان می‌شود */
+  attempt: number;
+};
 
 class TileCache {
   private entries = new Map<string, Entry>();
@@ -57,7 +78,7 @@ class TileCache {
     const key = `${index}/${z}/${x}/${y}`;
     const found = this.entries.get(key);
     if (found) return found.image;
-    const entry: Entry = { image: null, failed: false, sourceIndex: index };
+    const entry: Entry = { image: null, failed: false, sourceIndex: index, attempt: 0 };
     this.entries.set(key, entry);
     this.request(entry, key, index, z, x, y);
     if (this.entries.size > 400) {
@@ -68,8 +89,21 @@ class TileCache {
     return null;
   }
 
-  /** تلاش برای منبع جاری و در صورت خطا رفتن سراغ منبع بعدی */
-  private request(entry: Entry, key: string, index: number, z: number, x: number, y: number): void {
+  /**
+   * تلاش برای دریافت یک کاشی.
+   *
+   * ترتیب تلاش‌ها: همان منبع با CORS → همان منبع بدون CORS (بعضی سرورها هدر
+   * CORS نمی‌فرستند و با crossOrigin تصویر رد می‌شود) → منبع بعدی.
+   */
+  private request(
+    entry: Entry,
+    key: string,
+    index: number,
+    z: number,
+    x: number,
+    y: number,
+    attempt = 0,
+  ): void {
     const source = TILE_SOURCES[index];
     if (!source) {
       entry.failed = true;
@@ -78,15 +112,21 @@ class TileCache {
     }
     const image = new Image();
     // فقط در مرورگر لازم است؛ در محیط تست بدون DOM باعث می‌شود تصویر لود نشود
-    if (typeof window !== 'undefined') image.crossOrigin = 'anonymous';
+    if (typeof window !== 'undefined' && attempt === 0) image.crossOrigin = 'anonymous';
     image.onload = () => {
       entry.image = image;
+      entry.sourceIndex = index;
       this.emit();
     };
     image.onerror = () => {
+      if (attempt === 0 && typeof window !== 'undefined') {
+        // شاید سرور هدر CORS ندارد؛ بدون crossOrigin دوباره تلاش کن
+        this.request(entry, key, index, z, x, y, 1);
+        return;
+      }
       if (index + 1 < TILE_SOURCES.length) {
         entry.sourceIndex = index + 1;
-        this.request(entry, key, index + 1, z, x, y);
+        this.request(entry, key, index + 1, z, x, y, 0);
       } else {
         entry.failed = true;
         this.entries.delete(key);
@@ -104,6 +144,16 @@ class TileCache {
 
   private emit(): void {
     this.listeners.forEach((listener) => listener());
+  }
+
+  /** پاک‌کردن کاشی‌های ناموفق تا «تلاش دوباره» واقعاً درخواست تازه بفرستد */
+  resetFailed(): void {
+    const keys: string[] = [];
+    this.entries.forEach((entry, key) => {
+      if (!entry.image) keys.push(key);
+    });
+    keys.forEach((key) => this.entries.delete(key));
+    this.emit();
   }
 
   stats(): { loaded: number; failed: number; pending: number } {
