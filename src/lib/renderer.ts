@@ -1958,7 +1958,9 @@ export class StageRenderer {
 
     ctx.save();
     ctx.globalAlpha *= alpha;
-    ctx.fillStyle = pal.bgFrom;
+    // پیش از رسیدن کاشی‌ها هرگز رنگ تم (که ممکن است قهوه‌ای/کرم باشد) روی
+    // کادر نقشه نمی‌نشیند؛ یک خاکستریِ خنثی مثل «نقشه‌ی در حال بارگذاری».
+    ctx.fillStyle = pal.dark ? '#0a0f16' : '#eceef1';
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     // بلوک‌های شهری؛ پیش از رسیدن کاشی‌ها پس‌زمینه را پر می‌کنند
     const gridGap = Math.max(64, Math.min(220, tileScreen / 4));
