@@ -11,6 +11,8 @@
  *    ویدیو/تصویر ممکن باشد؛ اول منابعی امتحان می‌شوند که CORS دارند (CARTO، Esri).
  */
 
+import { getStoredTile, isTileStoreAvailable, putStoredTile } from './tileStore';
+
 export interface TileSource {
   name: string;
   label: string;
@@ -26,6 +28,11 @@ export interface TileSource {
   darkBase?: boolean;
   /** این سرویس بدون کلید/توکن واترمارک یا خطا می‌دهد (مثل CARTO از ۲۰۲۶) */
   requiresKey?: boolean;
+  /**
+   * سیاست Referer برای این سرویس. بعضی سرورها (ویکی‌مدیا) بدون Referer خطای
+   * ۴۰۳ می‌دهند و بعضی دیگر با Referer ناشناس؛ پیش‌فرض «بدون Referer» است.
+   */
+  referrer?: 'no-referrer' | 'origin';
 }
 
 export const TILE_SOURCES: TileSource[] = [
@@ -107,6 +114,8 @@ export const TILE_SOURCES: TileSource[] = [
     label: 'روشن (Wikimedia)',
     attribution: '© OpenStreetMap · Wikimedia',
     maxZoom: 19,
+    // ویکی‌مدیا بدون Referer درخواست را ۴۰۳ می‌کند
+    referrer: 'origin',
     url: (z, x, y) => `https://maps.wikimedia.org/osm-intl/${z}/${x}/${y}.png`,
   },
 ];
@@ -414,7 +423,7 @@ export function probeSources(timeoutMs = 9000): Promise<SourceProbe[]> {
             });
           };
           try {
-            image.referrerPolicy = 'no-referrer';
+            image.referrerPolicy = source.referrer ?? 'no-referrer';
           } catch {
             /* بی‌اثر */
           }
@@ -455,6 +464,22 @@ type Entry = {
 class TileCache {
   private entries = new Map<string, Entry>();
   private listeners = new Set<() => void>();
+  /** وقتی روشن باشد، هر کاشی که از شبکه می‌رسد در IndexedDB ذخیره می‌شود */
+  private persist = false;
+  /** آدرس‌های blob ساخته‌شده تا آزاد نشوند */
+  private blobUrls = new Set<string>();
+
+  /**
+   * ذخیره‌ی دائمی کاشی‌ها را روشن/خاموش می‌کند. با روشن‌بودن، نقشه یک‌بار از
+   * شبکه گرفته و برای همیشه (بدون اینترنت) در مرورگر می‌ماند.
+   */
+  setPersist(value: boolean): void {
+    this.persist = value;
+  }
+
+  isPersisting(): boolean {
+    return this.persist;
+  }
 
   /** برای بوم اصلی (خروجی‌محور): اول منابع دارای CORS */
   getStage(z: number, x: number, y: number, dark = true): HTMLImageElement | null {
@@ -503,13 +528,106 @@ class TileCache {
 
     const entry: Entry = { image: null, failed: false, sourceIndex: order[0] };
     this.entries.set(key, entry);
-    this.request(entry, key, order, 0, z, x, y, mode);
+    // اول انبار دائمی مرورگر (اگر کاشی قبلاً ذخیره شده باشد، بدون شبکه رسم می‌شود)
+    this.fromStore(entry, key, order, z, x, y, mode);
 
     if (this.entries.size > 450) {
       const firstKey = this.entries.keys().next().value;
       if (firstKey) this.entries.delete(firstKey);
     }
     return null;
+  }
+
+  /** تلاش برای خواندن کاشی از انبار دائمی؛ اگر نبود، از شبکه گرفته می‌شود */
+  private fromStore(
+    entry: Entry,
+    key: string,
+    order: number[],
+    z: number,
+    x: number,
+    y: number,
+    mode: TileMode,
+  ): void {
+    if (
+      !isTileStoreAvailable() ||
+      typeof Image === 'undefined' ||
+      typeof URL === 'undefined' ||
+      !URL.createObjectURL
+    ) {
+      this.request(entry, key, order, 0, z, x, y, mode);
+      return;
+    }
+    getStoredTile(z, x, y)
+      .then((blob) => {
+        if (!blob) {
+          this.request(entry, key, order, 0, z, x, y, mode);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        this.blobUrls.add(url);
+        const image = new Image();
+        if (mode === 'cors') image.crossOrigin = 'anonymous';
+        image.onload = () => {
+          entry.image = image;
+          this.emit();
+        };
+        image.onerror = () => {
+          URL.revokeObjectURL(url);
+          this.blobUrls.delete(url);
+          this.request(entry, key, order, 0, z, x, y, mode);
+        };
+        image.src = url;
+      })
+      .catch(() => this.request(entry, key, order, 0, z, x, y, mode));
+  }
+
+  /** ذخیره‌ی کاشی در انبار دائمی (اگر روشن باشد و دسترسی CORS اجازه بدهد) */
+  private persistTile(
+    image: HTMLImageElement,
+    url: string,
+    z: number,
+    x: number,
+    y: number,
+    label: boolean,
+    sourceName: string,
+  ): void {
+    if (!this.persist || typeof document === 'undefined') return;
+    const save = async () => {
+      try {
+        let blob: Blob | null = null;
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = image.naturalWidth || 256;
+          canvas.height = image.naturalHeight || 256;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(image, 0, 0);
+            blob = await new Promise<Blob | null>((resolve) => {
+              try {
+                canvas.toBlob((result) => resolve(result), 'image/png');
+              } catch {
+                resolve(null);
+              }
+            });
+          }
+        } catch {
+          blob = null;
+        }
+        if (!blob || !blob.size) {
+          const response = await fetch(url, {
+            mode: 'cors',
+            referrerPolicy: 'no-referrer',
+            credentials: 'omit',
+          });
+          if (!response.ok) return;
+          blob = await response.blob();
+        }
+        if (blob && blob.size) await putStoredTile(z, x, y, blob, sourceName, label);
+      } catch {
+        /* ذخیره‌سازی اختیاری است؛ خطا نادیده گرفته می‌شود */
+      }
+    };
+    void save();
   }
 
   private request(
@@ -534,14 +652,16 @@ class TileCache {
     // بسیاری از سرورهای کاشی درخواست‌های دارای Referer سایت‌های ناشناس را با
     // 403 رد می‌کنند؛ فرستادن بدون Referer امن‌ترین حالت است.
     try {
-      image.referrerPolicy = 'no-referrer';
+      image.referrerPolicy = source.referrer ?? 'no-referrer';
     } catch {
       /* مرورگر قدیمی */
     }
+    const sourceUrl = source.url(z, x, y);
     image.onload = () => {
       entry.image = image;
       entry.sourceIndex = index;
       this.emit();
+      this.persistTile(image, sourceUrl, z, x, y, false, source.name);
     };
     image.onerror = () => {
       if (step + 1 < order.length) {
@@ -551,7 +671,7 @@ class TileCache {
         entry.failed = true;
       }
     };
-    image.src = source.url(z, x, y);
+    image.src = sourceUrl;
   }
 
   onLoad(listener: () => void): () => void {
@@ -624,14 +744,16 @@ class TileCache {
       image.crossOrigin = 'anonymous';
     }
     try {
-      image.referrerPolicy = 'no-referrer';
+      image.referrerPolicy = source.referrer ?? 'no-referrer';
     } catch {
       /* بی‌اثر */
     }
+    const overlayUrl = source.overlay(z, x, y);
     image.onload = () => {
       entry.image = image;
       entry.sourceIndex = index;
       this.emit();
+      this.persistTile(image, overlayUrl, z, x, y, true, source.name);
     };
     image.onerror = () => {
       if (step + 1 < order.length) {
@@ -641,7 +763,7 @@ class TileCache {
         entry.failed = true;
       }
     };
-    image.src = source.overlay(z, x, y);
+    image.src = overlayUrl;
   }
 
   /** وضعیت یک کاشی مشخص در کش */
@@ -896,14 +1018,18 @@ export async function preloadTiles(
     mode?: TileMode;
     onProgress?: (done: number, total: number) => void;
     timeoutMs?: number;
+    /** کاشی‌های گرفته‌شده در انبار دائمی مرورگر ذخیره شوند (برای آفلاین) */
+    persist?: boolean;
   } = {},
 ): Promise<{ done: number; loaded: number; failed: number; total: number }> {
-  const { dark = true, mode = 'cors', onProgress, timeoutMs = 40000 } = options;
+  const { dark = true, mode = 'cors', onProgress, timeoutMs = 40000, persist = false } = options;
   const total = requests.length;
   if (typeof Image === 'undefined' || !total) {
     return { done: 0, loaded: 0, failed: 0, total };
   }
   const index = defaultTileIndex(dark);
+  const previousPersist = tileCache.isPersisting();
+  if (persist) tileCache.setPersist(true);
   let done = 0;
   let loaded = 0;
   let failed = 0;
@@ -941,6 +1067,7 @@ export async function preloadTiles(
     ),
   );
 
+  if (persist) tileCache.setPersist(previousPersist);
   return { done, total, loaded, failed };
 }
 

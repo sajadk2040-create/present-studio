@@ -2583,6 +2583,14 @@ kbd {
   color: var(--muted, #8a94a6);
 }
 
+/* وضعیت کاشی‌های ذخیره‌شده برای آفلاین */
+.map-quick-note {
+  font-size: 11px;
+  color: var(--faint, #6f7a8b);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .map-quick-value {
   min-width: 46px;
   text-align: center;

@@ -15,6 +15,7 @@ import {
 import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
 import { APP_VERSION } from './lib/version';
 import { preloadTiles } from './lib/tiles';
+import { storedTileStats } from './lib/tileStore';
 
 import { narrator, type NarratorInfo } from './lib/narration';
 import { routing } from './lib/routing';
@@ -30,6 +31,7 @@ import { HelpModal } from './components/HelpModal';
 import { StreetPicker, type PickedPoint } from './components/StreetPicker';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CITIES, CITY_MAP } from './data/cities';
+import { toFa } from './lib/timeline';
 import type { FocusScene, MapScene, MediaItem } from './types';
 import { KIND_LABEL, KindIcon } from './components/primitives';
 import {
@@ -404,6 +406,49 @@ export default function App() {
   const [preloadState, setPreloadState] = useState<{ running: boolean; done: number; total: number }>(
     { running: false, done: 0, total: 0 },
   );
+
+  /** کاشی‌های ذخیره‌شده در مرورگر (نقشه‌ی آفلاین دائمی) */
+  const [storedTiles, setStoredTiles] = useState<{ count: number; bytes: number }>({
+    count: 0,
+    bytes: 0,
+  });
+  const refreshStored = useCallback(async () => {
+    try {
+      setStoredTiles(await storedTileStats());
+    } catch {
+      setStoredTiles({ count: 0, bytes: 0 });
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshStored();
+  }, [refreshStored]);
+
+  /** «برش و ذخیره»: کاشی‌های همه‌ی صحنه‌های نقشه دانلود و دائمی ذخیره می‌شوند */
+  const saveOffline = useCallback(async () => {
+    const renderer = rendererRef.current;
+    if (!renderer || preloadState.running) return;
+    const requests = renderer.mapTileRequests(project, spans, 7);
+    if (!requests.length) {
+      showToast('صحنه‌ی نقشه‌ای برای ذخیره نیست.');
+      return;
+    }
+    setPreloadState({ running: true, done: 0, total: requests.length });
+    const result = await preloadTiles(requests, {
+      dark: project.theme !== 'sand',
+      mode: 'plain',
+      persist: true,
+      onProgress: (done, total) => setPreloadState({ running: true, done, total }),
+    });
+    setPreloadState({ running: false, done: result.done, total: result.total });
+    const stats = await storedTileStats();
+    setStoredTiles(stats);
+    showToast(
+      result.loaded
+        ? `نقشه ذخیره شد: ${stats.count} کاشی (${Math.max(1, Math.round(stats.bytes / 1024))} کیلوبایت). از این پس نقشه بدون اینترنت هم می‌آید.`
+        : 'کاشی‌ای نرسید؛ شبکه یا فیلتر، سرورهای نقشه را بسته‌اند.',
+    );
+  }, [preloadState.running, project, spans, showToast]);
 
   const runPreload = useCallback(async () => {
     const renderer = rendererRef.current;
@@ -793,6 +838,18 @@ export default function App() {
                   ? `آماده‌سازی نقشه… ${preloadState.total ? Math.round((preloadState.done / preloadState.total) * 100) : 0}٪`
                   : 'پیش‌بارگذاری نقشه'}
               </button>
+              <button
+                type="button"
+                className="chip-btn map-quick-chip"
+                onClick={() => void saveOffline()}
+                disabled={preloadState.running}
+                title="کاشی‌های نقشه را دانلود و برای همیشه در مرورگر ذخیره می‌کند (بدون اینترنت هم کار می‌کند)"
+              >
+                ذخیره‌ی نقشه برای آفلاین
+              </button>
+              <span className="map-quick-note" title="تعداد کاشی‌های ذخیره‌شده در مرورگر">
+                {storedTiles.count ? `${toFa(storedTiles.count)} کاشی ذخیره‌شده` : 'آفلاین: خالی'}
+              </span>
               <span className="map-quick-sep" />
               <span className="map-quick-label">دنبال‌کردن</span>
               {([

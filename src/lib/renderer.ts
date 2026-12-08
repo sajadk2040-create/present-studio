@@ -1869,12 +1869,14 @@ export class StageRenderer {
     // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته (کاشی روشن OSM تیره‌تر می‌شود).
     // در حالت دو‌رنگ، خودِ نگاشت رنگ کافی است؛ پوشش سنگین معابر را کدر می‌کرد.
     const labelAlpha = ctx.globalAlpha;
-    ctx.fillStyle = hexToRgba(pal.bgFrom, retinted ? 0.06 : pal.dark ? 0.18 : 0.1);
-    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
-    // رنگ تأکیدی تم روی نقشه هم می‌نشیند تا با بقیه‌ی صحنه یکی شود
-    ctx.fillStyle = pal.accentSoft;
-    ctx.globalAlpha = labelAlpha * (retinted ? 0.08 : 0.3);
-    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    if (drawn) {
+      ctx.fillStyle = hexToRgba(pal.bgFrom, retinted ? 0.06 : pal.dark ? 0.18 : 0.1);
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+      // رنگ تأکیدی تم روی نقشه هم می‌نشیند تا با بقیه‌ی صحنه یکی شود
+      ctx.fillStyle = pal.accentSoft;
+      ctx.globalAlpha = labelAlpha * (retinted ? 0.08 : 0.18);
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    }
     // نام معابر و خیابان‌ها آخر از همه: بدون بازرنگ، با شفافیت کامل و روی پوشش تم،
     // تا نام‌ها کاملاً خوانا بمانند (وگرنه پوشش تم روی آن‌ها هم می‌افتد)
     ctx.globalAlpha = labelAlpha;
@@ -1893,47 +1895,41 @@ export class StageRenderer {
     }
     ctx.globalAlpha = labelAlpha;
 
-    // اگر هیچ کاشی‌ای نرسیده باشد (اینترنت قطع یا مسدود)، شبکه‌ی خیابانی شماتیک
-    // در فضای جهان رسم می‌شود تا صحنه خالی به نظر نرسد.
+    // اگر هیچ کاشی‌ای نرسیده باشد (اینترنت قطع یا مسدود)، یک زمینه‌ی آرام
+    // شماتیک رسم می‌شود: خطوط نازک کم‌رنگ، بدون رنگ تأکیدی و بدون ادعای نقشه.
     if (!drawn) {
-      const spacing = 118 / scale;
+      const spacing = 132 / scale;
       const k0 = Math.floor(left / spacing) - 1;
       const k1 = Math.ceil(right / spacing) + 1;
       const j0 = Math.floor(top / spacing) - 1;
       const j1 = Math.ceil(bottom / spacing) + 1;
-      ctx.lineCap = 'round';
+      ctx.lineCap = 'butt';
       for (let k = k0; k <= k1; k += 1) {
         const x = (k * spacing - camera.x) * scale + STAGE_W / 2;
-        const major = ((k % 3) + 3) % 3 === 0;
-        const wobble = 26 * Math.sin(k * 1.7);
-        if (major) {
-          ctx.strokeStyle = hexToRgba(pal.inkDim, 0.5);
-          ctx.lineWidth = 4.2;
-        } else {
-          ctx.strokeStyle = hexToRgba(pal.ink, 0.2);
-          ctx.lineWidth = 1.6;
-        }
+        const major = ((k % 4) + 4) % 4 === 0;
+        ctx.strokeStyle = hexToRgba(pal.ink, major ? 0.1 : 0.045);
+        ctx.lineWidth = major ? 2.2 : 1;
         ctx.beginPath();
-        ctx.moveTo(x, -20);
-        ctx.bezierCurveTo(wobble + x * 0.999, STAGE_H * 0.34, x - wobble * 0.6, STAGE_H * 0.68, x, STAGE_H + 20);
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, STAGE_H);
         ctx.stroke();
       }
       for (let j = j0; j <= j1; j += 1) {
         const y = (j * spacing - camera.y) * scale + STAGE_H / 2;
-        const major = ((j % 3) + 3) % 3 === 0;
-        const wobble = 22 * Math.sin(j * 1.9);
-        if (major) {
-          ctx.strokeStyle = hexToRgba(pal.inkDim, 0.42);
-          ctx.lineWidth = 3.8;
-        } else {
-          ctx.strokeStyle = hexToRgba(pal.ink, 0.17);
-          ctx.lineWidth = 1.5;
-        }
+        const major = ((j % 4) + 4) % 4 === 0;
+        ctx.strokeStyle = hexToRgba(pal.ink, major ? 0.1 : 0.045);
+        ctx.lineWidth = major ? 2.2 : 1;
         ctx.beginPath();
-        ctx.moveTo(-20, y);
-        ctx.bezierCurveTo(STAGE_W * 0.34, y + wobble, STAGE_W * 0.68, y - wobble * 0.6, STAGE_W + 20, y);
+        ctx.moveTo(0, y);
+        ctx.lineTo(STAGE_W, y);
         ctx.stroke();
       }
+      drawText(ctx, 'نقشه‌ی شماتیک — کاشی نقشه نرسید', STAGE_W - 26, STAGE_H - 44, {
+        size: 12,
+        weight: 600,
+        color: pal.inkFaint,
+        align: 'right',
+      });
     }
     ctx.restore();
     if (drawn) {
