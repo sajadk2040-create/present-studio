@@ -107,9 +107,13 @@ export function mapSurfaceTint(
   accent: string,
 ): { bg: string; dark: boolean; tintAlpha: number } {
   const pal = themePalette({ theme } as Project, accent);
-  // در تم تیره کاشی‌های روشن باید بیشتر پوشانده شوند تا با پوسته یکی شوند
-  // کاشی‌های تیره از قبل بازرنگ شده‌اند؛ پوشش کمتری لازم است
-  return { bg: pal.bgFrom, dark: pal.dark, tintAlpha: pal.dark ? 0.28 : 0.14 };
+  // سطحِ زیر کاشی‌ها خنثی است (نه رنگ تم) تا وقتی کاشی نمی‌رسد هم کادر نقشه
+  // کرم/قهوه‌ای دیده نشود. tintAlpha دیگر برای پوشش استفاده نمی‌شود.
+  return {
+    bg: pal.dark ? '#0b1016' : '#e9ecf0',
+    dark: pal.dark,
+    tintAlpha: 0,
+  };
 }
 
 /**
