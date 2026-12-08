@@ -155,3 +155,122 @@ export async function clearStoredTiles(): Promise<void> {
     }
   });
 }
+
+/* ------------------------- بسته‌ی نقشه (فایل) ------------------------- */
+
+/**
+ * بسته‌ی نقشه: یک فایل JSON با کاشی‌های ذخیره‌شده (به‌صورت base64).
+ *
+ * کاربرد: نقشه را یک‌بار در مرورگری که اینترنت دارد باز می‌کنی، «دانلود بسته»
+ * را می‌زنی، و همان فایل را در هر جای دیگری (مثلاً پیش‌نمایش بدون اینترنت)
+ * بارگذاری می‌کنی تا نقشه‌ی خیابانی همان‌جا هم بیاید.
+ */
+export interface TilePack {
+  app: 'present-studio';
+  version: 1;
+  createdAt: string;
+  tiles: Array<{
+    z: number;
+    x: number;
+    y: number;
+    label: boolean;
+    source: string;
+    /** PNG به‌صورت base64 (بدون پیشوند data:) */
+    data: string;
+  }>;
+}
+
+const PACK_APP = 'present-studio';
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(text: string): ArrayBuffer {
+  const binary = atob(text);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return buffer;
+}
+
+function allStoredRecords(): Promise<Array<{ meta: StoredTileMeta; blob: Blob }>> {
+  return openDb().then(
+    (db) =>
+      new Promise((resolve) => {
+        if (!db) {
+          resolve([]);
+          return;
+        }
+        try {
+          const tx = db.transaction(STORE, 'readonly');
+          const request = tx.objectStore(STORE).openCursor();
+          const records: Array<{ meta: StoredTileMeta; blob: Blob }> = [];
+          request.onsuccess = () => {
+            const cursor = request.result;
+            if (!cursor) {
+              resolve(records);
+              return;
+            }
+            const value = cursor.value as Record_;
+            if (value?.blob && value.meta) records.push({ meta: value.meta, blob: value.blob });
+            cursor.continue();
+          };
+          request.onerror = () => resolve(records);
+        } catch {
+          resolve([]);
+        }
+      }),
+  );
+}
+
+/** ساخت فایل بسته از کاشی‌های ذخیره‌شده */
+export async function exportTilePack(): Promise<Blob | null> {
+  const records = await allStoredRecords();
+  if (!records.length) return null;
+  const tiles: TilePack['tiles'] = [];
+  for (const record of records) {
+    const buffer = new Uint8Array(await record.blob.arrayBuffer());
+    tiles.push({
+      z: record.meta.z,
+      x: record.meta.x,
+      y: record.meta.y,
+      label: Boolean(record.meta.label),
+      source: record.meta.source,
+      data: bytesToBase64(buffer),
+    });
+  }
+  const pack: TilePack = {
+    app: PACK_APP,
+    version: 1,
+    createdAt: new Date().toISOString(),
+    tiles,
+  };
+  return new Blob([JSON.stringify(pack)], { type: 'application/json' });
+}
+
+/** بارگذاری بسته‌ی نقشه از فایل؛ تعداد کاشی‌های واردشده برمی‌گردد */
+export async function importTilePack(file: Blob): Promise<number> {
+  const text = await file.text();
+  const parsed = JSON.parse(text) as Partial<TilePack>;
+  if (parsed?.app !== PACK_APP || !Array.isArray(parsed.tiles)) {
+    throw new Error('این فایل بسته‌ی نقشه‌ی این برنامه نیست.');
+  }
+  let imported = 0;
+  for (const tile of parsed.tiles) {
+    try {
+      const bytes = base64ToBytes(tile.data);
+      const blob = new Blob([bytes], { type: 'image/png' });
+      await putStoredTile(tile.z, tile.x, tile.y, blob, tile.source ?? 'pack', Boolean(tile.label));
+      imported += 1;
+    } catch {
+      /* کاشی خراب نادیده گرفته می‌شود */
+    }
+  }
+  return imported;
+}

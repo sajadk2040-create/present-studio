@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { exportTilePack, importTilePack } from '../lib/tileStore';
 import { project } from '../lib/geo';
 import {
   defaultTileIndex,
@@ -179,6 +180,7 @@ export function StreetPicker({
   const [drawError, setDrawError] = useState<string | null>(null);
   const [manual, setManual] = useState('');
   const [probe, setProbe] = useState<string | null>(null);
+  const [packInfo, setPackInfo] = useState<string | null>(null);
   const [probes, setProbes] = useState<SourceProbe[]>([]);
   const [probeUrl, setProbeUrl] = useState<string | null>(null);
   const autoProbed = useRef(false);
@@ -537,6 +539,34 @@ export function StreetPicker({
     }
   };
 
+  /** بسته‌بندی کاشی‌ها در یک فایل و بارگذاری دوباره‌ی آن در محیط بدون اینترنت */
+  const packInputRef = useRef<HTMLInputElement | null>(null);
+  const downloadPack = async () => {
+    const blob = await exportTilePack();
+    if (!blob) {
+      setPackInfo('هیچ کاشی ذخیره‌شده‌ای نیست؛ اول «ذخیره‌ی نقشه» را بزن (یا نقشه را باز کن).');
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'map-pack.json';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+    setPackInfo('بسته‌ی نقشه ساخته شد؛ همان فایل را در محیط بدون اینترنت بارگذاری کن.');
+  };
+
+  const loadPack = async (file: File) => {
+    try {
+      const count = await importTilePack(file);
+      setPackInfo(`${toFa(count)} کاشی از بسته اضافه شد.`);
+      tileCache.resetFailed();
+      setTick((value) => value + 1);
+    } catch (error) {
+      setPackInfo(error instanceof Error ? error.message : 'فایل بسته معتبر نیست.');
+    }
+  };
+
   const addManualPoint = () => {
     const parsed = parseCoordinates(manual);
     if (!parsed) {
@@ -665,6 +695,33 @@ export function StreetPicker({
               <button
                 type="button"
                 className="chip-btn"
+                onClick={() => void downloadPack()}
+                title="کاشی‌های ذخیره‌شده را در یک فایل می‌ریزد تا در محیط بدون اینترنت بارگذاری شود"
+              >
+                دانلود بسته‌ی نقشه
+              </button>
+              <button
+                type="button"
+                className="chip-btn"
+                onClick={() => packInputRef.current?.click()}
+                title="فایل بسته‌ی نقشه را از مرورگرِ دارای اینترنت بیاور"
+              >
+                بارگذاری بسته‌ی نقشه
+              </button>
+              <input
+                ref={packInputRef}
+                type="file"
+                accept="application/json,.json"
+                hidden
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void loadPack(file);
+                }}
+              />
+              <button
+                type="button"
+                className="chip-btn"
                 onClick={() => {
                   tileCache.resetFailed();
                   setStatus({ loaded: 0, failed: 0, pending: 0 });
@@ -715,6 +772,14 @@ export function StreetPicker({
                     <span>در حال بارگذاری نقشه…</span>
                   </>
                 )}
+              </div>
+            ) : null}
+            {packInfo ? (
+              <div className="picker-status">
+                <span>{packInfo}</span>
+                <button type="button" className="link-btn" onClick={() => setPackInfo(null)}>
+                  بستن
+                </button>
               </div>
             ) : null}
             {probe ? (
