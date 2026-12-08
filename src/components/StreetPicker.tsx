@@ -43,6 +43,8 @@ interface StreetPickerProps {
   accent?: string;
   onClose: () => void;
   onApply: (points: PickedPoint[]) => void;
+  /** ذخیره‌ی کاشی‌های همه‌ی صحنه‌های نقشه برای استفاده‌ی آفلاین (از نوار بالای برنامه) */
+  onSaveOffline?: () => void;
 }
 
 const MIN_ZOOM = 4;
@@ -136,6 +138,7 @@ export function StreetPicker({
   accent = '#38e8c8',
   onClose,
   onApply,
+  onSaveOffline,
 }: StreetPickerProps) {
   const surface = mapSurfaceTint(theme, accent);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -649,6 +652,16 @@ export function StreetPicker({
               <button type="button" className="chip-btn" onClick={testTiles}>
                 آزمایش دسترسی
               </button>
+              {onSaveOffline ? (
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={onSaveOffline}
+                  title="کاشی‌های نقشه را برای همیشه در مرورگر ذخیره می‌کند"
+                >
+                  ذخیره‌ی نقشه برای آفلاین
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="chip-btn"

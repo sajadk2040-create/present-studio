@@ -647,10 +647,16 @@ export default function App() {
 
   const sceneIndexAtTime = spanIndexAt(spans, player.time);
 
-  /** صحنه‌ی نقشه‌ی زیر نوار پخش (برای کنترل سریع زوم و دنبال‌کردن) */
+  /**
+   * صحنه‌ی نقشه‌ی فعال برای کنترل سریع: اول صحنه‌ی زیر نوار پخش و اگر آن نقشه
+   * نبود، صحنه‌ی انتخاب‌شده در فهرست. (کاربر معمولاً صحنه را انتخاب می‌کند،
+   * نه اینکه playhead را روی آن ببرد؛ قبلاً نوار در آن حالت دیده نمی‌شد.)
+   */
   const liveMapScene = (() => {
     const span = spans[sceneIndexAtTime];
-    return span && span.scene.kind === 'map' ? span.scene : null;
+    if (span && span.scene.kind === 'map') return span.scene;
+    if (selectedScene && selectedScene.kind === 'map') return selectedScene as MapScene;
+    return null;
   })();
 
   /**
@@ -663,8 +669,12 @@ export default function App() {
         const currentSpans = sceneSpans(current);
         const index = spanIndexAt(currentSpans, player.time);
         const span = currentSpans[index];
-        if (!span || span.scene.kind !== 'map') return current;
-        const scene = span.scene;
+        // اگر صحنه‌ی زیر نوار پخش نقشه نیست، همان صحنه‌ی انتخاب‌شده هدف است
+        const scene =
+          span && span.scene.kind === 'map'
+            ? span.scene
+            : current.scenes.find((item) => item.id === selectedId && item.kind === 'map');
+        if (!scene || scene.kind !== 'map') return current;
         return {
           ...current,
           scenes: current.scenes.map((item) =>
@@ -675,7 +685,7 @@ export default function App() {
         };
       });
     },
-    [player.time],
+    [player.time, selectedId],
   );
 
 
@@ -710,6 +720,22 @@ export default function App() {
         </div>
 
         <div className="topbar-actions">
+          <button
+            type="button"
+            className={`icon-text-btn${storedTiles.count ? ' is-active' : ''}`}
+            onClick={() => void saveOffline()}
+            disabled={preloadState.running}
+            title="کاشی‌های نقشه را دانلود و برای همیشه در مرورگر ذخیره می‌کند (بدون اینترنت هم نقشه می‌آید)"
+          >
+            <DownloadIcon size={16} />
+            <span>
+              {preloadState.running
+                ? `ذخیره‌ی نقشه ${preloadState.total ? Math.round((preloadState.done / preloadState.total) * 100) : 0}٪`
+                : storedTiles.count
+                  ? `نقشه ذخیره شد (${toFa(storedTiles.count)})`
+                  : 'ذخیره‌ی نقشه'}
+            </span>
+          </button>
           <button type="button" className="icon-text-btn" onClick={() => setHelpOpen(true)}>
             <HelpIcon size={16} />
             <span>راهنما</span>
@@ -1009,6 +1035,7 @@ export default function App() {
         initialLabels={pickerLabels}
         onClose={() => setPicking(null)}
         onApply={applyPicked}
+        onSaveOffline={() => void saveOffline()}
         theme={project.theme}
         accent={project.accent}
         />
