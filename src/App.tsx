@@ -14,7 +14,7 @@ import {
 } from './lib/timeline';
 import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
 import { APP_VERSION } from './lib/version';
-import { activeSourceLabel, preloadTiles } from './lib/tiles';
+import { activeSourceLabel, preloadTiles, tileCache } from './lib/tiles';
 import { storedTileStats } from './lib/tileStore';
 
 import { narrator, type NarratorInfo } from './lib/narration';
@@ -423,6 +423,25 @@ export default function App() {
   useEffect(() => {
     void refreshStored();
   }, [refreshStored]);
+
+  /**
+   * وضعیت زنده‌ی کاشی‌ها: اگر صفر بماند یعنی منبع فعلی در دسترس نیست و نقشه با
+   * لایه‌ی داخلی رسم می‌شود. همین عدد به کاربر می‌گوید مشکل شبکه است یا ظاهر نقشه.
+   */
+  const [tileStat, setTileStat] = useState({ loaded: 0, failed: 0 });
+  useEffect(() => {
+    const sync = () => {
+      const next = tileCache.stats('plain');
+      setTileStat((prev) =>
+        prev.loaded === next.loaded && prev.failed === next.failed
+          ? prev
+          : { loaded: next.loaded, failed: next.failed },
+      );
+    };
+    sync();
+    const unsubscribe = tileCache.onLoad(sync);
+    return unsubscribe;
+  }, []);
 
   /** «برش و ذخیره»: کاشی‌های همه‌ی صحنه‌های نقشه دانلود و دائمی ذخیره می‌شوند */
   const saveOffline = useCallback(async () => {
@@ -878,6 +897,9 @@ export default function App() {
               </span>
               <span className="map-quick-note" title="منبع کاشی نقشه (همان منبعی که در پنجره‌ی نقشه انتخاب شده)">
                 منبع: {activeSourceLabel()}
+                {tileStat.loaded > 0
+                  ? ` · ${toFa(tileStat.loaded)} کاشی رسید`
+                  : ' · کاشی نرسید'}
               </span>
               <span className="map-quick-sep" />
               <span className="map-quick-label">دنبال‌کردن</span>
