@@ -11,7 +11,6 @@ import {
   setPreferredSource,
   TILE_SOURCES,
   activeSourceHasOverlay,
-  activeSourceIsDarkBase,
   tileCache,
   type SourceProbe,
 } from '../lib/tiles';
@@ -291,11 +290,6 @@ export function StreetPicker({
     }
 
     ctx.globalAlpha = 1;
-    // در تم تیره با کاشی روشن، یک لایه‌ی خنثی برای خوانایی
-    if (surface.dark && !activeSourceIsDarkBase(surface.dark)) {
-      ctx.fillStyle = 'rgba(7,12,18,0.5)';
-      ctx.fillRect(0, 0, size.w, size.h);
-    }
     // لایه‌ی نام معابر (خوانا، بدون بازرنگ) — فقط اگر پایه‌ی فعال نوشته ندارد
     if (activeSourceHasOverlay(surface.dark)) {
       for (let tx = x0; tx <= x1; tx += 1) {

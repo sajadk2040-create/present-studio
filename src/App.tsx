@@ -14,7 +14,7 @@ import {
 } from './lib/timeline';
 import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
 import { APP_VERSION } from './lib/version';
-import { preloadTiles } from './lib/tiles';
+import { activeSourceLabel, preloadTiles } from './lib/tiles';
 import { storedTileStats } from './lib/tileStore';
 
 import { narrator, type NarratorInfo } from './lib/narration';
@@ -875,6 +875,9 @@ export default function App() {
               </button>
               <span className="map-quick-note" title="تعداد کاشی‌های ذخیره‌شده در مرورگر">
                 {storedTiles.count ? `${toFa(storedTiles.count)} کاشی ذخیره‌شده` : 'آفلاین: خالی'}
+              </span>
+              <span className="map-quick-note" title="منبع کاشی نقشه (همان منبعی که در پنجره‌ی نقشه انتخاب شده)">
+                منبع: {activeSourceLabel()}
               </span>
               <span className="map-quick-sep" />
               <span className="map-quick-label">دنبال‌کردن</span>

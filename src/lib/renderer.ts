@@ -252,6 +252,8 @@ interface TextOptions {
   maxWidth?: number;
   rtl?: boolean;
   letterSpacing?: number;
+  /** سایه‌ی ملایم پشت متن (برای خوانایی روی نقشه‌ی روشن) */
+  shadow?: string;
 }
 
 function drawText(
@@ -269,8 +271,14 @@ function drawText(
     baseline = 'alphabetic',
     maxWidth,
     rtl = true,
+    shadow,
   } = options;
   ctx.save();
+  if (shadow) {
+    ctx.shadowColor = shadow;
+    ctx.shadowBlur = Math.max(10, size * 0.45);
+    ctx.shadowOffsetY = 2;
+  }
   ctx.font = font(size, weight);
   ctx.fillStyle = color;
   ctx.direction = rtl ? 'rtl' : 'ltr';
@@ -651,6 +659,9 @@ function buildProvinces(geojson: GeoJSONLike): ProvinceData {
 }
 
 export class StageRenderer {
+  /** آیا نقشه‌ی خیابانی فعلی روشن است؟ (برای انتخاب رنگ متن روی نقشه) */
+  private mapIsLight = false;
+
   private ctx: CanvasRenderingContext2D;
   private canvas: HTMLCanvasElement;
   private provinces: ProvinceData | null;
@@ -1540,20 +1551,23 @@ export class StageRenderer {
     rr(ctx, barX, y - 48, barWidth, 4, 2);
     ctx.fill();
 
+    const lightMap = this.mapIsLight;
     drawText(ctx, scene.title, x, y, {
       size: 44,
       weight: 800,
-      color: pal.ink,
+      color: lightMap ? '#0b1220' : pal.ink,
       align: textAlign,
       maxWidth,
+      shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.75)' : undefined,
     });
     if (scene.subtitle) {
       drawText(ctx, scene.subtitle, x, y + 38, {
         size: 21,
         weight: 400,
-        color: pal.inkDim,
+        color: lightMap ? 'rgba(11,18,32,0.78)' : pal.inkDim,
         align: textAlign,
         maxWidth,
+        shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.8)' : undefined,
       });
     }
     ctx.restore();
@@ -1952,6 +1966,7 @@ export class StageRenderer {
       }
     }
     let drawn = 0;
+    this.mapIsLight = false;
     for (let tx = x0; tx <= x1; tx += 1) {
       const wrapped = ((tx % max) + max) % max;
       for (let ty = y0; ty <= y1; ty += 1) {
@@ -1972,13 +1987,10 @@ export class StageRenderer {
         }
       }
     }
-    // اگر تم صحنه تیره است ولی منبع کاشی روشن است، یک لایه‌ی تیره‌ی خنثی
-    // (بدون هیچ رنگی) روی نقشه می‌نشیند تا متن صحنه روی نقشه‌ی روشن خوانا بماند.
+    // هیچ پوششی روی نقشه نمی‌نشیند؛ نقشه با همان رنگ اصلی سرویس دیده می‌شود.
+    // اگر منبع روشن باشد، متن صحنه با مرکب تیره نوشته می‌شود تا خوانا بماند.
+    this.mapIsLight = drawn > 0 && !activeSourceIsDarkBase(pal.dark);
     const labelAlpha = ctx.globalAlpha;
-    if (drawn && pal.dark && !activeSourceIsDarkBase(pal.dark)) {
-      ctx.fillStyle = 'rgba(7,12,18,0.5)';
-      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
-    }
     if (drawn && activeSourceHasOverlay(pal.dark)) {
       const labelMode: TileMode = this.tileMode;
       for (let tx = x0; tx <= x1; tx += 1) {
