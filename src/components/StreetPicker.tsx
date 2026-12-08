@@ -5,6 +5,7 @@ import {
   defaultTileIndex,
   getCustomTileTemplate,
   probeSources,
+  setBlockedSources,
   setCustomTileTemplate,
   setPreferredSource,
   TILE_SOURCES,
@@ -146,7 +147,21 @@ export function StreetPicker({
   const [labels, setLabels] = useState<string[]>(
     initialLabels.length ? initialLabels : ['مبدأ', 'مقصد'],
   );
-  const [cityId, setCityId] = useState('shiraz');
+  const [cityId, setCityId] = useState(() => {
+    // شهر پیش‌فرض انتخاب‌گر باید با مرکز نقشه یکی باشد (نه همیشه شیراز)
+    const target = project(initial.lon, initial.lat);
+    let best = CITIES[0];
+    let bestDistance = Infinity;
+    CITIES.forEach((city) => {
+      const point = project(city.lon, city.lat);
+      const distance = Math.hypot(point.x - target.x, point.y - target.y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = city;
+      }
+    });
+    return best.id;
+  });
   const [tick, setTick] = useState(0);
   /** منبع کاشی؛ اگر یکی در دسترس نبود کاربر می‌تواند دیگری را انتخاب کند */
   const [sourceIndex, setSourceIndex] = useState(() => defaultTileIndex());
@@ -179,6 +194,18 @@ export function StreetPicker({
     if (!open) return;
     const point = project(initial.lon, initial.lat);
     setCenter({ x: point.x, y: point.y });
+    // نزدیک‌ترین شهر به مرکز شروع
+    let nearest = CITIES[0];
+    let nearestDistance = Infinity;
+    CITIES.forEach((city) => {
+      const cityPoint = project(city.lon, city.lat);
+      const distance = Math.hypot(cityPoint.x - point.x, cityPoint.y - point.y);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = city;
+      }
+    });
+    setCityId(nearest.id);
     setPoints([]);
     setLabels((current) => (current.length ? current : initialLabels));
     setTick((value) => value + 1);
@@ -458,6 +485,7 @@ export function StreetPicker({
     const results = await probeSources();
     setProbes(results);
     if (typeof window !== 'undefined') window.__tileProbeResults = results;
+    setBlockedSources(results.filter((item) => !item.ok).map((item) => item.name));
     const working = results.filter((item) => item.ok);
     if (working.length) {
       const best = working[0];
@@ -556,8 +584,16 @@ export function StreetPicker({
             <button
               type="button"
               className="chip-btn"
-              onClick={() => setSourceIndex((value) => (value + 1) % TILE_SOURCES.length)}
-              title="اگر نقشه بارگذاری نشد، منبع دیگری را امتحان کنید"
+              onClick={() => {
+                // منبع انتخاب‌شده در همین‌جا برای پخش هم ذخیره می‌شود تا نقشه‌ی
+                // ارائه و نقشه‌ی انتخاب نقطه همیشه یکی باشند
+                const next = (sourceIndex + 1) % TILE_SOURCES.length;
+                setSourceIndex(next);
+                setPreferredSource(TILE_SOURCES[next]?.name ?? null);
+                tileCache.resetFailed();
+                setTick((value) => value + 1);
+              }}
+              title="منبع نقشه برای پخش هم همین می‌شود"
             >
               منبع نقشه: {TILE_SOURCES[sourceIndex]?.label ?? '—'}
             </button>

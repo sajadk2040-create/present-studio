@@ -157,6 +157,57 @@ function indexOfSource(name: string | null): number {
   return TILE_SOURCES.findIndex((item) => item.name === name);
 }
 
+/* --------------------- منابع مسدود (نتیجه‌ی آزمایش دسترسی) --------------------- */
+
+const BLOCKED_KEY = 'present-studio:tiles:blocked';
+let blockedNames: string[] = [];
+
+try {
+  if (typeof localStorage !== 'undefined') {
+    blockedNames = JSON.parse(localStorage.getItem(BLOCKED_KEY) ?? '[]');
+    if (!Array.isArray(blockedNames)) blockedNames = [];
+  }
+} catch {
+  blockedNames = [];
+}
+
+/**
+ * منابعی که در شبکه‌ی فعلی جواب نمی‌دهند را ثبت می‌کند تا در پخش هم درخواست
+ * تکراری (خطای ۴۰۳ در کنسول) فرستاده نشود. اگر همه مسدود باشند، لیست نادیده
+ * گرفته می‌شود تا نقشه هیچ‌وقت کاملاً بی‌کاشی نماند.
+ */
+export function setBlockedSources(names: string[]): void {
+  blockedNames = [...new Set(names.filter((name) => indexOfSource(name) >= 0))];
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(BLOCKED_KEY, JSON.stringify(blockedNames));
+    }
+  } catch {
+    /* بی‌اثر */
+  }
+}
+
+export function getBlockedSources(): string[] {
+  return [...blockedNames];
+}
+
+/** نمایه‌ی منابعي که فعلاً امتحان می‌شوند (به ترتیب اولویت) */
+function orderedIndexes(priority: string[]): number[] {
+  const seen = new Set<number>();
+  const push = (name: string | null) => {
+    const index = indexOfSource(name);
+    if (index >= 0 && !seen.has(index)) {
+      seen.add(index);
+      result.push(index);
+    }
+  };
+  const result: number[] = [];
+  priority.forEach(push);
+  TILE_SOURCES.forEach((source) => push(source.name));
+  const allowed = result.filter((index) => !blockedNames.includes(TILE_SOURCES[index].name));
+  return allowed.length ? allowed : result;
+}
+
 /** منبع پیش‌فرض (اگر قالب سفارشی تنظیم شده باشد، همان اول می‌آید) */
 export function defaultTileSource(): TileSource {
   return TILE_SOURCES[0];
@@ -168,14 +219,30 @@ export function defaultTileSource(): TileSource {
  */
 export function defaultTileIndex(dark = true): number {
   const remembered = indexOfSource(preferredName);
-  if (remembered >= 0) return remembered;
-  const custom = indexOfSource('custom');
-  if (custom >= 0) return custom;
-  // تم تیره → کاشی تیره (CARTO)، تم روشن → کاشی روشن (Esri/OSM)
-  const preferred = indexOfSource(dark ? 'carto-dark' : 'esri');
-  if (preferred >= 0) return preferred;
-  const esri = indexOfSource('esri');
-  return esri >= 0 ? esri : 0;
+  if (remembered >= 0 && !blockedNames.includes(preferredName!)) return remembered;
+  // پیش‌فرض: نمای خیابانی Esri (در بیشتر شبکه‌ها باز است)؛ برای تم روشن هم
+  // همین گزینه مناسب است. اگر مسدود بود، بقیه به ترتیب امتحان می‌شوند.
+  const first = orderedIndexes(['esri', dark ? 'carto-dark' : 'esri-satellite', 'custom']);
+  return first[0] ?? 0;
+}
+
+/** ترتیب منابع برای انتخاب‌گر نقطه و بوم ارائه، یکسان و مشترک */
+export function tileSourceOrder(dark = true): number[] {
+  return orderedIndexes([
+    preferredName ?? '',
+    'esri',
+    dark ? 'carto-dark' : 'esri-satellite',
+    'custom',
+    'esri-satellite',
+    'wikimedia',
+    'osm',
+  ]);
+}
+
+/** برچسب منبعی که در حال استفاده است (برای نمایش در هر دو جا) */
+export function activeSourceLabel(): string {
+  const index = defaultTileIndex();
+  return TILE_SOURCES[index]?.label ?? '—';
 }
 
 export interface SourceProbe {
@@ -242,20 +309,7 @@ export function probeSources(timeoutMs = 9000): Promise<SourceProbe[]> {
  * خروجی ویدیو/تصویر سالم بماند.
  */
 function stageOrder(dark = true): number[] {
-  const preferred = indexOfSource(preferredName);
-  const custom = indexOfSource('custom');
-  const carto = indexOfSource('carto-dark');
-  const esri = indexOfSource('esri');
-  const wikimedia = indexOfSource('wikimedia');
-  const osm = indexOfSource('osm');
-  // اول منبعی که در این شبکه جواب داده، بعد Esri و CARTO (هر دو CORS دارند و در
-  // شبکه‌هایی که OSM را ۴۰۳ می‌دهند باز می‌شوند)، در آخر بقیه
-  // ترتیب دو منبع سالم بستگی به تم دارد تا نقشه با پوسته هماهنگ بماند
-  const raw = dark
-    ? [preferred, custom, carto, esri, wikimedia, osm]
-    : [preferred, custom, esri, carto, wikimedia, osm];
-  const order = raw.filter((index, position) => index >= 0 && raw.indexOf(index) === position);
-  return order.length ? order : [0];
+  return tileSourceOrder(dark);
 }
 
 /* ---------------------------------- کش ---------------------------------- */
@@ -299,10 +353,7 @@ class TileCache {
     mode: TileMode = 'cors',
   ): HTMLImageElement | null {
     const index = Math.max(0, Math.min(TILE_SOURCES.length - 1, startIndex));
-    const order = [index];
-    for (let i = 0; i < TILE_SOURCES.length; i += 1) {
-      if (i !== index) order.push(i);
-    }
+    const order = [index, ...tileSourceOrder().filter((i) => i !== index)];
     return this.load(z, x, y, order, mode);
   }
 

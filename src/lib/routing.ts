@@ -38,6 +38,8 @@ type BakedRoute = { km: number; durationSec?: number; points: Array<[number, num
 const STORAGE_KEY = 'present-studio:routing:v1';
 const MAX_CACHED_ROUTES = 60;
 const PROVIDER_TIMEOUT_MS = 9000;
+/** پس از خطا، تا این مدت دوباره تلاش نمی‌کنیم (جلوگیری از بمباران درخواست) */
+const ERROR_COOLDOWN_MS = 90000;
 
 const PROVIDERS: Array<{ name: RouteProvider; base: string }> = [
   {
@@ -157,6 +159,8 @@ function writeStorage(map: StoredMap): void {
  */
 class RoutingService {
   private entries = new Map<string, Entry>();
+  /** اگر همه‌ی سرورها شکست بخورند، مدتی تلاش شبکه‌ای نمی‌کنیم (کنسول آرام می‌ماند) */
+  private offlineUntil = 0;
   private listeners = new Set<() => void>();
   private storage: StoredMap | null = null;
 
@@ -266,12 +270,14 @@ class RoutingService {
   /** اگر مسیر آماده نیست، گرفتن آن را شروع می‌کند */
   ensure(from: string, to: string, mode: TravelMode): void {
     if (mode === 'air') return;
+    if (Date.now() < this.offlineUntil) return;
     const a = CITY_MAP[from];
     const b = CITY_MAP[to];
     if (!a || !b || from === to) return;
     const key = routingKey(from, to, mode);
     const entry = this.entries.get(key);
     if (entry && (entry.status === 'ready' || entry.status === 'loading')) return;
+    if (entry && entry.status === 'error' && Date.now() - entry.at < ERROR_COOLDOWN_MS) return;
     const ready =
       this.baked(from, to, mode) ?? this.cachedByKey(key, routingKey(to, from, mode));
     if (ready) {
@@ -284,9 +290,11 @@ class RoutingService {
   /** همان ensure، برای دو نقطه‌ی آزاد */
   ensurePoints(a: GeoEndpoint, b: GeoEndpoint, mode: TravelMode): void {
     if (mode === 'air') return;
+    if (Date.now() < this.offlineUntil) return;
     const key = pointRoutingKey(a, b, mode);
     const entry = this.entries.get(key);
     if (entry && (entry.status === 'ready' || entry.status === 'loading')) return;
+    if (entry && entry.status === 'error' && Date.now() - entry.at < ERROR_COOLDOWN_MS) return;
     const ready = this.cachedByKey(key, pointRoutingKey(b, a, mode));
     if (ready) {
       this.entries.set(key, { status: 'ready', geometry: ready, at: Date.now() });
@@ -422,6 +430,8 @@ class RoutingService {
       error: lastError,
       at: Date.now(),
     });
+    // همه‌ی سرورها جواب ندادند: ده دقیقه درخواست تکراری نمی‌فرستیم
+    this.offlineUntil = Date.now() + 10 * 60 * 1000;
     this.emit();
   }
 }
