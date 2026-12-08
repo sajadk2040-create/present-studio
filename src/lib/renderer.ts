@@ -42,6 +42,7 @@ import {
 import {
   activeSourceAttribution,
   activeSourceHasOverlay,
+  activeSourceLabel,
   activeSourceIsDarkBase,
   defaultTileSource,
   tileCache,
@@ -1857,18 +1858,9 @@ export class StageRenderer {
     scale: number,
   ): void {
     const ctx = this.ctx;
-    // زمینه: عمق ملایم از مرکز به لبه‌ها
-    const grad = ctx.createRadialGradient(
-      STAGE_W * 0.5,
-      STAGE_H * 0.5,
-      STAGE_H * 0.1,
-      STAGE_W * 0.5,
-      STAGE_H * 0.5,
-      STAGE_H * 0.95,
-    );
-    grad.addColorStop(0, hexToRgba(pal.bgFrom, pal.dark ? 0.55 : 0.4));
-    grad.addColorStop(1, hexToRgba(pal.bgFrom, pal.dark ? 1 : 0.85));
-    ctx.fillStyle = grad;
+    // سطحِ نقشه‌ی داخلی همیشه خاکستریِ خنثی است؛ هرگز گرادیان یا رنگ تم
+    // (کرم/قهوه‌ای) روی کادر نقشه نمی‌نشیند تا مثل «لایه‌ی رنگی» دیده نشود.
+    ctx.fillStyle = pal.dark ? '#0b1016' : '#e9ecf0';
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
     // گام شبکه: حدود ۱۱۰ پیکسل فاصله‌ی خطوط
@@ -1929,7 +1921,8 @@ export class StageRenderer {
       });
     }
 
-    drawText(ctx, 'نقشه‌ی داخلی — بدون کاشی', STAGE_W - 26, STAGE_H - 44, {
+    // می‌گوید کدام منبع کاشی نیامده تا کاربر بداند کدام را عوض کند
+    drawText(ctx, `نقشه‌ی داخلی — کاشیِ «${activeSourceLabel()}» نرسید`, STAGE_W - 26, STAGE_H - 44, {
       size: 12,
       weight: 600,
       color: pal.inkFaint,
