@@ -12,6 +12,8 @@ export interface MapSceneData {
   showFullRoute: boolean;
   /** تنظیم دستی زوم: ۰ خودکار */
   zoomBias: number;
+  /** «real» مسیر روی جاده‌های واقعی، «arc» قوس شماتیک (پیش‌فرض: real) */
+  routeMode?: 'real' | 'arc';
 }
 
 export interface StatItem {
@@ -88,6 +90,8 @@ export interface City {
   province: string;
   lat: number;
   lon: number;
+  /** ۱ = شهر بزرگ (برچسب در زوم کم‌تر) */
+  tier?: 1 | 2;
 }
 
 export interface SceneSpan {

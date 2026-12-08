@@ -9,6 +9,7 @@ import {
   snapshotFrame,
 } from '../lib/exporter';
 import { faNumber, splitSentences, toFa } from '../lib/timeline';
+import { routing } from '../lib/routing';
 import {
   CameraIcon,
   CloseIcon,
@@ -74,6 +75,9 @@ export function ExportModal({
     setError(null);
     setProgress(0);
     try {
+      // اول مطمئن می‌شویم مسیرهای واقعی روی نقشه آماده‌اند
+      await routing.preload(project.scenes.filter((scene) => scene.kind === 'map').map((scene) => scene.map));
+      if (cancelRef.current) return;
       const blob = await recordPresentation({
         project,
         spans,
@@ -111,6 +115,10 @@ export function ExportModal({
 
   const captureSnapshot = async () => {
     try {
+      await routing.preload(
+        project.scenes.filter((scene) => scene.kind === 'map').map((scene) => scene.map),
+        6000,
+      );
       const blob = await snapshotFrame(project, spans, provinces, time, 1920);
       downloadBlob(blob, `${safeName(project.title)}-frame.png`);
       onToast('تصویر صحنه ذخیره شد.');

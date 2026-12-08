@@ -14,6 +14,7 @@ import {
 } from './lib/timeline';
 import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
 import { narrator, type NarratorInfo } from './lib/narration';
+import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
 import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
@@ -148,6 +149,21 @@ export default function App() {
       observer.disconnect();
       window.removeEventListener('resize', apply);
     };
+  }, []);
+
+  /* ---------- مسیرهای واقعی ---------- */
+  useEffect(() => {
+    for (const scene of project.scenes) {
+      if (scene.kind === 'map') routing.ensure(scene.map.from, scene.map.to, scene.map.mode);
+    }
+  }, [project.scenes]);
+
+  useEffect(() => {
+    // با رسیدن هندسه‌ی یک مسیر، تصویر دوباره کشیده می‌شود
+    const unsubscribe = routing.subscribe(() => {
+      rendererRef.current?.invalidate();
+    });
+    return unsubscribe;
   }, []);
 
   /* ---------- ذخیره‌ی خودکار ---------- */

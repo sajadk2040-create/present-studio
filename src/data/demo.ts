@@ -41,6 +41,7 @@ const scenes: Scene[] = [
       showProvinces: true,
       showFullRoute: true,
       zoomBias: 0,
+      routeMode: 'real',
     },
   },
   {
@@ -60,6 +61,7 @@ const scenes: Scene[] = [
       showProvinces: true,
       showFullRoute: true,
       zoomBias: 0.1,
+      routeMode: 'real',
     },
   },
   {

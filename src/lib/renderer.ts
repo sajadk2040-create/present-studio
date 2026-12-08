@@ -25,10 +25,12 @@ import {
   pointInPolygon,
   project,
   projectCity,
+  buildRouteFromLngLat,
   routeCacheKey,
   smoothstep,
 } from './geo';
 import { CITIES, CITY_MAP } from '../data/cities';
+import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import type { City } from '../types';
 import {
   faNumber,
@@ -491,29 +493,6 @@ export async function loadProvinces(): Promise<ProvinceData> {
   return { provinces, bbox };
 }
 
-const TOTAL_MAJOR_CITIES = new Set([
-  'tehran',
-  'mashhad',
-  'isfahan',
-  'shiraz',
-  'tabriz',
-  'ahvaz',
-  'qom',
-  'kermanshah',
-  'rasht',
-  'yazd',
-  'kerman',
-  'bandarabbas',
-  'urmia',
-  'zahedan',
-  'hamadan',
-  'ardabil',
-  'khorramabad',
-  'sari',
-  'bushehr',
-  'birjand',
-]);
-
 export class StageRenderer {
   private ctx: CanvasRenderingContext2D;
   private canvas: HTMLCanvasElement;
@@ -548,15 +527,33 @@ export class StageRenderer {
     return this.revision;
   }
 
-  private routeFor(scene: MapScene): Route {
-    const key = routeCacheKey(scene);
+  /** باطل‌کردن کش تصویر (مثلاً وقتی هندسه‌ی مسیر تازه رسیده است) */
+  invalidate(): void {
+    this.revision += 1;
+  }
+
+  /** هندسه‌ی مسیر: جاده‌ی واقعی اگر آماده باشد، وگرنه قوس شماتیک */
+  private resolveRoute(scene: MapScene): { route: Route; snapshot: RoutingSnapshot } {
+    const snapshot = routing.get(scene.map.from, scene.map.to, scene.map.mode);
+    const geometry = scene.map.routeMode === 'arc' ? null : snapshot.geometry;
+    const token = geometry
+      ? `${geometry.provider}:${geometry.points.length}:${geometry.km.toFixed(1)}`
+      : `arc:${scene.map.arc.toFixed(3)}`;
+    const key = `${routeCacheKey(scene)}|${scene.map.mode}|${token}`;
     const cached = this.routes.get(key);
-    if (cached) return cached;
-    const from = CITY_MAP[scene.map.from] ?? CITIES[0];
-    const to = CITY_MAP[scene.map.to] ?? CITIES[1];
-    const route = buildRoute(from, to, scene.map.arc);
+    if (cached) return { route: cached, snapshot };
+
+    let route: Route;
+    if (geometry) {
+      route = buildRouteFromLngLat(geometry.points, geometry.km);
+    } else {
+      const from = CITY_MAP[scene.map.from] ?? CITIES[0];
+      const to = CITY_MAP[scene.map.to] ?? CITIES[1];
+      route = buildRoute(from, to, scene.map.arc);
+    }
+    if (this.routes.size > 48) this.routes.clear();
     this.routes.set(key, route);
-    return route;
+    return { route, snapshot };
   }
 
   /** استان‌های مبدأ و مقصد؛ یک بار برای هر مسیر حساب می‌شود */
@@ -824,12 +821,24 @@ export class StageRenderer {
     pal: Palette,
     exclude: Set<string>,
     alpha: number,
+    avoid: Pt[] = [],
   ): void {
-    if (camera.z < 4.9) return;
+    if (camera.z < 4.6) return;
     const ctx = this.ctx;
     ctx.save();
     ctx.globalAlpha *= alpha;
-    const list: City[] = CITIES.filter((city) => TOTAL_MAJOR_CITIES.has(city.id));
+    const showTier2 = camera.z >= 6.15;
+    const seenNames = new Set<string>();
+    const list: City[] = CITIES.filter((city) => {
+      if (city.tier !== 1 && !(showTier2 && city.tier === 2)) return false;
+      if (seenNames.has(city.name)) return false; // شهرهای هم‌نام در زوم کم تکرار نشوند
+      seenNames.add(city.name);
+      return true;
+    }).sort((a, b) => (a.tier ?? 2) - (b.tier ?? 2));
+
+    const boxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const avoidScreen = avoid.map((point) => this.projectToScreen(point, camera));
+
     for (const city of list) {
       if (exclude.has(city.id)) continue;
       const screen = this.projectToScreen(projectCity(city), camera);
@@ -842,20 +851,41 @@ export class StageRenderer {
         continue;
       }
       // پشت کارت مسیر، عنوان صحنه یا نوار زیرنویس دیده نشود
-      if (screen.x > STAGE_W - 520 && screen.y < 486) continue;
+      if (screen.x > STAGE_W - 520 && screen.y < 520) continue;
       if (screen.x > STAGE_W - 780 && screen.y < 235) continue;
       if (screen.x < 210 && screen.y < 140) continue;
+      // نزدیک برچسب مبدأ/مقصد نرویم
+      if (
+        avoidScreen.some(
+          (point) => Math.hypot(point.x - screen.x, point.y - screen.y) < 118,
+        )
+      ) {
+        continue;
+      }
+
+      const width = Math.min(128, city.name.length * 8.6 + 10);
+      const box = { x: screen.x - width / 2 - 3, y: screen.y - 27, w: width + 6, h: 22 };
+      const overlaps = boxes.some(
+        (b) =>
+          b.x < box.x + box.w &&
+          box.x < b.x + b.w &&
+          b.y < box.y + box.h &&
+          box.y < b.y + b.h,
+      );
+      if (overlaps) continue;
+      boxes.push(box);
+
       ctx.beginPath();
-      ctx.arc(screen.x, screen.y, 2.6, 0, Math.PI * 2);
-      ctx.fillStyle = pal.inkFaint;
+      ctx.arc(screen.x, screen.y, city.tier === 1 ? 2.8 : 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = city.tier === 1 ? pal.inkDim : pal.inkFaint;
       ctx.fill();
       drawText(ctx, city.name, screen.x, screen.y - 9, {
-        size: 15,
-        weight: 500,
-        color: pal.inkDim,
+        size: city.tier === 1 ? 15 : 13.5,
+        weight: city.tier === 1 ? 500 : 400,
+        color: city.tier === 1 ? pal.inkDim : pal.inkFaint,
         align: 'center',
         baseline: 'bottom',
-        maxWidth: 120,
+        maxWidth: 128,
       });
     }
     ctx.restore();
@@ -1223,9 +1253,11 @@ export class StageRenderer {
     nextSpan: SceneSpan | undefined,
   ): void {
     const ctx = this.ctx;
-    const route = this.routeFor(scene);
-    const from = CITY_MAP[scene.map.from];
-    const to = CITY_MAP[scene.map.to];
+    const resolved = this.resolveRoute(scene);
+    const route = resolved.route;
+    const snapshot = resolved.snapshot;
+    const from = CITY_MAP[scene.map.from] ?? CITIES[0];
+    const to = CITY_MAP[scene.map.to] ?? CITIES.find((city) => city.id !== from.id) ?? from;
     const composed = cameraForMapScene(scene, route, local, STAGE_W, STAGE_H);
     let camera = composed.camera;
     const progress = composed.progress;
@@ -1236,7 +1268,7 @@ export class StageRenderer {
       nextSpan.scene.kind === 'map' &&
       local > scene.duration - 0.65
     ) {
-      const nextRoute = this.routeFor(nextSpan.scene);
+      const nextRoute = this.resolveRoute(nextSpan.scene).route;
       const nextCam = cameraForMapScene(nextSpan.scene, nextRoute, 0, STAGE_W, STAGE_H);
       const blend = clamp((local - (scene.duration - 0.65)) / 0.65);
       camera = mixCamera(camera, nextCam.camera, blend);
@@ -1249,16 +1281,16 @@ export class StageRenderer {
       ? this.highlightedProvinces(scene, route)
       : new Set<string>();
     this.drawProvinces(camera, scenePal, highlight, alpha, true);
+    const fromPoint = projectCity(from);
+    const toPoint = projectCity(to);
     this.drawCityLabels(
       camera,
       scenePal,
       new Set([scene.map.from, scene.map.to]),
       alpha,
+      [fromPoint, toPoint],
     );
     this.drawRoute(route, camera, progress, scenePal, alpha, scene.map.showFullRoute);
-
-    const fromPoint = to ? projectCity(from) : route.start;
-    const toPoint = projectCity(to);
     const reserved: Rect[] = [
       { x: STAGE_W - 530, y: 236, w: 430, h: 232 },
       { x: 200, y: STAGE_H - 220, w: 1200, h: 200 },
@@ -1305,7 +1337,7 @@ export class StageRenderer {
     this.drawSceneHeading(scene, scenePal, alpha, { y: 148, maxWidth: 620 });
 
     // کارت اطلاعات مسیر
-    const facts = mapFacts(scene);
+    const facts = mapFacts(scene, route.km);
     const panelX = STAGE_W - 486;
     const panelY = 248;
     const panelW = 382;
@@ -1383,6 +1415,44 @@ export class StageRenderer {
       weight: 600,
       color: pal.inkDim,
       align: 'left',
+    });
+
+    // منبع هندسه‌ی مسیر: جاده‌ی واقعی، ریل تقریبی یا شماتیک
+    const schematic = scene.map.routeMode === 'arc';
+    const hasGeometry = !schematic && snapshot.status === 'ready' && !!snapshot.geometry;
+    let badge: string;
+    let real = false;
+    if (scene.map.mode === 'air') {
+      badge = 'مسیر هوایی · خط مستقیم';
+    } else if (schematic) {
+      badge = 'مسیر شماتیک (قوس)';
+    } else if (hasGeometry) {
+      real = true;
+      const source = routeProviderShort(snapshot.geometry);
+      badge =
+        scene.map.mode === 'rail'
+          ? `مسیر ریلی تقریبی · روی شبکه‌ی راه (${source})`
+          : `مسیر واقعی جاده · ${source}`;
+    } else if (snapshot.status === 'loading') {
+      badge = 'در حال دریافت مسیر واقعی…';
+    } else if (snapshot.status === 'error') {
+      badge = 'مسیر تقریبی · بدون اتصال به سرویس مسیریابی';
+    } else {
+      badge = 'مسیر تقریبی';
+    }
+    ctx.font = '600 12.5px Vazirmatn, system-ui, sans-serif';
+    const textWidth = ctx.measureText(badge).width;
+    const badgeW = Math.min(panelW, textWidth + 30);
+    const badgeH = 26;
+    const badgeX = panelX + panelW - badgeW;
+    const badgeY = panelY + panelH + 16;
+    drawPill(ctx, badgeX, badgeY, badgeW, badgeH, pal.panel, pal.border, 13);
+    drawText(ctx, badge, badgeX + badgeW - 15, badgeY + 18, {
+      size: 12.5,
+      weight: 600,
+      color: real ? pal.accent : pal.inkFaint,
+      align: 'right',
+      maxWidth: badgeW - 30,
     });
     ctx.restore();
   }

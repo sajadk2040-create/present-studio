@@ -8,7 +8,9 @@ import type {
   TitleScene,
   TravelMode,
 } from '../types';
-import { CITIES } from '../data/cities';
+import { useRouteSnapshot } from '../hooks/useRouteSnapshot';
+import { routing, routeProviderLabel } from '../lib/routing';
+import { CityPicker } from './CityPicker';
 import {
   autoDuration,
   estimateSpeechSeconds,
@@ -20,7 +22,6 @@ import {
 import {
   Field,
   Segmented,
-  Select,
   Slider,
   TextArea,
   TextInput,
@@ -28,7 +29,7 @@ import {
   KindIcon,
   KIND_LABEL,
 } from './primitives';
-import { PlusIcon, TrashIcon, VolumeIcon } from './icons';
+import { PlusIcon, SwapIcon, TrashIcon, VolumeIcon } from './icons';
 
 interface InspectorProps {
   scene: Scene;
@@ -41,6 +42,11 @@ const MODE_OPTIONS: Array<{ value: TravelMode; label: string }> = [
   { value: 'road', label: 'جاده‌ای' },
   { value: 'rail', label: 'ریلی' },
   { value: 'air', label: 'هوایی' },
+];
+
+const ROUTE_MODE_OPTIONS: Array<{ value: 'real' | 'arc'; label: string }> = [
+  { value: 'real', label: 'جاده‌ی واقعی' },
+  { value: 'arc', label: 'قوس شماتیک' },
 ];
 
 export function Inspector({
@@ -207,57 +213,78 @@ function MapFields({
   scene: MapScene;
   onPatch: (patch: Partial<MapScene['map']>) => void;
 }) {
-  const facts = mapFacts(scene);
-  const provinces = Array.from(new Set(CITIES.map((city) => city.province))).sort((a, b) =>
-    a.localeCompare(b, 'fa'),
-  );
+  const snapshot = useRouteSnapshot(scene.map.from, scene.map.to, scene.map.mode);
+  const routeMode = scene.map.routeMode ?? 'real';
+  const usesRoads = scene.map.mode !== 'air' && routeMode === 'real';
+  const realKm = usesRoads ? snapshot.geometry?.km : undefined;
+  const facts = mapFacts(scene, realKm);
+  const kmLabel = !realKm ? 'مسافت هوایی' : scene.map.mode === 'rail' ? 'مسافت مسیر' : 'مسافت جاده';
+
+  const note = (() => {
+    if (scene.map.mode === 'air') return { tone: 'muted', text: 'مسیر هوایی: خط مستقیم روی نقشه' };
+    if (routeMode === 'arc') return { tone: 'muted', text: 'حالت شماتیک: مسیر با قوس نرم رسم می‌شود' };
+    if (snapshot.status === 'ready') {
+      return { tone: 'ok', text: routeProviderLabel(snapshot.geometry) };
+    }
+    if (snapshot.status === 'loading') {
+      return { tone: 'loading', text: 'در حال دریافت مسیر واقعی از OpenStreetMap…' };
+    }
+    if (snapshot.status === 'error') {
+      return {
+        tone: 'warn',
+        text: `${snapshot.error ?? 'سرویس مسیریابی در دسترس نیست'} — مسیر تقریبی رسم می‌شود.`,
+      };
+    }
+    return { tone: 'muted', text: 'مسیر واقعی هنوز دریافت نشده است' };
+  })();
 
   return (
     <>
-      <div className="field-grid">
-        <Field label="مبدأ">
-          <Select
-            value={scene.map.from}
-            onChange={(event) => onPatch({ from: event.target.value })}
-          >
-            {provinces.map((province) => (
-              <optgroup key={province} label={province}>
-                {CITIES.filter((city) => city.province === province).map((city) => (
-                  <option key={city.id} value={city.id}>
-                    {city.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </Select>
-        </Field>
-        <Field label="مقصد">
-          <Select
-            value={scene.map.to}
-            onChange={(event) => onPatch({ to: event.target.value })}
-          >
-            {provinces.map((province) => (
-              <optgroup key={province} label={province}>
-                {CITIES.filter((city) => city.province === province).map((city) => (
-                  <option key={city.id} value={city.id}>
-                    {city.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </Select>
-        </Field>
+      <div className="field">
+        <span className="field-label">
+          مبدأ
+          <span className="field-hint">جست‌وجو با نام یا استان</span>
+        </span>
+        <CityPicker value={scene.map.from} onChange={(from) => onPatch({ from })} />
+      </div>
+
+      <button
+        type="button"
+        className="soft-btn swap-row"
+        onClick={() => onPatch({ from: scene.map.to, to: scene.map.from })}
+      >
+        <SwapIcon size={15} />
+        جابه‌جایی مبدأ و مقصد
+      </button>
+
+      <div className="field">
+        <span className="field-label">مقصد</span>
+        <CityPicker value={scene.map.to} onChange={(to) => onPatch({ to })} />
       </div>
 
       <div className="facts-strip">
         <div>
-          <span>مسافت</span>
-          <strong>{faNumber(facts.km)} کیلومتر</strong>
+          <span>{kmLabel}</span>
+          <strong>{faNumber(Math.round(facts.km))} کیلومتر</strong>
         </div>
         <div>
           <span>زمان تقریبی</span>
           <strong>{facts.time}</strong>
         </div>
+      </div>
+
+      <div className={`route-note tone-${note.tone}`}>
+        <span className="route-note-dot" />
+        <span className="route-note-text">{note.text}</span>
+        {scene.map.mode !== 'air' && routeMode === 'real' ? (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => routing.refresh(scene.map.from, scene.map.to, scene.map.mode)}
+          >
+            به‌روزرسانی
+          </button>
+        ) : null}
       </div>
 
       <Field label="شیوه‌ی سفر">
@@ -268,15 +295,28 @@ function MapFields({
         />
       </Field>
 
-      <Slider
-        label="انحنای مسیر"
-        value={scene.map.arc}
-        min={0}
-        max={0.35}
-        step={0.01}
-        format={(value) => `${toFa(Math.round(value * 100))}٪`}
-        onChange={(arc) => onPatch({ arc })}
-      />
+      {scene.map.mode !== 'air' ? (
+        <Field label="هندسه‌ی مسیر">
+          <Segmented
+            options={ROUTE_MODE_OPTIONS}
+            value={routeMode}
+            onChange={(value) => onPatch({ routeMode: value })}
+          />
+        </Field>
+      ) : null}
+
+      {scene.map.mode === 'air' || routeMode === 'arc' ? (
+        <Slider
+          label="انحنای مسیر"
+          value={scene.map.arc}
+          min={0}
+          max={0.35}
+          step={0.01}
+          format={(value) => `${toFa(Math.round(value * 100))}٪`}
+          onChange={(arc) => onPatch({ arc })}
+        />
+      ) : null}
+
       <Slider
         label="زوم دوربین"
         value={scene.map.zoomBias}

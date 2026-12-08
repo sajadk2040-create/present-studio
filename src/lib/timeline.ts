@@ -149,10 +149,11 @@ export interface MapFacts {
   mode: TravelMode;
 }
 
-export function mapFacts(scene: MapScene): MapFacts {
+export function mapFacts(scene: MapScene, routeKm?: number): MapFacts {
   const from = CITY_MAP[scene.map.from] ?? CITIES[0];
   const to = CITY_MAP[scene.map.to] ?? CITIES[1];
-  const km = haversineKm(from, to);
+  // اگر هندسه‌ی واقعی مسیر موجود باشد، مسافت جاده ملاک است
+  const km = routeKm && routeKm > 0 ? routeKm : haversineKm(from, to);
   return {
     fromName: from.name,
     toName: to.name,
@@ -196,6 +197,7 @@ export const DEFAULT_SCENE_TEMPLATES = {
         showProvinces: true,
         showFullRoute: true,
         zoomBias: 0,
+        routeMode: 'real',
       },
     };
   },
@@ -270,17 +272,25 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
       switch (scene.kind) {
         case 'map': {
           const map = (scene as MapScene).map ?? DEFAULT_SCENE_TEMPLATES.map().map;
+          const fromId = CITY_MAP[map.from] ? map.from : 'tehran';
+          const toId =
+            CITY_MAP[map.to] && map.to !== fromId
+              ? map.to
+              : fromId === 'mashhad'
+                ? 'tehran'
+                : 'mashhad';
           return {
             ...base,
             kind: 'map',
             map: {
-              from: map.from || 'tehran',
-              to: map.to || 'mashhad',
+              from: fromId,
+              to: toId,
               arc: Number.isFinite(map.arc) ? map.arc : 0.1,
               mode: map.mode || 'air',
               showProvinces: map.showProvinces !== false,
               showFullRoute: map.showFullRoute !== false,
               zoomBias: Number.isFinite(map.zoomBias) ? map.zoomBias : 0,
+              routeMode: map.routeMode === 'arc' ? 'arc' : 'real',
             },
           } as MapScene;
         }

@@ -126,7 +126,7 @@ export function expandBBox(box: BBox, ratio: number): BBox {
 }
 
 /**
- * ساخت مسیر با قوس نرم.
+ * ساخت مسیر با قوس نرم (حالت شماتیک).
  * نقاط با فاصله‌ی یکنواخت بازنمونه‌برداری می‌شوند تا سرعت حرکت نشانگر ثابت بماند.
  */
 export function buildRoute(from: City, to: City, arc: number, samples = 180): Route {
@@ -150,13 +150,34 @@ export function buildRoute(from: City, to: City, arc: number, samples = 180): Ro
     raw.push({ x: p.x + nx * offset, y: p.y + ny * offset });
   }
 
+  return buildRouteFromWorld(raw, haversineKm(from, to), samples);
+}
+
+/**
+ * ساخت مسیر از یک چندخط واقعی (مثلاً هندسه‌ی OSRM روی جاده‌های واقعی).
+ * نقاط با فاصله‌ی یکنواخت بازنمونه‌برداری می‌شوند تا نشانگر با سرعت ثابت حرکت کند.
+ */
+export function buildRouteFromWorld(raw: Pt[], km: number, samples = 180): Route {
+  if (raw.length < 2) {
+    throw new Error('مسیر حداقل به دو نقطه نیاز دارد');
+  }
+  const eased: Pt[] = [];
+  // حذف نقاط تکراری که طول پاره‌خط صفر تولید می‌کنند
+  for (const point of raw) {
+    const prev = eased[eased.length - 1];
+    if (!prev || Math.hypot(point.x - prev.x, point.y - prev.y) > 1e-9) eased.push(point);
+  }
+  if (eased.length < 2) eased.push({ x: eased[0].x + 1e-6, y: eased[0].y });
+
   // بازنمونه‌برداری با طول یکنواخت
   const cumRaw: number[] = [0];
-  for (let i = 1; i < raw.length; i += 1) {
-    cumRaw.push(cumRaw[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
+  for (let i = 1; i < eased.length; i += 1) {
+    cumRaw.push(
+      cumRaw[i - 1] + Math.hypot(eased[i].x - eased[i - 1].x, eased[i].y - eased[i - 1].y),
+    );
   }
   const total = cumRaw[cumRaw.length - 1] || 1e-9;
-  const target = raw.length;
+  const target = Math.max(24, Math.min(samples, 260));
   const pts: Pt[] = [];
   let j = 0;
   for (let i = 0; i < target; i += 1) {
@@ -165,8 +186,8 @@ export function buildRoute(from: City, to: City, arc: number, samples = 180): Ro
     const segLen = cumRaw[j + 1] - cumRaw[j] || 1e-9;
     const f = clamp((dist - cumRaw[j]) / segLen);
     pts.push({
-      x: lerp(raw[j].x, raw[j + 1].x, f),
-      y: lerp(raw[j].y, raw[j + 1].y, f),
+      x: lerp(eased[j].x, eased[j + 1].x, f),
+      y: lerp(eased[j].y, eased[j + 1].y, f),
     });
   }
 
@@ -191,11 +212,20 @@ export function buildRoute(from: City, to: City, arc: number, samples = 180): Ro
     pts,
     cum,
     length: cum[cum.length - 1] || 1e-9,
-    km: haversineKm(from, to),
+    km: km > 0 ? km : total * 40075 * Math.cos(32 * D2R),
     bbox,
     start: pts[0],
     end: pts[pts.length - 1],
   };
+}
+
+/** ساخت مسیر از جفت‌های [طول جغرافیایی، عرض جغرافیایی] */
+export function buildRouteFromLngLat(points: Array<[number, number]>, km: number): Route {
+  return buildRouteFromWorld(
+    points.map(([lng, lat]) => project(lng, lat)),
+    km,
+    Math.max(48, points.length * 6),
+  );
 }
 
 export interface RoutePoint {

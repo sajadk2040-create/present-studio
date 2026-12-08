@@ -1835,3 +1835,242 @@ kbd {
     opacity: 1;
   }
 }
+
+/* ---------- انتخابگر شهر و مسیر واقعی ---------- */
+.city-menu-floating {
+  position: fixed;
+  inset-inline: auto;
+  top: auto;
+  z-index: 200;
+}
+
+.city-picker {
+  position: relative;
+}
+
+.city-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 11px;
+  font-family: inherit;
+  text-align: right;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.city-trigger:hover {
+  border-color: var(--border-strong);
+}
+
+.city-picker.is-open .city-trigger {
+  border-color: rgba(56, 232, 200, 0.5);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.city-trigger-text {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.city-trigger-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.city-trigger-province {
+  font-size: 10.5px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.city-trigger-chevron {
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.city-picker.is-open .city-trigger-chevron {
+  color: var(--accent);
+  transform: rotate(180deg);
+}
+
+.city-menu {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  max-height: 316px;
+  overflow: hidden;
+  background: #0d1622;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.6);
+}
+
+.city-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.city-search-icon {
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+}
+
+.city-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: none;
+  border: none;
+}
+
+.city-search input:focus {
+  outline: none;
+}
+
+.city-search input::placeholder {
+  color: var(--faint);
+}
+
+.city-list {
+  flex: 1;
+  margin: 0;
+  padding: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.city-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: right;
+  color: var(--text);
+  background: none;
+  border: none;
+  border-radius: 7px;
+}
+
+.city-option-province {
+  font-size: 10px;
+  color: var(--faint);
+}
+
+.city-option.is-cursor {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.city-option.is-selected {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.city-empty {
+  padding: 14px 10px;
+  font-size: 12px;
+  color: var(--faint);
+  text-align: center;
+}
+
+.city-menu-foot {
+  padding: 6px 10px;
+  font-size: 10px;
+  color: var(--faint);
+  text-align: center;
+  border-top: 1px solid var(--border);
+}
+
+.route-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.route-note-text {
+  flex: 1;
+}
+
+.route-note-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  background: var(--faint);
+  border-radius: 50%;
+}
+
+.route-note.tone-ok {
+  color: #bff5ea;
+  background: rgba(56, 232, 200, 0.07);
+  border-color: rgba(56, 232, 200, 0.24);
+}
+
+.route-note.tone-ok .route-note-dot {
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(56, 232, 200, 0.8);
+}
+
+.route-note.tone-loading .route-note-dot {
+  background: #f0c05a;
+  animation: routePulse 1.1s ease-in-out infinite;
+}
+
+.route-note.tone-warn {
+  color: #ffd7a8;
+  background: rgba(255, 180, 90, 0.07);
+  border-color: rgba(255, 180, 90, 0.24);
+}
+
+.route-note.tone-warn .route-note-dot {
+  background: #ffb45a;
+}
+
+@keyframes routePulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.swap-row {
+  margin-top: -2px;
+  font-size: 11.5px;
+}

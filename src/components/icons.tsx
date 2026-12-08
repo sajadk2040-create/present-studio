@@ -262,3 +262,12 @@ export const RefreshIcon = (props: IconProps) => (
     <path d="M20 4v7h-7" />
   </Base>
 );
+
+export const SwapIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="M7 4 4 7l3 3" />
+    <path d="M4 7h12a4 4 0 0 1 4 4" />
+    <path d="m17 20 3-3-3-3" />
+    <path d="M20 17H8a4 4 0 0 1-4-4" />
+  </Base>
+);
