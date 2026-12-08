@@ -204,6 +204,7 @@ export const DEFAULT_SCENE_TEMPLATES = {
         zoomBias: 0,
         routeMode: 'real',
         follow: 'route',
+        speed: 1,
       },
     };
   },
@@ -398,6 +399,9 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               routeMode: map.routeMode === 'arc' ? 'arc' : 'real',
               follow:
                 map.follow === 'overview' || map.follow === 'marker' ? map.follow : 'route',
+              speed: Number.isFinite(map.speed)
+                ? Math.min(4, Math.max(0.25, Number(map.speed)))
+                : 1,
               fromPoint: point(map.fromPoint),
               toPoint: point(map.toPoint),
               fromLabel: map.fromLabel ?? '',

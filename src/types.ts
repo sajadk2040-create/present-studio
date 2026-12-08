@@ -39,6 +39,8 @@ export interface MapSceneData {
    * marker = دوربین چسبیده به نشانگر
    */
   follow?: 'overview' | 'route' | 'marker';
+  /** سرعت حرکت نشانگر روی مسیر: ۱ عادی، ۲ دو برابر تندتر، ۰٫۵ آرام‌تر */
+  speed?: number;
   /** «real» مسیر روی جاده‌های واقعی، «arc» قوس شماتیک (پیش‌فرض: real) */
   routeMode?: 'real' | 'arc';
   /** نقطه‌ی آزاد انتخاب‌شده روی نقشه (مسیر درون‌شهری) */

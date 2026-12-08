@@ -14,6 +14,7 @@ import {
 } from './lib/timeline';
 import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
 import { APP_VERSION } from './lib/version';
+import { preloadTiles } from './lib/tiles';
 
 import { narrator, type NarratorInfo } from './lib/narration';
 import { routing } from './lib/routing';
@@ -399,8 +400,45 @@ export default function App() {
 
   /* ---------- نریشن ---------- */
   // پخش با ژست کاربر شروع می‌شود تا مرورگر اجازه‌ی صدا بدهد
+  /** پیش‌بارگذاری کاشی‌های نقشه پیش از پخش (اینترنت کند) */
+  const [preloadState, setPreloadState] = useState<{ running: boolean; done: number; total: number }>(
+    { running: false, done: 0, total: 0 },
+  );
+
+  const runPreload = useCallback(async () => {
+    const renderer = rendererRef.current;
+    if (!renderer || preloadState.running) return;
+    const requests = renderer.mapTileRequests(project, spans, 7);
+    if (!requests.length) {
+      showToast('صحنه‌ی نقشه‌ی خیابانی برای پیش‌بارگذاری نیست.');
+      return;
+    }
+    setPreloadState({ running: true, done: 0, total: requests.length });
+    const result = await preloadTiles(requests, {
+      dark: project.theme !== 'sand',
+      mode: 'plain',
+      onProgress: (done, total) => setPreloadState({ running: true, done, total }),
+    });
+    setPreloadState({ running: false, done: result.done, total: result.total });
+    showToast(
+      `پیش‌بارگذاری نقشه: ${result.loaded} از ${result.total} کاشی آماده شد` +
+        (result.failed ? ` (${result.failed} کاشی نرسید)` : ''),
+    );
+  }, [preloadState.running, project, spans, showToast]);
+
+  /** یک بار پیش از نمایش، کاشی‌های نقشه آماده می‌شوند (اینترنت کند) */
+  const warmedRef = useRef(false);
+
   const togglePlayback = useCallback(() => {
     narrator.unlock();
+    if (!player.playing && !warmedRef.current && !preloadState.running) {
+      const requests = rendererRef.current?.mapTileRequests(project, spans, 7) ?? [];
+      if (requests.length) {
+        warmedRef.current = true;
+        void runPreload().then(() => player.toggle());
+        return;
+      }
+    }
     if (!player.playing && narrator.getInfo().voiceCount === 0) {
       window.setTimeout(() => {
         if (narrator.getInfo().voiceCount === 0) {
@@ -409,7 +447,7 @@ export default function App() {
       }, 1200);
     }
     player.toggle();
-  }, [player, showToast]);
+  }, [player, showToast, preloadState.running, project, spans, runPreload]);
 
   const previewNarration = useCallback(
     (text: string) => {
@@ -711,6 +749,45 @@ export default function App() {
                 }
               >
                 <PlusIcon size={14} />
+              </button>
+              <span className="map-quick-sep" />
+              <span className="map-quick-label">سرعت حرکت</span>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="آرام‌تر"
+                onClick={() =>
+                  patchLiveMap((map) => ({
+                    speed: Math.max(0.25, Number(((map.speed ?? 1) - 0.25).toFixed(2))),
+                  }))
+                }
+              >
+                <MinusIcon size={14} />
+              </button>
+              <span className="map-quick-value">{(liveMapScene.map.speed ?? 1).toFixed(2)}×</span>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="تندتر"
+                onClick={() =>
+                  patchLiveMap((map) => ({
+                    speed: Math.min(4, Number(((map.speed ?? 1) + 0.25).toFixed(2))),
+                  }))
+                }
+              >
+                <PlusIcon size={14} />
+              </button>
+              <span className="map-quick-sep" />
+              <button
+                type="button"
+                className="chip-btn map-quick-chip"
+                onClick={() => void runPreload()}
+                disabled={preloadState.running}
+                title="کاشی‌های نقشه را پیش از پخش آماده می‌کند"
+              >
+                {preloadState.running
+                  ? `آماده‌سازی نقشه… ${preloadState.total ? Math.round((preloadState.done / preloadState.total) * 100) : 0}٪`
+                  : 'پیش‌بارگذاری نقشه'}
               </button>
               <span className="map-quick-sep" />
               <span className="map-quick-label">دنبال‌کردن</span>

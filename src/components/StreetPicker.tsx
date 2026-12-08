@@ -9,6 +9,7 @@ import {
   setCustomTileTemplate,
   setPreferredSource,
   TILE_SOURCES,
+  styledTile,
   tileCache,
   type SourceProbe,
 } from '../lib/tiles';
@@ -276,7 +277,12 @@ export function StreetPicker({
         // مختصات جهانی کاشی = tx / tiles (نه tx / scale)؛ با مقیاس به پیکسل تبدیل می‌شود
         const sx = (tx / tiles - center.x) * scale + size.w / 2;
         const sy = (ty / tiles - center.y) * scale + size.h / 2;
-        if (image) ctx.drawImage(image, sx, sy, 256.8, 256.8);
+        if (image) {
+          const source = surface.dark
+            ? styledTile(image, accent, `${accent}|${zoom}/${wrapped}/${ty}`)
+            : image;
+          ctx.drawImage(source, sx, sy, 256.8, 256.8);
+        }
       }
     }
 

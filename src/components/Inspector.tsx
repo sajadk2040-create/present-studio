@@ -426,6 +426,16 @@ function MapFields({
       </Field>
 
       <Slider
+        label="سرعت حرکت روی مسیر"
+        value={scene.map.speed ?? 1}
+        min={0.25}
+        max={4}
+        step={0.05}
+        format={(value) => (Math.abs(value - 1) < 0.01 ? 'عادی' : `${toFa(value.toFixed(2))}×`)}
+        onChange={(speed) => onPatch({ speed })}
+      />
+
+      <Slider
         label="زوم دستی دوربین"
         value={scene.map.zoomBias}
         min={-1.5}

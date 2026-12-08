@@ -396,7 +396,6 @@ class TileCache {
     const source = TILE_SOURCES[index];
     if (!source) {
       entry.failed = true;
-      this.entries.delete(key);
       return;
     }
     const image = new Image();
@@ -418,8 +417,8 @@ class TileCache {
       if (step + 1 < order.length) {
         this.request(entry, key, order, step + 1, z, x, y, mode);
       } else {
+        // ورودی ناموفق می‌ماند تا هر فریم درخواست تکراری فرستاده نشود
         entry.failed = true;
-        this.entries.delete(key);
       }
     };
     image.src = source.url(z, x, y);
@@ -446,6 +445,21 @@ class TileCache {
     this.emit();
   }
 
+  /** وضعیت یک کاشی مشخص در کش */
+  status(
+    z: number,
+    x: number,
+    y: number,
+    mode: TileMode = 'cors',
+    index = 0,
+  ): 'pending' | 'failed' | 'ready' {
+    const key = `${mode}/${index}/${z}/${x}/${y}`;
+    const entry = this.entries.get(key);
+    if (!entry) return 'pending';
+    if (entry.image) return 'ready';
+    return entry.failed ? 'failed' : 'pending';
+  }
+
   stats(mode?: TileMode): { loaded: number; failed: number; pending: number } {
     let loaded = 0;
     let failed = 0;
@@ -461,6 +475,120 @@ class TileCache {
 }
 
 export const tileCache = new TileCache();
+
+/* ----------------------- هم‌رنگ‌کردن کاشی با تم (دیوتون) ----------------------- */
+
+const tintedCache = new Map<string, HTMLCanvasElement>();
+
+/**
+ * کاشی را به سبک نقشه‌ی ایران بازرنگ می‌کند: پس‌زمینه‌ی تیره، معابر و خطوط با
+ * رنگ تأکیدی (فیروزه‌ای) و نام خیابان‌ها روشن. نتیجه برای هر کاشی یک‌بار ساخته
+ * و کش می‌شود تا هنگام پخش هزینه‌ی اضافه نداشته باشد.
+ */
+export function styledTile(
+  image: HTMLImageElement,
+  accent: string,
+  key: string,
+): CanvasImageSource {
+  if (typeof document === 'undefined') return image;
+  const cached = tintedCache.get(key);
+  if (cached) return cached;
+  try {
+    const width = image.naturalWidth || image.width || 256;
+    const height = image.naturalHeight || image.height || 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return image;
+    ctx.drawImage(image, 0, 0, width, height);
+    // ۱) رنگ‌مایه‌ی تأکیدی با حفظ روشنایی کاشی (خیابان‌ها روشن، بلوک‌ها تیره)
+    ctx.globalCompositeOperation = 'color';
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, width, height);
+    // ۲) تیره‌کردن برای هم‌خوانی با پس‌زمینه‌ی تیره‌ی برنامه
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = '#2b4256';
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalCompositeOperation = 'source-over';
+    if (tintedCache.size > 900) tintedCache.clear();
+    tintedCache.set(key, canvas);
+    return canvas;
+  } catch {
+    return image;
+  }
+}
+
+export interface TileRequest {
+  z: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * پیش‌بارگذاری کاشی‌های لازم برای یک صحنه، پیش از پخش.
+ *
+ * با اینترنت کند، اگر کاشی‌ها هنگام پخش درخواست شوند نقشه تکه‌تکه و با تأخیر
+ * ظاهر می‌شود؛ اینجا همه‌ی کاشی‌های مسیر دوربین از قبل گرفته و در همان کشی که
+ * رسم استفاده می‌کند نگه داشته می‌شوند، پس پخش با نقشه‌ی کامل شروع می‌شود.
+ */
+export async function preloadTiles(
+  requests: TileRequest[],
+  options: {
+    dark?: boolean;
+    mode?: TileMode;
+    onProgress?: (done: number, total: number) => void;
+    timeoutMs?: number;
+  } = {},
+): Promise<{ done: number; loaded: number; failed: number; total: number }> {
+  const { dark = true, mode = 'cors', onProgress, timeoutMs = 40000 } = options;
+  const total = requests.length;
+  if (typeof Image === 'undefined' || !total) {
+    return { done: 0, loaded: 0, failed: 0, total };
+  }
+  const index = defaultTileIndex(dark);
+  let done = 0;
+  let loaded = 0;
+  let failed = 0;
+  const settle = (ok: boolean) => {
+    done += 1;
+    if (ok) loaded += 1;
+    else failed += 1;
+    onProgress?.(done, total);
+  };
+
+  await Promise.all(
+    requests.map(
+      (tile) =>
+        new Promise<void>((resolve) => {
+          const started = Date.now();
+          const poll = () => {
+            const status = tileCache.status(tile.z, tile.x, tile.y, mode, index);
+            if (status === 'ready') {
+              settle(true);
+              resolve();
+              return;
+            }
+            if (status === 'failed' || Date.now() - started > timeoutMs) {
+              settle(false);
+              resolve();
+              return;
+            }
+            tileCache.getFrom(index, tile.z, tile.x, tile.y, mode);
+            setTimeout(poll, 120);
+          };
+          poll();
+        }),
+    ),
+  );
+
+  return { done, total, loaded, failed };
+}
+
+/** پاک‌کردن کش کاشی‌های هم‌رنگ (مثلاً وقتی رنگ تأکیدی عوض شود) */
+export function clearStyledTiles(): void {
+  tintedCache.clear();
+}
 
 /** سطح زوم کاشی مناسب برای مقیاس دوربین (پیکسل صفحه به ازای هر واحد جهان) */
 export function tileZoomForScale(scale: number, maxZoom = 19): number {

@@ -332,8 +332,14 @@ export interface SceneCamera {
 const MOVE_START = 0.22;
 const MOVE_END = 0.84;
 
-export function routeProgressAt(u: number): number {
-  return easeInOutSine(clamp((u - MOVE_START) / (MOVE_END - MOVE_START)));
+/**
+ * درصد پیشرفت نشانگر روی مسیر در زمان `u` (۰ تا ۱ از صحنه).
+ * `speed` بازه‌ی حرکت را کوتاه/بلند می‌کند: ۲ = دو برابر تندتر، ۰٫۵ = آرام‌تر.
+ */
+export function routeProgressAt(u: number, speed = 1): number {
+  const factor = clamp(speed, 0.25, 4);
+  const span = clamp((MOVE_END - MOVE_START) / factor, 0.05, 0.98);
+  return easeInOutSine(clamp((u - MOVE_START) / span));
 }
 
 /**
@@ -350,7 +356,7 @@ export function cameraForMapScene(
   maxZoom = 8.2,
 ): SceneCamera {
   const u = clamp(scene.duration > 0 ? localTime / scene.duration : 0);
-  const progress = routeProgressAt(u);
+  const progress = routeProgressAt(u, scene.map.speed ?? 1);
   // تنظیم دستی زوم: مستقیم روی سطح زوم جمع می‌شود (مثبت = نزدیک‌تر)
   const bias = scene.map.zoomBias || 0;
   const follow = scene.map.follow ?? 'route';

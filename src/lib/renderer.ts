@@ -39,7 +39,13 @@ import {
   smoothstep,
   expandBBox,
 } from './geo';
-import { defaultTileSource, tileCache, tileZoomForScale, type TileMode } from './tiles';
+import {
+  defaultTileSource,
+  styledTile,
+  tileCache,
+  tileZoomForScale,
+  type TileMode,
+} from './tiles';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import type { City } from '../types';
@@ -99,7 +105,8 @@ export function mapSurfaceTint(
 ): { bg: string; dark: boolean; tintAlpha: number } {
   const pal = themePalette({ theme } as Project, accent);
   // در تم تیره کاشی‌های روشن باید بیشتر پوشانده شوند تا با پوسته یکی شوند
-  return { bg: pal.bgFrom, dark: pal.dark, tintAlpha: pal.dark ? 0.5 : 0.14 };
+  // کاشی‌های تیره از قبل بازرنگ شده‌اند؛ پوشش کمتری لازم است
+  return { bg: pal.bgFrom, dark: pal.dark, tintAlpha: pal.dark ? 0.28 : 0.14 };
 }
 
 /**
@@ -671,6 +678,44 @@ export class StageRenderer {
     tileCache.onLoad(() => {
       this.revision += 1;
     });
+  }
+
+  /**
+   * کاشی‌هایی که برای پخش همه‌ی صحنه‌های نقشه لازم است (برای پیش‌بارگذاری).
+   * برای هر صحنه چند لحظه نمونه‌برداری می‌شود تا مسیر حرکت دوربین هم پوشش
+   * داده شود و در زمان پخش، نقشه تکه‌تکه ظاهر نشود.
+   */
+  mapTileRequests(project: Project, spans: SceneSpan[], samples = 7): Array<{ z: number; x: number; y: number }> {
+    const collected = new Map<string, { z: number; x: number; y: number }>();
+    const maxZoom = defaultTileSource().maxZoom;
+    for (const span of spans) {
+      const scene = span.scene;
+      if (scene.kind !== 'map') continue;
+      const streetMode = Boolean(scene.map.street || (scene.map.fromPoint && scene.map.toPoint));
+      if (!streetMode) continue;
+      const route = this.resolveRoute(scene).route;
+      const sceneMaxZoom = scene.map.fromPoint || scene.map.street ? 17 : 8.2;
+      for (let i = 0; i < samples; i += 1) {
+        const t = (i / Math.max(1, samples - 1)) * Math.max(0.001, scene.duration - 0.01);
+        const camera = cameraForMapScene(scene, route, t, STAGE_W, STAGE_H, sceneMaxZoom).camera;
+        const scale = cameraScale(camera, STAGE_W, STAGE_H);
+        const z = tileZoomForScale(scale, maxZoom);
+        const tiles = Math.pow(2, z);
+        const tileWorld = 1 / tiles;
+        const worldPerPx = 1 / scale;
+        const x0 = Math.floor((camera.x - (STAGE_W / 2) * worldPerPx) / tileWorld) - 1;
+        const x1 = Math.floor((camera.x + (STAGE_W / 2) * worldPerPx) / tileWorld) + 1;
+        const y0 = Math.max(0, Math.floor((camera.y - (STAGE_H / 2) * worldPerPx) / tileWorld) - 1);
+        const y1 = Math.min(tiles - 1, Math.floor((camera.y + (STAGE_H / 2) * worldPerPx) / tileWorld) + 1);
+        for (let tx = x0; tx <= x1; tx += 1) {
+          const wrapped = ((tx % tiles) + tiles) % tiles;
+          for (let ty = y0; ty <= y1; ty += 1) {
+            collected.set(`${z}/${wrapped}/${ty}`, { z, x: wrapped, y: ty });
+          }
+        }
+      }
+    }
+    return [...collected.values()];
   }
 
   /** تصویر کتابخانه‌ی پروژه؛ در صورت نبود، بارگذاری شروع می‌شود */
@@ -1795,7 +1840,11 @@ export class StageRenderer {
         const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
-          ctx.drawImage(image, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
+          // تم تیره: کاشی‌ها با رنگ‌مایه‌ی تم بازرنگ می‌شوند (مثل نقشه‌ی ایران)
+          const source = pal.dark
+            ? styledTile(image, pal.accent, `${pal.accent}|${z}/${wrapped}/${ty}`)
+            : image;
+          ctx.drawImage(source, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
           drawn += 1;
         } else {
           ctx.fillStyle = hexToRgba(pal.ink, 0.035);
@@ -1804,7 +1853,7 @@ export class StageRenderer {
       }
     }
     // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته (کاشی روشن OSM تیره‌تر می‌شود)
-    ctx.fillStyle = hexToRgba(pal.bgFrom, pal.dark ? 0.52 : 0.1);
+    ctx.fillStyle = hexToRgba(pal.bgFrom, pal.dark ? 0.18 : 0.1);
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     // رنگ تأکیدی تم روی نقشه هم می‌نشیند تا با بقیه‌ی صحنه یکی شود
     ctx.fillStyle = pal.accentSoft;
