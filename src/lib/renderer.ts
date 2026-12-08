@@ -1378,7 +1378,10 @@ export class StageRenderer {
     const scale = cameraScale(camera, STAGE_W, STAGE_H);
     const kmPerWorld = 40075 * Math.cos(32 * (Math.PI / 180));
     const pxPerKm = scale / kmPerWorld;
-    const candidates = [10, 20, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000];
+    // در نمای خیابانی مقیاس باید متری باشد، نه ده‌ها کیلومتر
+    const candidates = [
+      0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000,
+    ];
     let best = candidates[0];
     for (const c of candidates) {
       if (c * pxPerKm < 190) best = c;
@@ -1399,7 +1402,8 @@ export class StageRenderer {
     ctx.moveTo(x + width, y - 6);
     ctx.lineTo(x + width, y + 6);
     ctx.stroke();
-    drawText(ctx, `${faNumber(best)} کیلومتر`, x + width / 2, y - 12, {
+    const label = best < 1 ? `${faNumber(Math.round(best * 1000))} متر` : `${faNumber(best)} کیلومتر`;
+    drawText(ctx, label, x + width / 2, y - 12, {
       size: 14,
       weight: 600,
       color: pal.inkDim,

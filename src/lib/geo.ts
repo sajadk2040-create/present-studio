@@ -197,8 +197,9 @@ export function buildRouteFromWorld(raw: Pt[], km: number, samples = 180): Route
   }
 
   let bbox = expandBBox(bboxOf(pts), 0.06);
-  // مسیرهای بسیار کوتاه (مبدأ = مقصد) نباید دوربین را بی‌نهایت زوم کنند
-  const minSpan = 0.012;
+  // کف اندازه‌ی قاب: برای مسیرهای کوتاه (خیابانی/محله‌ای) نباید قاب به اندازه‌ی
+  // کشور باز شود؛ کف بر اساس طول خود مسیر تعیین می‌شود (حدود ۲ کیلومتر).
+  const minSpan = Math.max(total * 0.25, 0.00005);
   if (bbox.maxX - bbox.minX < minSpan) {
     const cx = (bbox.minX + bbox.maxX) / 2;
     bbox = { ...bbox, minX: cx - minSpan / 2, maxX: cx + minSpan / 2 };
@@ -371,7 +372,9 @@ export function cameraForMapScene(
   const raw = bboxOf(remaining);
   const cx = (raw.minX + raw.maxX) / 2;
   const cy = (raw.minY + raw.maxY) / 2;
-  const minSpan = Math.max(route.length * 0.32, 0.0032);
+  // کف قاب «مسیر باقی‌مانده»: برای مسیرهای خیابانی نباید ۱۰۰+ کیلومتر باز شود
+  const spanFloor = route.length > 0.0015 ? 0.0032 : Math.max(route.length * 0.1, 0.000012);
+  const minSpan = Math.max(route.length * 0.32, spanFloor);
   const halfW = Math.max((raw.maxX - raw.minX) / 2, minSpan / 2) * 1.16;
   const halfH = Math.max((raw.maxY - raw.minY) / 2, minSpan / 2) * 1.16;
   const box: BBox = {
@@ -381,7 +384,10 @@ export function cameraForMapScene(
     maxY: cy + halfH,
   };
 
-  const cap = Math.min(fullFit.z + 0.85 + bias * 0.5, maxZoom - 0.5);
+  // مسیرهای کوتاه (خیابانی/محله‌ای) اجازه‌ی زوم بیشتری دارند تا دوربین مسیر را
+  // «دنبال» کند؛ مسیرهای بین‌شهری همان قاب کامل را نگه می‌دارند.
+  const capBonus = route.length < 0.0015 ? 1.9 : 0.85;
+  const cap = Math.min(fullFit.z + capBonus + bias * 0.5, maxZoom - 0.5);
   const framed = fitCamera(box, width, height, 0, cap, inset);
   // در آغاز صحنه کمی عقب‌تر می‌ایستیم تا مسیر کامل دیده شود
   const intro = (1 - smoothstep(u / 0.16)) * 0.12;
@@ -426,7 +432,7 @@ export function scaleBarKm(camera: Camera, width: number, height: number): numbe
   const centerLat = 32;
   const kmPerWorldX = 40075 * Math.cos(centerLat * D2R);
   const km = worldPerPx * 150 * kmPerWorldX;
-  const steps = [10, 20, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000];
+  const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 300, 500, 750, 1000, 1500, 2000];
   let best = steps[0];
   for (const step of steps) {
     if (step <= km) best = step;
