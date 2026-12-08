@@ -199,6 +199,11 @@ export const DEMO_PROJECT: Project = {
   ],
   narration: {
     enabled: true,
+    engine: 'browser',
+    serverUrl: 'http://127.0.0.1:8765',
+    serverVoice: null,
+    exaggeration: 0.45,
+    temperature: 0.6,
     voiceURI: null,
     rate: 1,
     pitch: 1,

@@ -1,6 +1,7 @@
 import type { Project, SceneSpan } from '../types';
 import { STAGE_H, STAGE_W, StageRenderer, type ProvinceData } from './renderer';
 import { splitSentences } from './timeline';
+import { synthesize } from './ttsServer';
 
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -37,10 +38,12 @@ export interface RecordOptions {
 }
 
 /**
- * ضبط ویدیوی ارائه از بوم رندر (بدون صدا).
+ * ضبط ویدیوی ارائه از بوم رندر.
  *
- * صدا از Web Speech API قابل ضبط در MediaStream نیست؛ بنابراین ویدیو بی‌صدا
- * ساخته می‌شود و برای نریشن، فایل زیرنویس SRT جداگانه خروجی می‌گیرید.
+ * صدای Web Speech API قابل ضبط نیست، ولی اگر منبع صدا «سرور Chatterbox» باشد
+ * نریشن هر صحنه پیش از ضبط ساخته و در همان زمان‌بندی روی ویدیو میکس می‌شود؛
+ * پس ویدیوی خروجی صدا دارد. در حالت مرورگر، ویدیو بی‌صدا ساخته می‌شود و
+ * فایل SRT جداگانه برای صداگذاری همراه آن است.
  */
 export async function recordPresentation(options: RecordOptions): Promise<Blob> {
   const { project, spans, provinces, width, height, fps = 30 } = options;
@@ -58,6 +61,68 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
   renderer.draw(project, spans, 0);
 
   const stream = canvas.captureStream(fps);
+
+  const scheduleRef: { current: (() => void) | null } = { current: null };
+
+  // نریشن سرور (Chatterbox): ساخت همه‌ی قطعه‌ها و میکس در استریم ضبط
+  let audioCtx: AudioContext | null = null;
+  let audioBuffers: Array<AudioBuffer | null> = [];
+  let audioGain = 1;
+  if (project.narration.enabled && project.narration.engine === 'server') {
+    try {
+      const Ctor: typeof AudioContext | undefined =
+        typeof AudioContext !== 'undefined' ? AudioContext : undefined;
+      if (Ctor) {
+        audioCtx = new Ctor();
+        await audioCtx.resume();
+        audioGain = Math.min(1, Math.max(0, project.narration.volume));
+        audioBuffers = await Promise.all(
+          spans.map(async (span) => {
+            const text = span.scene.narration.trim();
+            if (!text) return null;
+            try {
+              const blob = await synthesize(project.narration.serverUrl, text, {
+                voice: project.narration.serverVoice,
+                exaggeration: project.narration.exaggeration,
+                temperature: project.narration.temperature,
+              });
+              const data = await blob.arrayBuffer();
+              return await audioCtx!.decodeAudioData(data);
+            } catch {
+              return null;
+            }
+          }),
+        );
+        if (audioBuffers.some(Boolean)) {
+          const destination = audioCtx.createMediaStreamDestination();
+          stream.addTrack(destination.stream.getAudioTracks()[0]);
+          const schedule = () => {
+            if (!audioCtx) return;
+            const ctx = audioCtx;
+            const master = ctx.createGain();
+            master.gain.value = audioGain;
+            master.connect(destination);
+            const startAt = ctx.currentTime + 0.2;
+            spans.forEach((span, index) => {
+              const buffer = audioBuffers[index];
+              if (!buffer) return;
+              const source = ctx.createBufferSource();
+              source.buffer = buffer;
+              source.connect(master);
+              source.start(startAt + span.start);
+            });
+          };
+          scheduleRef.current = schedule;
+        } else {
+          await audioCtx.close().catch(() => undefined);
+          audioCtx = null;
+        }
+      }
+    } catch {
+      if (audioCtx) await audioCtx.close().catch(() => undefined);
+      audioCtx = null;
+    }
+  }
   const bitrate = Math.round(width * height * (fps / 30) * 0.22);
   const recorder = new MediaRecorder(stream, {
     mimeType: mime,
@@ -98,6 +163,13 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
     };
 
     recorder.start(250);
+    if (scheduleRef.current) {
+      try {
+        scheduleRef.current();
+      } catch {
+        /* صدا میکس نشد؛ ویدیو بی‌صدا ذخیره می‌شود */
+      }
+    }
 
     const tick = (now: number) => {
       if (!start) start = now;

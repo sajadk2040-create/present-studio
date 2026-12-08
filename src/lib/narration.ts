@@ -1,5 +1,6 @@
 import type { NarrationSettings } from '../types';
 import { estimateSpeechSeconds, splitSentences } from './timeline';
+import { synthesize } from './ttsServer';
 
 export interface NarratorInfo {
   supported: boolean;
@@ -62,6 +63,11 @@ export class Narrator {
   private lastTest: string | null = null;
   private unlocked = false;
   private retries = 0;
+
+  /** پخش صدا از سرور Chatterbox */
+  private audio: HTMLAudioElement | null = null;
+  private audioUrl: string | null = null;
+  private pendingAudio: HTMLAudioElement | null = null;
 
   constructor() {
     if (!this.synth) return;
@@ -183,7 +189,12 @@ export class Narrator {
   }
 
   private speakNext(settings: NarrationSettings, token: number): void {
-    if (!this.synth || token !== this.token) return;
+    if (token !== this.token) return;
+    if (settings.engine === 'server') {
+      this.speakNextServer(settings, token);
+      return;
+    }
+    if (!this.synth) return;
     const sentence = this.queue.shift();
 
     if (!sentence) {
@@ -285,6 +296,94 @@ export class Narrator {
     this.startTimer = window.setTimeout(() => speak(0), 70);
   }
 
+
+  /* ------------------------- سرور گفتار Chatterbox ------------------------- */
+
+  private releaseAudio(): void {
+    if (this.audio) {
+      this.audio.onended = null;
+      this.audio.onerror = null;
+      this.audio.pause();
+      this.audio = null;
+    }
+    if (this.audioUrl) {
+      URL.revokeObjectURL(this.audioUrl);
+      this.audioUrl = null;
+    }
+    this.pendingAudio = null;
+  }
+
+  private speakNextServer(settings: NarrationSettings, token: number): void {
+    const sentence = this.queue.shift();
+    if (!sentence) {
+      this.speaking = false;
+      this.finished = true;
+      this.emit();
+      return;
+    }
+
+    this.speaking = true;
+    this.finished = false;
+    this.error = null;
+    this.lastSettings = settings;
+    this.emit();
+
+    synthesize(settings.serverUrl, sentence, {
+      voice: settings.serverVoice,
+      exaggeration: settings.exaggeration,
+      temperature: settings.temperature,
+    })
+      .then((blob) => {
+        if (token !== this.token) return;
+        this.releaseAudio();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.volume = clampNumber(settings.volume, 0, 1, 1);
+        audio.playbackRate = clampNumber(settings.rate, 0.5, 2, 1);
+        this.audioUrl = url;
+        this.audio = audio;
+
+        audio.onended = () => {
+          if (token !== this.token) return;
+          this.audio = null;
+          this.speakNextServer(settings, token);
+        };
+        audio.onerror = () => {
+          if (token !== this.token) return;
+          this.error = 'پخش صدای ساخته‌شده ناموفق بود؛ دوباره تلاش کنید.';
+          this.speaking = false;
+          this.emit();
+        };
+
+        if (this.paused) {
+          this.pendingAudio = audio;
+          return;
+        }
+        try {
+          const played = audio.play() as Promise<void> | undefined;
+          played?.catch(() => {
+            this.error =
+              'مرورگر اجازه‌ی پخش صدا نداد؛ یک بار روی صحنه یا دکمه‌ی پخش کلیک کنید.';
+            this.speaking = false;
+            this.emit();
+          });
+        } catch {
+          this.error = 'پخش صدا در این مرورگر ممکن نشد.';
+          this.speaking = false;
+          this.emit();
+        }
+      })
+      .catch((error: unknown) => {
+        if (token !== this.token) return;
+        const message = error instanceof Error ? error.message : '';
+        this.error = message.includes('503')
+          ? 'مدل سرور گفتار هنوز آماده نشده است؛ چند لحظه صبر کنید.'
+          : `سرور گفتار پاسخ نداد (${message || 'خطای شبکه'}). آدرس سرور را بررسی کنید.`;
+        this.speaking = false;
+        this.emit();
+      });
+  }
+
   private skip(settings: NarrationSettings): void {
     this.token += 1;
     this.clearTimers();
@@ -304,6 +403,7 @@ export class Narrator {
     this.paused = false;
     this.finished = false;
     this.clearTimers();
+    this.releaseAudio();
     try {
       this.synth?.cancel();
     } catch {
@@ -313,14 +413,20 @@ export class Narrator {
   }
 
   pause(): void {
-    if (!this.synth) return;
     this.paused = true;
+    if (this.audio) {
+      try {
+        this.audio.pause();
+      } catch {
+        /* بی‌اثر */
+      }
+    }
     if (this.startTimer !== null) {
       window.clearTimeout(this.startTimer);
       this.startTimer = null;
     }
     try {
-      this.synth.pause();
+      this.synth?.pause();
     } catch {
       /* بی‌اثر */
     }
@@ -328,14 +434,32 @@ export class Narrator {
   }
 
   resume(): void {
-    if (!this.synth || !this.paused) return;
+    if (!this.paused) return;
     this.paused = false;
     try {
-      this.synth.resume();
+      this.synth?.resume();
     } catch {
       /* بی‌اثر */
     }
     this.emit();
+    if (this.pendingAudio) {
+      const audio = this.pendingAudio;
+      this.pendingAudio = null;
+      try {
+        (audio.play() as Promise<void> | undefined)?.catch(() => undefined);
+      } catch {
+        /* کاربر باید یک بار کلیک کند */
+      }
+      return;
+    }
+    if (this.audio) {
+      try {
+        (this.audio.play() as Promise<void> | undefined)?.catch(() => undefined);
+      } catch {
+        /* بی‌اثر */
+      }
+      return;
+    }
     if (!this.speaking) {
       // جمله‌ای که پیش از توقف شروع نشده بود، از ابتدا خوانده شود
       this.token += 1;
@@ -362,15 +486,18 @@ export class Narrator {
 
   /** آزمایش صدا با یک نمونه‌ی کوتاه فارسی؛ نتیجه در پنل نمایش داده می‌شود */
   test(settings: NarrationSettings): void {
-    if (!this.synth) {
+    if (settings.engine !== 'server' && !this.synth) {
       this.lastTest = 'مرورگر شما از گفتار پشتیبانی نمی‌کند.';
       this.emit();
       return;
     }
     const voice = this.pickVoice(settings.voiceURI);
-    this.lastTest = voice
-      ? `در حال آزمایش با «${voice.name}»…`
-      : 'در حال آزمایش با موتور پیش‌فرض مرورگر…';
+    this.lastTest =
+      settings.engine === 'server'
+        ? 'در حال ساخت نمونه با سرور Chatterbox…'
+        : voice
+          ? `در حال آزمایش با «${voice.name}»…`
+          : 'در حال آزمایش با موتور پیش‌فرض مرورگر…';
     this.emit();
     this.unlock();
     this.start(
@@ -379,11 +506,16 @@ export class Narrator {
     );
     window.setTimeout(() => {
       if (this.speaking) {
-        this.lastTest = voice
-          ? `صدا در حال پخش است (${voice.name}).`
-          : 'صدا در حال پخش است.';
-      } else if (!this.error) {
-        this.lastTest = 'صدایی شنیده نشد؛ صدای فارسی دیگری را انتخاب کنید.';
+        this.lastTest =
+          settings.engine === 'server'
+            ? 'نمونه‌ی Chatterbox در حال پخش است.'
+            : voice
+              ? `صدا در حال پخش است (${voice.name}).`
+              : 'صدا در حال پخش است.';
+      } else if (this.error) {
+        this.lastTest = this.error;
+      } else {
+        this.lastTest = 'صدایی شنیده نشد؛ صدای دیگری را انتخاب کنید.';
       }
       this.emit();
     }, 1400);
@@ -401,7 +533,8 @@ export class Narrator {
     restartToken: number;
   }): void {
     const { key, text, playing, settings, restartToken } = params;
-    if (!this.synth || !settings.enabled) {
+    const canSpeak = settings.engine === 'server' ? true : Boolean(this.synth);
+    if (!canSpeak || !settings.enabled) {
       if (this.speaking || this.paused) this.stop();
       return;
     }

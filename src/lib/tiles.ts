@@ -19,7 +19,8 @@ export const TILE_SOURCES: TileSource[] = [
     name: 'carto-dark',
     attribution: '© OpenStreetMap · © CARTO',
     maxZoom: 19,
-    url: (z, x, y) => `https://a.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`,
+    url: (z, x, y) =>
+      `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`,
   },
   {
     name: 'osm',
@@ -31,7 +32,7 @@ export const TILE_SOURCES: TileSource[] = [
 
 export const DEFAULT_TILE_SOURCE = TILE_SOURCES[0];
 
-type Entry = { image: HTMLImageElement | null; failed: boolean };
+type Entry = { image: HTMLImageElement | null; failed: boolean; sourceIndex: number };
 
 class TileCache {
   private entries = new Map<string, Entry>();
@@ -40,11 +41,29 @@ class TileCache {
   /** تصویر آماده را برمی‌گرداند و در صورت نبود، بارگذاری را شروع می‌کند */
   get(source: TileSource, z: number, x: number, y: number): HTMLImageElement | null {
     if (typeof Image === 'undefined') return null;
-    const key = `${source.name}/${z}/${x}/${y}`;
+    const key = `${z}/${x}/${y}`;
     const found = this.entries.get(key);
     if (found) return found.image;
-    const entry: Entry = { image: null, failed: false };
+    const entry: Entry = { image: null, failed: false, sourceIndex: 0 };
     this.entries.set(key, entry);
+    const index = TILE_SOURCES.indexOf(source);
+    this.request(entry, key, index >= 0 ? index : 0, z, x, y);
+    if (this.entries.size > 400) {
+      // کش را کوچک نگه می‌داریم
+      const firstKey = this.entries.keys().next().value;
+      if (firstKey) this.entries.delete(firstKey);
+    }
+    return null;
+  }
+
+  /** تلاش برای منبع جاری و در صورت خطا رفتن سراغ منبع بعدی */
+  private request(entry: Entry, key: string, index: number, z: number, x: number, y: number): void {
+    const source = TILE_SOURCES[index];
+    if (!source) {
+      entry.failed = true;
+      this.entries.delete(key);
+      return;
+    }
     const image = new Image();
     // فقط در مرورگر لازم است؛ در محیط تست بدون DOM باعث می‌شود تصویر لود نشود
     if (typeof window !== 'undefined') image.crossOrigin = 'anonymous';
@@ -53,16 +72,15 @@ class TileCache {
       this.emit();
     };
     image.onerror = () => {
-      entry.failed = true;
-      this.entries.delete(key);
+      if (index + 1 < TILE_SOURCES.length) {
+        entry.sourceIndex = index + 1;
+        this.request(entry, key, index + 1, z, x, y);
+      } else {
+        entry.failed = true;
+        this.entries.delete(key);
+      }
     };
     image.src = source.url(z, x, y);
-    if (this.entries.size > 400) {
-      // کش را کوچک نگه می‌داریم
-      const firstKey = this.entries.keys().next().value;
-      if (firstKey) this.entries.delete(firstKey);
-    }
-    return null;
   }
 
   onLoad(listener: () => void): () => void {

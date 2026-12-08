@@ -1,3 +1,4 @@
+import iranGeo from '../../public/data/iran-provinces.json';
 import type {
   BulletsScene,
   ChartScene,
@@ -541,10 +542,26 @@ function drawModeIcon(
   ctx.restore();
 }
 
-export async function loadProvinces(): Promise<ProvinceData> {
-  const response = await fetch('data/iran-provinces.json');
-  if (!response.ok) throw new Error('بارگذاری داده‌ی نقشه ناموفق بود');
-  const geojson = await response.json();
+interface GeoJSONLike {
+  features?: Array<{
+    properties?: { name?: string } | null;
+    geometry?: { coordinates?: number[][][][] } | null;
+  }>;
+}
+
+/**
+ * داده‌ی مرز استان‌ها همراه بسته‌ی برنامه می‌آید (import مستقیم JSON) تا نقشه
+ * به مسیر اجرا، مسیر پیش‌نمایش یا دسترسی شبکه وابسته نباشد.
+ */
+export function loadProvinces(): Promise<ProvinceData> {
+  try {
+    return Promise.resolve(buildProvinces(iranGeo as unknown as GeoJSONLike));
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
+
+function buildProvinces(geojson: GeoJSONLike): ProvinceData {
   const provinces: Province[] = [];
   let bbox: BBox = {
     minX: Infinity,
@@ -562,7 +579,7 @@ export async function loadProvinces(): Promise<ProvinceData> {
     const polygons = feature.geometry?.coordinates ?? [];
     for (const polygon of polygons) {
       for (const ring of polygon) {
-        const projected = ring.map(([lng, lat]: [number, number]) => project(lng, lat));
+        const projected = ring.map((coord: number[]) => project(coord[0], coord[1]));
         if (projected.length > 3) rings.push(projected);
         for (const point of projected) {
           if (point.x < minX) minX = point.x;
@@ -586,6 +603,7 @@ export async function loadProvinces(): Promise<ProvinceData> {
     };
   }
 
+  if (!provinces.length) throw new Error('داده‌ی نقشه خالی است');
   return { provinces, bbox };
 }
 
@@ -1707,23 +1725,15 @@ export class StageRenderer {
     ctx.globalAlpha *= alpha;
     ctx.fillStyle = pal.bgFrom;
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
-    // شبکه‌ی راهنمای پس‌زمینه؛ اگر کاشی‌ها نرسند صحنه خالی به نظر نمی‌رسد
-    const gridGap = Math.max(48, Math.min(160, tileScreen / 4));
-    ctx.strokeStyle = hexToRgba(pal.ink, 0.05);
-    ctx.lineWidth = 1;
+    // بلوک‌های شهری؛ پیش از رسیدن کاشی‌ها پس‌زمینه را پر می‌کنند
+    const gridGap = Math.max(64, Math.min(220, tileScreen / 4));
     const offX = ((camera.x * scale) % gridGap + gridGap) % gridGap;
     const offY = ((camera.y * scale) % gridGap + gridGap) % gridGap;
+    ctx.fillStyle = hexToRgba(pal.ink, 0.025);
     for (let x = -offX; x < STAGE_W; x += gridGap) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, STAGE_H);
-      ctx.stroke();
-    }
-    for (let y = -offY; y < STAGE_H; y += gridGap) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(STAGE_W, y);
-      ctx.stroke();
+      for (let y = -offY; y < STAGE_H; y += gridGap) {
+        ctx.fillRect(x + 6, y + 6, gridGap - 12, gridGap - 12);
+      }
     }
     let drawn = 0;
     for (let tx = x0; tx <= x1; tx += 1) {
@@ -1744,6 +1754,49 @@ export class StageRenderer {
     // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته
     ctx.fillStyle = hexToRgba(pal.bgFrom, pal.dark ? 0.34 : 0.08);
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+    // اگر هیچ کاشی‌ای نرسیده باشد (اینترنت قطع یا مسدود)، شبکه‌ی خیابانی شماتیک
+    // در فضای جهان رسم می‌شود تا صحنه خالی به نظر نرسد.
+    if (!drawn) {
+      const spacing = 118 / scale;
+      const k0 = Math.floor(left / spacing) - 1;
+      const k1 = Math.ceil(right / spacing) + 1;
+      const j0 = Math.floor(top / spacing) - 1;
+      const j1 = Math.ceil(bottom / spacing) + 1;
+      ctx.lineCap = 'round';
+      for (let k = k0; k <= k1; k += 1) {
+        const x = (k * spacing - camera.x) * scale + STAGE_W / 2;
+        const major = ((k % 3) + 3) % 3 === 0;
+        const wobble = 26 * Math.sin(k * 1.7);
+        if (major) {
+          ctx.strokeStyle = hexToRgba(pal.inkDim, 0.5);
+          ctx.lineWidth = 4.2;
+        } else {
+          ctx.strokeStyle = hexToRgba(pal.ink, 0.2);
+          ctx.lineWidth = 1.6;
+        }
+        ctx.beginPath();
+        ctx.moveTo(x, -20);
+        ctx.bezierCurveTo(wobble + x * 0.999, STAGE_H * 0.34, x - wobble * 0.6, STAGE_H * 0.68, x, STAGE_H + 20);
+        ctx.stroke();
+      }
+      for (let j = j0; j <= j1; j += 1) {
+        const y = (j * spacing - camera.y) * scale + STAGE_H / 2;
+        const major = ((j % 3) + 3) % 3 === 0;
+        const wobble = 22 * Math.sin(j * 1.9);
+        if (major) {
+          ctx.strokeStyle = hexToRgba(pal.inkDim, 0.42);
+          ctx.lineWidth = 3.8;
+        } else {
+          ctx.strokeStyle = hexToRgba(pal.ink, 0.17);
+          ctx.lineWidth = 1.5;
+        }
+        ctx.beginPath();
+        ctx.moveTo(-20, y);
+        ctx.bezierCurveTo(STAGE_W * 0.34, y + wobble, STAGE_W * 0.68, y - wobble * 0.6, STAGE_W + 20, y);
+        ctx.stroke();
+      }
+    }
     ctx.restore();
     if (drawn) {
       drawText(ctx, DEFAULT_TILE_SOURCE.attribution, 26, STAGE_H - 22, {

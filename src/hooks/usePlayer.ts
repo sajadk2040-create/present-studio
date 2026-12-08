@@ -178,7 +178,11 @@ export function usePlayer({
           onChangeRef.current?.(index);
         }
         narrator.sync({
-          key: `${span.scene.id}:${index}`,
+          key: `${span.scene.id}:${index}:${currentProject.narration.engine}:${
+            currentProject.narration.engine === 'server'
+              ? currentProject.narration.serverVoice ?? ''
+              : currentProject.narration.voiceURI ?? ''
+          }`,
           text: span.scene.narration,
           playing: playingRef.current,
           settings: currentProject.narration,

@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import type { NarrationSettings, Project } from '../types';
 import type { NarratorInfo } from '../lib/narration';
 import { toFa } from '../lib/timeline';
+import { checkServer, DEFAULT_TTS_SERVER, type ServerHealth } from '../lib/ttsServer';
 import {
   Field,
   Segmented,
@@ -36,6 +38,17 @@ export function NarrationPanel({
   onPreview: () => void;
   onTest: () => void;
 }) {
+  const [health, setHealth] = useState<ServerHealth | null>(null);
+  const [checking, setChecking] = useState(false);
+  const serverMode = project.narration.engine === 'server';
+
+  const runCheck = async () => {
+    setChecking(true);
+    const result = await checkServer(project.narration.serverUrl || DEFAULT_TTS_SERVER);
+    setHealth(result);
+    setChecking(false);
+  };
+
   const persianVoices = info.voices.filter(
     (voice) => /^fa/i.test(voice.lang) || /persian|farsi|فارسی/i.test(voice.name),
   );
@@ -46,6 +59,97 @@ export function NarrationPanel({
       <div className="panel-title">
         <MicIcon size={16} /> نریشن و صدا
       </div>
+
+      <Field label="منبع صدا" hint="صدای طبیعی فارسی از مدل Chatterbox">
+        <Segmented
+          options={[
+            { value: 'browser', label: 'مرورگر' },
+            { value: 'server', label: 'سرور Chatterbox' },
+          ]}
+          value={project.narration.engine ?? 'browser'}
+          onChange={(engine) => onChange({ engine: engine as NarrationSettings['engine'] })}
+        />
+      </Field>
+
+      {serverMode ? (
+        <div className="server-tts">
+          <div className="field">
+            <span className="field-label">آدرس سرور محلی</span>
+            <div className="server-url-row">
+              <TextInput
+                value={project.narration.serverUrl ?? DEFAULT_TTS_SERVER}
+                onChange={(event) => onChange({ serverUrl: event.target.value })}
+                placeholder={DEFAULT_TTS_SERVER}
+                dir="ltr"
+              />
+              <button type="button" className="soft-btn" onClick={runCheck} disabled={checking}>
+                {checking ? 'در حال بررسی…' : 'بررسی اتصال'}
+              </button>
+            </div>
+          </div>
+
+          {health ? (
+            <div className={`status-card${health.ok && health.ready ? ' is-ok' : ' is-warn'}`}>
+              <div className="status-head">
+                {health.ok && health.ready ? <CheckIcon size={16} /> : <WarningIcon size={16} />}
+                <span>
+                  {!health.ok
+                    ? 'اتصال برقرار نشد'
+                    : health.ready
+                      ? `مدل آماده است (${health.device ?? 'cpu'})`
+                      : 'مدل در حال بارگذاری است…'}
+                </span>
+              </div>
+              <p className="status-meta">
+                {health.ok && health.ready
+                  ? 'نریشن با صدای Chatterbox خوانده می‌شود و در خروجی ویدیو هم صدا ضبط می‌شود.'
+                  : 'سرور پیدا شد ولی مدل هنوز آماده نیست؛ چند لحظه بعد دوباره بررسی کنید.'}
+              </p>
+              {health.error ? <p className="status-error">{health.error}</p> : null}
+            </div>
+          ) : (
+            <p className="field-hint">
+              سرور در پوشه‌ی <code dir="ltr">tools/chatterbox</code> است؛ با{' '}
+              <code dir="ltr">uvicorn server:app --port 8765</code> اجرا می‌شود.
+            </p>
+          )}
+
+          <Field label="نمونه‌ی صدا (اختیاری)">
+            <Select
+              value={project.narration.serverVoice ?? ''}
+              onChange={(event) => onChange({ serverVoice: event.target.value || null })}
+            >
+              <option value="">صدای پیش‌فرض مدل</option>
+              {(health?.voices ?? []).map((voice) => (
+                <option key={voice.id} value={voice.id}>
+                  {voice.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <Slider
+            label="احساس کلام"
+            value={project.narration.exaggeration ?? 0.45}
+            min={0.25}
+            max={0.7}
+            step={0.01}
+            format={(value) => toFa(Math.round(value * 100)) + '٪'}
+            onChange={(exaggeration) => onChange({ exaggeration })}
+            hint="۰٫۳۵ تا ۰٫۴۵ رسمی، ۰٫۵ تا ۰٫۶ محاوره‌ای"
+          />
+          <Slider
+            label="خلاقیت لحن"
+            value={project.narration.temperature ?? 0.6}
+            min={0.4}
+            max={0.85}
+            step={0.01}
+            format={(value) => toFa(value.toFixed(2))}
+            onChange={(temperature) => onChange({ temperature })}
+          />
+        </div>
+      ) : (
+        <>
 
       <div className={`status-card${persianVoices.length ? ' is-ok' : ' is-warn'}`}>
         <div className="status-head">
@@ -111,15 +215,17 @@ export function NarrationPanel({
         onChange={(rate) => onChange({ rate })}
         hint="مدت خودکار صحنه‌ها بر پایه‌ی همین سرعت حساب می‌شود."
       />
-      <Slider
-        label="زیر و بمی صدا"
-        value={project.narration.pitch}
-        min={0.6}
-        max={1.4}
-        step={0.05}
-        format={(value) => toFa(value.toFixed(2))}
-        onChange={(pitch) => onChange({ pitch })}
-      />
+          <Slider
+            label="زیر و بمی صدا"
+            value={project.narration.pitch}
+            min={0.6}
+            max={1.4}
+            step={0.05}
+            format={(value) => toFa(value.toFixed(2))}
+            onChange={(pitch) => onChange({ pitch })}
+          />
+        </>
+      )}
       <Slider
         label="بلندی صدا"
         value={project.narration.volume}
