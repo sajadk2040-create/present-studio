@@ -1,6 +1,11 @@
 import type {
   BulletsScene,
+  ChartScene,
+  FocusScene,
+  GalleryScene,
+  HighlightScene,
   MapScene,
+  MediaItem,
   Project,
   QuoteScene,
   Scene,
@@ -201,6 +206,84 @@ export const DEFAULT_SCENE_TEMPLATES = {
       },
     };
   },
+  focus(): FocusScene {
+    return {
+      id: newId('focus'),
+      kind: 'focus',
+      title: 'زوم روی محله',
+      subtitle: 'محدوده و نقطه‌ی هدف',
+      narration: '',
+      duration: 9,
+      autoDuration: false,
+      focus: {
+        cityId: 'shiraz',
+        areaLabel: 'محله‌ی تحویلی',
+        targetLabel: 'مدرسه‌ی نمونه',
+        target: null,
+        zoom: 0.72,
+        showArea: true,
+        street: true,
+      },
+    };
+  },
+  highlight(): HighlightScene {
+    return {
+      id: newId('highlight'),
+      kind: 'highlight',
+      title: 'نکته‌ی مهم',
+      subtitle: '',
+      narration: '',
+      duration: 8,
+      autoDuration: false,
+      highlight: {
+        text: 'در سه ماه گذشته، میانگین زمان تحویل در این مسیر به کمتر از دو روز رسیده است.',
+        phrase: 'کمتر از دو روز',
+        mediaId: null,
+        motion: 'zoom-in',
+        tilt: 0.18,
+        intensity: 0.7,
+      },
+    };
+  },
+  gallery(): GalleryScene {
+    return {
+      id: newId('gallery'),
+      kind: 'gallery',
+      title: 'آلبوم تصاویر',
+      subtitle: 'چند قاب از عملیات',
+      narration: '',
+      duration: 10,
+      autoDuration: false,
+      gallery: {
+        mediaIds: [],
+        layout: 'split',
+        motion: 'kenburns',
+        beat: 2.4,
+      },
+    };
+  },
+  chart(): ChartScene {
+    return {
+      id: newId('chart'),
+      kind: 'chart',
+      title: 'نمودار سهم شیوه‌ها',
+      subtitle: 'سهم هر شیوه از حمل بار',
+      narration: '',
+      duration: 8,
+      autoDuration: false,
+      chart: {
+        chartType: 'bar',
+        unit: '٪',
+        showValues: true,
+        items: [
+          { label: 'جاده', value: '۵۸' },
+          { label: 'ریل', value: '۲۷' },
+          { label: 'هوا', value: '۹' },
+          { label: 'دریا', value: '۶' },
+        ],
+      },
+    };
+  },
   bullets(): BulletsScene {
     return {
       id: newId('bullets'),
@@ -294,6 +377,80 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             },
           } as MapScene;
         }
+        case 'focus': {
+          const focus = (scene as FocusScene).focus ?? DEFAULT_SCENE_TEMPLATES.focus().focus;
+          return {
+            ...base,
+            kind: 'focus',
+            focus: {
+              cityId: CITY_MAP[focus.cityId] ? focus.cityId : 'shiraz',
+              areaLabel: focus.areaLabel ?? '',
+              targetLabel: focus.targetLabel ?? '',
+              target:
+                focus.target && Number.isFinite(focus.target.lat) && Number.isFinite(focus.target.lon)
+                  ? { lat: focus.target.lat, lon: focus.target.lon }
+                  : null,
+              zoom: Number.isFinite(focus.zoom) ? Math.min(1, Math.max(0, focus.zoom)) : 0.7,
+              showArea: focus.showArea !== false,
+              street: focus.street !== false,
+            },
+          } as FocusScene;
+        }
+        case 'highlight': {
+          const data =
+            (scene as HighlightScene).highlight ?? DEFAULT_SCENE_TEMPLATES.highlight().highlight;
+          return {
+            ...base,
+            kind: 'highlight',
+            highlight: {
+              text: data.text ?? '',
+              phrase: data.phrase ?? '',
+              mediaId: data.mediaId ?? null,
+              motion: data.motion === 'zoom-out' || data.motion === 'pan-left' || data.motion === 'pan-right' ? data.motion : 'zoom-in',
+              tilt: Number.isFinite(data.tilt) ? Math.min(1, Math.max(-1, data.tilt)) : 0,
+              intensity: Number.isFinite(data.intensity)
+                ? Math.min(1, Math.max(0, data.intensity))
+                : 0.6,
+            },
+          } as HighlightScene;
+        }
+        case 'gallery': {
+          const data =
+            (scene as GalleryScene).gallery ?? DEFAULT_SCENE_TEMPLATES.gallery().gallery;
+          return {
+            ...base,
+            kind: 'gallery',
+            gallery: {
+              mediaIds: Array.isArray(data.mediaIds) ? data.mediaIds.filter((id) => typeof id === 'string') : [],
+              layout:
+                data.layout === 'grid' || data.layout === 'filmstrip' || data.layout === 'hero'
+                  ? data.layout
+                  : 'split',
+              motion: data.motion === 'pan' || data.motion === 'still' ? data.motion : 'kenburns',
+              beat: Number.isFinite(data.beat) ? Math.min(6, Math.max(0.8, data.beat)) : 2.4,
+            },
+          } as GalleryScene;
+        }
+        case 'chart': {
+          const data = (scene as ChartScene).chart ?? DEFAULT_SCENE_TEMPLATES.chart().chart;
+          return {
+            ...base,
+            kind: 'chart',
+            chart: {
+              chartType:
+                data.chartType === 'line' || data.chartType === 'donut' ? data.chartType : 'bar',
+              unit: data.unit ?? '',
+              showValues: data.showValues !== false,
+              items: Array.isArray(data.items)
+                ? data.items.map((item) => ({
+                    label: String(item?.label ?? ''),
+                    value: String(item?.value ?? '۰'),
+                    hint: item?.hint,
+                  }))
+                : [],
+            },
+          } as ChartScene;
+        }
         case 'bullets':
           return {
             ...base,
@@ -337,6 +494,11 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     showProgress: input.showProgress ?? fallback.showProgress,
     watermark: input.watermark ?? fallback.watermark,
     narration: { ...fallback.narration, ...(input.narration ?? {}) },
+    media: Array.isArray(input.media)
+      ? (input.media as MediaItem[]).filter(
+          (item) => item && typeof item.id === 'string' && typeof item.src === 'string',
+        )
+      : [],
     scenes: normalizedScenes.length ? normalizedScenes : fallback.scenes,
   };
 }

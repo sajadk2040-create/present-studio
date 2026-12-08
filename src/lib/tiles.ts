@@ -1,0 +1,97 @@
+/**
+ * کاشی‌های نقشه‌ی خیابانی (رستر) با کش تصویر.
+ *
+ * برای نمایش مسیرهای درون‌شهری و محله‌ای لازم است؛ در سطح کشور از مرزهای
+ * برداری خودمان استفاده می‌کنیم و فقط از یک حد زوم به بعد کاشی‌ها را می‌کشیم.
+ * اگر شبکه یا تصاویر در دسترس نباشند، هیچ خطایی رخ نمی‌دهد و همان پس‌زمینه‌ی
+ * تیره‌ی برنامه نمایش داده می‌شود.
+ */
+
+export interface TileSource {
+  name: string;
+  attribution: string;
+  maxZoom: number;
+  url: (z: number, x: number, y: number) => string;
+}
+
+export const TILE_SOURCES: TileSource[] = [
+  {
+    name: 'carto-dark',
+    attribution: '© OpenStreetMap · © CARTO',
+    maxZoom: 19,
+    url: (z, x, y) => `https://a.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`,
+  },
+  {
+    name: 'osm',
+    attribution: '© OpenStreetMap contributors',
+    maxZoom: 19,
+    url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+  },
+];
+
+export const DEFAULT_TILE_SOURCE = TILE_SOURCES[0];
+
+type Entry = { image: HTMLImageElement | null; failed: boolean };
+
+class TileCache {
+  private entries = new Map<string, Entry>();
+  private listeners = new Set<() => void>();
+
+  /** تصویر آماده را برمی‌گرداند و در صورت نبود، بارگذاری را شروع می‌کند */
+  get(source: TileSource, z: number, x: number, y: number): HTMLImageElement | null {
+    if (typeof Image === 'undefined') return null;
+    const key = `${source.name}/${z}/${x}/${y}`;
+    const found = this.entries.get(key);
+    if (found) return found.image;
+    const entry: Entry = { image: null, failed: false };
+    this.entries.set(key, entry);
+    const image = new Image();
+    // فقط در مرورگر لازم است؛ در محیط تست بدون DOM باعث می‌شود تصویر لود نشود
+    if (typeof window !== 'undefined') image.crossOrigin = 'anonymous';
+    image.onload = () => {
+      entry.image = image;
+      this.emit();
+    };
+    image.onerror = () => {
+      entry.failed = true;
+      this.entries.delete(key);
+    };
+    image.src = source.url(z, x, y);
+    if (this.entries.size > 400) {
+      // کش را کوچک نگه می‌داریم
+      const firstKey = this.entries.keys().next().value;
+      if (firstKey) this.entries.delete(firstKey);
+    }
+    return null;
+  }
+
+  onLoad(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(): void {
+    this.listeners.forEach((listener) => listener());
+  }
+
+  stats(): { loaded: number; failed: number } {
+    let loaded = 0;
+    let failed = 0;
+    this.entries.forEach((entry) => {
+      if (entry.image) loaded += 1;
+      if (entry.failed) failed += 1;
+    });
+    return { loaded, failed };
+  }
+}
+
+export const tileCache = new TileCache();
+
+/** سطح زوم کاشی مناسب برای مقیاس دوربین (پیکسل صفحه به ازای هر واحد جهان) */
+export function tileZoomForScale(scale: number, maxZoom = 19): number {
+  if (!Number.isFinite(scale) || scale <= 0) return 3;
+  const zoom = Math.round(Math.log2(scale / 256));
+  return Math.max(2, Math.min(maxZoom, zoom));
+}

@@ -15,6 +15,12 @@ export interface RouteGeometry {
 
 export type RouteStatus = 'idle' | 'loading' | 'ready' | 'error';
 
+/** نقطه‌ی جغرافیایی آزاد (برای مسیرهای درون‌شهری) */
+export interface GeoEndpoint {
+  lat: number;
+  lon: number;
+}
+
 export interface RoutingSnapshot {
   status: RouteStatus;
   geometry: RouteGeometry | null;
@@ -47,6 +53,13 @@ const PROVIDERS: Array<{ name: RouteProvider; base: string }> = [
 const BAKED_ROUTES = BAKED as unknown as Record<string, BakedRoute>;
 
 const pairKey = (from: string, to: string) => `${from}|${to}`;
+
+const round5 = (value: number) => Math.round(value * 1e5) / 1e5;
+
+/** کلید کش برای مسیر بین دو نقطه‌ی آزاد */
+export function pointRoutingKey(a: GeoEndpoint, b: GeoEndpoint, mode: TravelMode): string {
+  return `${mode}:pt:${round5(a.lat)},${round5(a.lon)}:${round5(b.lat)},${round5(b.lon)}`;
+}
 
 /** کلید کش برای یک سفر در یک شیوه‌ی مشخص */
 export function routingKey(from: string, to: string, mode: TravelMode): string {
@@ -169,21 +182,41 @@ class RoutingService {
     return null;
   }
 
-  private cached(from: string, to: string, mode: TravelMode): RouteGeometry | null {
-    const direct = this.stored()[routingKey(from, to, mode)];
+  private cachedByKey(key: string, reverseKey: string): RouteGeometry | null {
+    const direct = this.stored()[key];
     if (direct) return this.restore(direct);
-    const reverse = this.stored()[routingKey(to, from, mode)];
-    if (reverse) return reverseGeometry(this.restore(reverse));
-    return null;
+    // مسیرها معمولاً دوطرفه‌اند؛ نسخه‌ی برگشتی را هم می‌پذیریم
+    const reverse = this.stored()[reverseKey];
+    return reverse ? reverseGeometry(this.restore(reverse)) : null;
   }
 
   /** وضعیت فعلی بدون شروع درخواست؛ برای رندر هر فریم سبک است */
   get(from: string, to: string, mode: TravelMode): RoutingSnapshot {
     if (mode === 'air') return { status: 'ready', geometry: null };
-    const key = routingKey(from, to, mode);
+    const a = CITY_MAP[from];
+    const b = CITY_MAP[to];
+    if (!a || !b) return { status: 'idle', geometry: null };
+    return this.peek(
+      routingKey(from, to, mode),
+      routingKey(to, from, mode),
+      () => this.baked(from, to, mode),
+    );
+  }
+
+  /** همان get، ولی با مختصات آزاد (نقشه‌ی خیابانی) */
+  getPoints(a: GeoEndpoint, b: GeoEndpoint, mode: TravelMode): RoutingSnapshot {
+    if (mode === 'air') return { status: 'ready', geometry: null };
+    return this.peek(pointRoutingKey(a, b, mode), pointRoutingKey(b, a, mode), () => null);
+  }
+
+  private peek(
+    key: string,
+    reverseKey: string,
+    baked: () => RouteGeometry | null,
+  ): RoutingSnapshot {
     const entry = this.entries.get(key);
     if (entry) return { status: entry.status, geometry: entry.geometry, error: entry.error };
-    const ready = this.baked(from, to, mode) ?? this.cached(from, to, mode);
+    const ready = baked() ?? this.cachedByKey(key, reverseKey);
     if (ready) {
       this.entries.set(key, { status: 'ready', geometry: ready, at: Date.now() });
       return { status: 'ready', geometry: ready };
@@ -194,25 +227,45 @@ class RoutingService {
   /** اگر مسیر آماده نیست، گرفتن آن را شروع می‌کند */
   ensure(from: string, to: string, mode: TravelMode): void {
     if (mode === 'air') return;
-    if (!CITY_MAP[from] || !CITY_MAP[to] || from === to) return;
+    const a = CITY_MAP[from];
+    const b = CITY_MAP[to];
+    if (!a || !b || from === to) return;
     const key = routingKey(from, to, mode);
     const entry = this.entries.get(key);
     if (entry && (entry.status === 'ready' || entry.status === 'loading')) return;
-    const ready = this.baked(from, to, mode) ?? this.cached(from, to, mode);
+    const ready =
+      this.baked(from, to, mode) ?? this.cachedByKey(key, routingKey(to, from, mode));
     if (ready) {
       this.entries.set(key, { status: 'ready', geometry: ready, at: Date.now() });
       return;
     }
-    void this.fetchRoute(from, to, mode, false);
+    void this.fetchRoute(key, a, b, mode, false);
+  }
+
+  /** همان ensure، برای دو نقطه‌ی آزاد */
+  ensurePoints(a: GeoEndpoint, b: GeoEndpoint, mode: TravelMode): void {
+    if (mode === 'air') return;
+    const key = pointRoutingKey(a, b, mode);
+    const entry = this.entries.get(key);
+    if (entry && (entry.status === 'ready' || entry.status === 'loading')) return;
+    const ready = this.cachedByKey(key, pointRoutingKey(b, a, mode));
+    if (ready) {
+      this.entries.set(key, { status: 'ready', geometry: ready, at: Date.now() });
+      return;
+    }
+    void this.fetchRoute(key, a, b, mode, false);
   }
 
   /** گرفتن دوباره از شبکه و نادیده‌گرفتن کش */
   refresh(from: string, to: string, mode: TravelMode): void {
     if (mode === 'air' || from === to) return;
+    const a = CITY_MAP[from];
+    const b = CITY_MAP[to];
+    if (!a || !b) return;
     const key = routingKey(from, to, mode);
     this.entries.set(key, { status: 'loading', geometry: null, at: Date.now(), forced: true });
     this.emit();
-    void this.fetchRoute(from, to, mode, true);
+    void this.fetchRoute(key, a, b, mode, true);
   }
 
   /**
@@ -220,15 +273,30 @@ class RoutingService {
    * (حداکثر تا مهلت مشخص) تا فریم‌ها با مسیر واقعی ساخته شوند.
    */
   async preload(
-    scenes: Array<{ from: string; to: string; mode: TravelMode }>,
+    scenes: Array<{
+      from: string;
+      to: string;
+      mode: TravelMode;
+      fromPoint?: GeoEndpoint | null;
+      toPoint?: GeoEndpoint | null;
+    }>,
     timeoutMs = 10000,
   ): Promise<void> {
     const targets = scenes.filter((item) => item.mode !== 'air' && item.from !== item.to);
-    targets.forEach((item) => this.ensure(item.from, item.to, item.mode));
+    const pending = new Set<string>();
+    targets.forEach((item) => {
+      if (item.fromPoint && item.toPoint) {
+        const key = pointRoutingKey(item.fromPoint, item.toPoint, item.mode);
+        this.ensurePoints(item.fromPoint, item.toPoint, item.mode);
+        pending.add(key);
+      } else {
+        const key = routingKey(item.from, item.to, item.mode);
+        this.ensure(item.from, item.to, item.mode);
+        pending.add(key);
+      }
+    });
     const waiting = () =>
-      targets.some(
-        (item) => this.entries.get(routingKey(item.from, item.to, item.mode))?.status === 'loading',
-      );
+      [...pending].some((key) => this.entries.get(key)?.status === 'loading');
     if (!waiting()) return;
 
     await new Promise<void>((resolve) => {
@@ -246,26 +314,13 @@ class RoutingService {
     });
   }
 
-  /** پاک‌کردن کش ذخیره‌شده (هندسه‌های آماده دست نمی‌خورند) */
-  clearCache(): void {
-    this.storage = {};
-    writeStorage({});
-    for (const [key, entry] of this.entries) {
-      if (entry.geometry?.provider === 'cache') this.entries.delete(key);
-    }
-    this.emit();
-  }
-
   private async fetchRoute(
-    from: string,
-    to: string,
+    key: string,
+    a: GeoEndpoint,
+    b: GeoEndpoint,
     mode: TravelMode,
     force: boolean,
   ): Promise<void> {
-    const key = routingKey(from, to, mode);
-    const a = CITY_MAP[from];
-    const b = CITY_MAP[to];
-    if (!a || !b) return;
     this.entries.set(key, { status: 'loading', geometry: null, at: Date.now() });
     this.emit();
 

@@ -271,3 +271,25 @@ export const SwapIcon = (props: IconProps) => (
     <path d="M20 17H8a4 4 0 0 1-4-4" />
   </Base>
 );
+
+export const TargetIcon = (props: IconProps) => (
+  <Base {...props}>
+    <circle cx="12" cy="12" r="8" />
+    <circle cx="12" cy="12" r="3.4" />
+    <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+  </Base>
+);
+
+export const MinusIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="M6 12h12" />
+  </Base>
+);
+
+export const ImageIcon = (props: IconProps) => (
+  <Base {...props}>
+    <rect x="3" y="4.5" width="18" height="15" rx="3" />
+    <circle cx="8.6" cy="10" r="1.6" />
+    <path d="m4 17 5-4.6 4 3.4 3-2.6 4 3.8" />
+  </Base>
+);

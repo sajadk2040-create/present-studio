@@ -1,4 +1,25 @@
-export type SceneKind = 'title' | 'map' | 'bullets' | 'stats' | 'quote';
+export type SceneKind =
+  | 'title'
+  | 'map'
+  | 'focus'
+  | 'highlight'
+  | 'gallery'
+  | 'chart'
+  | 'bullets'
+  | 'stats'
+  | 'quote';
+
+export interface GeoPoint {
+  lat: number;
+  lon: number;
+}
+
+export interface MediaItem {
+  id: string;
+  name: string;
+  /** مسیر داخلی مثل /media/a.jpg یا data URL پس از بارگذاری */
+  src: string;
+}
 
 export type TravelMode = 'road' | 'rail' | 'air';
 
@@ -14,12 +35,73 @@ export interface MapSceneData {
   zoomBias: number;
   /** «real» مسیر روی جاده‌های واقعی، «arc» قوس شماتیک (پیش‌فرض: real) */
   routeMode?: 'real' | 'arc';
+  /** نقطه‌ی آزاد انتخاب‌شده روی نقشه (مسیر درون‌شهری) */
+  fromPoint?: GeoPoint | null;
+  toPoint?: GeoPoint | null;
+  fromLabel?: string;
+  toLabel?: string;
+  /** نمایش زیربنای خیابانی (OpenStreetMap) */
+  street?: boolean;
 }
+
+export interface FocusSceneData {
+  /** شهر مرجع برای شروع زوم */
+  cityId: string;
+  /** نام محله/محدوده */
+  areaLabel: string;
+  /** نام مکان هدف (مدرسه، فروشگاه…) */
+  targetLabel: string;
+  /** مختصات هدف؛ اگر خالی باشد از مرکز شهر استفاده می‌شود */
+  target?: GeoPoint | null;
+  /** ۰ تا ۱: هرچه بیشتر، زوم نزدیک‌تر */
+  zoom: number;
+  showArea: boolean;
+  street: boolean;
+}
+
+export interface HighlightSceneData {
+  text: string;
+  phrase: string;
+  mediaId: string | null;
+  motion: 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
+  /** زاویه‌ی دوربین/کجی تصویر: -۱ تا ۱ */
+  tilt: number;
+  /** شدت جلوه‌ها: ۰ تا ۱ */
+  intensity: number;
+}
+
+export interface GallerySceneData {
+  mediaIds: string[];
+  layout: 'split' | 'grid' | 'filmstrip' | 'hero';
+  motion: 'kenburns' | 'pan' | 'still';
+  /** ثانیه‌ی هر تصویر */
+  beat: number;
+}
+
+export interface ChartSceneData {
+  chartType: 'bar' | 'line' | 'donut';
+  unit: string;
+  items: StatItem[];
+  showValues: boolean;
+}
+
+export type GlyphName =
+  | 'truck'
+  | 'box'
+  | 'clock'
+  | 'pin'
+  | 'chart'
+  | 'check'
+  | 'star'
+  | 'globe'
+  | 'bolt'
+  | 'users';
 
 export interface StatItem {
   label: string;
   value: string;
   hint?: string;
+  icon?: GlyphName;
 }
 
 export interface BaseScene {
@@ -54,13 +136,42 @@ export interface StatsScene extends BaseScene {
   stats: StatItem[];
 }
 
+export interface FocusScene extends BaseScene {
+  kind: 'focus';
+  focus: FocusSceneData;
+}
+
+export interface HighlightScene extends BaseScene {
+  kind: 'highlight';
+  highlight: HighlightSceneData;
+}
+
+export interface GalleryScene extends BaseScene {
+  kind: 'gallery';
+  gallery: GallerySceneData;
+}
+
+export interface ChartScene extends BaseScene {
+  kind: 'chart';
+  chart: ChartSceneData;
+}
+
 export interface QuoteScene extends BaseScene {
   kind: 'quote';
   quote: string;
   author: string;
 }
 
-export type Scene = TitleScene | MapScene | BulletsScene | StatsScene | QuoteScene;
+export type Scene =
+  | TitleScene
+  | MapScene
+  | FocusScene
+  | HighlightScene
+  | GalleryScene
+  | ChartScene
+  | BulletsScene
+  | StatsScene
+  | QuoteScene;
 
 export interface NarrationSettings {
   enabled: boolean;
@@ -82,6 +193,8 @@ export interface Project {
   watermark: boolean;
   scenes: Scene[];
   narration: NarrationSettings;
+  /** کتابخانه‌ی تصاویر پروژه (آلبوم و هایلایت) */
+  media: MediaItem[];
 }
 
 export interface City {

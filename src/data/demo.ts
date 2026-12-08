@@ -65,6 +65,80 @@ const scenes: Scene[] = [
     },
   },
   {
+    id: 'focus-shiraz',
+    kind: 'focus',
+    title: 'مرکز توزیع شیراز',
+    subtitle: 'زوم از محدوده به مدرسه‌ی تحت پوشش',
+    narration:
+      'در شیراز، مرکز توزیع منطقه‌ای محله‌ی تحویلی را پوشش می‌دهد. با نزدیک‌شدن دوربین، مدرسه‌ی نمونه در این محله مشخص می‌شود؛ مقصد روزانه‌ی بخشی از محموله‌های آموزشی.',
+    duration: 11,
+    autoDuration: true,
+    focus: {
+      cityId: 'shiraz',
+      areaLabel: 'محله‌ی تحویلی',
+      targetLabel: 'مدرسه‌ی نمونه',
+      target: { lat: 29.6116, lon: 52.5311 },
+      zoom: 0.86,
+      showArea: true,
+      street: true,
+    },
+  },
+  {
+    id: 'album',
+    kind: 'gallery',
+    title: 'آلبوم عملیات',
+    subtitle: 'سه قاب از یک هفته‌ی کاری',
+    narration:
+      'این تصاویر، یک هفته‌ی کاری شبکه را روایت می‌کنند: جاده، بندر و انبار؛ سه حلقه‌ی به‌هم‌پیوسته‌ی زنجیره‌ی تأمین.',
+    duration: 10,
+    autoDuration: true,
+    gallery: {
+      mediaIds: ['truck', 'port', 'warehouse'],
+      layout: 'hero',
+      motion: 'kenburns',
+      beat: 2.6,
+    },
+  },
+  {
+    id: 'highlight-delivery',
+    kind: 'highlight',
+    title: 'نکته‌ی کلیدی',
+    subtitle: 'زمان تحویل، مهم‌ترین شاخص فصل',
+    narration:
+      'نکته‌ی مهم این فصل، زمان تحویل است؛ میانگین زمان تحویل در مسیرهای اصلی به کمتر از دو روز رسیده و رضایت مشتریان را بالا برده است.',
+    duration: 10,
+    autoDuration: true,
+    highlight: {
+      text: 'میانگین زمان تحویل در مسیرهای اصلی به کمتر از دو روز رسیده و رضایت مشتریان را بالا برده است.',
+      phrase: 'کمتر از دو روز',
+      mediaId: 'truck',
+      motion: 'zoom-in',
+      tilt: 0.22,
+      intensity: 0.7,
+    },
+  },
+  {
+    id: 'share-chart',
+    kind: 'chart',
+    title: 'سهم شیوه‌های حمل',
+    subtitle: 'درصد از کل محموله‌ها',
+    narration:
+      'سهم جاده از حمل بار پنجاه‌وهشت درصد است؛ ریل بیست‌وهفت درصد، هوا نه درصد و دریا شش درصد از محموله‌ها را جابه‌جا می‌کنند.',
+    duration: 9,
+    autoDuration: true,
+    chart: {
+      chartType: 'donut',
+      unit: '٪',
+      showValues: true,
+      items: [
+        { label: 'جاده', value: '۵۸' },
+        { label: 'ریل', value: '۲۷' },
+        { label: 'هوا', value: '۹' },
+        { label: 'دریا', value: '۶' },
+      ],
+    },
+  },
+  {
     id: 'kpis',
     kind: 'stats',
     title: 'شاخص‌های کلیدی',
@@ -74,10 +148,10 @@ const scenes: Scene[] = [
     duration: 12,
     autoDuration: true,
     stats: [
-      { label: 'محموله‌ی جابه‌جاشده', value: '۱۲٬۴۰۰', hint: '۱۸٪ رشد فصلی' },
-      { label: 'تحویل به‌موقع', value: '۹۶٪', hint: '۳٪ بهبود' },
-      { label: 'میانگین زمان تحویل', value: '۲٫۳', hint: 'روز کاری' },
-      { label: 'رضایت مشتریان', value: '۴٫۶', hint: 'از ۵' },
+      { label: 'محموله‌ی جابه‌جاشده', value: '۱۲٬۴۰۰', hint: '۱۸٪ رشد فصلی', icon: 'box' },
+      { label: 'تحویل به‌موقع', value: '۹۶٪', hint: '۳٪ بهبود', icon: 'check' },
+      { label: 'میانگین زمان تحویل', value: '۲٫۳', hint: 'روز کاری', icon: 'clock' },
+      { label: 'رضایت مشتریان', value: '۴٫۶', hint: 'از ۵', icon: 'star' },
     ],
   },
   {
@@ -118,6 +192,11 @@ export const DEMO_PROJECT: Project = {
   theme: 'midnight',
   showProgress: true,
   watermark: true,
+  media: [
+    { id: 'truck', name: 'جاده و ناوگان', src: '/media/truck.jpg' },
+    { id: 'port', name: 'بندر و کانتینر', src: '/media/port.jpg' },
+    { id: 'warehouse', name: 'انبار مرکزی', src: '/media/warehouse.jpg' },
+  ],
   narration: {
     enabled: true,
     voiceURI: null,

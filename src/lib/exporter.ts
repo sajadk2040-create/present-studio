@@ -42,7 +42,7 @@ export interface RecordOptions {
  * صدا از Web Speech API قابل ضبط در MediaStream نیست؛ بنابراین ویدیو بی‌صدا
  * ساخته می‌شود و برای نریشن، فایل زیرنویس SRT جداگانه خروجی می‌گیرید.
  */
-export function recordPresentation(options: RecordOptions): Promise<Blob> {
+export async function recordPresentation(options: RecordOptions): Promise<Blob> {
   const { project, spans, provinces, width, height, fps = 30 } = options;
   const total = spans.length ? spans[spans.length - 1].end : 0;
   if (!total) return Promise.reject(new Error('ارائه خالی است'));
@@ -53,6 +53,8 @@ export function recordPresentation(options: RecordOptions): Promise<Blob> {
   const canvas = document.createElement('canvas');
   const renderer = new StageRenderer(canvas, provinces);
   renderer.resize(width, height, 1);
+  // تصاویر کتابخانه پیش از ضبط بارگذاری می‌شوند تا در فریم اول هم دیده شوند
+  await renderer.preloadMedia(project);
   renderer.draw(project, spans, 0);
 
   const stream = canvas.captureStream(fps);
@@ -142,6 +144,7 @@ export async function snapshotFrame(
   const canvas = document.createElement('canvas');
   const renderer = new StageRenderer(canvas, provinces);
   renderer.resize(width, height, 1);
+  await renderer.preloadMedia(project);
   renderer.draw(project, spans, time);
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {

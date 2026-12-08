@@ -17,6 +17,7 @@ import {
   MicIcon,
   RefreshIcon,
   SparkIcon,
+  VolumeIcon,
   WarningIcon,
 } from './icons';
 
@@ -27,11 +28,13 @@ export function NarrationPanel({
   info,
   onChange,
   onPreview,
+  onTest,
 }: {
   project: Project;
   info: NarratorInfo;
   onChange: (patch: Partial<NarrationSettings>) => void;
   onPreview: () => void;
+  onTest: () => void;
 }) {
   const persianVoices = info.voices.filter(
     (voice) => /^fa/i.test(voice.lang) || /persian|farsi|فارسی/i.test(voice.name),
@@ -58,8 +61,13 @@ export function NarrationPanel({
         <p>
           {persianVoices.length
             ? 'متن نریشن هر صحنه هنگام پخش به‌صورت خودکار خوانده می‌شود.'
-            : 'در کروم ویندوز/اندروید و سافاری مک معمولاً صدای فارسی موجود است. در غیر این صورت متن با صدای پیش‌فرض خوانده می‌شود و ممکن است تلفظ دقیق نباشد.'}
+            : 'در کروم ویندوز/اندروید و سافاری مک معمولاً صدای فارسی موجود است. در غیر این صورت متن با موتور پیش‌فرض مرورگر خوانده می‌شود و ممکن است تلفظ دقیق نباشد.'}
         </p>
+        <p className="status-meta">
+          تعداد صداهای مرورگر: {toFa(info.voiceCount)} · صدای فعال:{' '}
+          {info.activeVoiceName ?? 'پیش‌فرض مرورگر'}
+        </p>
+        {info.lastTest ? <p className="status-meta">{info.lastTest}</p> : null}
         {info.error ? <p className="status-error">{info.error}</p> : null}
         {info.warning ? <p className="status-error">{info.warning}</p> : null}
       </div>
@@ -135,7 +143,10 @@ export function NarrationPanel({
       />
 
       <button type="button" className="soft-btn" onClick={onPreview}>
-        <MicIcon size={15} /> آزمایش صدا با متن صحنه‌ی جاری
+        <MicIcon size={15} /> خواندن متن صحنه‌ی جاری
+      </button>
+      <button type="button" className="soft-btn" onClick={onTest}>
+        <VolumeIcon size={15} /> آزمایش صدا (یک جمله‌ی کوتاه)
       </button>
 
       {info.speaking ? (

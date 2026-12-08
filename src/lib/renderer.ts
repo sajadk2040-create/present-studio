@@ -1,6 +1,12 @@
 import type {
   BulletsScene,
+  ChartScene,
+  FocusScene,
+  GalleryScene,
+  GlyphName,
+  HighlightScene,
   MapScene,
+  MediaItem,
   Project,
   QuoteScene,
   Scene,
@@ -12,8 +18,10 @@ import type {
 import {
   type BBox,
   type Camera,
+  type Inset,
   type Pt,
   type Route,
+  lerp,
   buildRoute,
   cameraForMapScene,
   cameraScale,
@@ -28,7 +36,9 @@ import {
   buildRouteFromLngLat,
   routeCacheKey,
   smoothstep,
+  expandBBox,
 } from './geo';
+import { DEFAULT_TILE_SOURCE, tileCache, tileZoomForScale } from './tiles';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import type { City } from '../types';
@@ -298,6 +308,92 @@ function drawParagraph(
   return cursor - y;
 }
 
+
+/** چیدمان واژه‌به‌واژه با پشتیبانی از هایلایت عبارت */
+interface RichToken {
+  text: string;
+  hl: boolean;
+  w: number;
+}
+
+interface RichLine {
+  tokens: RichToken[];
+  width: number;
+}
+
+function layoutRichText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  phrase: string,
+  maxWidth: number,
+  size: number,
+  weight: number,
+): RichLine[] {
+  ctx.save();
+  ctx.font = font(size, weight);
+  const spaceWidth = ctx.measureText(' ').width;
+  const words = text.split(/\s+/).filter(Boolean);
+  const phraseWords = phrase.trim().split(/\s+/).filter(Boolean);
+  const flags = words.map(() => false);
+  if (phraseWords.length) {
+    for (let i = 0; i + phraseWords.length <= words.length; i += 1) {
+      let match = true;
+      for (let j = 0; j < phraseWords.length; j += 1) {
+        if (words[i + j] !== phraseWords[j]) {
+          match = false;
+          break;
+        }
+      }
+      if (match) {
+        for (let j = 0; j < phraseWords.length; j += 1) flags[i + j] = true;
+        i += phraseWords.length - 1;
+      }
+    }
+  }
+  const lines: RichLine[] = [];
+  let tokens: RichToken[] = [];
+  let width = 0;
+  words.forEach((word, index) => {
+    const wordWidth = ctx.measureText(word).width;
+    if (tokens.length && width + spaceWidth + wordWidth > maxWidth) {
+      lines.push({ tokens, width });
+      tokens = [];
+      width = 0;
+    }
+    if (tokens.length) width += spaceWidth;
+    tokens.push({ text: word, hl: flags[index], w: wordWidth });
+    width += wordWidth;
+  });
+  if (tokens.length) lines.push({ tokens, width });
+  ctx.restore();
+  return lines;
+}
+
+/** برش تصویر به نسبت کادر (cover) */
+function coverRect(
+  image: HTMLImageElement,
+  boxW: number,
+  boxH: number,
+  zoom: number,
+  driftX: number,
+  driftY: number,
+): { sx: number; sy: number; sw: number; sh: number } {
+  const imageRatio = image.width / image.height;
+  const boxRatio = boxW / boxH;
+  let sw = image.width;
+  let sh = image.height;
+  if (imageRatio > boxRatio) sw = image.height * boxRatio;
+  else sh = image.width / boxRatio;
+  const scale = Math.max(0.2, 1 / Math.max(0.2, zoom));
+  const w = sw * scale;
+  const h = sh * scale;
+  const freeX = image.width - w;
+  const freeY = image.height - h;
+  const sx = Math.min(freeX, Math.max(0, (freeX / 2) * (1 + driftX)));
+  const sy = Math.min(freeY, Math.max(0, (freeY / 2) * (1 + driftY)));
+  return { sx, sy, sw: w, sh: h };
+}
+
 function drawPill(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -499,6 +595,7 @@ export class StageRenderer {
   private provinces: ProvinceData | null;
   private routes = new Map<string, Route>();
   private highlights = new Map<string, Set<string>>();
+  private images = new Map<string, { img: HTMLImageElement | null; failed: boolean }>();
   private revision = 0;
 
   constructor(canvas: HTMLCanvasElement, provinces: ProvinceData | null = null) {
@@ -507,6 +604,79 @@ export class StageRenderer {
     this.canvas = canvas;
     this.ctx = ctx;
     this.provinces = provinces;
+    // با رسیدن هر کاشی نقشه، تصویر دوباره کشیده می‌شود
+    tileCache.onLoad(() => {
+      this.revision += 1;
+    });
+  }
+
+  /** تصویر کتابخانه‌ی پروژه؛ در صورت نبود، بارگذاری شروع می‌شود */
+  private mediaImage(project: Project, mediaId: string | null): HTMLImageElement | null {
+    if (!mediaId) return null;
+    const item = (project.media ?? []).find((entry) => entry.id === mediaId);
+    return item ? this.imageFor(item) : null;
+  }
+
+  /** بارگذاری همه‌ی تصاویر کتابخانه پیش از رندر (برای خروجی گرفتن) */
+  async preloadMedia(project: Project): Promise<void> {
+    if (typeof Image === 'undefined') return;
+    const items = project.media ?? [];
+    await Promise.all(
+      items.map(
+        (item) =>
+          new Promise<void>((resolve) => {
+            const existing = this.images.get(item.src);
+            if (existing?.img) {
+              resolve();
+              return;
+            }
+            const record = existing ?? { img: null, failed: false };
+            this.images.set(item.src, record);
+            const image = new Image();
+            if (typeof window !== 'undefined') image.crossOrigin = 'anonymous';
+            let settled = false;
+            const done = () => {
+              if (settled) return;
+              settled = true;
+              resolve();
+            };
+            image.onload = () => {
+              record.img = image;
+              this.revision += 1;
+              done();
+            };
+            image.onerror = () => {
+              record.failed = true;
+              done();
+            };
+            image.src = item.src;
+            setTimeout(done, 4000);
+          }),
+      ),
+    );
+  }
+
+  private imageFor(item: MediaItem): HTMLImageElement | null {
+    if (typeof Image === 'undefined') return null;
+    const found = this.images.get(item.src);
+    if (found) return found.img;
+    const record: { img: HTMLImageElement | null; failed: boolean } = {
+      img: null,
+      failed: false,
+    };
+    this.images.set(item.src, record);
+    const image = new Image();
+    // فقط در مرورگر لازم است؛ در محیط تست بدون DOM باعث می‌شود تصویر لود نشود
+    if (typeof window !== 'undefined') image.crossOrigin = 'anonymous';
+    image.onload = () => {
+      record.img = image;
+      this.revision += 1;
+    };
+    image.onerror = () => {
+      record.failed = true;
+    };
+    image.src = item.src;
+    return null;
   }
 
   setProvinces(provinces: ProvinceData): void {
@@ -534,11 +704,18 @@ export class StageRenderer {
 
   /** هندسه‌ی مسیر: جاده‌ی واقعی اگر آماده باشد، وگرنه قوس شماتیک */
   private resolveRoute(scene: MapScene): { route: Route; snapshot: RoutingSnapshot } {
-    const snapshot = routing.get(scene.map.from, scene.map.to, scene.map.mode);
+    const fromPt = scene.map.fromPoint ?? null;
+    const toPt = scene.map.toPoint ?? null;
+    const custom = Boolean(fromPt && toPt);
+    const snapshot = custom
+      ? routing.getPoints(fromPt!, toPt!, scene.map.mode)
+      : routing.get(scene.map.from, scene.map.to, scene.map.mode);
     const geometry = scene.map.routeMode === 'arc' ? null : snapshot.geometry;
     const token = geometry
       ? `${geometry.provider}:${geometry.points.length}:${geometry.km.toFixed(1)}`
-      : `arc:${scene.map.arc.toFixed(3)}`;
+      : custom
+        ? `pt:${fromPt!.lat.toFixed(5)},${fromPt!.lon.toFixed(5)}:${toPt!.lat.toFixed(5)},${toPt!.lon.toFixed(5)}`
+        : `arc:${scene.map.arc.toFixed(3)}`;
     const key = `${routeCacheKey(scene)}|${scene.map.mode}|${token}`;
     const cached = this.routes.get(key);
     if (cached) return { route: cached, snapshot };
@@ -546,6 +723,14 @@ export class StageRenderer {
     let route: Route;
     if (geometry) {
       route = buildRouteFromLngLat(geometry.points, geometry.km);
+    } else if (custom) {
+      route = buildRouteFromLngLat(
+        [
+          [fromPt!.lon, fromPt!.lat],
+          [toPt!.lon, toPt!.lat],
+        ],
+        0,
+      );
     } else {
       const from = CITY_MAP[scene.map.from] ?? CITIES[0];
       const to = CITY_MAP[scene.map.to] ?? CITIES[1];
@@ -630,6 +815,18 @@ export class StageRenderer {
         break;
       case 'title':
         this.drawTitleScene(project, span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'focus':
+        this.drawFocusScene(span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'highlight':
+        this.drawHighlightScene(project, span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'gallery':
+        this.drawGalleryScene(project, span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'chart':
+        this.drawChartScene(span.scene, local, alpha, pal, sceneAccent);
         break;
       case 'bullets':
         this.drawBulletsScene(span.scene, local, alpha, pal, sceneAccent);
@@ -1258,7 +1455,25 @@ export class StageRenderer {
     const snapshot = resolved.snapshot;
     const from = CITY_MAP[scene.map.from] ?? CITIES[0];
     const to = CITY_MAP[scene.map.to] ?? CITIES.find((city) => city.id !== from.id) ?? from;
-    const composed = cameraForMapScene(scene, route, local, STAGE_W, STAGE_H);
+    const fromPoint = scene.map.fromPoint
+      ? project(scene.map.fromPoint.lon, scene.map.fromPoint.lat)
+      : projectCity(from);
+    const toPoint = scene.map.toPoint
+      ? project(scene.map.toPoint.lon, scene.map.toPoint.lat)
+      : projectCity(to);
+    const fromName = scene.map.fromLabel?.trim() || from.name;
+    const toName = scene.map.toLabel?.trim() || to.name;
+    const streetMode = Boolean(
+      scene.map.street || (scene.map.fromPoint && scene.map.toPoint),
+    );
+    const composed = cameraForMapScene(
+      scene,
+      route,
+      local,
+      STAGE_W,
+      STAGE_H,
+      scene.map.fromPoint || scene.map.street ? 17 : 8.2,
+    );
     let camera = composed.camera;
     const progress = composed.progress;
 
@@ -1269,27 +1484,38 @@ export class StageRenderer {
       local > scene.duration - 0.65
     ) {
       const nextRoute = this.resolveRoute(nextSpan.scene).route;
-      const nextCam = cameraForMapScene(nextSpan.scene, nextRoute, 0, STAGE_W, STAGE_H);
+      const nextCustom = Boolean(nextSpan.scene.map.fromPoint || nextSpan.scene.map.street);
+      const nextCam = cameraForMapScene(
+        nextSpan.scene,
+        nextRoute,
+        0,
+        STAGE_W,
+        STAGE_H,
+        nextCustom ? 17 : 8.2,
+      );
       const blend = clamp((local - (scene.duration - 0.65)) / 0.65);
       camera = mixCamera(camera, nextCam.camera, blend);
     }
 
     const scenePal: Palette = { ...pal, accent };
 
-    this.drawGraticule(camera, scenePal);
-    const highlight = scene.map.showProvinces
-      ? this.highlightedProvinces(scene, route)
-      : new Set<string>();
-    this.drawProvinces(camera, scenePal, highlight, alpha, true);
-    const fromPoint = projectCity(from);
-    const toPoint = projectCity(to);
-    this.drawCityLabels(
-      camera,
-      scenePal,
-      new Set([scene.map.from, scene.map.to]),
-      alpha,
-      [fromPoint, toPoint],
-    );
+    const streetScale = cameraScale(camera, STAGE_W, STAGE_H);
+    if (streetMode && streetScale > 260000) {
+      this.drawStreetBase(camera, scenePal, alpha);
+    } else {
+      this.drawGraticule(camera, scenePal);
+      const highlight = scene.map.showProvinces
+        ? this.highlightedProvinces(scene, route)
+        : new Set<string>();
+      this.drawProvinces(camera, scenePal, highlight, alpha, true);
+      this.drawCityLabels(
+        camera,
+        scenePal,
+        new Set([scene.map.from, scene.map.to]),
+        alpha,
+        [fromPoint, toPoint],
+      );
+    }
     this.drawRoute(route, camera, progress, scenePal, alpha, scene.map.showFullRoute);
     const reserved: Rect[] = [
       { x: STAGE_W - 530, y: 236, w: 430, h: 232 },
@@ -1308,7 +1534,7 @@ export class StageRenderer {
     this.drawEndpoint(
       fromPoint,
       camera,
-      from.name,
+      fromName,
       'مبدأ',
       scenePal,
       alpha,
@@ -1322,7 +1548,7 @@ export class StageRenderer {
     this.drawEndpoint(
       toPoint,
       camera,
-      to.name,
+      toName,
       arrived ? 'رسیدیم' : 'مقصد',
       scenePal,
       alpha,
@@ -1360,7 +1586,7 @@ export class StageRenderer {
       weight: 700,
       color: pal.accent,
     });
-    drawText(ctx, `${facts.fromName} → ${facts.toName}`, innerRight, panelY + 64, {
+    drawText(ctx, `${fromName} → ${toName}`, innerRight, panelY + 64, {
       size: 20,
       weight: 700,
       color: pal.ink,
@@ -1453,6 +1679,870 @@ export class StageRenderer {
       color: real ? pal.accent : pal.inkFaint,
       align: 'right',
       maxWidth: badgeW - 30,
+    });
+    ctx.restore();
+  }
+
+  /* ---------------- نقشه‌ی خیابانی ---------------- */
+
+  /** کاشی‌های نقشه‌ی خیابانی؛ اگر تصویری نرسیده باشد، جای آن را خالی می‌گذارد */
+  private drawStreetBase(camera: Camera, pal: Palette, alpha: number): void {
+    const ctx = this.ctx;
+    const scale = cameraScale(camera, STAGE_W, STAGE_H);
+    const z = tileZoomForScale(scale, DEFAULT_TILE_SOURCE.maxZoom);
+    const max = Math.pow(2, z);
+    const tileWorld = 1 / max;
+    const tileScreen = tileWorld * scale;
+    const worldPerPx = 1 / scale;
+    const left = camera.x - (STAGE_W / 2) * worldPerPx;
+    const top = camera.y - (STAGE_H / 2) * worldPerPx;
+    const right = camera.x + (STAGE_W / 2) * worldPerPx;
+    const bottom = camera.y + (STAGE_H / 2) * worldPerPx;
+    const x0 = Math.floor(left / tileWorld);
+    const x1 = Math.floor(right / tileWorld);
+    const y0 = Math.max(0, Math.floor(top / tileWorld));
+    const y1 = Math.min(max - 1, Math.floor(bottom / tileWorld));
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.fillStyle = pal.bgFrom;
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    // شبکه‌ی راهنمای پس‌زمینه؛ اگر کاشی‌ها نرسند صحنه خالی به نظر نمی‌رسد
+    const gridGap = Math.max(48, Math.min(160, tileScreen / 4));
+    ctx.strokeStyle = hexToRgba(pal.ink, 0.05);
+    ctx.lineWidth = 1;
+    const offX = ((camera.x * scale) % gridGap + gridGap) % gridGap;
+    const offY = ((camera.y * scale) % gridGap + gridGap) % gridGap;
+    for (let x = -offX; x < STAGE_W; x += gridGap) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, STAGE_H);
+      ctx.stroke();
+    }
+    for (let y = -offY; y < STAGE_H; y += gridGap) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(STAGE_W, y);
+      ctx.stroke();
+    }
+    let drawn = 0;
+    for (let tx = x0; tx <= x1; tx += 1) {
+      const wrapped = ((tx % max) + max) % max;
+      for (let ty = y0; ty <= y1; ty += 1) {
+        const image = tileCache.get(DEFAULT_TILE_SOURCE, z, wrapped, ty);
+        const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
+        const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
+        if (image) {
+          ctx.drawImage(image, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
+          drawn += 1;
+        } else {
+          ctx.fillStyle = hexToRgba(pal.ink, 0.035);
+          ctx.fillRect(sx, sy, tileScreen, tileScreen);
+        }
+      }
+    }
+    // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته
+    ctx.fillStyle = hexToRgba(pal.bgFrom, pal.dark ? 0.34 : 0.08);
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    ctx.restore();
+    if (drawn) {
+      drawText(ctx, DEFAULT_TILE_SOURCE.attribution, 26, STAGE_H - 22, {
+        size: 10.5,
+        weight: 500,
+        color: pal.inkFaint,
+        align: 'left',
+        rtl: false,
+      });
+    }
+  }
+
+  /* ---------------- زوم روی محله ---------------- */
+
+  private drawFocusScene(
+    scene: FocusScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const scenePal: Palette = { ...pal, accent };
+    const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
+    const target = scene.focus.target ?? { lat: city.lat, lon: city.lon };
+    const center = project(target.lon, target.lat);
+    const u = clamp(local / Math.max(scene.duration, 0.01));
+    const zoomEase = smoothstep(clamp((u - 0.02) / 0.6));
+    const startSpan = 0.075;
+    const zoom = clamp(scene.focus.zoom);
+    const endSpan = 0.0026 * (1 - zoom) * (1 - zoom) + 0.00003;
+    const span = lerp(startSpan, endSpan, zoomEase);
+    const box: BBox = {
+      minX: center.x - span / 2,
+      minY: center.y - span / 2,
+      maxX: center.x + span / 2,
+      maxY: center.y + span / 2,
+    };
+    const inset: Inset = { left: 150, right: 470, top: 205, bottom: 185 };
+    const camera = fitCamera(box, STAGE_W, STAGE_H, 0, 18, inset);
+    const scale = cameraScale(camera, STAGE_W, STAGE_H);
+    const street = scene.focus.street && scale > 380000;
+
+    if (street) {
+      this.drawStreetBase(camera, scenePal, alpha);
+    } else {
+      this.drawGraticule(camera, scenePal);
+      this.drawProvinces(camera, scenePal, new Set(), alpha, true);
+      if (scale > 60000) this.drawCityLabels(camera, scenePal, new Set(), alpha);
+    }
+
+    const screen = this.projectToScreen(center, camera);
+
+    // محدوده‌ی محله: حلقه‌ی نبض‌دار
+    if (scene.focus.showArea) {
+      const areaIn = smoothstep(clamp((u - 0.22) / 0.3));
+      if (areaIn > 0) {
+        const radius = Math.min(STAGE_W, STAGE_H) * 0.3 * areaIn;
+        ctx.save();
+        ctx.globalAlpha *= alpha * areaIn;
+        ctx.beginPath();
+        ctx.arc(screen.x, screen.y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(accent, 0.07);
+        ctx.fill();
+        ctx.setLineDash([10, 12]);
+        ctx.lineDashOffset = -local * 18;
+        ctx.strokeStyle = hexToRgba(accent, 0.55);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const pulse = (local * 0.55) % 1;
+        ctx.beginPath();
+        ctx.arc(screen.x, screen.y, radius * (0.6 + pulse * 0.6), 0, Math.PI * 2);
+        ctx.strokeStyle = hexToRgba(accent, 0.28 * (1 - pulse));
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // نشانگر مکان هدف
+    const drop = smoothstep(clamp((u - 0.36) / 0.22));
+    if (drop > 0) {
+      const lift = (1 - drop) * 46;
+      ctx.save();
+      ctx.globalAlpha *= alpha * drop;
+      const pinX = screen.x;
+      const pinY = screen.y - lift;
+
+      const halo = ctx.createRadialGradient(pinX, pinY, 4, pinX, pinY, 120);
+      halo.addColorStop(0, hexToRgba(accent, 0.4));
+      halo.addColorStop(1, hexToRgba(accent, 0));
+      ctx.fillStyle = halo;
+      ctx.fillRect(pinX - 130, pinY - 130, 260, 260);
+
+      const beat = 1 - ((local * 0.7) % 1);
+      ctx.beginPath();
+      ctx.arc(pinX, pinY, 14 + (1 - beat) * 26, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba(accent, beat * 0.7);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(pinX, pinY, 9, 0, Math.PI * 2);
+      ctx.fillStyle = accent;
+      ctx.shadowColor = hexToRgba(accent, 0.8);
+      ctx.shadowBlur = 26;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.moveTo(pinX, pinY + 8);
+      ctx.lineTo(pinX - 6, pinY + 24);
+      ctx.lineTo(pinX + 6, pinY + 24);
+      ctx.closePath();
+      ctx.fillStyle = accent;
+      ctx.fill();
+
+      if (scene.focus.targetLabel.trim()) {
+        const labelW = Math.min(330, Math.max(170, scene.focus.targetLabel.length * 12 + 60));
+        const labelX = pinX - labelW - 26;
+        const labelY = pinY - 30;
+        drawPill(ctx, labelX, labelY, labelW, 52, pal.panelStrong, pal.border, 14);
+        drawText(ctx, scene.focus.targetLabel, labelX + labelW - 18, labelY + 24, {
+          size: 18,
+          weight: 700,
+          color: pal.ink,
+          maxWidth: labelW - 36,
+        });
+        drawText(ctx, scene.focus.areaLabel, labelX + labelW - 18, labelY + 42, {
+          size: 12,
+          weight: 500,
+          color: pal.accent,
+          maxWidth: labelW - 36,
+        });
+      }
+      ctx.restore();
+    }
+
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 148, maxWidth: 700 });
+
+    // کارت اطلاعات محدوده
+    const panelX = STAGE_W - 486;
+    const panelY = 248;
+    const panelW = 382;
+    const panelH = 158;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    drawPill(ctx, panelX, panelY, panelW, panelH, pal.panelStrong, pal.border, 18);
+    const innerRight = panelX + panelW - 26;
+    drawText(ctx, 'محدوده‌ی انتخابی', innerRight, panelY + 34, {
+      size: 14,
+      weight: 700,
+      color: pal.accent,
+    });
+    drawText(ctx, scene.focus.areaLabel || city.name, innerRight, panelY + 66, {
+      size: 21,
+      weight: 700,
+      color: pal.ink,
+      maxWidth: panelW - 52,
+    });
+    drawText(ctx, 'نقطه‌ی هدف', innerRight, panelY + 100, {
+      size: 13,
+      weight: 500,
+      color: pal.inkFaint,
+    });
+    drawText(ctx, scene.focus.targetLabel || '—', panelX + 26, panelY + 100, {
+      size: 14.5,
+      weight: 600,
+      color: pal.ink,
+      align: 'left',
+      maxWidth: panelW - 150,
+    });
+    drawText(
+      ctx,
+      `${toFa(Math.round(zoom * 100))}٪ نزدیک‌نمایی`,
+      innerRight,
+      panelY + 132,
+      { size: 12, weight: 500, color: pal.inkFaint },
+    );
+    const barW = panelW - 52;
+    rr(ctx, innerRight - barW, panelY + 140, barW, 4, 2);
+    ctx.fillStyle = hexToRgba(pal.ink, 0.12);
+    ctx.fill();
+    rr(ctx, innerRight - barW, panelY + 140, Math.max(6, barW * zoom), 4, 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /* ---------------- هایلایت متن و تصویر ---------------- */
+
+  private drawHighlightScene(
+    project: Project,
+    scene: HighlightScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const scenePal: Palette = { ...pal, accent };
+    const u = clamp(local / Math.max(scene.duration, 0.01));
+    const image = this.mediaImage(project, scene.highlight.mediaId);
+    const hasImage = Boolean(image);
+    const intensity = clamp(scene.highlight.intensity);
+
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 148, maxWidth: hasImage ? 720 : 1180 });
+
+    if (image) {
+      const x = 88;
+      const y = 236;
+      const w = 656;
+      const h = 420;
+      const motion = scene.highlight.motion;
+      const zoom =
+        motion === 'zoom-in'
+          ? 1 + 0.18 * u
+          : motion === 'zoom-out'
+            ? 1.18 - 0.16 * u
+            : 1.06;
+      const drift =
+        motion === 'pan-left' ? -0.6 + u * 1.2 : motion === 'pan-right' ? 0.6 - u * 1.2 : 0;
+      const tilt = clamp(scene.highlight.tilt) * 0.12;
+
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+
+      // سایه‌ی کادر
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = 46;
+      ctx.shadowOffsetY = 20;
+      rr(ctx, x, y, w, h, 26);
+      ctx.fillStyle = pal.panelStrong;
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      rr(ctx, x, y, w, h, 24);
+      ctx.clip();
+      const rect = coverRect(image, w, h, zoom, drift, drift * 0.4);
+      ctx.translate(x + w / 2, y + h / 2);
+      ctx.transform(1, tilt * 0.5, tilt, 1, 0, 0);
+      ctx.scale(1.06, 1.06);
+      ctx.drawImage(image, rect.sx, rect.sy, rect.sw, rect.sh, -w / 2, -h / 2, w, h);
+      const shade = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+      shade.addColorStop(0, 'rgba(4,7,12,0.06)');
+      shade.addColorStop(0.62, 'rgba(4,7,12,0.18)');
+      shade.addColorStop(1, 'rgba(4,7,12,0.62)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.restore();
+
+      rr(ctx, x, y, w, h, 24);
+      ctx.strokeStyle = hexToRgba(accent, 0.3 + intensity * 0.25);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ستون متن
+    const textRight = hasImage ? STAGE_W - 96 : STAGE_W - 120;
+    const maxWidth = hasImage ? 690 : 1180;
+    const size = hasImage ? 40 : 48;
+    const lineHeight = size * 1.55;
+    const lines = layoutRichText(ctx, scene.highlight.text, scene.highlight.phrase, maxWidth, size, 600);
+    const blockHeight = lines.length * lineHeight;
+    const textTop = clamp(320 + (420 - blockHeight) / 2, 250, 460);
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.font = font(size, 600);
+    const spaceWidth = ctx.measureText(' ').width;
+    lines.forEach((line, index) => {
+      const appear = smoothstep(clamp((u - 0.08 - index * 0.055) / 0.22));
+      if (appear <= 0) return;
+      const y = textTop + index * lineHeight;
+      const shift = (1 - appear) * 24;
+      let cursor = textRight; // لبه‌ی راست توکن
+
+      // لایه‌ی زیرین: پس‌زمینه و زیرخط عبارت هایلایت
+      ctx.save();
+      ctx.globalAlpha *= appear;
+      for (const token of line.tokens) {
+        const tokenRight = cursor;
+        const tokenLeft = cursor - token.w;
+        if (token.hl) {
+          ctx.fillStyle = hexToRgba(accent, 0.1 + intensity * 0.1);
+          rr(ctx, tokenLeft - 5, y - size * 1.02 + shift, token.w + 10, size * 1.3, 8);
+          ctx.fill();
+        }
+        cursor = tokenLeft - spaceWidth;
+        if (token.hl) cursor = tokenLeft - 10;
+      }
+      ctx.restore();
+
+      cursor = textRight;
+      for (const token of line.tokens) {
+        const tokenRight = cursor;
+        if (token.hl) {
+          drawText(ctx, token.text, tokenRight, y + shift, {
+            size,
+            weight: 800,
+            color: accent,
+            align: 'right',
+            rtl: true,
+          });
+        } else {
+          drawText(ctx, token.text, tokenRight, y + shift, {
+            size,
+            weight: 600,
+            color: pal.ink,
+            align: 'right',
+            rtl: true,
+          });
+        }
+        cursor = tokenRight - token.w - (token.hl ? 10 : spaceWidth);
+      }
+
+      // زیرخط نورانی که از راست به چپ کشیده می‌شود
+      const sweep = clamp((u - 0.42 - index * 0.05) / 0.42);
+      if (sweep > 0) {
+        let runStart = -1;
+        let runWidth = 0;
+        let runEnd = 0;
+        const drawRun = (endX: number) => {
+          if (runStart < 0) return;
+          ctx.save();
+          ctx.strokeStyle = hexToRgba(accent, 0.85);
+          ctx.lineWidth = 5;
+          ctx.lineCap = 'round';
+          ctx.shadowColor = hexToRgba(accent, 0.6 * intensity);
+          ctx.shadowBlur = 18;
+          ctx.beginPath();
+          ctx.moveTo(runStart, y + shift + 14);
+          ctx.lineTo(endX, y + shift + 14);
+          ctx.stroke();
+          ctx.restore();
+          runStart = -1;
+          runWidth = 0;
+        };
+        cursor = textRight;
+        for (const token of line.tokens) {
+          const tokenRight = cursor;
+          if (token.hl) {
+            if (runStart < 0) {
+              runStart = tokenRight;
+              runEnd = tokenRight - token.w;
+              runWidth = token.w;
+            } else {
+              runEnd = tokenRight - token.w;
+              runWidth += token.w + 10;
+            }
+          } else if (runStart >= 0) {
+            const endX = runStart - (runStart - runEnd) * sweep;
+            drawRun(endX);
+          }
+          cursor = tokenRight - token.w - (token.hl ? 10 : spaceWidth);
+        }
+        if (runStart >= 0) {
+          const endX = runStart - (runStart - runEnd) * sweep;
+          drawRun(endX);
+        }
+      }
+    });
+    ctx.restore();
+
+    if (!hasImage) {
+      // بدون تصویر: یک هاله‌ی نورانی پشت متن برای عمق
+      const glow = ctx.createRadialGradient(STAGE_W * 0.28, STAGE_H * 0.55, 20, STAGE_W * 0.28, STAGE_H * 0.55, 640);
+      glow.addColorStop(0, hexToRgba(accent, 0.16 * intensity));
+      glow.addColorStop(1, hexToRgba(accent, 0));
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+      ctx.restore();
+    }
+  }
+
+  /* ---------------- آلبوم تصاویر (مولتی‌اسکرین) ---------------- */
+
+  private drawGalleryPane(
+    image: HTMLImageElement | null,
+    item: MediaItem | null,
+    rect: Rect,
+    appear: number,
+    motion: GalleryScene['gallery']['motion'],
+    beatProgress: number,
+    pal: Palette,
+    accent: string,
+    index: number,
+    alpha: number,
+  ): void {
+    const ctx = this.ctx;
+    if (appear <= 0) return;
+    const { x, y, w, h } = rect;
+    const offset = (1 - appear) * 40;
+    const scaleIn = 0.94 + 0.06 * appear;
+    ctx.save();
+    ctx.globalAlpha *= alpha * appear;
+    ctx.translate(x + w / 2, y + h / 2 + offset);
+    ctx.scale(scaleIn, scaleIn);
+
+    rr(ctx, -w / 2, -h / 2, w, h, 22);
+    ctx.fillStyle = pal.panelStrong;
+    ctx.fill();
+
+    ctx.save();
+    rr(ctx, -w / 2, -h / 2, w, h, 22);
+    ctx.clip();
+    if (image) {
+      const zoom =
+        motion === 'still'
+          ? 1.02
+          : motion === 'pan'
+            ? 1.12
+            : 1.02 + 0.13 * clamp(beatProgress);
+      const drift = motion === 'pan' ? -0.8 + 1.6 * clamp(beatProgress) : 0;
+      const src = coverRect(image, w, h, zoom, drift, drift * 0.5);
+      ctx.drawImage(image, src.sx, src.sy, src.sw, src.sh, -w / 2, -h / 2, w, h * 1.02);
+      const shade = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+      shade.addColorStop(0, 'rgba(4,7,12,0)');
+      shade.addColorStop(1, 'rgba(4,7,12,0.55)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+    } else {
+      const grad = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+      grad.addColorStop(0, hexToRgba(accent, 0.22));
+      grad.addColorStop(1, hexToRgba(accent, 0.02));
+      ctx.fillStyle = grad;
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+      drawText(ctx, toFa(index + 1), 0, 20, {
+        size: Math.min(w, h) * 0.24,
+        weight: 800,
+        color: hexToRgba(pal.ink, 0.28),
+        align: 'center',
+      });
+    }
+    ctx.restore();
+
+    rr(ctx, -w / 2, -h / 2, w, h, 22);
+    ctx.strokeStyle = hexToRgba(accent, 0.26);
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    if (item?.name) {
+      drawText(ctx, item.name, w / 2 - 18, h / 2 - 16, {
+        size: 12.5,
+        weight: 600,
+        color: 'rgba(255,255,255,0.86)',
+        maxWidth: w - 36,
+      });
+    }
+    ctx.restore();
+  }
+
+  private drawGalleryScene(
+    project: Project,
+    scene: GalleryScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const scenePal: Palette = { ...pal, accent };
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 148, maxWidth: 900 });
+
+    const media = project.media ?? [];
+    const items = scene.gallery.mediaIds
+      .map((id) => media.find((entry) => entry.id === id) ?? null)
+      .filter((entry): entry is MediaItem => Boolean(entry));
+    const beat = Math.max(0.8, scene.gallery.beat);
+    const total = Math.max(items.length, 1);
+    const index = Math.min(total - 1, Math.floor(local / beat));
+    const beatProgress = clamp((local - index * beat) / beat);
+    const layout = scene.gallery.layout;
+    const gap = 22;
+    const top = 232;
+    // فضای پایین برای زیرنویس نریشن خالی می‌ماند
+    const areaH = 660 - top;
+
+    const drawAt = (rect: Rect, itemIndex: number) => {
+      const item = items[itemIndex % Math.max(items.length, 1)] ?? null;
+      const image = item ? this.imageFor(item) : null;
+      const active = itemIndex === index % Math.max(items.length, 1);
+      const appearAt = itemIndex * (beat * 0.35);
+      const appear = smoothstep(clamp((local - appearAt) / 0.55));
+      this.drawGalleryPane(
+        image,
+        item,
+        rect,
+        appear,
+        scene.gallery.motion,
+        active ? beatProgress : 1,
+        pal,
+        accent,
+        itemIndex,
+        alpha,
+      );
+    };
+
+    if (layout === 'split') {
+      const w = (STAGE_W - 120 * 2 - gap) / 2;
+      const count = Math.max(items.length, 2);
+      for (let i = 0; i < Math.min(count, 2); i += 1) {
+        drawAt({ x: STAGE_W - 120 - w - i * (w + gap), y: top, w, h: areaH }, i);
+      }
+    } else if (layout === 'grid') {
+      const w = (STAGE_W - 120 * 2 - gap) / 2;
+      const h = (areaH - gap) / 2;
+      for (let i = 0; i < 4; i += 1) {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        drawAt(
+          {
+            x: STAGE_W - 120 - w - col * (w + gap),
+            y: top + row * (h + gap),
+            w,
+            h,
+          },
+          i,
+        );
+      }
+    } else if (layout === 'hero') {
+      const mainW = (STAGE_W - 120 * 2 - gap) * 0.62;
+      const sideW = STAGE_W - 120 * 2 - gap - mainW;
+      drawAt({ x: STAGE_W - 120 - mainW, y: top, w: mainW, h: areaH }, 0);
+      drawAt({ x: STAGE_W - 120 - mainW - gap - sideW, y: top, w: sideW, h: (areaH - gap) / 2 }, 1);
+      drawAt(
+        {
+          x: STAGE_W - 120 - mainW - gap - sideW,
+          y: top + (areaH + gap) / 2,
+          w: sideW,
+          h: (areaH - gap) / 2,
+        },
+        2,
+      );
+    } else {
+      // فیلم‌استریپ: ردیف افقی که با ریتم حرکت می‌کند
+      const paneW = 460;
+      const paneH = 470;
+      const stripY = top + (areaH - paneH) / 2;
+      const scroll = (local / beat) * (paneW + gap);
+      const visible = items.length || 4;
+      const totalW = visible * (paneW + gap);
+      for (let i = 0; i < visible; i += 1) {
+        let x = STAGE_W - 120 - paneW - i * (paneW + gap) + scroll;
+        const wrapped = ((x - (STAGE_W - 120 - paneW)) % totalW + totalW) % totalW;
+        x = STAGE_W - 120 - paneW - wrapped;
+        if (x < -paneW || x > STAGE_W) continue;
+        drawAt({ x, y: stripY, w: paneW, h: paneH }, i);
+      }
+    }
+
+    // نوار ریتم
+    const rhythmY = STAGE_H - 92;
+    const rhythmW = 300;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    for (let i = 0; i < Math.max(items.length, 1); i += 1) {
+      const active = i === index;
+      rr(ctx, STAGE_W - 120 - rhythmW - i * 22, rhythmY, active ? 16 : 8, 4, 2);
+      ctx.fillStyle = active ? accent : hexToRgba(pal.ink, 0.2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* ---------------- نمودار ---------------- */
+
+  private drawChartScene(
+    scene: ChartScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const scenePal: Palette = { ...pal, accent };
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 148, maxWidth: 900 });
+
+    const items = scene.chart.items.slice(0, 8);
+    const values = items.map((item) => {
+      const parsed = parseFaNumber(item.value);
+      return Number.isFinite(parsed) ? parsed : 0;
+    });
+    const maxValue = Math.max(1, ...values);
+    const totalValue = values.reduce((sum, value) => sum + value, 0);
+    const u = clamp(local / Math.max(scene.duration, 0.01));
+    const unit = scene.chart.unit ?? '';
+
+    const panelX = 96;
+    const panelY = 226;
+    const panelW = STAGE_W - panelX * 2;
+    const panelH = 660 - panelY;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    drawPill(ctx, panelX, panelY, panelW, panelH, pal.panel, pal.border, 24);
+    ctx.restore();
+
+    const inner = {
+      x: panelX + 34,
+      y: panelY + 34,
+      w: panelW - 68,
+      h: panelH - 68,
+    };
+
+    if (scene.chart.chartType === 'donut') {
+      const palette = ['#38e8c8', '#4aa8ff', '#a78bfa', '#ff9f43', '#ff5d8f', '#c9f24d'];
+      const colorAt = (i: number) => (i === 0 ? accent : palette[i % palette.length]);
+      const cx = inner.x + inner.w * 0.68;
+      const cy = inner.y + inner.h / 2;
+      const radius = Math.min(inner.h * 0.4, inner.w * 0.2);
+      const ring = radius * 0.34;
+      let start = -Math.PI / 2;
+
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+
+      // ریل پس‌زمینه
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - ring / 2, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba(pal.ink, 0.08);
+      ctx.lineWidth = ring;
+      ctx.stroke();
+
+      items.forEach((item, i) => {
+        const share = totalValue ? values[i] / totalValue : 1 / Math.max(items.length, 1);
+        const sweep = share * Math.PI * 2 * smoothstep(clamp((u - i * 0.05) / 0.5));
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius - ring / 2, start + 0.012, start + Math.max(0.012, sweep - 0.012));
+        ctx.strokeStyle = colorAt(i);
+        ctx.lineWidth = ring;
+        ctx.lineCap = 'butt';
+        ctx.stroke();
+        start += sweep;
+      });
+
+      drawText(
+        ctx,
+        `${faNumber(Math.round(totalValue))}${unit ? ` ${unit}` : ''}`,
+        cx,
+        cy + 4,
+        { size: 32, weight: 800, color: pal.ink, align: 'center' },
+      );
+      drawText(ctx, 'مجموع', cx, cy + 30, {
+        size: 12.5,
+        weight: 500,
+        color: pal.inkFaint,
+        align: 'center',
+      });
+
+      // راهنمای رنگ‌ها در سمت چپ
+      const legendW = Math.min(360, inner.w * 0.36);
+      const legendX = inner.x + 10;
+      const rowH = Math.min(48, inner.h / Math.max(items.length, 1));
+      const legendTop = cy - (rowH * items.length) / 2;
+      items.forEach((item, i) => {
+        const y = legendTop + i * rowH;
+        rr(ctx, legendX + legendW - 14, y + 2, 14, 14, 5);
+        ctx.fillStyle = colorAt(i);
+        ctx.fill();
+        drawText(ctx, item.label, legendX + legendW - 28, y + 15, {
+          size: 16,
+          weight: 600,
+          color: pal.ink,
+          maxWidth: 150,
+        });
+        drawText(
+          ctx,
+          `${faNumber(Math.round(values[i]))}${unit}`,
+          legendX + legendW - 208,
+          y + 15,
+          { size: 15, weight: 700, color: pal.inkDim, align: 'right' },
+        );
+      });
+      ctx.restore();
+      return;
+    }
+
+    if (scene.chart.chartType === 'line') {
+      const chartW = inner.w;
+      const chartH = inner.h;
+      const padLeft = 90;
+      const padBottom = 46;
+      const usableW = chartW - padLeft;
+      const usableH = chartH - padBottom;
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      // شبکه
+      ctx.strokeStyle = hexToRgba(pal.ink, 0.08);
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i += 1) {
+        const y = inner.y + (usableH / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(inner.x, y);
+        ctx.lineTo(inner.x + usableW, y);
+        ctx.stroke();
+      }
+      const stepX = items.length > 1 ? usableW / (items.length - 1) : usableW;
+      const points = values.map((value, i) => ({
+        x: inner.x + usableW - i * stepX,
+        y: inner.y + usableH - (value / maxValue) * usableH * 0.9,
+      }));
+      // ناحیه‌ی زیر نمودار
+      const grad = ctx.createLinearGradient(0, inner.y, 0, inner.y + usableH);
+      grad.addColorStop(0, hexToRgba(accent, 0.28));
+      grad.addColorStop(1, hexToRgba(accent, 0));
+      const progress = smoothstep(clamp((u - 0.1) / 0.55));
+      const count = Math.max(2, Math.ceil(points.length * progress));
+      ctx.beginPath();
+      points.slice(0, count).forEach((point, i) => {
+        if (i === 0) ctx.moveTo(point.x, point.y);
+        else ctx.lineTo(point.x, point.y);
+      });
+      ctx.lineTo(points[count - 1]?.x ?? inner.x, inner.y + usableH);
+      ctx.lineTo(points[0]?.x ?? inner.x, inner.y + usableH);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.beginPath();
+      points.slice(0, count).forEach((point, i) => {
+        if (i === 0) ctx.moveTo(point.x, point.y);
+        else ctx.lineTo(point.x, point.y);
+      });
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = hexToRgba(accent, 0.55);
+      ctx.shadowBlur = 20;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      points.slice(0, count).forEach((point, i) => {
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
+        ctx.fill();
+        drawText(ctx, items[i]?.label ?? '', point.x, inner.y + usableH + 30, {
+          size: 14,
+          weight: 600,
+          color: pal.inkDim,
+          align: 'center',
+        });
+        if (scene.chart.showValues) {
+          drawText(ctx, `${faNumber(Math.round(values[i]))}${unit}`, point.x, point.y - 18, {
+            size: 13,
+            weight: 700,
+            color: pal.ink,
+            align: 'center',
+          });
+        }
+      });
+      ctx.restore();
+      return;
+    }
+
+    // ستونی/میله‌ای افقی (راست‌چین)
+    const rowH = Math.min(74, inner.h / Math.max(items.length, 1));
+    const labelWidth = 170;
+    const barMax = inner.w - labelWidth - 170;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    items.forEach((item, i) => {
+      const y = inner.y + i * rowH + rowH * 0.16;
+      const barH = rowH * 0.44;
+      const value = values[i] ?? 0;
+      const grow = smoothstep(clamp((u - 0.06 - i * 0.07) / 0.45));
+      const width = (value / maxValue) * barMax * grow;
+      const right = inner.x + inner.w - 10;
+      drawText(ctx, item.label, right, y + barH * 0.78, {
+        size: 17,
+        weight: 600,
+        color: pal.ink,
+        maxWidth: labelWidth,
+      });
+      const barRight = right - labelWidth;
+      rr(ctx, barRight - barMax, y, barMax, barH, barH / 2);
+      ctx.fillStyle = hexToRgba(pal.ink, 0.08);
+      ctx.fill();
+      if (width > 1) {
+        const grad = ctx.createLinearGradient(barRight, 0, barRight - width, 0);
+        grad.addColorStop(0, accent);
+        grad.addColorStop(1, hexToRgba(accent, 0.45));
+        rr(ctx, barRight - width, y, width, barH, barH / 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+      if (scene.chart.showValues) {
+        drawText(ctx, `${faNumber(Math.round(value))}${unit}`, inner.x + 6, y + barH * 0.78, {
+          size: 15,
+          weight: 700,
+          color: pal.inkDim,
+          align: 'left',
+        });
+      }
     });
     ctx.restore();
   }
@@ -1576,6 +2666,163 @@ export class StageRenderer {
     ctx.restore();
   }
 
+  /** آیکون‌های خطی سبک برای کارت‌های گزارش (با آلفا و مقیاس متحرک) */
+  private drawGlyph(
+    name: GlyphName | undefined,
+    cx: number,
+    cy: number,
+    size: number,
+    color: string,
+    progress = 1,
+  ): void {
+    if (!name) return;
+    const ctx = this.ctx;
+    const scale = (size / 24) * (0.7 + 0.3 * smoothstep(clamp(progress)));
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha *= clamp(progress);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const circle = (x: number, y: number, r: number) => {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+    };
+
+    switch (name) {
+      case 'truck': {
+        ctx.beginPath();
+        rr(ctx, -10, -4, 13, 10, 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(3, -4);
+        ctx.lineTo(7, -4);
+        ctx.lineTo(10, 0);
+        ctx.lineTo(10, 6);
+        ctx.lineTo(3, 6);
+        ctx.stroke();
+        circle(-6, 7.5, 2.1);
+        ctx.fill();
+        circle(7, 7.5, 2.1);
+        ctx.fill();
+        break;
+      }
+      case 'box': {
+        ctx.beginPath();
+        rr(ctx, -8.5, -8, 17, 16, 2.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-8.5, -2.5);
+        ctx.lineTo(8.5, -2.5);
+        ctx.moveTo(-2.5, -8);
+        ctx.lineTo(-2.5, 8);
+        ctx.stroke();
+        break;
+      }
+      case 'clock': {
+        circle(0, 0, 8.4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, -4.6);
+        ctx.lineTo(0, 0.6);
+        ctx.lineTo(4, 2.4);
+        ctx.stroke();
+        break;
+      }
+      case 'pin': {
+        circle(0, -3.4, 5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-3.4, 0.4);
+        ctx.lineTo(0, 8.4);
+        ctx.lineTo(3.4, 0.4);
+        ctx.stroke();
+        circle(0, -3.4, 1.6);
+        ctx.fill();
+        break;
+      }
+      case 'chart': {
+        ctx.beginPath();
+        rr(ctx, -8.5, 1, 4, 7, 1.4);
+        rr(ctx, -2, -3, 4, 11, 1.4);
+        rr(ctx, 4.5, -8, 4, 16, 1.4);
+        ctx.fill();
+        break;
+      }
+      case 'check': {
+        circle(0, 0, 8.6);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-4.4, 0.2);
+        ctx.lineTo(-1.2, 3.6);
+        ctx.lineTo(4.8, -3.6);
+        ctx.stroke();
+        break;
+      }
+      case 'star': {
+        ctx.beginPath();
+        for (let i = 0; i < 10; i += 1) {
+          const radius = i % 2 === 0 ? 8.6 : 3.7;
+          const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+          const x = Math.cos(angle) * radius;
+          const y = Math.sin(angle) * radius;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+      case 'globe': {
+        circle(0, 0, 8.4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 3.6, 8.4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-8.4, 0);
+        ctx.lineTo(8.4, 0);
+        ctx.stroke();
+        break;
+      }
+      case 'bolt': {
+        ctx.beginPath();
+        ctx.moveTo(2.6, -9);
+        ctx.lineTo(-6, 1.2);
+        ctx.lineTo(-0.4, 1.2);
+        ctx.lineTo(-2.6, 9);
+        ctx.lineTo(6, -1.4);
+        ctx.lineTo(0.4, -1.4);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+      case 'users': {
+        circle(-3.4, -4.2, 3.2);
+        ctx.stroke();
+        circle(4.2, -4.6, 2.6);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-9, 7.4);
+        ctx.quadraticCurveTo(-8, 0.4, -3.4, 0.4);
+        ctx.quadraticCurveTo(1.2, 0.4, 2, 7.4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(3, 1.2);
+        ctx.quadraticCurveTo(8.6, 1.6, 8.6, 7.4);
+        ctx.stroke();
+        break;
+      }
+      default:
+        break;
+    }
+    ctx.restore();
+  }
+
   private drawStatsScene(
     scene: StatsScene,
     local: number,
@@ -1600,7 +2847,8 @@ export class StageRenderer {
     ctx.globalAlpha *= alpha;
     scene.stats.forEach((stat, index) => {
       const appear = smoothstep((local - 0.4 - index * 0.18) / 0.55);
-      const x = startX + index * (cardW + gap);
+      // در چیدمان راست‌به‌چپ، نخستین شاخص در سمت راست قرار می‌گیرد
+      const x = startX + (columns - 1 - index) * (cardW + gap);
       const lift = (1 - appear) * 24;
 
       drawPill(
@@ -1613,6 +2861,16 @@ export class StageRenderer {
         pal.border,
         22,
       );
+      if (stat.icon) {
+        const badge = 48;
+        const bx = x + 26;
+        const by = y + 42 + lift;
+        rr(ctx, bx, by, badge, badge, 15);
+        ctx.fillStyle = hexToRgba(accent, 0.15);
+        ctx.fill();
+        this.drawGlyph(stat.icon, bx + badge / 2, by + badge / 2, badge * 0.58, accent, appear);
+      }
+
       // نوار بالای کارت
       const barW = cardW * 0.42 * appear;
       rr(ctx, x + cardW - 30 - barW, y + 26 + lift, barW, 4, 2);

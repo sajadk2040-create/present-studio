@@ -4,11 +4,15 @@ import { estimateSpeechSeconds, splitSentences } from './timeline';
 export interface NarratorInfo {
   supported: boolean;
   voices: SpeechSynthesisVoice[];
+  voiceCount: number;
   voiceURI: string | null;
+  activeVoiceName: string | null;
   speaking: boolean;
   paused: boolean;
   error: string | null;
   warning: string | null;
+  /** پیام کوتاه نتیجه‌ی آخرین آزمایش صدا */
+  lastTest: string | null;
 }
 
 type Listener = (info: NarratorInfo) => void;
@@ -16,17 +20,21 @@ type Listener = (info: NarratorInfo) => void;
 const isPersian = (voice: SpeechSynthesisVoice) =>
   /^fa/i.test(voice.lang) || /persian|farsi|فارسی/i.test(voice.name);
 
+function clampNumber(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
 /**
  * موتور نریشن بر پایه‌ی Web Speech API.
  *
- * چرا این‌قدر «دست‌انداز» دارد؟
+ * نکات مهمی که این پیاده‌سازی پوشش می‌دهد:
  *  - فهرست صداها در کروم/سافاری با تأخیر بارگذاری می‌شود (رویداد voiceschanged).
- *  - خواندن یک متن بلند در یک Utterance باعث قطع‌شدن یا توقف صدا می‌شود؛
- *    پس متن به جمله شکسته و به‌صورت صف خوانده می‌شود.
- *  - cancel() و speak() پشت‌سرهم در کروم باعث می‌شود صدا اصلاً پخش نشود؛
- *    بین آن‌ها یک تیک زمانی فاصله می‌گذاریم.
- *  - تا اولین تعامل کاربر، برخی مرورگرها اجازه‌ی پخش صدا نمی‌دهند؛
- *    unlock() با یک utterance بی‌صدا این قفل را باز می‌کند.
+ *  - متن به جمله شکسته و صف می‌شود؛ utterance بلند در کروم قطع می‌شود.
+ *  - بین cancel() و speak() فاصله می‌گذاریم (باگ شناخته‌شده‌ی کروم).
+ *  - اگر speak() بی‌صدا رد شود (نبود صدا/قفل پخش)، تا سه بار دوباره تلاش می‌کنیم.
+ *  - وضعیت «در حال خواندن» از خود مرورگر خوانده می‌شود، نه از فرض ما.
+ *  - هنگام توقف پخش، صف متوقف می‌شود و با ادامه، از همان جمله ادامه می‌یابد.
  */
 export class Narrator {
   private synth: SpeechSynthesis | null =
@@ -41,15 +49,19 @@ export class Narrator {
   private token = 0;
   private watchdog: number | null = null;
   private startTimer: number | null = null;
+  private retryTimer: number | null = null;
 
   private lastKey = '';
   private lastRestart = -1;
+  private lastSettings: NarrationSettings | null = null;
   private paused = false;
   private speaking = false;
   private finished = false;
   private error: string | null = null;
   private warning: string | null = null;
+  private lastTest: string | null = null;
   private unlocked = false;
+  private retries = 0;
 
   constructor() {
     if (!this.synth) return;
@@ -59,31 +71,37 @@ export class Narrator {
     } else {
       (this.synth as SpeechSynthesis).onvoiceschanged = this.refreshVoices;
     }
+    // برخی مرورگرها فهرست صداها را فقط پس از چند لحظه می‌دهند
+    window.setTimeout(this.refreshVoices, 400);
+    window.setTimeout(this.refreshVoices, 1600);
   }
 
   private refreshVoices = (): void => {
     if (!this.synth) return;
     const list = this.synth.getVoices();
-    if (list.length) {
-      this.voices = [...list].sort((a, b) => {
-        const faA = isPersian(a) ? 0 : 1;
-        const faB = isPersian(b) ? 0 : 1;
-        if (faA !== faB) return faA - faB;
-        return a.name.localeCompare(b.name);
-      });
-      this.emit();
-    }
+    if (!list.length) return;
+    this.voices = [...list].sort((a, b) => {
+      const faA = isPersian(a) ? 0 : 1;
+      const faB = isPersian(b) ? 0 : 1;
+      if (faA !== faB) return faA - faB;
+      return a.name.localeCompare(b.name);
+    });
+    this.emit();
   };
 
   getInfo(): NarratorInfo {
+    const voice = this.pickVoice(this.lastSettings?.voiceURI ?? null);
     return {
       supported: Boolean(this.synth),
       voices: this.voices,
-      voiceURI: this.pickVoice(null)?.voiceURI ?? null,
+      voiceCount: this.voices.length,
+      voiceURI: voice?.voiceURI ?? null,
+      activeVoiceName: voice?.name ?? null,
       speaking: this.speaking,
       paused: this.paused,
       error: this.error,
       warning: this.warning,
+      lastTest: this.lastTest,
     };
   }
 
@@ -104,7 +122,10 @@ export class Narrator {
     return this.voices.filter(isPersian);
   }
 
-  /** انتخاب صدا: اولویت با صدای فارسی انتخاب‌شده، سپس هر صدای فارسی، سپس پیش‌فرض */
+  /**
+   * انتخاب صدا: صدای انتخاب‌شده‌ی کاربر، سپس هر صدای فارسی، سپس هیچ صدا
+   * (با null، مرورگر خودش بر اساس زبان fa-IR تصمیم می‌گیرد).
+   */
   pickVoice(voiceURI: string | null): SpeechSynthesisVoice | null {
     if (!this.voices.length) return null;
     if (voiceURI) {
@@ -112,9 +133,7 @@ export class Narrator {
       if (exact) return exact;
     }
     const persian = this.voices.find(isPersian);
-    if (persian) return persian;
-    const local = this.voices.find((voice) => voice.localService && /en/i.test(voice.lang));
-    return local ?? this.voices[0] ?? null;
+    return persian ?? null;
   }
 
   /** باید در نخستین کلیک کاربر صدا زده شود */
@@ -124,9 +143,8 @@ export class Narrator {
     try {
       const utterance = new SpeechSynthesisUtterance(' ');
       utterance.volume = 0;
-      utterance.rate = 2;
+      utterance.rate = 1.6;
       this.synth.speak(utterance);
-      this.synth.cancel();
     } catch {
       /* بی‌اثر */
     }
@@ -141,6 +159,27 @@ export class Narrator {
       window.clearTimeout(this.startTimer);
       this.startTimer = null;
     }
+    if (this.retryTimer !== null) {
+      window.clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  private buildUtterance(sentence: string, settings: NarrationSettings): SpeechSynthesisUtterance {
+    const utterance = new SpeechSynthesisUtterance(sentence);
+    const voice = this.pickVoice(settings.voiceURI);
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang || 'fa-IR';
+    } else {
+      utterance.lang = 'fa-IR';
+      this.warning =
+        'مرورگر هیچ صدای گفتاری برنگرداند؛ متن با موتور پیش‌فرض خوانده می‌شود. برای تلفظ دقیق فارسی، صدای فارسی نصب/فعال کنید.';
+    }
+    utterance.rate = clampNumber(settings.rate, 0.5, 2, 1);
+    utterance.pitch = clampNumber(settings.pitch, 0.5, 2, 1);
+    utterance.volume = clampNumber(settings.volume, 0, 1, 1);
+    return utterance;
   }
 
   private speakNext(settings: NarrationSettings, token: number): void {
@@ -154,78 +193,106 @@ export class Narrator {
       return;
     }
 
-    const voice = this.pickVoice(settings.voiceURI);
-    const utterance = new SpeechSynthesisUtterance(sentence);
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang || 'fa-IR';
-    } else {
-      utterance.lang = 'fa-IR';
-      this.warning = 'صدا در مرورگر شناسایی نشد؛ متن با صدای پیش‌فرض خوانده می‌شود.';
-    }
-    utterance.rate = clampNumber(settings.rate, 0.5, 2, 1);
-    utterance.pitch = clampNumber(settings.pitch, 0.5, 2, 1);
-    utterance.volume = clampNumber(settings.volume, 0, 1, 1);
-
     this.speaking = true;
-    this.paused = false;
     this.finished = false;
     this.error = null;
-
-    // اگر جمله به هر دلیل پایان نیافت، از آن عبور کن
-    this.clearTimers();
-    const budget = Math.max(4000, estimateSpeechSeconds(sentence, utterance.rate) * 2200 + 2500);
-    this.watchdog = window.setTimeout(() => {
-      if (token !== this.token) return;
-      this.skip(settings);
-    }, budget);
-
-    utterance.onstart = () => {
-      this.warning = null;
-      this.emit();
-    };
-    utterance.onend = () => {
-      if (token !== this.token) return;
-      this.clearTimers();
-      this.speakNext(settings, token);
-    };
-    utterance.onerror = (event) => {
-      if (token !== this.token) return;
-      this.clearTimers();
-      const reason = (event as SpeechSynthesisErrorEvent).error;
-      if (reason === 'canceled' || reason === 'interrupted') {
-        this.emit();
-        return;
-      }
-      this.error =
-        reason === 'not-allowed'
-          ? 'مرورگر پخش صدا را مسدود کرده است؛ یک بار روی «پخش» کلیک کنید.'
-          : reason === 'synthesis-failed'
-            ? 'موتور گفتار مرورگر نتوانست متن را بخواند.'
-            : 'خطا در خواندن متن نریشن.';
-      this.emit();
-      // به جمله‌ی بعد برو تا کل صحنه از دست نرود
-      this.speakNext(settings, token);
-    };
-
+    this.retries = 0;
+    this.lastSettings = settings;
     this.emit();
 
-    // فاصله‌ی کوتاه بعد از cancel ضروری است
-    this.startTimer = window.setTimeout(() => {
+    const budget = Math.max(
+      4000,
+      estimateSpeechSeconds(sentence, settings.rate) * 2400 + 3000,
+    );
+
+    const speak = (attempt: number) => {
       if (!this.synth || token !== this.token) return;
+      if (this.paused) return;
+
+      const utterance = this.buildUtterance(sentence, settings);
+      let started = false;
+
+      utterance.onstart = () => {
+        started = true;
+        this.warning = null;
+        this.speaking = true;
+        this.emit();
+      };
+      utterance.onend = () => {
+        if (token !== this.token) return;
+        this.clearTimers();
+        this.speakNext(settings, token);
+      };
+      utterance.onerror = (event) => {
+        if (token !== this.token) return;
+        this.clearTimers();
+        const reason = (event as SpeechSynthesisErrorEvent).error;
+        if (reason === 'canceled' || reason === 'interrupted') {
+          this.emit();
+          return;
+        }
+        this.error =
+          reason === 'not-allowed'
+            ? 'مرورگر پخش صدا را مسدود کرده است؛ یک بار روی «پخش» یا «آزمایش صدا» کلیک کنید.'
+            : reason === 'synthesis-failed'
+              ? 'موتور گفتار مرورگر نتوانست متن را بخواند؛ صدای دیگری را امتحان کنید.'
+              : 'خطا در خواندن متن نریشن.';
+        this.speaking = false;
+        this.emit();
+      };
+
       try {
+        this.synth.cancel();
         this.synth.resume();
         this.synth.speak(utterance);
       } catch {
         this.error = 'مرورگر از گفتار پشتیبانی نمی‌کند.';
+        this.speaking = false;
         this.emit();
+        return;
       }
-    }, 60);
+
+      // نگهبان: اگر صدا شروع نشد، دوباره تلاش کن
+      this.retryTimer = window.setTimeout(() => {
+        if (token !== this.token || this.paused) return;
+        if (started || this.synth?.speaking) return;
+        if (attempt < 2) {
+          speak(attempt + 1);
+        } else {
+          this.error =
+            'صدا پخش نشد. مطمئن شوید بلندی صدای سیستم باز است و مرورگر صدای فارسی دارد.';
+          this.speaking = false;
+          this.emit();
+        }
+      }, 900);
+
+      // نگهبان پایان جمله (اگر رویداد end نیامد، صف جلو برود)
+      if (this.watchdog !== null) window.clearTimeout(this.watchdog);
+      this.watchdog = window.setTimeout(() => {
+        if (token !== this.token) return;
+        if (this.synth?.speaking) {
+          // هنوز در حال خواندن است؛ مهلت را تمدید کن
+          this.watchdog = window.setTimeout(() => {
+            if (token === this.token) this.skip(settings);
+          }, 4000);
+          return;
+        }
+        this.skip(settings);
+      }, budget);
+    };
+
+    // فاصله‌ی کوتاه پس از cancel ضروری است
+    this.startTimer = window.setTimeout(() => speak(0), 70);
   }
 
   private skip(settings: NarrationSettings): void {
     this.token += 1;
-    if (this.synth) this.synth.cancel();
+    this.clearTimers();
+    try {
+      this.synth?.cancel();
+    } catch {
+      /* بی‌اثر */
+    }
     this.speaking = false;
     this.speakNext(settings, this.token);
   }
@@ -236,59 +303,95 @@ export class Narrator {
     this.speaking = false;
     this.paused = false;
     this.finished = false;
-    this.lastKey = '';
     this.clearTimers();
-    if (this.synth) {
-      try {
-        this.synth.cancel();
-      } catch {
-        /* بی‌اثر */
-      }
+    try {
+      this.synth?.cancel();
+    } catch {
+      /* بی‌اثر */
     }
     this.emit();
   }
 
   pause(): void {
-    if (!this.synth || !this.speaking || this.paused) return;
+    if (!this.synth) return;
+    this.paused = true;
+    if (this.startTimer !== null) {
+      window.clearTimeout(this.startTimer);
+      this.startTimer = null;
+    }
     try {
       this.synth.pause();
-      this.paused = true;
-      this.emit();
     } catch {
       /* بی‌اثر */
     }
+    this.emit();
   }
 
   resume(): void {
     if (!this.synth || !this.paused) return;
+    this.paused = false;
     try {
       this.synth.resume();
-      this.paused = false;
-      this.emit();
     } catch {
       /* بی‌اثر */
+    }
+    this.emit();
+    if (!this.speaking) {
+      // جمله‌ای که پیش از توقف شروع نشده بود، از ابتدا خوانده شود
+      this.token += 1;
+      if (this.lastSettings) this.speakNext(this.lastSettings, this.token);
     }
   }
 
   private start(text: string, settings: NarrationSettings): void {
     this.stop();
-    this.unlock();
+    this.lastSettings = settings;
     const sentences = splitSentences(text);
     if (!sentences.length) return;
     this.queue = sentences;
-    this.lastKey = '';
     this.token += 1;
     this.speakNext(settings, this.token);
   }
 
-  /** خواندن یک‌باره‌ی متن (دکمه‌ی «پیش‌نمایش صدا») */
+  /** خواندن یک‌باره‌ی متن (دکمه‌ی «آزمایش صدا») */
   preview(text: string, settings: NarrationSettings): void {
+    this.unlock();
+    this.lastTest = null;
     this.start(text, settings);
   }
 
+  /** آزمایش صدا با یک نمونه‌ی کوتاه فارسی؛ نتیجه در پنل نمایش داده می‌شود */
+  test(settings: NarrationSettings): void {
+    if (!this.synth) {
+      this.lastTest = 'مرورگر شما از گفتار پشتیبانی نمی‌کند.';
+      this.emit();
+      return;
+    }
+    const voice = this.pickVoice(settings.voiceURI);
+    this.lastTest = voice
+      ? `در حال آزمایش با «${voice.name}»…`
+      : 'در حال آزمایش با موتور پیش‌فرض مرورگر…';
+    this.emit();
+    this.unlock();
+    this.start(
+      'این یک آزمایش صدا برای نریشن فارسی است. اگر این جمله را می‌شنوید، همه‌چیز درست است.',
+      { ...settings, enabled: true },
+    );
+    window.setTimeout(() => {
+      if (this.speaking) {
+        this.lastTest = voice
+          ? `صدا در حال پخش است (${voice.name}).`
+          : 'صدا در حال پخش است.';
+      } else if (!this.error) {
+        this.lastTest = 'صدایی شنیده نشد؛ صدای فارسی دیگری را انتخاب کنید.';
+      }
+      this.emit();
+    }, 1400);
+  }
+
   /**
-   * همگام‌سازی خواندن با پخش. از داخل حلقه‌ی رندر هر فریم صدا زده می‌شود
-   * ولی فقط هنگام تغییر صحنه/وضعیت کاری انجام می‌دهد.
+   * همگام‌سازی خواندن با پخش؛ از حلقه‌ی رندر هر فریم صدا زده می‌شود
+   * و فقط هنگام تغییر صحنه/وضعیت کاری انجام می‌دهد.
    */
   sync(params: {
     key: string;
@@ -303,7 +406,7 @@ export class Narrator {
       return;
     }
     if (!playing) {
-      if (this.speaking && !this.paused) this.pause();
+      if (this.speaking || this.startTimer !== null) this.pause();
       return;
     }
     if (this.paused) this.resume();
@@ -316,22 +419,19 @@ export class Narrator {
     const keyChanged = key !== this.lastKey;
     const restarted = restartToken !== this.lastRestart;
     if (keyChanged || restarted) {
+      // پیش از start ثبت می‌کنیم تا فریم بعدی دوباره از صفر شروع نکند
       this.lastKey = key;
       this.lastRestart = restartToken;
       this.start(text, settings);
       return;
     }
-    // پایان یافته و همچنان در همان صحنه‌ایم: دوباره نخوان
     if (this.finished) return;
-    if (!this.speaking && !this.paused) {
-      this.speakNext(settings, this.token);
+    // اگر گفتار به‌طور غیرمنتظره قطع شده (مثلاً مرورگر آن را رها کرده)، ادامه بده
+    if (!this.speaking && !this.paused && this.queue.length) {
+      const gap = this.lastSettings ?? settings;
+      this.speakNext(gap, this.token);
     }
   }
-}
-
-function clampNumber(value: number, min: number, max: number, fallback: number): number {
-  if (!Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, value));
 }
 
 export const narrator = new Narrator();

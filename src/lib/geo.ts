@@ -346,6 +346,7 @@ export function cameraForMapScene(
   localTime: number,
   width: number,
   height: number,
+  maxZoom = 8.2,
 ): SceneCamera {
   const u = clamp(scene.duration > 0 ? localTime / scene.duration : 0);
   const progress = routeProgressAt(u);
@@ -356,7 +357,7 @@ export function cameraForMapScene(
   const inset: Inset = { left: 150, right: 460, top: 190, bottom: 170 };
 
   // نمای کامل مسیر؛ کف و سقف زوم را تعیین می‌کند
-  const fullFit = fitCamera(route.bbox, width, height, 0, 8.2, inset);
+  const fullFit = fitCamera(route.bbox, width, height, 0, maxZoom, inset);
 
   // قاب «مسیر باقی‌مانده» تا مقصد: با پیشرفت نشانگر، دوربین آرام نزدیک می‌شود
   const target = progress * route.length;
@@ -380,7 +381,7 @@ export function cameraForMapScene(
     maxY: cy + halfH,
   };
 
-  const cap = Math.min(fullFit.z + 0.85 + bias * 0.5, 7.7);
+  const cap = Math.min(fullFit.z + 0.85 + bias * 0.5, maxZoom - 0.5);
   const framed = fitCamera(box, width, height, 0, cap, inset);
   // در آغاز صحنه کمی عقب‌تر می‌ایستیم تا مسیر کامل دیده شود
   const intro = (1 - smoothstep(u / 0.16)) * 0.12;
@@ -389,7 +390,7 @@ export function cameraForMapScene(
     camera: {
       x: framed.x,
       y: framed.y,
-      z: clamp(framed.z - intro, fullFit.z - 0.2, 8.2),
+      z: clamp(framed.z - intro, fullFit.z - 0.2, maxZoom),
     },
     progress,
     focus: marker.point,

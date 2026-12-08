@@ -1,6 +1,13 @@
+import { useState } from 'react';
 import type {
   BulletsScene,
+  ChartScene,
+  FocusScene,
+  GalleryScene,
+  GlyphName,
+  HighlightScene,
   MapScene,
+  MediaItem,
   Project,
   QuoteScene,
   Scene,
@@ -8,9 +15,12 @@ import type {
   TitleScene,
   TravelMode,
 } from '../types';
+import { fileToMedia } from '../lib/media';
+import { GLYPH_OPTIONS } from '../lib/glyphs';
 import { useRouteSnapshot } from '../hooks/useRouteSnapshot';
 import { routing, routeProviderLabel } from '../lib/routing';
 import { CityPicker } from './CityPicker';
+import { ImageIcon, TargetIcon } from './icons';
 import {
   autoDuration,
   estimateSpeechSeconds,
@@ -22,6 +32,7 @@ import {
 import {
   Field,
   Segmented,
+  Select,
   Slider,
   TextArea,
   TextInput,
@@ -36,6 +47,8 @@ interface InspectorProps {
   project: Project;
   onChange: (scene: Scene) => void;
   onPreviewNarration: (text: string) => void;
+  onUpdateMedia: (items: MediaItem[]) => void;
+  onPick: (mode: 'map' | 'focus') => void;
 }
 
 const MODE_OPTIONS: Array<{ value: TravelMode; label: string }> = [
@@ -54,6 +67,8 @@ export function Inspector({
   project,
   onChange,
   onPreviewNarration,
+  onUpdateMedia,
+  onPick,
 }: InspectorProps) {
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
   const speechSeconds = estimateSpeechSeconds(scene.narration, project.narration.rate);
@@ -100,6 +115,45 @@ export function Inspector({
           onPatch={(mapPatch) =>
             onChange({ ...scene, map: { ...scene.map, ...mapPatch } } as MapScene)
           }
+          onPick={() => onPick('map')}
+        />
+      ) : null}
+
+      {scene.kind === 'focus' ? (
+        <FocusFields
+          scene={scene}
+          project={project}
+          onPatch={(patch) => onChange({ ...scene, focus: { ...scene.focus, ...patch } } as FocusScene)}
+          onPick={() => onPick('focus')}
+        />
+      ) : null}
+
+      {scene.kind === 'highlight' ? (
+        <HighlightFields
+          scene={scene}
+          project={project}
+          onPatch={(patch) =>
+            onChange({ ...scene, highlight: { ...scene.highlight, ...patch } } as HighlightScene)
+          }
+          onUpdateMedia={onUpdateMedia}
+        />
+      ) : null}
+
+      {scene.kind === 'gallery' ? (
+        <GalleryFields
+          scene={scene}
+          project={project}
+          onPatch={(patch) =>
+            onChange({ ...scene, gallery: { ...scene.gallery, ...patch } } as GalleryScene)
+          }
+          onUpdateMedia={onUpdateMedia}
+        />
+      ) : null}
+
+      {scene.kind === 'chart' ? (
+        <ChartFields
+          scene={scene}
+          onPatch={(patch) => onChange({ ...scene, chart: { ...scene.chart, ...patch } } as ChartScene)}
         />
       ) : null}
 
@@ -209,9 +263,11 @@ export function Inspector({
 function MapFields({
   scene,
   onPatch,
+  onPick,
 }: {
   scene: MapScene;
   onPatch: (patch: Partial<MapScene['map']>) => void;
+  onPick: () => void;
 }) {
   const snapshot = useRouteSnapshot(scene.map.from, scene.map.to, scene.map.mode);
   const routeMode = scene.map.routeMode ?? 'real';
@@ -238,12 +294,40 @@ function MapFields({
     return { tone: 'muted', text: 'مسیر واقعی هنوز دریافت نشده است' };
   })();
 
+  const custom = Boolean(scene.map.fromPoint && scene.map.toPoint);
+
   return (
     <>
+      <div className="route-pick-card">
+        <div className="route-pick-head">
+          <TargetIcon size={16} />
+          <span>مسیر درون‌شهری و محله‌ای</span>
+        </div>
+        <p>
+          {custom
+            ? `${scene.map.fromLabel || 'مبدأ'} ← ${scene.map.toLabel || 'مقصد'}`
+            : 'برای مسیر خیابان‌به‌خیابان، مبدأ و مقصد را روی نقشه‌ی خیابانی انتخاب کنید.'}
+        </p>
+        <div className="route-pick-actions">
+          <button type="button" className="soft-btn" onClick={onPick}>
+            <TargetIcon size={14} /> {custom ? 'ویرایش نقطه‌ها روی نقشه' : 'انتخاب از روی نقشه'}
+          </button>
+          {custom ? (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => onPatch({ fromPoint: null, toPoint: null, fromLabel: '', toLabel: '' })}
+            >
+              حذف نقطه‌ها
+            </button>
+          ) : null}
+        </div>
+      </div>
+
       <div className="field">
         <span className="field-label">
           مبدأ
-          <span className="field-hint">جست‌وجو با نام یا استان</span>
+          <span className="field-hint">شهر مرجع</span>
         </span>
         <CityPicker value={scene.map.from} onChange={(from) => onPatch({ from })} />
       </div>
@@ -294,6 +378,13 @@ function MapFields({
           onChange={(mode) => onPatch({ mode })}
         />
       </Field>
+
+      <Toggle
+        label="نقشه‌ی خیابانی (OpenStreetMap)"
+        checked={Boolean(scene.map.street) || custom}
+        onChange={(street) => onPatch({ street })}
+        hint={custom ? 'برای نقطه‌های انتخابی همیشه روشن است' : 'در زوم نزدیک کاشی‌های خیابان نمایش داده می‌شود'}
+      />
 
       {scene.map.mode !== 'air' ? (
         <Field label="هندسه‌ی مسیر">
@@ -417,6 +508,24 @@ function StatsFields({
               />
             </Field>
           </div>
+          <Select
+            value={stat.icon ?? ''}
+            onChange={(event) => {
+              const next = [...scene.stats];
+              next[index] = {
+                ...stat,
+                icon: (event.target.value || undefined) as GlyphName | undefined,
+              };
+              onChange(next);
+            }}
+          >
+            <option value="">بدون آیکون</option>
+            {GLYPH_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                آیکون {option.label}
+              </option>
+            ))}
+          </Select>
           <div className="stat-row-bottom">
             <TextInput
               placeholder="توضیح اختیاری (مثلاً ۱۲٪ رشد)"
@@ -445,11 +554,469 @@ function StatsFields({
         type="button"
         className="soft-btn"
         onClick={() =>
-          onChange([...scene.stats, { label: 'شاخص جدید', value: '۰', hint: '' }])
+          onChange([...scene.stats, { label: 'شاخص جدید', value: '۰', hint: '', icon: 'chart' }])
         }
       >
         <PlusIcon size={14} /> افزودن شاخص
       </button>
     </div>
+  );
+}
+
+/* ---------------- کتابخانه‌ی تصاویر ---------------- */
+
+function useUpload(
+  project: Project,
+  onUpdateMedia: (items: MediaItem[]) => void,
+  onAdded?: (ids: string[]) => void,
+) {
+  const [busy, setBusy] = useState(false);
+
+  const upload = async (files: FileList | null) => {
+    if (!files || !files.length) return;
+    setBusy(true);
+    try {
+      const items: MediaItem[] = [];
+      for (const file of Array.from(files).slice(0, 10)) {
+        if (!file.type.startsWith('image/')) continue;
+        items.push(await fileToMedia(file));
+      }
+      if (items.length) {
+        onUpdateMedia([...(project.media ?? []), ...items]);
+        onAdded?.(items.map((item) => item.id));
+      }
+    } catch {
+      /* فایل نامعتبر نادیده گرفته می‌شود */
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return { busy, upload };
+}
+
+function UploadButton({
+  onFiles,
+  label = 'افزودن تصویر',
+  busy,
+}: {
+  onFiles: (files: FileList | null) => void;
+  label?: string;
+  busy?: boolean;
+}) {
+  return (
+    <label className="soft-btn upload-btn">
+      <ImageIcon size={15} />
+      {busy ? 'در حال افزودن…' : label}
+      <input
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(event) => {
+          void onFiles(event.target.files);
+          event.target.value = '';
+        }}
+      />
+    </label>
+  );
+}
+
+function MediaStrip({
+  project,
+  selected,
+  onToggle,
+  onRemove,
+}: {
+  project: Project;
+  selected: string[];
+  onToggle: (id: string) => void;
+  onRemove?: (id: string) => void;
+}) {
+  const media = project.media ?? [];
+  if (!media.length) {
+    return <p className="field-hint">هنوز تصویری اضافه نشده است؛ از دکمه‌ی بالا استفاده کنید.</p>;
+  }
+  return (
+    <div className="media-strip">
+      {media.map((item) => {
+        const index = selected.indexOf(item.id);
+        return (
+          <div
+            key={item.id}
+            className={`media-thumb${index >= 0 ? ' is-selected' : ''}`}
+            title={item.name}
+          >
+            <button type="button" onClick={() => onToggle(item.id)}>
+              <img src={item.src} alt={item.name} />
+              {index >= 0 ? <span className="media-order">{toFa(index + 1)}</span> : null}
+            </button>
+            {onRemove ? (
+              <button
+                type="button"
+                className="media-remove"
+                onClick={() => onRemove(item.id)}
+                aria-label="حذف تصویر"
+              >
+                <TrashIcon size={12} />
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------------- زوم روی محله ---------------- */
+
+function FocusFields({
+  scene,
+  onPatch,
+  onPick,
+}: {
+  scene: FocusScene;
+  project: Project;
+  onPatch: (patch: Partial<FocusScene['focus']>) => void;
+  onPick: () => void;
+}) {
+  const target = scene.focus.target;
+  return (
+    <>
+      <Field label="شهر مرجع">
+        <CityPicker
+          value={scene.focus.cityId}
+          onChange={(cityId) => onPatch({ cityId })}
+        />
+      </Field>
+      <Field label="نام محله یا محدوده">
+        <TextInput
+          value={scene.focus.areaLabel}
+          onChange={(event) => onPatch({ areaLabel: event.target.value })}
+          placeholder="مثلاً محله‌ی تحویلی"
+        />
+      </Field>
+      <Field label="نام مکان هدف">
+        <TextInput
+          value={scene.focus.targetLabel}
+          onChange={(event) => onPatch({ targetLabel: event.target.value })}
+          placeholder="مثلاً مدرسه‌ی نمونه"
+        />
+      </Field>
+
+      <div className="route-pick-card">
+        <div className="route-pick-head">
+          <TargetIcon size={16} />
+          <span>مکان دقیق روی نقشه</span>
+        </div>
+        <p>
+          {target
+            ? `${target.lat.toFixed(5)}, ${target.lon.toFixed(5)}`
+            : `بدون نقطه‌ی دقیق؛ مرکز ${scene.focus.cityId} استفاده می‌شود.`}
+        </p>
+        <div className="route-pick-actions">
+          <button type="button" className="soft-btn" onClick={onPick}>
+            <TargetIcon size={14} /> {target ? 'جابه‌جایی مکان' : 'انتخاب مکان روی نقشه'}
+          </button>
+          {target ? (
+            <button type="button" className="link-btn" onClick={() => onPatch({ target: null })}>
+              حذف نقطه
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <Slider
+        label="نزدیک‌نمایی"
+        value={scene.focus.zoom}
+        min={0.15}
+        max={1}
+        step={0.01}
+        format={(value) => `${toFa(Math.round(value * 100))}٪`}
+        onChange={(zoom) => onPatch({ zoom })}
+        hint="هرچه بیشتر، زوم دقیق‌تر روی محله و مدرسه"
+      />
+      <Toggle
+        label="نمایش حلقه‌ی محدوده"
+        checked={scene.focus.showArea}
+        onChange={(showArea) => onPatch({ showArea })}
+      />
+      <Toggle
+        label="نقشه‌ی خیابانی"
+        checked={scene.focus.street}
+        onChange={(street) => onPatch({ street })}
+      />
+    </>
+  );
+}
+
+/* ---------------- هایلایت ---------------- */
+
+const HIGHLIGHT_MOTIONS: Array<{ value: HighlightScene['highlight']['motion']; label: string }> = [
+  { value: 'zoom-in', label: 'زوم ورود' },
+  { value: 'zoom-out', label: 'زوم خروج' },
+  { value: 'pan-left', label: 'اسکرول چپ' },
+  { value: 'pan-right', label: 'اسکرول راست' },
+];
+
+function HighlightFields({
+  scene,
+  project,
+  onPatch,
+  onUpdateMedia,
+}: {
+  scene: HighlightScene;
+  project: Project;
+  onPatch: (patch: Partial<HighlightScene['highlight']>) => void;
+  onUpdateMedia: (items: MediaItem[]) => void;
+}) {
+  const { busy, upload } = useUpload(project, onUpdateMedia);
+  const current = (project.media ?? []).find((item) => item.id === scene.highlight.mediaId);
+
+  return (
+    <>
+      <Field label="متن اصلی">
+        <TextArea
+          rows={4}
+          value={scene.highlight.text}
+          onChange={(event) => onPatch({ text: event.target.value })}
+        />
+      </Field>
+      <Field label="عبارت هایلایت" hint="دقیقاً همان‌جای متن را بنویسید">
+        <TextInput
+          value={scene.highlight.phrase}
+          onChange={(event) => onPatch({ phrase: event.target.value })}
+          placeholder="مثلاً کمتر از دو روز"
+        />
+      </Field>
+
+      <div className="field">
+        <span className="field-label">تصویر همراه</span>
+        <Select
+          value={scene.highlight.mediaId ?? ''}
+          onChange={(event) => onPatch({ mediaId: event.target.value || null })}
+        >
+          <option value="">بدون تصویر</option>
+          {(project.media ?? []).map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <div className="media-actions">
+        <UploadButton busy={busy} onFiles={upload} label="افزودن تصویر" />
+        {current ? (
+          <button
+            type="button"
+            className="link-btn danger"
+            onClick={() => {
+              onUpdateMedia((project.media ?? []).filter((item) => item.id !== current.id));
+              onPatch({ mediaId: null });
+            }}
+          >
+            حذف این تصویر
+          </button>
+        ) : null}
+      </div>
+
+      <Field label="حرکت تصویر">
+        <Segmented
+          options={HIGHLIGHT_MOTIONS}
+          value={scene.highlight.motion}
+          onChange={(motion) => onPatch({ motion })}
+        />
+      </Field>
+      <Slider
+        label="زاویه‌ی دوربین"
+        value={scene.highlight.tilt}
+        min={-1}
+        max={1}
+        step={0.02}
+        format={(value) => (value === 0 ? 'مستقیم' : value > 0 ? 'کجی به راست' : 'کجی به چپ')}
+        onChange={(tilt) => onPatch({ tilt })}
+      />
+      <Slider
+        label="شدت جلوه‌ها"
+        value={scene.highlight.intensity}
+        min={0}
+        max={1}
+        step={0.05}
+        format={(value) => `${toFa(Math.round(value * 100))}٪`}
+        onChange={(intensity) => onPatch({ intensity })}
+      />
+    </>
+  );
+}
+
+/* ---------------- آلبوم ---------------- */
+
+const GALLERY_LAYOUTS: Array<{ value: GalleryScene['gallery']['layout']; label: string }> = [
+  { value: 'split', label: 'دوتایی' },
+  { value: 'grid', label: 'شبکه' },
+  { value: 'filmstrip', label: 'فیلم‌استریپ' },
+  { value: 'hero', label: 'قاب بزرگ' },
+];
+
+const GALLERY_MOTIONS: Array<{ value: GalleryScene['gallery']['motion']; label: string }> = [
+  { value: 'kenburns', label: 'کن‌برنز' },
+  { value: 'pan', label: 'اسکرول' },
+  { value: 'still', label: 'ثابت' },
+];
+
+function GalleryFields({
+  scene,
+  project,
+  onPatch,
+  onUpdateMedia,
+}: {
+  scene: GalleryScene;
+  project: Project;
+  onPatch: (patch: Partial<GalleryScene['gallery']>) => void;
+  onUpdateMedia: (items: MediaItem[]) => void;
+}) {
+  const selected = scene.gallery.mediaIds;
+  const { busy, upload } = useUpload(project, onUpdateMedia, (ids) =>
+    onPatch({ mediaIds: [...selected, ...ids] }),
+  );
+
+  return (
+    <>
+      <div className="field">
+        <span className="field-label">
+          تصاویر آلبوم
+          <span className="field-hint">{toFa(selected.length)} تصویر انتخاب شده</span>
+        </span>
+        <MediaStrip
+          project={project}
+          selected={selected}
+          onToggle={(id) =>
+            onPatch({
+              mediaIds: selected.includes(id)
+                ? selected.filter((entry) => entry !== id)
+                : [...selected, id],
+            })
+          }
+        />
+      </div>
+      <UploadButton busy={busy} onFiles={upload} label="افزودن تصویر به کتابخانه" />
+
+      <Field label="چیدمان">
+        <Segmented
+          options={GALLERY_LAYOUTS}
+          value={scene.gallery.layout}
+          onChange={(layout) => onPatch({ layout })}
+        />
+      </Field>
+      <Field label="حرکت تصاویر">
+        <Segmented
+          options={GALLERY_MOTIONS}
+          value={scene.gallery.motion}
+          onChange={(motion) => onPatch({ motion })}
+        />
+      </Field>
+      <Slider
+        label="ریتم (ثانیه برای هر تصویر)"
+        value={scene.gallery.beat}
+        min={0.8}
+        max={5}
+        step={0.1}
+        format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+        onChange={(beat) => onPatch({ beat })}
+        hint="با ریتم نریشن هماهنگ کنید"
+      />
+    </>
+  );
+}
+
+/* ---------------- نمودار ---------------- */
+
+const CHART_TYPES: Array<{ value: ChartScene['chart']['chartType']; label: string }> = [
+  { value: 'bar', label: 'میله‌ای' },
+  { value: 'line', label: 'خطی' },
+  { value: 'donut', label: 'دونات' },
+];
+
+function ChartFields({
+  scene,
+  onPatch,
+}: {
+  scene: ChartScene;
+  onPatch: (patch: Partial<ChartScene['chart']>) => void;
+}) {
+  return (
+    <>
+      <Field label="نوع نمودار">
+        <Segmented
+          options={CHART_TYPES}
+          value={scene.chart.chartType}
+          onChange={(chartType) => onPatch({ chartType })}
+        />
+      </Field>
+      <div className="field-grid">
+        <Field label="یکا">
+          <TextInput
+            value={scene.chart.unit}
+            onChange={(event) => onPatch({ unit: event.target.value })}
+            placeholder="٪ یا تن"
+          />
+        </Field>
+        <Field label="نمایش مقدارها">
+          <Toggle
+            label=""
+            checked={scene.chart.showValues}
+            onChange={(showValues) => onPatch({ showValues })}
+          />
+        </Field>
+      </div>
+
+      <div className="list-editor">
+        <span className="field-label">داده‌ها</span>
+        {scene.chart.items.map((item, index) => (
+          <div className="stat-row" key={index}>
+            <div className="stat-row-grid">
+              <Field label="برچسب">
+                <TextInput
+                  value={item.label}
+                  onChange={(event) => {
+                    const next = [...scene.chart.items];
+                    next[index] = { ...item, label: event.target.value };
+                    onPatch({ items: next });
+                  }}
+                />
+              </Field>
+              <Field label="مقدار">
+                <TextInput
+                  value={item.value}
+                  onChange={(event) => {
+                    const next = [...scene.chart.items];
+                    next[index] = { ...item, value: event.target.value };
+                    onPatch({ items: next });
+                  }}
+                />
+              </Field>
+            </div>
+            <div className="stat-row-bottom">
+              <span className="field-hint">عدد شناسایی‌شده: {faNumber(parseFaNumber(item.value))}</span>
+              <button
+                type="button"
+                className="icon-btn icon-btn-danger"
+                onClick={() => onPatch({ items: scene.chart.items.filter((_, i) => i !== index) })}
+                title="حذف"
+              >
+                <TrashIcon size={14} />
+              </button>
+            </div>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="soft-btn"
+          onClick={() => onPatch({ items: [...scene.chart.items, { label: 'مورد جدید', value: '۱۰' }] })}
+        >
+          <PlusIcon size={14} /> افزودن داده
+        </button>
+      </div>
+    </>
   );
 }

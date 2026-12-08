@@ -24,6 +24,9 @@ import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { ExportModal } from './components/ExportModal';
 import { HelpModal } from './components/HelpModal';
+import { StreetPicker, type PickedPoint } from './components/StreetPicker';
+import { CITIES, CITY_MAP } from './data/cities';
+import type { FocusScene, MapScene, MediaItem } from './types';
 import { KIND_LABEL, KindIcon } from './components/primitives';
 import {
   ChartIcon,
@@ -69,6 +72,7 @@ export default function App() {
   const [mapError, setMapError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [info, setInfo] = useState<NarratorInfo>(narrator.getInfo());
+  const [picking, setPicking] = useState<null | { mode: 'map' | 'focus'; sceneId: string }>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<StageRenderer | null>(null);
@@ -225,6 +229,71 @@ export default function App() {
     });
   }, []);
 
+  /* ---------- انتخاب نقطه روی نقشه ---------- */
+  const pickingScene = picking
+    ? project.scenes.find((scene) => scene.id === picking.sceneId)
+    : undefined;
+
+  const pickerInitial = (() => {
+    if (pickingScene && pickingScene.kind === 'map') {
+      const point = pickingScene.map.fromPoint;
+      if (point) return { lat: point.lat, lon: point.lon };
+      const city = CITY_MAP[pickingScene.map.from] ?? CITIES[0];
+      return { lat: city.lat, lon: city.lon };
+    }
+    if (pickingScene && pickingScene.kind === 'focus') {
+      if (pickingScene.focus.target) return pickingScene.focus.target;
+      const city = CITY_MAP[pickingScene.focus.cityId] ?? CITIES[0];
+      return { lat: city.lat, lon: city.lon };
+    }
+    return { lat: 29.5918, lon: 52.5837 };
+  })();
+
+  const pickerLabels = (() => {
+    if (pickingScene && pickingScene.kind === 'map') {
+      return [pickingScene.map.fromLabel || 'مبدأ', pickingScene.map.toLabel || 'مقصد'];
+    }
+    if (pickingScene && pickingScene.kind === 'focus') {
+      return [pickingScene.focus.targetLabel || 'مکان هدف'];
+    }
+    return ['مبدأ', 'مقصد'];
+  })();
+
+  const applyPicked = useCallback(
+    (points: PickedPoint[]) => {
+      if (!picking) return;
+      const scene = project.scenes.find((item) => item.id === picking.sceneId);
+      if (scene && scene.kind === 'map' && points.length >= 2) {
+        const next: MapScene = {
+          ...scene,
+          map: {
+            ...scene.map,
+            fromPoint: { lat: points[0].lat, lon: points[0].lon },
+            toPoint: { lat: points[1].lat, lon: points[1].lon },
+            fromLabel: points[0].label,
+            toLabel: points[1].label,
+            street: true,
+          },
+        };
+        updateScene(next);
+        showToast('مسیر درون‌شهری تنظیم شد.');
+      } else if (scene && scene.kind === 'focus' && points.length >= 1) {
+        const next: FocusScene = {
+          ...scene,
+          focus: {
+            ...scene.focus,
+            target: { lat: points[0].lat, lon: points[0].lon },
+            targetLabel: points[0].label || scene.focus.targetLabel,
+          },
+        };
+        updateScene(next);
+        showToast('مکان هدف ثبت شد.');
+      }
+      setPicking(null);
+    },
+    [picking, project.scenes, showToast, updateScene],
+  );
+
   const addScene = useCallback(
     (kind: SceneKind) => {
       const template = DEFAULT_SCENE_TEMPLATES[kind]();
@@ -310,6 +379,19 @@ export default function App() {
   );
 
   /* ---------- نریشن ---------- */
+  // پخش با ژست کاربر شروع می‌شود تا مرورگر اجازه‌ی صدا بدهد
+  const togglePlayback = useCallback(() => {
+    narrator.unlock();
+    if (!player.playing && narrator.getInfo().voiceCount === 0) {
+      window.setTimeout(() => {
+        if (narrator.getInfo().voiceCount === 0) {
+          showToast('مرورگر هنوز هیچ صدای گفتاری برنگردانده؛ در تب «نریشن» دکمه‌ی «آزمایش صدا» را بزنید.');
+        }
+      }, 1200);
+    }
+    player.toggle();
+  }, [player, showToast]);
+
   const previewNarration = useCallback(
     (text: string) => {
       const value = text.trim();
@@ -365,7 +447,7 @@ export default function App() {
       switch (event.key) {
         case ' ':
           event.preventDefault();
-          player.toggle();
+          togglePlayback();
           break;
         case 'ArrowRight':
           event.preventDefault();
@@ -524,7 +606,7 @@ export default function App() {
             error={mapError}
             playing={player.playing}
             atStart={player.time < 0.05}
-            onToggle={player.toggle}
+            onToggle={togglePlayback}
             present={present}
           />
           <Transport
@@ -535,7 +617,7 @@ export default function App() {
             playing={player.playing}
             time={player.time}
             total={player.total}
-            onToggle={player.toggle}
+            onToggle={togglePlayback}
             onPrev={player.prev}
             onNext={player.next}
             onRestart={player.restart}
@@ -596,6 +678,8 @@ export default function App() {
                 project={project}
                 onChange={updateScene}
                 onPreviewNarration={previewNarration}
+                onUpdateMedia={(media: MediaItem[]) => updateProject({ media })}
+                onPick={(mode) => setPicking({ mode, sceneId: selectedScene.id })}
               />
             ) : null}
 
@@ -617,6 +701,7 @@ export default function App() {
                 info={info}
                 onChange={changeNarration}
                 onPreview={() => previewNarration(selectedScene?.narration ?? '')}
+                onTest={() => narrator.test(project.narration)}
               />
             ) : null}
           </div>
@@ -655,6 +740,20 @@ export default function App() {
         onToast={showToast}
       />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <StreetPicker
+        open={Boolean(picking)}
+        title={picking?.mode === 'focus' ? 'انتخاب مکان روی نقشه' : 'انتخاب مبدأ و مقصد روی نقشه'}
+        hint={
+          picking?.mode === 'focus'
+            ? 'با کلیک روی نقشه، محل دقیق مدرسه یا مکان هدف را ثبت کنید.'
+            : 'با کلیک اول مبدأ و با کلیک دوم مقصد را انتخاب کنید؛ مسیر خیابانی بین آن‌ها رسم می‌شود.'
+        }
+        initial={pickerInitial}
+        maxPoints={picking?.mode === 'focus' ? 1 : 2}
+        initialLabels={pickerLabels}
+        onClose={() => setPicking(null)}
+        onApply={applyPicked}
+      />
     </div>
   );
 }

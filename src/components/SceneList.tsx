@@ -9,7 +9,17 @@ import {
 } from './icons';
 import { IconButton, KIND_LABEL, KindIcon } from './primitives';
 
-const ADD_KINDS: SceneKind[] = ['map', 'title', 'bullets', 'stats', 'quote'];
+const ADD_KINDS: SceneKind[] = [
+  'map',
+  'focus',
+  'highlight',
+  'gallery',
+  'chart',
+  'title',
+  'bullets',
+  'stats',
+  'quote',
+];
 
 interface SceneListProps {
   scenes: Scene[];

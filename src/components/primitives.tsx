@@ -7,10 +7,13 @@ import type {
 } from 'react';
 import type { SceneKind } from '../types';
 import {
+  CameraIcon,
   ChartIcon,
   ListIcon,
   MapIcon,
   QuoteIcon,
+  SparkIcon,
+  TargetIcon,
   TypeIcon,
 } from './icons';
 
@@ -159,6 +162,14 @@ export function KindIcon({ kind, size = 16 }: { kind: SceneKind; size?: number }
       return <ListIcon size={size} />;
     case 'stats':
       return <ChartIcon size={size} />;
+    case 'chart':
+      return <ChartIcon size={size} />;
+    case 'focus':
+      return <TargetIcon size={size} />;
+    case 'highlight':
+      return <SparkIcon size={size} />;
+    case 'gallery':
+      return <CameraIcon size={size} />;
     case 'quote':
       return <QuoteIcon size={size} />;
     default:
@@ -169,6 +180,10 @@ export function KindIcon({ kind, size = 16 }: { kind: SceneKind; size?: number }
 export const KIND_LABEL: Record<SceneKind, string> = {
   title: 'عنوان',
   map: 'نقشه',
+  focus: 'زوم محله',
+  highlight: 'هایلایت',
+  gallery: 'آلبوم',
+  chart: 'نمودار',
   bullets: 'فهرست',
   stats: 'شاخص',
   quote: 'نقل‌قول',
