@@ -40,6 +40,7 @@ import {
   expandBBox,
 } from './geo';
 import {
+  activeSourceIsDarkBase,
   defaultTileSource,
   styledTile,
   tileCache,
@@ -1841,8 +1842,9 @@ export class StageRenderer {
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
           // تم تیره: کاشی‌ها با رنگ‌مایه‌ی تم بازرنگ می‌شوند (مثل نقشه‌ی ایران)
+          const soft = pal.dark && activeSourceIsDarkBase(pal.dark);
           const source = pal.dark
-            ? styledTile(image, pal.accent, `${pal.accent}|${z}/${wrapped}/${ty}`)
+            ? styledTile(image, pal.accent, `${pal.accent}|${z}/${wrapped}/${ty}`, soft)
             : image;
           ctx.drawImage(source, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
           drawn += 1;
@@ -1856,9 +1858,27 @@ export class StageRenderer {
     ctx.fillStyle = hexToRgba(pal.bgFrom, pal.dark ? 0.18 : 0.1);
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     // رنگ تأکیدی تم روی نقشه هم می‌نشیند تا با بقیه‌ی صحنه یکی شود
+    const labelAlpha = ctx.globalAlpha;
     ctx.fillStyle = pal.accentSoft;
-    ctx.globalAlpha *= 0.3;
+    ctx.globalAlpha = labelAlpha * 0.3;
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    // نام معابر و خیابان‌ها آخر از همه: بدون بازرنگ، با شفافیت کامل و روی پوشش تم،
+    // تا نام‌ها کاملاً خوانا بمانند (وگرنه پوشش تم روی آن‌ها هم می‌افتد)
+    ctx.globalAlpha = labelAlpha;
+    if (drawn) {
+      const labelMode: TileMode = this.tileMode;
+      for (let tx = x0; tx <= x1; tx += 1) {
+        const wrapped = ((tx % max) + max) % max;
+        for (let ty = y0; ty <= y1; ty += 1) {
+          const label = tileCache.getLabels(z, wrapped, ty, pal.dark, labelMode);
+          if (!label) continue;
+          const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
+          const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
+          ctx.drawImage(label, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
+        }
+      }
+    }
+    ctx.globalAlpha = labelAlpha;
 
     // اگر هیچ کاشی‌ای نرسیده باشد (اینترنت قطع یا مسدود)، شبکه‌ی خیابانی شماتیک
     // در فضای جهان رسم می‌شود تا صحنه خالی به نظر نرسد.

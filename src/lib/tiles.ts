@@ -17,6 +17,13 @@ export interface TileSource {
   attribution: string;
   maxZoom: number;
   url: (z: number, x: number, y: number) => string;
+  /**
+   * لایه‌ی برچسب (نام معابر/خیابان‌ها) که روی کاشی پایه کشیده می‌شود؛ برای
+   * خوانا ماندن نام‌ها جدا از کاشی پایه گرفته می‌شود.
+   */
+  overlay?: (z: number, x: number, y: number) => string;
+  /** کاشی پایه خودش تیره است (بازرنگ‌کردن سبک‌تر لازم است) */
+  darkBase?: boolean;
 }
 
 export const TILE_SOURCES: TileSource[] = [
@@ -42,6 +49,18 @@ export const TILE_SOURCES: TileSource[] = [
     maxZoom: 19,
     url: (z, x, y) =>
       `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
+  },
+  {
+    name: 'esri-dark',
+    label: 'تیره‌ی خوانا (Esri)',
+    attribution: '© Esri · OpenStreetMap · HERE',
+    maxZoom: 19,
+    darkBase: true,
+    url: (z, x, y) =>
+      `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x}`,
+    // لایه‌ی مرجع: نام معابر و خیابان‌ها با وضوح کامل
+    overlay: (z, x, y) =>
+      `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/${z}/${y}/${x}`,
   },
   {
     name: 'esri-satellite',
@@ -224,21 +243,44 @@ export function defaultTileIndex(dark = true): number {
   if (remembered >= 0 && !blockedNames.includes(preferredName!)) return remembered;
   // پیش‌فرض: نمای خیابانی Esri (در بیشتر شبکه‌ها باز است)؛ برای تم روشن هم
   // همین گزینه مناسب است. اگر مسدود بود، بقیه به ترتیب امتحان می‌شوند.
-  const first = orderedIndexes(['esri', dark ? 'carto-dark' : 'esri-satellite', 'custom']);
+  // تم تیره → نقشه‌ی تیره‌ی خوانا (Esri Dark Gray با لایه‌ی نام معابر)
+  const first = orderedIndexes([
+    dark ? 'esri-dark' : 'esri',
+    'esri',
+    'carto-dark',
+    'custom',
+  ]);
   return first[0] ?? 0;
+}
+
+/** اولین منبعی که لایه‌ی برچسب دارد (برای نام معابر) */
+function firstSourceWithOverlay(dark: boolean): TileSource | null {
+  const order = tileSourceOrder(dark);
+  for (const index of order) {
+    const source = TILE_SOURCES[index];
+    if (source?.overlay && !blockedNames.includes(source.name)) return source;
+  }
+  return null;
 }
 
 /** ترتیب منابع برای انتخاب‌گر نقطه و بوم ارائه، یکسان و مشترک */
 export function tileSourceOrder(dark = true): number[] {
   return orderedIndexes([
     preferredName ?? '',
+    dark ? 'esri-dark' : 'esri',
     'esri',
-    dark ? 'carto-dark' : 'esri-satellite',
+    'carto-dark',
     'custom',
     'esri-satellite',
     'wikimedia',
     'osm',
   ]);
+}
+
+/** آیا کاشی پایه‌ی منبع فعال خودش تیره است؟ (بازرنگ سبک‌تر) */
+export function activeSourceIsDarkBase(dark = true): boolean {
+  const index = defaultTileIndex(dark);
+  return Boolean(TILE_SOURCES[index]?.darkBase);
 }
 
 /** برچسب منبعی که در حال استفاده است (برای نمایش در هر دو جا) */
@@ -445,6 +487,60 @@ class TileCache {
     this.emit();
   }
 
+  /**
+   * لایه‌ی برچسب (نام معابر) برای همان کاشی؛ جدا از پایه کش می‌شود تا همیشه
+   * با وضوح کامل و بدون بازرنگ‌شدن روی نقشه بیفتد.
+   */
+  getLabels(
+    z: number,
+    x: number,
+    y: number,
+    dark = true,
+    mode: TileMode = 'plain',
+  ): HTMLImageElement | null {
+    if (typeof Image === 'undefined') return null;
+    const source = firstSourceWithOverlay(dark);
+    if (!source) return null;
+    const key = `label/${mode}/${source.name}/${z}/${x}/${y}`;
+    const found = this.entries.get(key);
+    if (found) return found.image;
+    const entry: Entry = { image: null, failed: false, sourceIndex: indexOfSource(source.name) };
+    this.entries.set(key, entry);
+    if (typeof window !== 'undefined' && mode === 'cors') {
+      const image = new Image();
+      image.crossOrigin = 'anonymous';
+      try {
+        image.referrerPolicy = 'no-referrer';
+      } catch {
+        /* بی‌اثر */
+      }
+      image.onload = () => {
+        entry.image = image;
+        this.emit();
+      };
+      image.onerror = () => {
+        entry.failed = true;
+      };
+      image.src = source.overlay!(z, x, y);
+      return null;
+    }
+    const image = new Image();
+    try {
+      image.referrerPolicy = 'no-referrer';
+    } catch {
+      /* بی‌اثر */
+    }
+    image.onload = () => {
+      entry.image = image;
+      this.emit();
+    };
+    image.onerror = () => {
+      entry.failed = true;
+    };
+    image.src = source.overlay!(z, x, y);
+    return null;
+  }
+
   /** وضعیت یک کاشی مشخص در کش */
   status(
     z: number,
@@ -489,6 +585,7 @@ export function styledTile(
   image: HTMLImageElement,
   accent: string,
   key: string,
+  soft = false,
 ): CanvasImageSource {
   if (typeof document === 'undefined') return image;
   const cached = tintedCache.get(key);
@@ -502,14 +599,24 @@ export function styledTile(
     const ctx = canvas.getContext('2d');
     if (!ctx) return image;
     ctx.drawImage(image, 0, 0, width, height);
-    // ۱) رنگ‌مایه‌ی تأکیدی با حفظ روشنایی کاشی (خیابان‌ها روشن، بلوک‌ها تیره)
-    ctx.globalCompositeOperation = 'color';
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, width, height);
-    // ۲) تیره‌کردن برای هم‌خوانی با پس‌زمینه‌ی تیره‌ی برنامه
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = '#2b4256';
-    ctx.fillRect(0, 0, width, height);
+    if (soft) {
+      // کاشی پایه از قبل تیره و خوانا است؛ فقط کمی رنگ‌مایه می‌دهیم تا
+      // نام معابر و کنتراست دست‌نخورده بماند
+      ctx.globalCompositeOperation = 'color';
+      ctx.globalAlpha = 0.4;
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 0, width, height);
+      ctx.globalAlpha = 1;
+    } else {
+      // ۱) رنگ‌مایه‌ی تأکیدی با حفظ روشنایی کاشی
+      ctx.globalCompositeOperation = 'color';
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 0, width, height);
+      // ۲) تیره‌کردن برای هم‌خوانی با پس‌زمینه‌ی تیره‌ی برنامه
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = '#2b4256';
+      ctx.fillRect(0, 0, width, height);
+    }
     ctx.globalCompositeOperation = 'source-over';
     if (tintedCache.size > 900) tintedCache.clear();
     tintedCache.set(key, canvas);
@@ -575,6 +682,8 @@ export async function preloadTiles(
               return;
             }
             tileCache.getFrom(index, tile.z, tile.x, tile.y, mode);
+            // لایه‌ی نام معابر هم از قبل کش شود
+            tileCache.getLabels(tile.z, tile.x, tile.y, dark, mode);
             setTimeout(poll, 120);
           };
           poll();

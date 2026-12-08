@@ -9,6 +9,7 @@ import {
   setCustomTileTemplate,
   setPreferredSource,
   TILE_SOURCES,
+  activeSourceIsDarkBase,
   styledTile,
   tileCache,
   type SourceProbe,
@@ -278,8 +279,9 @@ export function StreetPicker({
         const sx = (tx / tiles - center.x) * scale + size.w / 2;
         const sy = (ty / tiles - center.y) * scale + size.h / 2;
         if (image) {
+          const soft = surface.dark && activeSourceIsDarkBase(surface.dark);
           const source = surface.dark
-            ? styledTile(image, accent, `${accent}|${zoom}/${wrapped}/${ty}`)
+            ? styledTile(image, accent, `${accent}|${zoom}/${wrapped}/${ty}`, soft)
             : image;
           ctx.drawImage(source, sx, sy, 256.8, 256.8);
         }
@@ -294,6 +296,18 @@ export function StreetPicker({
     ctx.fillStyle = accent;
     ctx.fillRect(0, 0, size.w, size.h);
     ctx.globalAlpha = 1;
+    // لایه‌ی نام معابر (خوانا، بدون بازرنگ)
+    for (let tx = x0; tx <= x1; tx += 1) {
+      const wrapped = ((tx % tiles) + tiles) % tiles;
+      for (let ty = y0; ty <= y1; ty += 1) {
+        const label = tileCache.getLabels(zoom, wrapped, ty, surface.dark, 'plain');
+        if (!label) continue;
+        const lx = (tx / tiles - center.x) * scale + size.w / 2;
+        const ly = (ty / tiles - center.y) * scale + size.h / 2;
+        ctx.drawImage(label, lx, ly, 256.8, 256.8);
+      }
+    }
+
 
     // مرز استان‌ها در زوم‌های پایین؛ مرجع جغرافیایی آفلاین
     if (zoom <= 11) {
