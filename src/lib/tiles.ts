@@ -52,7 +52,62 @@ export const TILE_SOURCES: TileSource[] = [
   },
 ];
 
-export const DEFAULT_TILE_SOURCE = TILE_SOURCES[0];
+export const BUILTIN_TILE_SOURCES = TILE_SOURCES;
+
+const CUSTOM_KEY = 'present-studio:tiles:custom';
+
+let customTemplate: string | null = null;
+try {
+  if (typeof localStorage !== 'undefined') {
+    customTemplate = localStorage.getItem(CUSTOM_KEY);
+    if (customTemplate) applyCustom();
+  }
+} catch {
+  /* دسترسی به حافظه نداریم */
+}
+
+function applyCustom(): void {
+  if (!customTemplate) return;
+  const source: TileSource = {
+    name: 'custom',
+    label: 'سفارشی',
+    attribution: 'منبع سفارشی کاشی',
+    maxZoom: 19,
+    url: (z, x, y) =>
+      customTemplate!
+        .replace('{z}', String(z))
+        .replace('{x}', String(x))
+        .replace('{y}', String(y)),
+  };
+  const existing = TILE_SOURCES.findIndex((item) => item.name === 'custom');
+  if (existing >= 0) TILE_SOURCES.splice(existing, 1);
+  TILE_SOURCES.unshift(source);
+}
+
+/** تعیین قالب کاشی سفارشی؛ مثال: https://host/{z}/{x}/{y}.png */
+export function setCustomTileTemplate(template: string | null): void {
+  const clean = (template ?? '').trim();
+  const valid = clean && clean.includes('{z}') && clean.includes('{x}') && clean.includes('{y}');
+  customTemplate = valid ? clean : null;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (customTemplate) localStorage.setItem(CUSTOM_KEY, customTemplate);
+      else localStorage.removeItem(CUSTOM_KEY);
+    }
+  } catch {
+    /* بی‌اثر */
+  }
+  applyCustom();
+}
+
+export function getCustomTileTemplate(): string | null {
+  return customTemplate;
+}
+
+/** منبع پیش‌فرض (اگر قالب سفارشی تنظیم شده باشد، همان اول می‌آید) */
+export function defaultTileSource(): TileSource {
+  return TILE_SOURCES[0];
+}
 
 type Entry = {
   image: HTMLImageElement | null;

@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { project } from '../lib/geo';
-import { TILE_SOURCES, tileCache } from '../lib/tiles';
+import {
+  getCustomTileTemplate,
+  setCustomTileTemplate,
+  TILE_SOURCES,
+  tileCache,
+} from '../lib/tiles';
+import iranGeo from '../../public/data/iran-provinces.json';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { toFa } from '../lib/timeline';
 import { CityPicker } from './CityPicker';
@@ -28,6 +34,31 @@ interface StreetPickerProps {
 
 const MIN_ZOOM = 4;
 const MAX_ZOOM = 18;
+
+/** حلقه‌های مرز استان‌ها در فضای جهان؛ یک‌بار ساخته می‌شود */
+let borderCache: Array<Array<[number, number]>> | null = null;
+function provinceBorders(): Array<Array<[number, number]>> {
+  if (borderCache) return borderCache;
+  const rings: Array<Array<[number, number]>> = [];
+  const features = (iranGeo as unknown as {
+    features?: Array<{ geometry?: { coordinates?: number[][][][] } }>;
+  }).features ?? [];
+  for (const feature of features) {
+    for (const polygon of feature.geometry?.coordinates ?? []) {
+      for (const ring of polygon) {
+        if (ring.length < 4) continue;
+        rings.push(
+          ring.map((coord) => {
+            const point = project(coord[0], coord[1]);
+            return [point.x, point.y] as [number, number];
+          }),
+        );
+      }
+    }
+  }
+  borderCache = rings;
+  return rings;
+}
 
 /** خواندن مختصات از متن ساده یا لینک نقشه (گوگل‌مپ، OSM، نشان و…) */
 export function parseCoordinates(input: string): { lat: number; lon: number } | null {
@@ -115,6 +146,19 @@ export function StreetPicker({
   const [drawError, setDrawError] = useState<string | null>(null);
   const [manual, setManual] = useState('');
   const [probe, setProbe] = useState<string | null>(null);
+  const [probeUrl, setProbeUrl] = useState<string | null>(null);
+  const autoProbed = useRef(false);
+  const [template, setTemplate] = useState(() => getCustomTileTemplate() ?? '');
+
+  const centerGeo = unproject(center.x, center.y);
+  const nearestCity = (() => {
+    let best: { name: string; distance: number } | null = null;
+    for (const city of CITIES) {
+      const distance = (city.lat - centerGeo.lat) ** 2 + (city.lon - centerGeo.lon) ** 2;
+      if (!best || distance < best.distance) best = { name: city.name, distance };
+    }
+    return best ? { name: best.name, distance: Math.sqrt(best.distance) } : null;
+  })();
 
   useEffect(() => {
     if (!open) return;
@@ -193,6 +237,25 @@ export function StreetPicker({
       }
     }
 
+    // مرز استان‌ها در زوم‌های پایین؛ مرجع جغرافیایی آفلاین
+    if (zoom <= 11) {
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(56,232,200,0.28)';
+      ctx.fillStyle = 'rgba(56,232,200,0.05)';
+      provinceBorders().forEach((ring) => {
+        ctx.beginPath();
+        ring.forEach(([wx, wy], index) => {
+          const x = (wx - center.x) * scale + size.w / 2;
+          const y = (wy - center.y) * scale + size.h / 2;
+          if (index === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      });
+    }
+
     // شبکه‌ی خیابانی شماتیک (وقتی هیچ کاشی‌ای بارگذاری نشده)
     const stats = tileCache.stats();
     if (!stats.loaded) {
@@ -236,6 +299,11 @@ export function StreetPicker({
     }
     if (stats.loaded !== status.loaded || stats.failed !== status.failed) {
       setStatus(stats);
+    }
+    // اگر چند کاشی پشت‌سرهم خطا داد، یک‌بار خودکار دسترسی را می‌سنجیم
+    if (!stats.loaded && stats.failed >= 3 && !autoProbed.current) {
+      autoProbed.current = true;
+      window.setTimeout(() => void testTiles(), 0);
     }
 
     const toScreen = (point: PickedPoint) => {
@@ -346,7 +414,9 @@ export function StreetPicker({
     const source = TILE_SOURCES[sourceIndex] ?? TILE_SOURCES[0];
     const z = 6;
     const url = source.url(z, 39, 25);
+    setProbeUrl(url);
     try {
+      if (typeof window !== 'undefined') window.__lastTileProbe = url;
       const started = Date.now();
       const response = await fetch(url, { mode: 'cors', cache: 'no-store' });
       const ms = Date.now() - started;
@@ -472,6 +542,13 @@ export function StreetPicker({
               {points.length < maxPoints
                 ? `روی نقشه کلیک کنید: ${labels[points.length] ?? 'نقطه‌ی بعدی'}`
                 : 'هر دو نقطه انتخاب شد'}
+              {status.loaded === 0 ? (
+                <span className="picker-badge-sub">
+                  {nearestCity
+                    ? `نزدیک ${nearestCity.name} · ${unproject(center.x, center.y).lat.toFixed(4)}، ${unproject(center.x, center.y).lon.toFixed(4)}`
+                    : ''}
+                </span>
+              ) : null}
             </div>
             {status.loaded === 0 ? (
               <div className="picker-status">
@@ -506,6 +583,11 @@ export function StreetPicker({
             {probe ? (
               <div className="picker-status is-probe">
                 <span>{probe}</span>
+                {probeUrl ? (
+                  <a className="link-btn" href={probeUrl} target="_blank" rel="noreferrer">
+                    باز کردن کاشی در تب جدید
+                  </a>
+                ) : null}
                 <button type="button" className="link-btn" onClick={() => setProbe(null)}>
                   بستن
                 </button>
@@ -518,6 +600,51 @@ export function StreetPicker({
               </div>
             ) : null}
           </div>
+
+          <details className="picker-advanced">
+            <summary>منبع کاشی سفارشی (اگر هیچ‌کدام از منابع بالا باز نشد)</summary>
+            <p>
+              آدرس یک سرور کاشی را با جای‌نگهدارهای <code dir="ltr">{'{z}'}</code>،{' '}
+              <code dir="ltr">{'{x}'}</code> و <code dir="ltr">{'{y}'}</code> وارد کنید؛ مثلاً{' '}
+              <code dir="ltr">https://tile.example.com/{'{z}'}/{'{x}'}/{'{y}'}.png</code>. یک
+              سرور محلی یا آینه‌ی داخلی هم قابل استفاده است.
+            </p>
+            <div className="picker-manual-row">
+              <input
+                className="input"
+                dir="ltr"
+                placeholder="https://tile.example.com/{z}/{x}/{y}.png"
+                value={template}
+                onChange={(event) => setTemplate(event.target.value)}
+              />
+              <button
+                type="button"
+                className="chip-btn"
+                onClick={() => {
+                  setCustomTileTemplate(template);
+                  tileCache.resetFailed();
+                  setSourceIndex(0);
+                  setTick((value) => value + 1);
+                  setProbe('منبع سفارشی ذخیره شد؛ نقشه از نو بارگذاری می‌شود.');
+                }}
+              >
+                ذخیره و بارگذاری
+              </button>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setCustomTileTemplate(null);
+                  setTemplate('');
+                  tileCache.resetFailed();
+                  setSourceIndex(0);
+                  setTick((value) => value + 1);
+                }}
+              >
+                حذف
+              </button>
+            </div>
+          </details>
 
           <div className="picker-labels">
             {Array.from({ length: maxPoints }).map((_, index) => (

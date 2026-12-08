@@ -2414,3 +2414,39 @@ kbd {
   top: 46px;
   border-color: rgba(56, 232, 200, 0.4);
 }
+
+.picker-advanced {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.picker-advanced summary {
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.picker-advanced p {
+  margin: 8px 0;
+  line-height: 1.9;
+}
+
+.picker-advanced code {
+  font-family: ui-monospace, 'SFMono-Regular', monospace;
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.picker-badge-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

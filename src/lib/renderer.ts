@@ -39,7 +39,7 @@ import {
   smoothstep,
   expandBBox,
 } from './geo';
-import { DEFAULT_TILE_SOURCE, tileCache, tileZoomForScale } from './tiles';
+import { defaultTileSource, tileCache, tileZoomForScale } from './tiles';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import type { City } from '../types';
@@ -1707,7 +1707,7 @@ export class StageRenderer {
   private drawStreetBase(camera: Camera, pal: Palette, alpha: number): void {
     const ctx = this.ctx;
     const scale = cameraScale(camera, STAGE_W, STAGE_H);
-    const z = tileZoomForScale(scale, DEFAULT_TILE_SOURCE.maxZoom);
+    const z = tileZoomForScale(scale, defaultTileSource().maxZoom);
     const max = Math.pow(2, z);
     const tileWorld = 1 / max;
     const tileScreen = tileWorld * scale;
@@ -1739,7 +1739,7 @@ export class StageRenderer {
     for (let tx = x0; tx <= x1; tx += 1) {
       const wrapped = ((tx % max) + max) % max;
       for (let ty = y0; ty <= y1; ty += 1) {
-        const image = tileCache.get(DEFAULT_TILE_SOURCE, z, wrapped, ty);
+        const image = tileCache.get(defaultTileSource(), z, wrapped, ty);
         const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
@@ -1799,7 +1799,7 @@ export class StageRenderer {
     }
     ctx.restore();
     if (drawn) {
-      drawText(ctx, DEFAULT_TILE_SOURCE.attribution, 26, STAGE_H - 22, {
+      drawText(ctx, defaultTileSource().attribution, 26, STAGE_H - 22, {
         size: 10.5,
         weight: 500,
         color: pal.inkFaint,
