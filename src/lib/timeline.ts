@@ -335,16 +335,41 @@ export function duplicateScene(scene: Scene): Scene {
 }
 
 /** پر کردن مقادیر پیش‌فرض برای پروژه‌های قدیمی یا ناقص */
+/**
+ * پروژه‌ی ذخیره‌شده/وارد‌شده را سالم می‌کند.
+ *
+ * اصل مهم: این تابع نباید هیچ فیلدی را دور بریزد. نسخه‌های قبلی برای صحنه‌ی
+ * نقشه یک «لیست سفید» داشتند و `fromPoint/toPoint/street/fromLabel/toLabel` را
+ * حذف می‌کردند؛ نتیجه این بود که پس از هر بار تازه‌سازی صفحه، مسیر خیابانی به
+ * قوس شماتیک تبدیل می‌شد و ویرایش‌های کاربر از بین می‌رفت. الان مقادیر پیش‌فرض
+ * با داده‌ی ذخیره‌شده ادغام می‌شوند و فقط فیلدهای شناخته‌شده اعتبارسنجی می‌شوند.
+ */
 export function normalizeProject(raw: unknown, fallback: Project): Project {
   if (!raw || typeof raw !== 'object') return fallback;
   const input = raw as Partial<Project>;
   const scenes = Array.isArray(input.scenes) ? input.scenes : [];
+
+  const point = (value: unknown): { lat: number; lon: number } | null => {
+    const candidate = value as { lat?: unknown; lon?: unknown } | null | undefined;
+    if (
+      candidate &&
+      Number.isFinite(Number(candidate.lat)) &&
+      Number.isFinite(Number(candidate.lon))
+    ) {
+      return { lat: Number(candidate.lat), lon: Number(candidate.lon) };
+    }
+    return null;
+  };
+  const clamp01 = (value: unknown, fallbackValue: number) =>
+    Number.isFinite(Number(value)) ? Math.min(1, Math.max(0, Number(value))) : fallbackValue;
+
   const normalizedScenes = scenes
     .filter((scene): scene is Scene => Boolean(scene && typeof scene === 'object'))
     .map((scene) => {
+      const kind = (scene.kind || 'title') as Scene['kind'];
       const base = {
-        id: scene.id || newId(scene.kind || 's'),
-        kind: scene.kind || 'title',
+        id: scene.id || newId(kind),
+        kind,
         title: scene.title ?? '',
         subtitle: scene.subtitle ?? '',
         narration: scene.narration ?? '',
@@ -352,76 +377,84 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         autoDuration: Boolean(scene.autoDuration),
         accent: scene.accent,
       };
-      switch (scene.kind) {
+      switch (kind) {
         case 'map': {
-          const map = (scene as MapScene).map ?? DEFAULT_SCENE_TEMPLATES.map().map;
-          const fromId = CITY_MAP[map.from] ? map.from : 'tehran';
-          const toId =
-            CITY_MAP[map.to] && map.to !== fromId
-              ? map.to
-              : fromId === 'mashhad'
-                ? 'tehran'
-                : 'mashhad';
+          const provided = (scene as MapScene).map;
+          const map = { ...DEFAULT_SCENE_TEMPLATES.map().map, ...(provided ?? {}) };
           return {
             ...base,
             kind: 'map',
             map: {
-              from: fromId,
-              to: toId,
+              ...map,
+              from: CITY_MAP[map.from] ? map.from : 'tehran',
+              // مبدأ و مقصد می‌توانند یکی باشند (مسیر درون‌شهری)
+              to: CITY_MAP[map.to] ? map.to : 'mashhad',
               arc: Number.isFinite(map.arc) ? map.arc : 0.1,
-              mode: map.mode || 'air',
+              mode: map.mode === 'rail' || map.mode === 'air' ? map.mode : 'road',
               showProvinces: map.showProvinces !== false,
               showFullRoute: map.showFullRoute !== false,
               zoomBias: Number.isFinite(map.zoomBias) ? map.zoomBias : 0,
               routeMode: map.routeMode === 'arc' ? 'arc' : 'real',
+              fromPoint: point(map.fromPoint),
+              toPoint: point(map.toPoint),
+              fromLabel: map.fromLabel ?? '',
+              toLabel: map.toLabel ?? '',
+              street: Boolean(map.street),
             },
           } as MapScene;
         }
         case 'focus': {
-          const focus = (scene as FocusScene).focus ?? DEFAULT_SCENE_TEMPLATES.focus().focus;
+          const focused = { ...DEFAULT_SCENE_TEMPLATES.focus().focus, ...((scene as FocusScene).focus ?? {}) };
           return {
             ...base,
             kind: 'focus',
             focus: {
-              cityId: CITY_MAP[focus.cityId] ? focus.cityId : 'shiraz',
-              areaLabel: focus.areaLabel ?? '',
-              targetLabel: focus.targetLabel ?? '',
-              target:
-                focus.target && Number.isFinite(focus.target.lat) && Number.isFinite(focus.target.lon)
-                  ? { lat: focus.target.lat, lon: focus.target.lon }
-                  : null,
-              zoom: Number.isFinite(focus.zoom) ? Math.min(1, Math.max(0, focus.zoom)) : 0.7,
-              showArea: focus.showArea !== false,
-              street: focus.street !== false,
+              ...focused,
+              cityId: CITY_MAP[focused.cityId] ? focused.cityId : 'shiraz',
+              areaLabel: focused.areaLabel ?? '',
+              targetLabel: focused.targetLabel ?? '',
+              target: point(focused.target),
+              zoom: clamp01(focused.zoom, 0.7),
+              showArea: focused.showArea !== false,
+              street: focused.street !== false,
             },
           } as FocusScene;
         }
         case 'highlight': {
-          const data =
-            (scene as HighlightScene).highlight ?? DEFAULT_SCENE_TEMPLATES.highlight().highlight;
+          const data = {
+            ...DEFAULT_SCENE_TEMPLATES.highlight().highlight,
+            ...((scene as HighlightScene).highlight ?? {}),
+          };
           return {
             ...base,
             kind: 'highlight',
             highlight: {
+              ...data,
               text: data.text ?? '',
               phrase: data.phrase ?? '',
               mediaId: data.mediaId ?? null,
-              motion: data.motion === 'zoom-out' || data.motion === 'pan-left' || data.motion === 'pan-right' ? data.motion : 'zoom-in',
+              motion:
+                data.motion === 'zoom-out' || data.motion === 'pan-left' || data.motion === 'pan-right'
+                  ? data.motion
+                  : 'zoom-in',
               tilt: Number.isFinite(data.tilt) ? Math.min(1, Math.max(-1, data.tilt)) : 0,
-              intensity: Number.isFinite(data.intensity)
-                ? Math.min(1, Math.max(0, data.intensity))
-                : 0.6,
+              intensity: clamp01(data.intensity, 0.6),
             },
           } as HighlightScene;
         }
         case 'gallery': {
-          const data =
-            (scene as GalleryScene).gallery ?? DEFAULT_SCENE_TEMPLATES.gallery().gallery;
+          const data = {
+            ...DEFAULT_SCENE_TEMPLATES.gallery().gallery,
+            ...((scene as GalleryScene).gallery ?? {}),
+          };
           return {
             ...base,
             kind: 'gallery',
             gallery: {
-              mediaIds: Array.isArray(data.mediaIds) ? data.mediaIds.filter((id) => typeof id === 'string') : [],
+              ...data,
+              mediaIds: Array.isArray(data.mediaIds)
+                ? data.mediaIds.filter((id) => typeof id === 'string')
+                : [],
               layout:
                 data.layout === 'grid' || data.layout === 'filmstrip' || data.layout === 'hero'
                   ? data.layout
@@ -432,11 +465,15 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
           } as GalleryScene;
         }
         case 'chart': {
-          const data = (scene as ChartScene).chart ?? DEFAULT_SCENE_TEMPLATES.chart().chart;
+          const data = {
+            ...DEFAULT_SCENE_TEMPLATES.chart().chart,
+            ...((scene as ChartScene).chart ?? {}),
+          };
           return {
             ...base,
             kind: 'chart',
             chart: {
+              ...data,
               chartType:
                 data.chartType === 'line' || data.chartType === 'donut' ? data.chartType : 'bar',
               unit: data.unit ?? '',
@@ -463,9 +500,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
           return {
             ...base,
             kind: 'stats',
-            stats: Array.isArray((scene as StatsScene).stats)
-              ? (scene as StatsScene).stats
-              : [],
+            stats: Array.isArray((scene as StatsScene).stats) ? (scene as StatsScene).stats : [],
           } as StatsScene;
         case 'quote':
           return {
@@ -485,6 +520,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     });
 
   return {
+    ...fallback,
+    ...input,
     version: 2,
     title: input.title ?? fallback.title,
     subtitle: input.subtitle ?? fallback.subtitle,
@@ -500,7 +537,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         )
       : [],
     scenes: normalizedScenes.length ? normalizedScenes : fallback.scenes,
-  };
+  } as Project;
 }
 
 const STORAGE_KEY = 'present-studio:project:v2';

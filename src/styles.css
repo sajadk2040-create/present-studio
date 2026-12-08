@@ -2522,3 +2522,16 @@ kbd {
 .picker-probe-list li.is-fail b {
   color: #ff8a7a;
 }
+
+.picker-adv-block {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.picker-adv-note {
+  display: block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: #3ddc97;
+}

@@ -13,6 +13,8 @@ import {
 } from '../lib/tiles';
 import iranGeo from '../../public/data/iran-provinces.json';
 import { CITIES, CITY_MAP } from '../data/cities';
+import { mapSurfaceTint } from '../lib/renderer';
+import { getCustomRoutingBase, routing, setCustomRoutingBase } from '../lib/routing';
 import { toFa } from '../lib/timeline';
 import { CityPicker } from './CityPicker';
 import { CloseIcon, MinusIcon, PlusIcon, TargetIcon, WarningIcon } from './icons';
@@ -32,6 +34,9 @@ interface StreetPickerProps {
   /** حداکثر تعداد نقطه (۱ برای محدوده/مکان، ۲ برای مبدأ و مقصد) */
   maxPoints: 1 | 2;
   initialLabels: string[];
+  /** تم پروژه؛ کاشی‌ها با همین تم هماهنگ می‌شوند */
+  theme?: 'midnight' | 'graphite' | 'sand';
+  accent?: string;
   onClose: () => void;
   onApply: (points: PickedPoint[]) => void;
 }
@@ -123,9 +128,12 @@ export function StreetPicker({
   initial,
   maxPoints,
   initialLabels,
+  theme = 'midnight',
+  accent = '#38e8c8',
   onClose,
   onApply,
 }: StreetPickerProps) {
+  const surface = mapSurfaceTint(theme, accent);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 880, h: 520 });
@@ -154,6 +162,8 @@ export function StreetPicker({
   const [probeUrl, setProbeUrl] = useState<string | null>(null);
   const autoProbed = useRef(false);
   const [template, setTemplate] = useState(() => getCustomTileTemplate() ?? '');
+  const [routeUrl, setRouteUrl] = useState(() => getCustomRoutingBase() ?? '');
+  const [routeNote, setRouteNote] = useState<string | null>(null);
 
   const centerGeo = unproject(center.x, center.y);
   const nearestCity = (() => {
@@ -206,7 +216,7 @@ export function StreetPicker({
     canvas.width = Math.round(size.w * dpr);
     canvas.height = Math.round(size.h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#070b12';
+    ctx.fillStyle = surface.bg;
     ctx.fillRect(0, 0, size.w, size.h);
 
     const scale = 256 * Math.pow(2, zoom);
@@ -242,6 +252,15 @@ export function StreetPicker({
         if (image) ctx.drawImage(image, sx, sy, 256.8, 256.8);
       }
     }
+
+    // هماهنگ‌کردن کاشی‌ها با تم پروژه (همان کاری که بوم اصلی می‌کند)
+    ctx.fillStyle = surface.bg;
+    ctx.globalAlpha = surface.tintAlpha;
+    ctx.fillRect(0, 0, size.w, size.h);
+    ctx.globalAlpha = 0.06;
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, size.w, size.h);
+    ctx.globalAlpha = 1;
 
     // مرز استان‌ها در زوم‌های پایین؛ مرجع جغرافیایی آفلاین
     if (zoom <= 11) {
@@ -358,7 +377,17 @@ export function StreetPicker({
     } catch (error) {
       setDrawError(error instanceof Error ? error.message : 'رسم نقشه ناموفق بود.');
     }
-  }, [center, points, size, zoom, sourceIndex, status.loaded, status.failed]);
+  }, [
+    center,
+    points,
+    size,
+    zoom,
+    sourceIndex,
+    status.loaded,
+    status.failed,
+    surface.bg,
+    surface.tintAlpha,
+  ]);
 
   useEffect(() => {
     if (open) draw();
@@ -682,6 +711,52 @@ export function StreetPicker({
               >
                 حذف
               </button>
+            </div>
+            <div className="picker-adv-block">
+              <p>
+                <strong>سرور مسیریابی (OSRM)</strong> — اگر مسیر خیابانی به‌جای خیابان‌ها خط
+                راست رسم می‌شود، یعنی سرویس مسیریابی در دسترس نیست. آدرس یک سرور در دسترس را
+                با قالب زیر وارد کنید: <code dir="ltr">https://host/route/v1/driving</code>
+              </p>
+              <div className="picker-manual-row">
+                <input
+                  className="input"
+                  dir="ltr"
+                  placeholder="https://host/route/v1/driving"
+                  value={routeUrl}
+                  onChange={(event) => setRouteUrl(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => {
+                    setCustomRoutingBase(routeUrl);
+                    routing.clearFailures();
+                    window.dispatchEvent(new Event('present-studio:routing'));
+                    setRouteNote(
+                      getCustomRoutingBase()
+                        ? 'ذخیره شد؛ مسیرها دوباره از همین سرور گرفته می‌شوند.'
+                        : 'آدرس معتبر نیست؛ باید با https:// شروع شود و «/route/v1/» داشته باشد.',
+                    );
+                  }}
+                >
+                  ذخیره
+                </button>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setCustomRoutingBase(null);
+                    setRouteUrl('');
+                    routing.clearFailures();
+                    window.dispatchEvent(new Event('present-studio:routing'));
+                    setRouteNote('سرور سفارشی حذف شد؛ سرورهای عمومی استفاده می‌شوند.');
+                  }}
+                >
+                  حذف
+                </button>
+              </div>
+              {routeNote ? <span className="picker-adv-note">{routeNote}</span> : null}
             </div>
           </details>
 

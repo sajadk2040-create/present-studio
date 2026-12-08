@@ -288,10 +288,13 @@ function MapFields({
     if (snapshot.status === 'error') {
       return {
         tone: 'warn',
-        text: `${snapshot.error ?? 'سرویس مسیریابی در دسترس نیست'} — مسیر تقریبی رسم می‌شود.`,
+        text: `${snapshot.error ?? 'سرویس مسیریابی در دسترس نیست'} — خط تقریبی رسم می‌شود. اگر شبکه‌ی شما مسیریابی OSM را می‌بندد، در پنجره‌ی نقشه → «سرور مسیریابی» آدرس یک سرور در دسترس را بدهید.`,
       };
     }
-    return { tone: 'muted', text: 'مسیر واقعی هنوز دریافت نشده است' };
+    return {
+      tone: 'muted',
+      text: 'در انتظار مسیر واقعی از OSM؛ تا رسیدن آن، خط تقریبی نمایش داده می‌شود',
+    };
   })();
 
   const custom = Boolean(scene.map.fromPoint && scene.map.toPoint);

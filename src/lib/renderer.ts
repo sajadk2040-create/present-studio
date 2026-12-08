@@ -92,6 +92,39 @@ interface Palette {
   dark: boolean;
 }
 
+/** رنگ سطح نقشه برای هماهنگی کاشی‌ها با تم پروژه (انتخاب‌گر نقطه هم از این استفاده می‌کند) */
+export function mapSurfaceTint(
+  theme: Project['theme'],
+  accent: string,
+): { bg: string; dark: boolean; tintAlpha: number } {
+  const pal = themePalette({ theme } as Project, accent);
+  // در تم تیره کاشی‌های روشن باید بیشتر پوشانده شوند تا با پوسته یکی شوند
+  return { bg: pal.bgFrom, dark: pal.dark, tintAlpha: pal.dark ? 0.5 : 0.14 };
+}
+
+/**
+ * مسیر جایگزین وقتی هندسه‌ی واقعی جاده در دسترس نیست.
+ * «جاده‌ی واقعی» نباید قوس تزئینی بکشد؛ در آن حالت خط تقریبی بین دو نقطه رسم
+ * می‌شود. قوس فقط در حالت شماتیک یا سفر هوایی استفاده می‌شود.
+ */
+export function fallbackRouteFor(
+  from: City,
+  to: City,
+  routeMode: 'real' | 'arc' | undefined,
+  mode: TravelMode,
+  arc: number,
+): Route {
+  const useArc = routeMode === 'arc' || mode === 'air';
+  if (useArc) return buildRoute(from, to, arc);
+  return buildRouteFromLngLat(
+    [
+      [from.lon, from.lat],
+      [to.lon, to.lat],
+    ],
+    0,
+  );
+}
+
 const FONT_FAMILY = 'Vazirmatn, "Vazirmatn FD", "Segoe UI", sans-serif';
 
 function font(size: number, weight: number | string = 400): string {
@@ -763,7 +796,7 @@ export class StageRenderer {
     } else {
       const from = CITY_MAP[scene.map.from] ?? CITIES[0];
       const to = CITY_MAP[scene.map.to] ?? CITIES[1];
-      route = buildRoute(from, to, scene.map.arc);
+      route = fallbackRouteFor(from, to, scene.map.routeMode, scene.map.mode, scene.map.arc);
     }
     if (this.routes.size > 48) this.routes.clear();
     this.routes.set(key, route);
@@ -1756,8 +1789,8 @@ export class StageRenderer {
       for (let ty = y0; ty <= y1; ty += 1) {
         const image =
           this.tileMode === 'plain'
-            ? tileCache.getStagePreview(z, wrapped, ty)
-            : tileCache.getStage(z, wrapped, ty);
+            ? tileCache.getStagePreview(z, wrapped, ty, pal.dark)
+            : tileCache.getStage(z, wrapped, ty, pal.dark);
         const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
@@ -1771,6 +1804,10 @@ export class StageRenderer {
     }
     // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته (کاشی روشن OSM تیره‌تر می‌شود)
     ctx.fillStyle = hexToRgba(pal.bgFrom, pal.dark ? 0.52 : 0.1);
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    // رنگ تأکیدی تم روی نقشه هم می‌نشیند تا با بقیه‌ی صحنه یکی شود
+    ctx.fillStyle = pal.accentSoft;
+    ctx.globalAlpha *= 0.3;
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
     // اگر هیچ کاشی‌ای نرسیده باشد (اینترنت قطع یا مسدود)، شبکه‌ی خیابانی شماتیک

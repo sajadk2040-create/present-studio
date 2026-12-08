@@ -159,11 +159,25 @@ export default function App() {
   }, []);
 
   /* ---------- مسیرهای واقعی ---------- */
+  const [routingRev, setRoutingRev] = useState(0);
+  useEffect(() => {
+    const bump = () => setRoutingRev((value) => value + 1);
+    window.addEventListener('present-studio:routing', bump);
+    return () => window.removeEventListener('present-studio:routing', bump);
+  }, []);
+
   useEffect(() => {
     for (const scene of project.scenes) {
-      if (scene.kind === 'map') routing.ensure(scene.map.from, scene.map.to, scene.map.mode);
+      if (scene.kind !== 'map') continue;
+      if (scene.map.fromPoint && scene.map.toPoint) {
+        // مسیر درون‌شهری بین دو نقطه‌ی انتخابی؛ بدون این فراخوانی هیچ‌وقت
+        // هندسه‌ی واقعی خیابان‌ها گرفته نمی‌شد
+        routing.ensurePoints(scene.map.fromPoint, scene.map.toPoint, scene.map.mode);
+      } else {
+        routing.ensure(scene.map.from, scene.map.to, scene.map.mode);
+      }
     }
-  }, [project.scenes]);
+  }, [project.scenes, routingRev]);
 
   useEffect(() => {
     // با رسیدن هندسه‌ی یک مسیر، تصویر دوباره کشیده می‌شود
@@ -771,6 +785,8 @@ export default function App() {
         initialLabels={pickerLabels}
         onClose={() => setPicking(null)}
         onApply={applyPicked}
+        theme={project.theme}
+        accent={project.accent}
         />
       </ErrorBoundary>
     </div>

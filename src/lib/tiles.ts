@@ -166,11 +166,14 @@ export function defaultTileSource(): TileSource {
  * نمایه‌ی منبع پیشنهادی برای شروع: منبعی که قبلاً جواب داده، بعد منبع سفارشی،
  * وگرنه Esri (که در بیشتر شبکه‌ها باز است).
  */
-export function defaultTileIndex(): number {
+export function defaultTileIndex(dark = true): number {
   const remembered = indexOfSource(preferredName);
   if (remembered >= 0) return remembered;
   const custom = indexOfSource('custom');
   if (custom >= 0) return custom;
+  // تم تیره → کاشی تیره (CARTO)، تم روشن → کاشی روشن (Esri/OSM)
+  const preferred = indexOfSource(dark ? 'carto-dark' : 'esri');
+  if (preferred >= 0) return preferred;
   const esri = indexOfSource('esri');
   return esri >= 0 ? esri : 0;
 }
@@ -238,7 +241,7 @@ export function probeSources(timeoutMs = 9000): Promise<SourceProbe[]> {
  * ترتیب منابع برای بوم اصلی: اول منابعی که CORS دارند تا بوم آلوده نشود و
  * خروجی ویدیو/تصویر سالم بماند.
  */
-function stageOrder(): number[] {
+function stageOrder(dark = true): number[] {
   const preferred = indexOfSource(preferredName);
   const custom = indexOfSource('custom');
   const carto = indexOfSource('carto-dark');
@@ -247,7 +250,10 @@ function stageOrder(): number[] {
   const osm = indexOfSource('osm');
   // اول منبعی که در این شبکه جواب داده، بعد Esri و CARTO (هر دو CORS دارند و در
   // شبکه‌هایی که OSM را ۴۰۳ می‌دهند باز می‌شوند)، در آخر بقیه
-  const raw = [preferred, custom, esri, carto, wikimedia, osm];
+  // ترتیب دو منبع سالم بستگی به تم دارد تا نقشه با پوسته هماهنگ بماند
+  const raw = dark
+    ? [preferred, custom, carto, esri, wikimedia, osm]
+    : [preferred, custom, esri, carto, wikimedia, osm];
   const order = raw.filter((index, position) => index >= 0 && raw.indexOf(index) === position);
   return order.length ? order : [0];
 }
@@ -265,8 +271,8 @@ class TileCache {
   private listeners = new Set<() => void>();
 
   /** برای بوم اصلی (خروجی‌محور): اول منابع دارای CORS */
-  getStage(z: number, x: number, y: number): HTMLImageElement | null {
-    return this.load(z, x, y, stageOrder(), 'cors');
+  getStage(z: number, x: number, y: number, dark = true): HTMLImageElement | null {
+    return this.load(z, x, y, stageOrder(dark), 'cors');
   }
 
   /**
@@ -274,8 +280,8 @@ class TileCache {
    * گرفته نمی‌شود؛ در نتیجه حتی منابعی که CORS ندارند (OpenStreetMap) هم
    * کار می‌کنند و نقشه همیشه دیده می‌شود.
    */
-  getStagePreview(z: number, x: number, y: number): HTMLImageElement | null {
-    return this.load(z, x, y, stageOrder(), 'plain');
+  getStagePreview(z: number, x: number, y: number, dark = true): HTMLImageElement | null {
+    return this.load(z, x, y, stageOrder(dark), 'plain');
   }
 
   /** سازگاری عقب‌رو */

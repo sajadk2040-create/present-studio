@@ -3,7 +3,7 @@ import { CITY_MAP } from '../data/cities';
 import type { TravelMode } from '../types';
 
 /** منبع هندسه‌ی مسیر */
-export type RouteProvider = 'baked' | 'osrm' | 'fossgis' | 'cache';
+export type RouteProvider = 'baked' | 'osrm' | 'fossgis' | 'custom' | 'cache';
 
 export interface RouteGeometry {
   /** جفت‌های [طول جغرافیایی، عرض جغرافیایی] روی جاده‌ی واقعی */
@@ -51,6 +51,45 @@ const PROVIDERS: Array<{ name: RouteProvider; base: string }> = [
 ];
 
 const BAKED_ROUTES = BAKED as unknown as Record<string, BakedRoute>;
+
+/* --------------------- سرور مسیریابی سفارشی (اختیاری) --------------------- */
+
+const CUSTOM_KEY = 'present-studio:routing:custom';
+let customBase: string | null = null;
+
+try {
+  if (typeof localStorage !== 'undefined') customBase = localStorage.getItem(CUSTOM_KEY);
+} catch {
+  /* بی‌اثر */
+}
+
+/**
+ * اگر شبکه‌ی کاربر OSRM عمومی را مسدود کرده باشد، می‌تواند آدرس یک سرور OSRM
+ * در دسترس (محلی یا آینه) بدهد. قالب: https://host/route/v1/driving
+ */
+export function setCustomRoutingBase(url: string | null): void {
+  const clean = (url ?? '').trim().replace(/\/+$/, '');
+  customBase =
+    clean && /^https?:\/\//.test(clean) && clean.includes('/route/v1/') ? clean : null;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (customBase) localStorage.setItem(CUSTOM_KEY, customBase);
+      else localStorage.removeItem(CUSTOM_KEY);
+    }
+  } catch {
+    /* بی‌اثر */
+  }
+}
+
+export function getCustomRoutingBase(): string | null {
+  return customBase;
+}
+
+function providers(): Array<{ name: RouteProvider; base: string }> {
+  const list = [...PROVIDERS];
+  if (customBase) list.unshift({ name: 'custom', base: customBase });
+  return list;
+}
 
 const pairKey = (from: string, to: string) => `${from}|${to}`;
 
@@ -268,6 +307,14 @@ class RoutingService {
     void this.fetchRoute(key, a, b, mode, true);
   }
 
+  /** پاک‌کردن خطاها تا پس از تغییر سرور مسیریابی، دوباره تلاش شود */
+  clearFailures(): void {
+    for (const [key, entry] of [...this.entries.entries()]) {
+      if (entry.status === 'error') this.entries.delete(key);
+    }
+    this.emit();
+  }
+
   /**
    * پیش از خروجی گرفتن، منتظر می‌ماند هندسه‌ی همه‌ی مسیرهای نقشه برسد
    * (حداکثر تا مهلت مشخص) تا فریم‌ها با مسیر واقعی ساخته شوند.
@@ -327,7 +374,7 @@ class RoutingService {
     const query = `${a.lon},${a.lat};${b.lon},${b.lat}`;
     let lastError = 'اتصال به سرویس مسیریابی برقرار نشد';
 
-    for (const provider of PROVIDERS) {
+    for (const provider of providers()) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
       try {
@@ -385,6 +432,7 @@ const PROVIDER_LABEL: Record<RouteProvider, string> = {
   baked: 'جاده‌های واقعی (همراه برنامه)',
   osrm: 'جاده‌های واقعی OSM',
   fossgis: 'جاده‌های واقعی OSM',
+  custom: 'جاده‌های واقعی (سرور سفارشی)',
   cache: 'جاده‌های واقعی (کش)',
 };
 
@@ -397,6 +445,7 @@ const PROVIDER_SHORT: Record<RouteProvider, string> = {
   baked: 'همراه برنامه',
   osrm: 'OpenStreetMap',
   fossgis: 'OpenStreetMap',
+  custom: 'سرور سفارشی',
   cache: 'کش',
 };
 
