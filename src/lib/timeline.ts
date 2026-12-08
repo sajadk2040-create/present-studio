@@ -198,11 +198,12 @@ export const DEFAULT_SCENE_TEMPLATES = {
         from: 'tehran',
         to: 'mashhad',
         arc: 0.1,
-        mode: 'air',
+        mode: 'road',
         showProvinces: true,
         showFullRoute: true,
         zoomBias: 0,
         routeMode: 'real',
+        follow: 'route',
       },
     };
   },
@@ -395,6 +396,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               showFullRoute: map.showFullRoute !== false,
               zoomBias: Number.isFinite(map.zoomBias) ? map.zoomBias : 0,
               routeMode: map.routeMode === 'arc' ? 'arc' : 'real',
+              follow:
+                map.follow === 'overview' || map.follow === 'marker' ? map.follow : 'route',
               fromPoint: point(map.fromPoint),
               toPoint: point(map.toPoint),
               fromLabel: map.fromLabel ?? '',

@@ -57,6 +57,12 @@ const MODE_OPTIONS: Array<{ value: TravelMode; label: string }> = [
   { value: 'air', label: 'هوایی' },
 ];
 
+const FOLLOW_OPTIONS: Array<{ value: 'overview' | 'route' | 'marker'; label: string }> = [
+  { value: 'overview', label: 'کل مسیر' },
+  { value: 'route', label: 'دنبال مسیر' },
+  { value: 'marker', label: 'نزدیک نشانگر' },
+];
+
 const ROUTE_MODE_OPTIONS: Array<{ value: 'real' | 'arc'; label: string }> = [
   { value: 'real', label: 'جاده‌ی واقعی' },
   { value: 'arc', label: 'قوس شماتیک' },
@@ -411,15 +417,34 @@ function MapFields({
         />
       ) : null}
 
+      <Field label="دنبال‌کردن مسیر" hint="دوربین چطور مسیر را همراهی کند">
+        <Segmented
+          options={FOLLOW_OPTIONS}
+          value={scene.map.follow ?? 'route'}
+          onChange={(follow) => onPatch({ follow })}
+        />
+      </Field>
+
       <Slider
-        label="زوم دوربین"
+        label="زوم دستی دوربین"
         value={scene.map.zoomBias}
-        min={-0.5}
-        max={0.9}
+        min={-1.5}
+        max={3}
         step={0.05}
-        format={(value) => (value === 0 ? 'خودکار' : `${value > 0 ? '+' : ''}${toFa(value.toFixed(2))}`)}
+        format={(value) => {
+          if (value === 0) return 'خودکار';
+          const magnitude = Math.abs(value).toFixed(2);
+          return value > 0
+            ? `+${toFa(magnitude)} (نزدیک‌تر)`
+            : `-${toFa(magnitude)} (دورتر)`;
+        }}
         onChange={(zoomBias) => onPatch({ zoomBias })}
       />
+      {Math.abs(scene.map.zoomBias) > 0.01 ? (
+        <button type="button" className="link-btn" onClick={() => onPatch({ zoomBias: 0 })}>
+          بازگشت به زوم خودکار
+        </button>
+      ) : null}
 
       <Toggle
         label="نمایش مرز استان‌ها"

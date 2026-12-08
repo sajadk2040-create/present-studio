@@ -114,8 +114,9 @@ export function fallbackRouteFor(
   mode: TravelMode,
   arc: number,
 ): Route {
-  const useArc = routeMode === 'arc' || mode === 'air';
-  if (useArc) return buildRoute(from, to, arc);
+  // قوس فقط وقتی کاربر «قوس شماتیک» را انتخاب کرده باشد؛ سفر هوایی هم مسیر
+  // خودش را دارد ولی شکل قوس تزئینی نمی‌گیرد
+  if (routeMode === 'arc') return buildRoute(from, to, arc);
   return buildRouteFromLngLat(
     [
       [from.lon, from.lat],

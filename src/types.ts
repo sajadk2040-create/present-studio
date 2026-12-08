@@ -31,8 +31,14 @@ export interface MapSceneData {
   mode: TravelMode;
   showProvinces: boolean;
   showFullRoute: boolean;
-  /** تنظیم دستی زوم: ۰ خودکار */
+  /** تنظیم دستی زوم: ۰ خودکار؛ مثبت = نزدیک‌تر، منفی = دورتر (واحد: سطح زوم) */
   zoomBias: number;
+  /**
+   * نحوه‌ی دنبال‌کردن مسیر:
+   * overview = نمای کامل مسیر ثابت، route = قاب مسیر باقی‌مانده (پیش‌فرض)،
+   * marker = دوربین چسبیده به نشانگر
+   */
+  follow?: 'overview' | 'route' | 'marker';
   /** «real» مسیر روی جاده‌های واقعی، «arc» قوس شماتیک (پیش‌فرض: real) */
   routeMode?: 'real' | 'arc';
   /** نقطه‌ی آزاد انتخاب‌شده روی نقشه (مسیر درون‌شهری) */

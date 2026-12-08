@@ -123,7 +123,9 @@ export function getCustomTileTemplate(): string | null {
 
 /* --------------------------- منبع سالمِ انتخاب‌شده --------------------------- */
 
-const PREFERRED_KEY = 'present-studio:tiles:preferred';
+// نسخه‌ی کلید عوض شد تا ترجیح‌های قدیمی (مثلاً CARTO) پاک شوند و پیش‌فرض
+// تازه «نمای خیابانی Esri» اعمال شود
+const PREFERRED_KEY = 'present-studio:tiles:preferred:v2';
 let preferredName: string | null = null;
 
 try {
@@ -159,7 +161,7 @@ function indexOfSource(name: string | null): number {
 
 /* --------------------- منابع مسدود (نتیجه‌ی آزمایش دسترسی) --------------------- */
 
-const BLOCKED_KEY = 'present-studio:tiles:blocked';
+const BLOCKED_KEY = 'present-studio:tiles:blocked:v2';
 let blockedNames: string[] = [];
 
 try {

@@ -2535,3 +2535,42 @@ kbd {
   font-size: 11.5px;
   color: #3ddc97;
 }
+
+/* کنترل سریع زوم و دنبال‌کردن نقشه، زیر نوار پخش */
+.map-quick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.map-quick-label {
+  font-size: 11.5px;
+  color: var(--muted, #8a94a6);
+}
+
+.map-quick-value {
+  min-width: 46px;
+  text-align: center;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink, #e9f2fb);
+}
+
+.map-quick-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 2px;
+}
+
+.map-quick-chip.is-active {
+  border-color: rgba(56, 232, 200, 0.5);
+  color: #38e8c8;
+  background: rgba(56, 232, 200, 0.1);
+}

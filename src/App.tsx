@@ -41,6 +41,8 @@ import {
   SparkIcon,
   TypeIcon,
   FileIcon,
+  MinusIcon,
+  PlusIcon,
 } from './components/icons';
 
 type Tab = 'scenes' | 'scene' | 'project' | 'narration';
@@ -562,6 +564,38 @@ export default function App() {
 
   const sceneIndexAtTime = spanIndexAt(spans, player.time);
 
+  /** صحنه‌ی نقشه‌ی زیر نوار پخش (برای کنترل سریع زوم و دنبال‌کردن) */
+  const liveMapScene = (() => {
+    const span = spans[sceneIndexAtTime];
+    return span && span.scene.kind === 'map' ? span.scene : null;
+  })();
+
+  /**
+   * تغییر سریع تنظیمات نقشه‌ی در حال پخش (زوم/دنبال‌کردن). با به‌روزرسانی
+   * تابعی نوشته شده تا چند کلیک پشت‌سرهم گم نشود.
+   */
+  const patchLiveMap = useCallback(
+    (apply: (map: MapScene['map']) => Partial<MapScene['map']>) => {
+      setProject((current) => {
+        const currentSpans = sceneSpans(current);
+        const index = spanIndexAt(currentSpans, player.time);
+        const span = currentSpans[index];
+        if (!span || span.scene.kind !== 'map') return current;
+        const scene = span.scene;
+        return {
+          ...current,
+          scenes: current.scenes.map((item) =>
+            item.id === scene.id
+              ? ({ ...scene, map: { ...scene.map, ...apply(scene.map) } } as MapScene)
+              : item,
+          ),
+        };
+      });
+    },
+    [player.time],
+  );
+
+
   return (
     <div className={`app${present ? ' is-present' : ''}`} dir="rtl">
       <header className="topbar">
@@ -646,6 +680,58 @@ export default function App() {
             onPresentToggle={togglePresent}
             present={present}
           />
+          {liveMapScene ? (
+            <div className="map-quick" dir="rtl">
+              <span className="map-quick-label">زوم نقشه</span>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="دورتر"
+                onClick={() =>
+                  patchLiveMap((map) => ({
+                    zoomBias: Math.max(-1.5, Number((map.zoomBias - 0.25).toFixed(2))),
+                  }))
+                }
+              >
+                <MinusIcon size={14} />
+              </button>
+              <span className="map-quick-value">
+                {liveMapScene.map.zoomBias === 0
+                  ? 'خودکار'
+                  : `${liveMapScene.map.zoomBias > 0 ? '+' : ''}${liveMapScene.map.zoomBias.toFixed(2)}`}
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="نزدیک‌تر"
+                onClick={() =>
+                  patchLiveMap((map) => ({
+                    zoomBias: Math.min(3, Number((map.zoomBias + 0.25).toFixed(2))),
+                  }))
+                }
+              >
+                <PlusIcon size={14} />
+              </button>
+              <span className="map-quick-sep" />
+              <span className="map-quick-label">دنبال‌کردن</span>
+              {([
+                ['overview', 'کل مسیر'],
+                ['route', 'مسیر'],
+                ['marker', 'نشانگر'],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`chip-btn map-quick-chip${
+                    (liveMapScene.map.follow ?? 'route') === value ? ' is-active' : ''
+                  }`}
+                  onClick={() => patchLiveMap(() => ({ follow: value }))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <Timeline
             spans={spans}
             selectedIndex={selectedIndex}

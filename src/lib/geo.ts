@@ -351,16 +351,30 @@ export function cameraForMapScene(
 ): SceneCamera {
   const u = clamp(scene.duration > 0 ? localTime / scene.duration : 0);
   const progress = routeProgressAt(u);
+  // تنظیم دستی زوم: مستقیم روی سطح زوم جمع می‌شود (مثبت = نزدیک‌تر)
   const bias = scene.map.zoomBias || 0;
+  const follow = scene.map.follow ?? 'route';
   const marker = pointAtProgress(route, progress);
 
   // ناحیه‌ی آزاد: کارت اطلاعات سمت راست و نوار زیرنویس پایین را خالی می‌گذاریم
   const inset: Inset = { left: 150, right: 460, top: 190, bottom: 170 };
 
+  // سقف زوم: دستی می‌تواند از سقف خودکار هم جلوتر برود
+  const ceiling = Math.min(19, maxZoom + Math.max(0, bias) + 1.4);
+
   // نمای کامل مسیر؛ کف و سقف زوم را تعیین می‌کند
   const fullFit = fitCamera(route.bbox, width, height, 0, maxZoom, inset);
 
-  // قاب «مسیر باقی‌مانده» تا مقصد: با پیشرفت نشانگر، دوربین آرام نزدیک می‌شود
+  // ۱) نمای کامل ثابت
+  if (follow === 'overview') {
+    return {
+      camera: { x: fullFit.x, y: fullFit.y, z: clamp(fullFit.z + bias, 1.5, ceiling) },
+      progress,
+      focus: marker.point,
+    };
+  }
+
+  // ۲) قاب «مسیر باقی‌مانده» تا مقصد (پیش‌فرض)
   const target = progress * route.length;
   const back = route.length * 0.06;
   const remaining: Pt[] = [];
@@ -377,26 +391,39 @@ export function cameraForMapScene(
   const minSpan = Math.max(route.length * 0.32, spanFloor);
   const halfW = Math.max((raw.maxX - raw.minX) / 2, minSpan / 2) * 1.16;
   const halfH = Math.max((raw.maxY - raw.minY) / 2, minSpan / 2) * 1.16;
-  const box: BBox = {
+  let box: BBox = {
     minX: cx - halfW,
     maxX: cx + halfW,
     minY: cy - halfH,
     maxY: cy + halfH,
   };
 
-  // مسیرهای کوتاه (خیابانی/محله‌ای) اجازه‌ی زوم بیشتری دارند تا دوربین مسیر را
-  // «دنبال» کند؛ مسیرهای بین‌شهری همان قاب کامل را نگه می‌دارند.
+  // ۳) دوربین چسبیده به نشانگر: پنجره‌ی کوچک اطراف نقطه‌ی جاری
+  if (follow === 'marker') {
+    // پنجره‌ی نزدیک نشانگر: برای مسیر خیابانی حدود ۵۰۰ متر عرض
+    const span = Math.min(
+      Math.max(route.length * 0.25, 8e-6),
+      route.length > 0.0015 ? 0.02 : 6e-5,
+    );
+    box = {
+      minX: marker.point.x - span / 2,
+      maxX: marker.point.x + span / 2,
+      minY: marker.point.y - span / 2,
+      maxY: marker.point.y + span / 2,
+    };
+  }
+
   const capBonus = route.length < 0.0015 ? 1.9 : 0.85;
-  const cap = Math.min(fullFit.z + capBonus + bias * 0.5, maxZoom - 0.5);
+  const cap = Math.min(fullFit.z + capBonus + Math.max(0, bias), ceiling);
   const framed = fitCamera(box, width, height, 0, cap, inset);
   // در آغاز صحنه کمی عقب‌تر می‌ایستیم تا مسیر کامل دیده شود
-  const intro = (1 - smoothstep(u / 0.16)) * 0.12;
+  const intro = follow === 'marker' ? 0 : (1 - smoothstep(u / 0.16)) * 0.12;
 
   return {
     camera: {
       x: framed.x,
       y: framed.y,
-      z: clamp(framed.z - intro, fullFit.z - 0.2, maxZoom),
+      z: clamp(framed.z + bias - intro, 1.5, ceiling),
     },
     progress,
     focus: marker.point,
