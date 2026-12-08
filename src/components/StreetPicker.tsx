@@ -230,7 +230,7 @@ export function StreetPicker({
     for (let tx = x0; tx <= x1; tx += 1) {
       const wrapped = ((tx % tiles) + tiles) % tiles;
       for (let ty = y0; ty <= y1; ty += 1) {
-        const image = tileCache.getFrom(sourceIndex, zoom, wrapped, ty);
+        const image = tileCache.getFrom(sourceIndex, zoom, wrapped, ty, 'plain');
         const sx = (tx / scale - center.x) * scale + size.w / 2;
         const sy = (ty / scale - center.y) * scale + size.h / 2;
         if (image) ctx.drawImage(image, sx, sy, 256.5, 256.5);
@@ -257,7 +257,7 @@ export function StreetPicker({
     }
 
     // شبکه‌ی خیابانی شماتیک (وقتی هیچ کاشی‌ای بارگذاری نشده)
-    const stats = tileCache.stats();
+    const stats = tileCache.stats('plain');
     if (!stats.loaded) {
       // شهرهای اطراف به‌عنوان مرجع مکانی
       ctx.font = '500 11px Vazirmatn, system-ui, sans-serif';
@@ -415,24 +415,23 @@ export function StreetPicker({
     const z = 6;
     const url = source.url(z, 39, 25);
     setProbeUrl(url);
-    try {
-      if (typeof window !== 'undefined') window.__lastTileProbe = url;
+    if (typeof window !== 'undefined') window.__lastTileProbe = url;
+    // همان روشی که نقشه استفاده می‌کند: تصویر ساده، بدون CORS
+    const outcome = await new Promise<string>((resolve) => {
+      const image = new Image();
       const started = Date.now();
-      const response = await fetch(url, { mode: 'cors', cache: 'no-store' });
-      const ms = Date.now() - started;
-      setProbe(
-        response.ok
-          ? `دسترسی برقرار است (${response.status} در ${toFa(ms)} میلی‌ثانیه). اگر نقشه نمی‌آید، منبع دیگری را امتحان کنید.`
-          : `سرور پاسخ داد ولی خطا: HTTP ${response.status}.`,
-      );
-    } catch (error) {
-      const name = error instanceof Error ? error.name : '';
-      setProbe(
-        name === 'TypeError'
-          ? 'درخواست به سرور نقشه مسدود شد (شبکه، فیلتر یا محدودیت مرورگر). اجرای برنامه به‌صورت محلی یا منبع دیگر را امتحان کنید.'
-          : `خطا در دسترسی: ${error instanceof Error ? error.message : 'نامشخص'}`,
-      );
-    }
+      const timer = window.setTimeout(() => resolve('سرور در ۱۲ ثانیه پاسخ نداد (کندی شبکه).'), 12000);
+      image.onload = () => {
+        window.clearTimeout(timer);
+        resolve(`دسترسی برقرار است (${toFa(Date.now() - started)} میلی‌ثانیه).`);
+      };
+      image.onerror = () => {
+        window.clearTimeout(timer);
+        resolve('درخواست به سرور نقشه مسدود شد (شبکه، فیلتر یا محدودیت مرورگر).');
+      };
+      image.src = url;
+    });
+    setProbe(outcome);
   };
 
   const addManualPoint = () => {

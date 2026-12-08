@@ -129,7 +129,7 @@ export default function App() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (!rendererRef.current) {
-      rendererRef.current = new StageRenderer(canvas, provinces);
+      rendererRef.current = new StageRenderer(canvas, provinces, { tileMode: 'plain' });
     } else if (provinces) {
       rendererRef.current.setProvinces(provinces);
     }

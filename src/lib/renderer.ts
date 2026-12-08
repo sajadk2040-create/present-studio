@@ -39,7 +39,7 @@ import {
   smoothstep,
   expandBBox,
 } from './geo';
-import { defaultTileSource, tileCache, tileZoomForScale } from './tiles';
+import { defaultTileSource, tileCache, tileZoomForScale, type TileMode } from './tiles';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import type { City } from '../types';
@@ -615,13 +615,24 @@ export class StageRenderer {
   private highlights = new Map<string, Set<string>>();
   private images = new Map<string, { img: HTMLImageElement | null; failed: boolean }>();
   private revision = 0;
+  /**
+   * حالت کاشی: `plain` فقط برای بوم پیش‌نمایش روی صفحه (بدون crossOrigin، هیچ
+   * محدودیت CORS)؛ `cors` برای بوم خروجی (ضبط ویدیو/تصویر) تا بوم آلوده نشود و
+   * `toBlob`/`captureStream` کار کند.
+   */
+  private tileMode: TileMode;
 
-  constructor(canvas: HTMLCanvasElement, provinces: ProvinceData | null = null) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    provinces: ProvinceData | null = null,
+    options: { tileMode?: TileMode } = {},
+  ) {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Canvas 2D در دسترس نیست');
     this.canvas = canvas;
     this.ctx = ctx;
     this.provinces = provinces;
+    this.tileMode = options.tileMode ?? 'cors';
     // با رسیدن هر کاشی نقشه، تصویر دوباره کشیده می‌شود
     tileCache.onLoad(() => {
       this.revision += 1;
@@ -1739,7 +1750,10 @@ export class StageRenderer {
     for (let tx = x0; tx <= x1; tx += 1) {
       const wrapped = ((tx % max) + max) % max;
       for (let ty = y0; ty <= y1; ty += 1) {
-        const image = tileCache.get(defaultTileSource(), z, wrapped, ty);
+        const image =
+          this.tileMode === 'plain'
+            ? tileCache.getStagePreview(z, wrapped, ty)
+            : tileCache.getStage(z, wrapped, ty);
         const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
@@ -1799,7 +1813,7 @@ export class StageRenderer {
     }
     ctx.restore();
     if (drawn) {
-      drawText(ctx, defaultTileSource().attribution, 26, STAGE_H - 22, {
+      drawText(ctx, '© OpenStreetMap · CARTO · Esri', 26, STAGE_H - 22, {
         size: 10.5,
         weight: 500,
         color: pal.inkFaint,

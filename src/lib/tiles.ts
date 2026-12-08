@@ -1,10 +1,14 @@
 /**
  * کاشی‌های نقشه‌ی خیابانی (رستر) با کش تصویر.
  *
- * برای نمایش مسیرهای درون‌شهری و محله‌ای لازم است؛ در سطح کشور از مرزهای
- * برداری خودمان استفاده می‌کنیم و فقط از یک حد زوم به بعد کاشی‌ها را می‌کشیم.
- * اگر شبکه یا تصاویر در دسترس نباشند، هیچ خطایی رخ نمی‌دهد و همان پس‌زمینه‌ی
- * تیره‌ی برنامه نمایش داده می‌شود.
+ * نکته‌ی مهم: بیشتر سرورهای کاشی (مثلاً `tile.openstreetmap.org`) هدر
+ * `Access-Control-Allow-Origin` نمی‌فرستند؛ اگر تصویر را با `crossOrigin`
+ * بخواهیم، مرورگر آن را دور می‌زند و نقشه خالی می‌ماند. پس دو حالت داریم:
+ *
+ *  - `plain` (بدون crossOrigin): برای بوم انتخاب‌گر نقطه که هرگز خروجی گرفته
+ *    نمی‌شود؛ آلوده‌شدن بوم در این حالت بی‌اهمیت است و همه‌ی منابع کار می‌کنند.
+ *  - `cors` (با crossOrigin): فقط برای بوم اصلی که باید سالم بماند تا خروجی
+ *    ویدیو/تصویر ممکن باشد؛ اول منابعی امتحان می‌شوند که CORS دارند (CARTO، Esri).
  */
 
 export interface TileSource {
@@ -15,10 +19,6 @@ export interface TileSource {
   url: (z: number, x: number, y: number) => string;
 }
 
-/**
- * ترتیب منابع مهم است: OSM پایدارترین گزینه است و اول امتحان می‌شود؛
- * اگر در دسترس نبود، کاشی‌های تیره‌ی CARTO جای آن را می‌گیرند.
- */
 export const TILE_SOURCES: TileSource[] = [
   {
     name: 'osm',
@@ -54,20 +54,19 @@ export const TILE_SOURCES: TileSource[] = [
 
 export const BUILTIN_TILE_SOURCES = TILE_SOURCES;
 
-const CUSTOM_KEY = 'present-studio:tiles:custom';
+export type TileMode = 'cors' | 'plain';
 
+/* ------------------------------- منبع سفارشی ------------------------------- */
+
+const CUSTOM_KEY = 'present-studio:tiles:custom';
 let customTemplate: string | null = null;
-try {
-  if (typeof localStorage !== 'undefined') {
-    customTemplate = localStorage.getItem(CUSTOM_KEY);
-    if (customTemplate) applyCustom();
-  }
-} catch {
-  /* دسترسی به حافظه نداریم */
-}
 
 function applyCustom(): void {
-  if (!customTemplate) return;
+  const existing = TILE_SOURCES.findIndex((item) => item.name === 'custom');
+  if (!customTemplate) {
+    if (existing >= 0) TILE_SOURCES.splice(existing, 1);
+    return;
+  }
   const source: TileSource = {
     name: 'custom',
     label: 'سفارشی',
@@ -79,16 +78,26 @@ function applyCustom(): void {
         .replace('{x}', String(x))
         .replace('{y}', String(y)),
   };
-  const existing = TILE_SOURCES.findIndex((item) => item.name === 'custom');
   if (existing >= 0) TILE_SOURCES.splice(existing, 1);
   TILE_SOURCES.unshift(source);
+}
+
+try {
+  if (typeof localStorage !== 'undefined') {
+    customTemplate = localStorage.getItem(CUSTOM_KEY);
+    applyCustom();
+  }
+} catch {
+  /* دسترسی به حافظه نداریم */
 }
 
 /** تعیین قالب کاشی سفارشی؛ مثال: https://host/{z}/{x}/{y}.png */
 export function setCustomTileTemplate(template: string | null): void {
   const clean = (template ?? '').trim();
-  const valid = clean && clean.includes('{z}') && clean.includes('{x}') && clean.includes('{y}');
-  customTemplate = valid ? clean : null;
+  customTemplate =
+    clean && clean.includes('{z}') && clean.includes('{x}') && clean.includes('{y}')
+      ? clean
+      : null;
   try {
     if (typeof localStorage !== 'undefined') {
       if (customTemplate) localStorage.setItem(CUSTOM_KEY, customTemplate);
@@ -109,56 +118,102 @@ export function defaultTileSource(): TileSource {
   return TILE_SOURCES[0];
 }
 
+/**
+ * ترتیب منابع برای بوم اصلی: اول منابعی که CORS دارند تا بوم آلوده نشود و
+ * خروجی ویدیو/تصویر سالم بماند.
+ */
+function stageOrder(): number[] {
+  const custom = TILE_SOURCES.findIndex((item) => item.name === 'custom');
+  const carto = TILE_SOURCES.findIndex((item) => item.name === 'carto-dark');
+  const esri = TILE_SOURCES.findIndex((item) => item.name === 'esri');
+  const wikimedia = TILE_SOURCES.findIndex((item) => item.name === 'wikimedia');
+  const osm = TILE_SOURCES.findIndex((item) => item.name === 'osm');
+  const order = [custom, carto, esri, wikimedia, osm].filter((index) => index >= 0);
+  return order.length ? order : [0];
+}
+
+/* ---------------------------------- کش ---------------------------------- */
+
 type Entry = {
   image: HTMLImageElement | null;
   failed: boolean;
   sourceIndex: number;
-  /** اگر درخواست CORS رد شود، بار دوم بدون crossOrigin امتحان می‌شود */
-  attempt: number;
 };
 
 class TileCache {
   private entries = new Map<string, Entry>();
   private listeners = new Set<() => void>();
 
-  /** تصویر آماده را برمی‌گرداند و در صورت نبود، بارگذاری را شروع می‌کند */
-  get(source: TileSource, z: number, x: number, y: number): HTMLImageElement | null {
-    return this.getFrom(TILE_SOURCES.indexOf(source), z, x, y);
+  /** برای بوم اصلی (خروجی‌محور): اول منابع دارای CORS */
+  getStage(z: number, x: number, y: number): HTMLImageElement | null {
+    return this.load(z, x, y, stageOrder(), 'cors');
   }
 
-  /** همان کار get ولی با شماره‌ی منبع؛ برای انتخاب دستی منبع نقشه */
-  getFrom(startIndex: number, z: number, x: number, y: number): HTMLImageElement | null {
-    if (typeof Image === 'undefined') return null;
+  /**
+   * برای بوم پیش‌نمایش روی صفحه: بدون crossOrigin، چون این بوم هرگز خروجی
+   * گرفته نمی‌شود؛ در نتیجه حتی منابعی که CORS ندارند (OpenStreetMap) هم
+   * کار می‌کنند و نقشه همیشه دیده می‌شود.
+   */
+  getStagePreview(z: number, x: number, y: number): HTMLImageElement | null {
+    return this.load(z, x, y, stageOrder(), 'plain');
+  }
+
+  /** سازگاری عقب‌رو */
+  get(source: TileSource, z: number, x: number, y: number): HTMLImageElement | null {
+    const index = TILE_SOURCES.indexOf(source);
+    return this.getFrom(index, z, x, y, 'cors');
+  }
+
+  /** از یک منبع مشخص به بعد (برای انتخاب دستی منبع در انتخاب‌گر) */
+  getFrom(
+    startIndex: number,
+    z: number,
+    x: number,
+    y: number,
+    mode: TileMode = 'cors',
+  ): HTMLImageElement | null {
     const index = Math.max(0, Math.min(TILE_SOURCES.length - 1, startIndex));
-    const key = `${index}/${z}/${x}/${y}`;
+    const order = [index];
+    for (let i = 0; i < TILE_SOURCES.length; i += 1) {
+      if (i !== index) order.push(i);
+    }
+    return this.load(z, x, y, order, mode);
+  }
+
+  private load(
+    z: number,
+    x: number,
+    y: number,
+    order: number[],
+    mode: TileMode,
+  ): HTMLImageElement | null {
+    if (typeof Image === 'undefined') return null;
+    const key = `${mode}/${order[0]}/${z}/${x}/${y}`;
     const found = this.entries.get(key);
     if (found) return found.image;
-    const entry: Entry = { image: null, failed: false, sourceIndex: index, attempt: 0 };
+
+    const entry: Entry = { image: null, failed: false, sourceIndex: order[0] };
     this.entries.set(key, entry);
-    this.request(entry, key, index, z, x, y);
-    if (this.entries.size > 400) {
-      // کش را کوچک نگه می‌داریم
+    this.request(entry, key, order, 0, z, x, y, mode);
+
+    if (this.entries.size > 450) {
       const firstKey = this.entries.keys().next().value;
       if (firstKey) this.entries.delete(firstKey);
     }
     return null;
   }
 
-  /**
-   * تلاش برای دریافت یک کاشی.
-   *
-   * ترتیب تلاش‌ها: همان منبع با CORS → همان منبع بدون CORS (بعضی سرورها هدر
-   * CORS نمی‌فرستند و با crossOrigin تصویر رد می‌شود) → منبع بعدی.
-   */
   private request(
     entry: Entry,
     key: string,
-    index: number,
+    order: number[],
+    step: number,
     z: number,
     x: number,
     y: number,
-    attempt = 0,
+    mode: TileMode,
   ): void {
+    const index = order[step];
     const source = TILE_SOURCES[index];
     if (!source) {
       entry.failed = true;
@@ -167,21 +222,15 @@ class TileCache {
     }
     const image = new Image();
     // فقط در مرورگر لازم است؛ در محیط تست بدون DOM باعث می‌شود تصویر لود نشود
-    if (typeof window !== 'undefined' && attempt === 0) image.crossOrigin = 'anonymous';
+    if (typeof window !== 'undefined' && mode === 'cors') image.crossOrigin = 'anonymous';
     image.onload = () => {
       entry.image = image;
       entry.sourceIndex = index;
       this.emit();
     };
     image.onerror = () => {
-      if (attempt === 0 && typeof window !== 'undefined') {
-        // شاید سرور هدر CORS ندارد؛ بدون crossOrigin دوباره تلاش کن
-        this.request(entry, key, index, z, x, y, 1);
-        return;
-      }
-      if (index + 1 < TILE_SOURCES.length) {
-        entry.sourceIndex = index + 1;
-        this.request(entry, key, index + 1, z, x, y, 0);
+      if (step + 1 < order.length) {
+        this.request(entry, key, order, step + 1, z, x, y, mode);
       } else {
         entry.failed = true;
         this.entries.delete(key);
@@ -211,11 +260,12 @@ class TileCache {
     this.emit();
   }
 
-  stats(): { loaded: number; failed: number; pending: number } {
+  stats(mode?: TileMode): { loaded: number; failed: number; pending: number } {
     let loaded = 0;
     let failed = 0;
     let pending = 0;
-    this.entries.forEach((entry) => {
+    this.entries.forEach((entry, key) => {
+      if (mode && !key.startsWith(`${mode}/`)) return;
       if (entry.image) loaded += 1;
       else if (entry.failed) failed += 1;
       else pending += 1;
