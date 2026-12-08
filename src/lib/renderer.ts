@@ -968,7 +968,11 @@ export class StageRenderer {
       this.drawCaptions(project, span.scene, local, pal, sceneAccent);
     }
     // صحنه‌ی نقشه: وینیت سبک‌تر، وگرنه نام معابر گوشه‌ها محو می‌شود
-    this.drawVignette(pal, span.scene.kind === 'map' ? 0.26 : 0.45);
+    // صحنه‌های نقشه (مسیر/زوم) هیچ وینیتی نمی‌گیرند؛ هر پرده‌ای روی نقشه
+    // می‌تواند نام معابر را محو کند.
+    if (span.scene.kind !== 'map' && span.scene.kind !== 'focus') {
+      this.drawVignette(pal);
+    }
     if (project.showProgress) {
       this.drawProgress(spans, index, local, pal, sceneAccent);
     }
@@ -1011,7 +1015,8 @@ export class StageRenderer {
     grad.addColorStop(0, 'rgba(0,0,0,0)');
     grad.addColorStop(
       1,
-      pal.dark ? `rgba(0,0,0,${strength})` : 'rgba(80,70,55,0.14)',
+      // هرگز قهوه‌ای/رنگی نباشد؛ روی تم روشن هم ونیت خنثی و کم‌رنگ است.
+      pal.dark ? `rgba(0,0,0,${strength})` : 'rgba(0,0,0,0.07)',
     );
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
@@ -2074,7 +2079,7 @@ export class StageRenderer {
         ctx.globalAlpha *= alpha * areaIn;
         ctx.beginPath();
         ctx.arc(screen.x, screen.y, radius, 0, Math.PI * 2);
-        ctx.fillStyle = hexToRgba(accent, 0.07);
+        ctx.fillStyle = hexToRgba(accent, 0.035);
         ctx.fill();
         ctx.setLineDash([10, 12]);
         ctx.lineDashOffset = -local * 18;
@@ -2102,7 +2107,7 @@ export class StageRenderer {
       const pinY = screen.y - lift;
 
       const halo = ctx.createRadialGradient(pinX, pinY, 4, pinX, pinY, 120);
-      halo.addColorStop(0, hexToRgba(accent, 0.4));
+      halo.addColorStop(0, hexToRgba(accent, 0.22));
       halo.addColorStop(1, hexToRgba(accent, 0));
       ctx.fillStyle = halo;
       ctx.fillRect(pinX - 130, pinY - 130, 260, 260);
