@@ -186,7 +186,28 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
+    allow_credentials=False,
+    max_age=600,
 )
+
+
+@app.middleware("http")
+async def private_network_headers(request, call_next):
+    """اجازه‌ی دسترسی از صفحه‌های عمومی (https) به سرور محلی.
+
+    کروم برای درخواست از یک سایت عمومی به شبکه‌ی محلی (Private Network Access)
+    این هدر را در پاسخ پیش‌پرواز (OPTIONS) می‌خواهد؛ بدون آن، برنامه‌ای که روی
+    https باز شده باشد نمی‌تواند به 127.0.0.1 وصل شود.
+    """
+    if request.method == "OPTIONS":
+        response = Response(status_code=204)
+    else:
+        response = await call_next(request)
+    response.headers["Access-Control-Allow-Private-Network"] = "true"
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Headers"] = "*"
+    response.headers["Access-Control-Allow-Methods"] = "*"
+    return response
 
 
 @app.on_event("startup")

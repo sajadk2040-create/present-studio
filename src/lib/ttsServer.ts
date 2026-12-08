@@ -19,6 +19,10 @@ export interface ServerHealth {
   model: string | null;
   error: string | null;
   voices: ServerVoice[];
+  /** آدرسی که واقعاً پاسخ داد (ممکن است با آدرس واردشده فرق کند) */
+  resolvedUrl?: string | null;
+  /** هشدارهای محیطی، مثلاً باز بودن برنامه روی https */
+  note?: string | null;
 }
 
 export interface SpeakOptions {
@@ -49,11 +53,35 @@ export function serverStatus(): ServerHealth {
   };
 }
 
-export async function checkServer(
-  url: string,
-  timeoutMs = 8000,
-): Promise<ServerHealth> {
+/** نسخه‌های جایگزین آدرس: ۱۲۷٫۰٫۰٫۱ و localhost معمولاً یکی جواب می‌دهد */
+function candidateUrls(url: string): string[] {
   const base = normalizeServerUrl(url);
+  const urls = [base];
+  try {
+    const parsed = new URL(base);
+    const alt = new URL(base);
+    alt.hostname = parsed.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+    urls.push(alt.toString().replace(/\/+$/, ''));
+  } catch {
+    /* آدرس نامعتبر */
+  }
+  return urls;
+}
+
+function environmentNote(base: string): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const target = new URL(base);
+    if (window.location.protocol === 'https:' && target.protocol === 'http:') {
+      return 'برنامه روی https باز است و مرورگر ممکن است درخواست به سرور محلی http را مسدود کند. اگر وصل نشد، برنامه را محلی (http://localhost:5173) باز کنید یا سرور را با گواهی/https اجرا کنید.';
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function probe(base: string, timeoutMs: number): Promise<ServerHealth> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -68,16 +96,40 @@ export async function checkServer(
       model: data.model ?? null,
       error: data.error ?? null,
       voices: Array.isArray(data.voices) ? data.voices : [],
+      resolvedUrl: base,
+      note: environmentNote(base),
     };
-  } catch (error) {
-    const message =
-      error instanceof DOMException && error.name === 'AbortError'
-        ? 'پاسخی از سرور نیامد (زمان تمام شد).'
-        : 'به سرور گفتار وصل نشد. مطمئن شوید server.py در حال اجراست.';
-    return { ...serverStatus(), error: message };
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function checkServer(
+  url: string,
+  timeoutMs = 8000,
+): Promise<ServerHealth> {
+  const candidates = candidateUrls(url);
+  let lastError = 'سرور پاسخ نداد.';
+  for (const base of candidates) {
+    try {
+      return await probe(base, timeoutMs);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        lastError = 'پاسخی از سرور نیامد (زمان تمام شد).';
+      } else if (error instanceof Error && error.message.startsWith('HTTP')) {
+        lastError = `سرور پاسخ داد ولی خطا برگرداند (${error.message}).`;
+      } else {
+        lastError =
+          'به سرور وصل نشد: یا اجرا نشده، یا پورت/آدرس فرق دارد، یا مرورگر درخواست را مسدود کرده است.';
+      }
+    }
+  }
+  return {
+    ...serverStatus(),
+    error: lastError,
+    resolvedUrl: null,
+    note: environmentNote(normalizeServerUrl(url)),
+  };
 }
 
 function cacheKey(base: string, text: string, options: SpeakOptions): string {

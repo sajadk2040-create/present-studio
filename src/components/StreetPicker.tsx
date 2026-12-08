@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { project } from '../lib/geo';
-import { DEFAULT_TILE_SOURCE, tileCache } from '../lib/tiles';
+import { TILE_SOURCES, tileCache } from '../lib/tiles';
 import { CITY_MAP } from '../data/cities';
 import { toFa } from '../lib/timeline';
 import { CityPicker } from './CityPicker';
-import { CloseIcon, MinusIcon, PlusIcon, TargetIcon } from './icons';
+import { CloseIcon, MinusIcon, PlusIcon, TargetIcon, WarningIcon } from './icons';
 
 export interface PickedPoint {
   lat: number;
@@ -60,6 +61,14 @@ export function StreetPicker({
   );
   const [cityId, setCityId] = useState('shiraz');
   const [tick, setTick] = useState(0);
+  /** منبع کاشی؛ اگر یکی در دسترس نبود کاربر می‌تواند دیگری را انتخاب کند */
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const [status, setStatus] = useState<{ loaded: number; failed: number; pending: number }>({
+    loaded: 0,
+    failed: 0,
+    pending: 0,
+  });
+  const [drawError, setDrawError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -93,7 +102,11 @@ export function StreetPicker({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) {
+      setDrawError('مرورگر از رسم نقشه پشتیبانی نمی‌کند.');
+      return;
+    }
+    try {
     const dpr = Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
     canvas.width = Math.round(size.w * dpr);
     canvas.height = Math.round(size.h * dpr);
@@ -113,18 +126,51 @@ export function StreetPicker({
     const y0 = Math.max(0, Math.floor(top * tiles));
     const y1 = Math.min(tiles - 1, Math.floor(bottom * tiles));
 
+    // بلوک‌های شهری زیر کاشی‌ها؛ اگر کاشی نرسد، نقشه خالی به نظر نمی‌رسد
+    const gap = 96;
+    ctx.fillStyle = 'rgba(255,255,255,0.028)';
+    const offX = ((center.x * scale) % gap + gap) % gap;
+    const offY = ((center.y * scale) % gap + gap) % gap;
+    for (let gx = -offX; gx < size.w; gx += gap) {
+      for (let gy = -offY; gy < size.h; gy += gap) {
+        ctx.fillRect(gx + 5, gy + 5, gap - 10, gap - 10);
+      }
+    }
+
     for (let tx = x0; tx <= x1; tx += 1) {
       const wrapped = ((tx % tiles) + tiles) % tiles;
       for (let ty = y0; ty <= y1; ty += 1) {
-        const image = tileCache.get(DEFAULT_TILE_SOURCE, zoom, wrapped, ty);
+        const image = tileCache.getFrom(sourceIndex, zoom, wrapped, ty);
         const sx = (tx / scale - center.x) * scale + size.w / 2;
         const sy = (ty / scale - center.y) * scale + size.h / 2;
         if (image) ctx.drawImage(image, sx, sy, 256.5, 256.5);
-        else {
-          ctx.fillStyle = '#0d141d';
-          ctx.fillRect(sx, sy, 256, 256);
-        }
       }
+    }
+
+    // شبکه‌ی خیابانی شماتیک (وقتی هیچ کاشی‌ای بارگذاری نشده)
+    const stats = tileCache.stats();
+    if (!stats.loaded) {
+      ctx.lineCap = 'round';
+      const spacing = 116;
+      for (let x = ((center.x * scale) % spacing + spacing) % spacing; x < size.w; x += spacing) {
+        ctx.strokeStyle = 'rgba(233,242,251,0.16)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x, -10);
+        ctx.lineTo(x, size.h + 10);
+        ctx.stroke();
+      }
+      for (let y = ((center.y * scale) % spacing + spacing) % spacing; y < size.h; y += spacing) {
+        ctx.strokeStyle = 'rgba(233,242,251,0.13)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-10, y);
+        ctx.lineTo(size.w + 10, y);
+        ctx.stroke();
+      }
+    }
+    if (stats.loaded !== status.loaded || stats.failed !== status.failed) {
+      setStatus(stats);
     }
 
     const toScreen = (point: PickedPoint) => {
@@ -152,17 +198,27 @@ export function StreetPicker({
       ctx.font = '600 13px Vazirmatn, system-ui, sans-serif';
       ctx.direction = 'rtl';
       ctx.textAlign = 'right';
+      // سایه‌ی تیره تا برچسب روی نقشه‌ی روشن هم خوانا بماند
+      ctx.shadowColor = 'rgba(3,6,11,0.9)';
+      ctx.shadowBlur = 5;
       ctx.fillStyle = '#e9f2fb';
       ctx.fillText(point.label, screen.x - 18, screen.y - 14);
+      ctx.shadowBlur = 0;
       ctx.restore();
     });
 
     ctx.font = '500 11px Vazirmatn, system-ui, sans-serif';
     ctx.direction = 'ltr';
     ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(233,242,251,0.35)';
-    ctx.fillText(DEFAULT_TILE_SOURCE.attribution, size.w - 12, size.h - 12);
-  }, [center, points, size, zoom]);
+    ctx.shadowColor = 'rgba(3,6,11,0.85)';
+    ctx.shadowBlur = 4;
+    ctx.fillStyle = 'rgba(233,242,251,0.6)';
+    ctx.fillText(TILE_SOURCES[sourceIndex]?.attribution ?? '', size.w - 12, size.h - 12);
+    ctx.shadowBlur = 0;
+    } catch (error) {
+      setDrawError(error instanceof Error ? error.message : 'رسم نقشه ناموفق بود.');
+    }
+  }, [center, points, size, zoom, sourceIndex, status.loaded, status.failed]);
 
   useEffect(() => {
     if (open) draw();
@@ -231,7 +287,7 @@ export function StreetPicker({
 
   if (!open) return null;
 
-  return (
+  const modal = (
     <div className="modal-backdrop" onClick={onClose}>
       <div
         className="modal picker-modal"
@@ -282,6 +338,14 @@ export function StreetPicker({
             >
               پاک‌کردن نقطه‌ها
             </button>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => setSourceIndex((value) => (value + 1) % TILE_SOURCES.length)}
+              title="اگر نقشه بارگذاری نشد، منبع دیگری را امتحان کنید"
+            >
+              منبع نقشه: {TILE_SOURCES[sourceIndex]?.label ?? '—'}
+            </button>
           </div>
 
           <div className="picker-canvas-wrap" ref={wrapRef}>
@@ -301,6 +365,38 @@ export function StreetPicker({
                 ? `روی نقشه کلیک کنید: ${labels[points.length] ?? 'نقطه‌ی بعدی'}`
                 : 'هر دو نقطه انتخاب شد'}
             </div>
+            {status.loaded === 0 ? (
+              <div className="picker-status">
+                {status.failed > 0 ? (
+                  <>
+                    <WarningIcon size={14} />
+                    <span>کاشی‌های نقشه بارگذاری نشد؛ اینترنت را بررسی کنید یا منبع نقشه را عوض کنید.</span>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => {
+                        setStatus({ loaded: 0, failed: 0, pending: 0 });
+                        setSourceIndex((value) => (value + 1) % TILE_SOURCES.length);
+                        setTick((value) => value + 1);
+                      }}
+                    >
+                      تلاش دوباره
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="spinner" />
+                    <span>در حال بارگذاری نقشه…</span>
+                  </>
+                )}
+              </div>
+            ) : null}
+            {drawError ? (
+              <div className="picker-status is-error">
+                <WarningIcon size={14} />
+                <span>خطا در رسم نقشه: {drawError}</span>
+              </div>
+            ) : null}
           </div>
 
           <div className="picker-labels">
@@ -359,4 +455,8 @@ export function StreetPicker({
       </div>
     </div>
   );
+
+  // مودال در body رندر می‌شود تا در هیچ چیدمانی پنهان یا بریده نشود
+  if (typeof document === 'undefined') return modal;
+  return createPortal(modal, document.body);
 }

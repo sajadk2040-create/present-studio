@@ -2328,3 +2328,67 @@ kbd {
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.06);
 }
+
+/* ---------------- وضعیت نقشه‌ی خیابانی ---------------- */
+.picker-status {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  color: var(--text);
+  background: rgba(6, 10, 16, 0.86);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(4px);
+}
+
+.picker-status.is-error {
+  border-color: rgba(255, 120, 120, 0.5);
+  color: #ffd7d7;
+}
+
+.picker-status .link-btn {
+  margin-inline-start: auto;
+}
+
+.spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.error-trace {
+  margin: 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--muted);
+}
+
+.status-steps {
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 1.9;
+  color: var(--muted);
+}

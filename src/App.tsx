@@ -25,6 +25,7 @@ import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { ExportModal } from './components/ExportModal';
 import { HelpModal } from './components/HelpModal';
 import { StreetPicker, type PickedPoint } from './components/StreetPicker';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { CITIES, CITY_MAP } from './data/cities';
 import type { FocusScene, MapScene, MediaItem } from './types';
 import { KIND_LABEL, KindIcon } from './components/primitives';
@@ -679,7 +680,14 @@ export default function App() {
                 onChange={updateScene}
                 onPreviewNarration={previewNarration}
                 onUpdateMedia={(media: MediaItem[]) => updateProject({ media })}
-                onPick={(mode) => setPicking({ mode, sceneId: selectedScene.id })}
+                onPick={(mode) => {
+                  setPicking({ mode, sceneId: selectedScene.id });
+                  showToast(
+                    mode === 'focus'
+                      ? 'روی نقشه کلیک کنید تا مکان دقیق ثبت شود.'
+                      : 'دو کلیک روی نقشه: اول مبدأ، بعد مقصد.',
+                  );
+                }}
               />
             ) : null}
 
@@ -740,7 +748,11 @@ export default function App() {
         onToast={showToast}
       />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
-      <StreetPicker
+      <ErrorBoundary
+        title="نقشه‌ی انتخاب نقطه باز نشد"
+        onReset={() => setPicking(null)}
+      >
+        <StreetPicker
         open={Boolean(picking)}
         title={picking?.mode === 'focus' ? 'انتخاب مکان روی نقشه' : 'انتخاب مبدأ و مقصد روی نقشه'}
         hint={
@@ -753,7 +765,8 @@ export default function App() {
         initialLabels={pickerLabels}
         onClose={() => setPicking(null)}
         onApply={applyPicked}
-      />
+        />
+      </ErrorBoundary>
     </div>
   );
 }

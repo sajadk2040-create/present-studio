@@ -47,6 +47,10 @@ export function NarrationPanel({
     const result = await checkServer(project.narration.serverUrl || DEFAULT_TTS_SERVER);
     setHealth(result);
     setChecking(false);
+    // اگر ۱۲۷٫۰٫۰٫۱ و localhost فرق داشتند، آدرس کارآمد را جایگزین می‌کنیم
+    if (result.ok && result.resolvedUrl && result.resolvedUrl !== project.narration.serverUrl) {
+      onChange({ serverUrl: result.resolvedUrl });
+    }
   };
 
   const persianVoices = info.voices.filter(
@@ -97,15 +101,31 @@ export function NarrationPanel({
                     ? 'اتصال برقرار نشد'
                     : health.ready
                       ? `مدل آماده است (${health.device ?? 'cpu'})`
-                      : 'مدل در حال بارگذاری است…'}
+                      : 'سرور پاسخ داد ولی مدل هنوز آماده نیست'}
                 </span>
               </div>
               <p className="status-meta">
-                {health.ok && health.ready
-                  ? 'نریشن با صدای Chatterbox خوانده می‌شود و در خروجی ویدیو هم صدا ضبط می‌شود.'
-                  : 'سرور پیدا شد ولی مدل هنوز آماده نیست؛ چند لحظه بعد دوباره بررسی کنید.'}
+                {!health.ok
+                  ? `آدرس بررسی‌شده: ${project.narration.serverUrl || DEFAULT_TTS_SERVER}`
+                  : health.ready
+                    ? 'نریشن با صدای Chatterbox خوانده می‌شود و در خروجی ویدیو هم صدا ضبط می‌شود.'
+                    : 'بارگذاری مدل در سرور در حال انجام است؛ چند لحظه بعد «بررسی اتصال» را دوباره بزنید.'}
               </p>
+              {!health.ok ? (
+                <ol className="status-steps">
+                  <li>
+                    در پوشه‌ی <code dir="ltr">tools/chatterbox</code> اجرا کنید:{' '}
+                    <code dir="ltr">uvicorn server:app --host 127.0.0.1 --port 8765</code>
+                  </li>
+                  <li>آدرس و پورت را با خروجی سرور مقایسه کنید.</li>
+                  <li>
+                    اگر برنامه روی <code dir="ltr">https</code> باز است، آن را محلی با{' '}
+                    <code dir="ltr">npm run dev</code> باز کنید.
+                  </li>
+                </ol>
+              ) : null}
               {health.error ? <p className="status-error">{health.error}</p> : null}
+              {health.note ? <p className="status-meta">{health.note}</p> : null}
             </div>
           ) : (
             <p className="field-hint">

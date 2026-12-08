@@ -9,24 +9,31 @@
 
 export interface TileSource {
   name: string;
+  label: string;
   attribution: string;
   maxZoom: number;
   url: (z: number, x: number, y: number) => string;
 }
 
+/**
+ * ترتیب منابع مهم است: OSM پایدارترین گزینه است و اول امتحان می‌شود؛
+ * اگر در دسترس نبود، کاشی‌های تیره‌ی CARTO جای آن را می‌گیرند.
+ */
 export const TILE_SOURCES: TileSource[] = [
   {
+    name: 'osm',
+    label: 'روشن (OpenStreetMap)',
+    attribution: '© OpenStreetMap contributors',
+    maxZoom: 19,
+    url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+  },
+  {
     name: 'carto-dark',
+    label: 'تیره (CARTO)',
     attribution: '© OpenStreetMap · © CARTO',
     maxZoom: 19,
     url: (z, x, y) =>
       `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`,
-  },
-  {
-    name: 'osm',
-    attribution: '© OpenStreetMap contributors',
-    maxZoom: 19,
-    url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
   },
 ];
 
@@ -40,14 +47,19 @@ class TileCache {
 
   /** تصویر آماده را برمی‌گرداند و در صورت نبود، بارگذاری را شروع می‌کند */
   get(source: TileSource, z: number, x: number, y: number): HTMLImageElement | null {
+    return this.getFrom(TILE_SOURCES.indexOf(source), z, x, y);
+  }
+
+  /** همان کار get ولی با شماره‌ی منبع؛ برای انتخاب دستی منبع نقشه */
+  getFrom(startIndex: number, z: number, x: number, y: number): HTMLImageElement | null {
     if (typeof Image === 'undefined') return null;
-    const key = `${z}/${x}/${y}`;
+    const index = Math.max(0, Math.min(TILE_SOURCES.length - 1, startIndex));
+    const key = `${index}/${z}/${x}/${y}`;
     const found = this.entries.get(key);
     if (found) return found.image;
-    const entry: Entry = { image: null, failed: false, sourceIndex: 0 };
+    const entry: Entry = { image: null, failed: false, sourceIndex: index };
     this.entries.set(key, entry);
-    const index = TILE_SOURCES.indexOf(source);
-    this.request(entry, key, index >= 0 ? index : 0, z, x, y);
+    this.request(entry, key, index, z, x, y);
     if (this.entries.size > 400) {
       // کش را کوچک نگه می‌داریم
       const firstKey = this.entries.keys().next().value;
@@ -94,14 +106,16 @@ class TileCache {
     this.listeners.forEach((listener) => listener());
   }
 
-  stats(): { loaded: number; failed: number } {
+  stats(): { loaded: number; failed: number; pending: number } {
     let loaded = 0;
     let failed = 0;
+    let pending = 0;
     this.entries.forEach((entry) => {
       if (entry.image) loaded += 1;
-      if (entry.failed) failed += 1;
+      else if (entry.failed) failed += 1;
+      else pending += 1;
     });
-    return { loaded, failed };
+    return { loaded, failed, pending };
   }
 }
 

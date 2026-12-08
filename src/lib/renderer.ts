@@ -1751,8 +1751,8 @@ export class StageRenderer {
         }
       }
     }
-    // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته
-    ctx.fillStyle = hexToRgba(pal.bgFrom, pal.dark ? 0.34 : 0.08);
+    // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته (کاشی روشن OSM تیره‌تر می‌شود)
+    ctx.fillStyle = hexToRgba(pal.bgFrom, pal.dark ? 0.52 : 0.1);
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
     // اگر هیچ کاشی‌ای نرسیده باشد (اینترنت قطع یا مسدود)، شبکه‌ی خیابانی شماتیک
