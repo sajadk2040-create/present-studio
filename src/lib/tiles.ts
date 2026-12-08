@@ -36,11 +36,26 @@ export const TILE_SOURCES: TileSource[] = [
   },
   {
     name: 'carto-dark',
-    label: 'تیره (CARTO)',
+    label: 'تیره‌ی آزاد (CARTO Dark Matter)',
     attribution: '© OpenStreetMap · © CARTO',
-    maxZoom: 19,
+    maxZoom: 20,
+    darkBase: true,
+    // پایه بدون نوشته؛ نام معابر لایه‌ی جدا دارد
     url: (z, x, y) =>
-      `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`,
+      `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/dark_nolabels/${z}/${x}/${y}.png`,
+    // نام معابر با وضوح دوبرابر (۲x) تا در خروجی هم تیز بماند
+    overlay: (z, x, y) =>
+      `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/dark_only_labels/${z}/${x}/${y}@2x.png`,
+  },
+  {
+    name: 'carto-light',
+    label: 'روشن‌ آزاد (CARTO Positron)',
+    attribution: '© OpenStreetMap · © CARTO',
+    maxZoom: 20,
+    url: (z, x, y) =>
+      `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/light_nolabels/${z}/${x}/${y}.png`,
+    overlay: (z, x, y) =>
+      `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/light_only_labels/${z}/${x}/${y}@2x.png`,
   },
   {
     name: 'esri',
@@ -241,39 +256,54 @@ export function defaultTileSource(): TileSource {
 export function defaultTileIndex(dark = true): number {
   const remembered = indexOfSource(preferredName);
   if (remembered >= 0 && !blockedNames.includes(preferredName!)) return remembered;
-  // پیش‌فرض: نمای خیابانی Esri (در بیشتر شبکه‌ها باز است)؛ برای تم روشن هم
-  // همین گزینه مناسب است. اگر مسدود بود، بقیه به ترتیب امتحان می‌شوند.
-  // تم تیره → نقشه‌ی تیره‌ی خوانا (Esri Dark Gray با لایه‌ی نام معابر)
+  // پیش‌فرض تیره → CARTO Dark Matter: کلید/ثبت‌نام نمی‌خواهد، CORS دارد و
+  // برخلاف Esri در شبکه‌های ایران هم معمولاً باز است. بعد Esri و OSM می‌آیند.
+  // تم روشن → CARTO Positron (همان دلایل) و بعد Esri/OSM.
   const first = orderedIndexes([
+    dark ? 'carto-dark' : 'carto-light',
     dark ? 'esri-dark' : 'esri',
     'esri',
-    'carto-dark',
+    'osm',
     'custom',
   ]);
   return first[0] ?? 0;
 }
 
+/** ترتیب منابعی که لایه‌ی برچسب (نام معابر) دارند؛ اگر اولی مسدود بود، بعدی */
+function overlayOrder(dark: boolean): number[] {
+  return tileSourceOrder(dark).filter((index) => {
+    const source = TILE_SOURCES[index];
+    return Boolean(source?.overlay) && !blockedNames.includes(source.name);
+  });
+}
+
 /** اولین منبعی که لایه‌ی برچسب دارد (برای نام معابر) */
 function firstSourceWithOverlay(dark: boolean): TileSource | null {
-  const order = tileSourceOrder(dark);
-  for (const index of order) {
-    const source = TILE_SOURCES[index];
-    if (source?.overlay && !blockedNames.includes(source.name)) return source;
-  }
-  return null;
+  const index = overlayOrder(dark)[0];
+  return index === undefined ? null : TILE_SOURCES[index];
+}
+
+/**
+ * نام منبعی که واقعاً برای کاشی پایه استفاده می‌شود؛ برای نمایش در پانوشت
+ * («منبع: …») و عیب‌یابی کاربر.
+ */
+export function activeSourceAttribution(dark = true): string {
+  const index = defaultTileIndex(dark);
+  return TILE_SOURCES[index]?.attribution ?? '';
 }
 
 /** ترتیب منابع برای انتخاب‌گر نقطه و بوم ارائه، یکسان و مشترک */
 export function tileSourceOrder(dark = true): number[] {
   return orderedIndexes([
     preferredName ?? '',
+    dark ? 'carto-dark' : 'carto-light',
     dark ? 'esri-dark' : 'esri',
     'esri',
-    'carto-dark',
+    'carto-light',
     'custom',
+    'osm',
     'esri-satellite',
     'wikimedia',
-    'osm',
   ]);
 }
 
@@ -362,6 +392,8 @@ type Entry = {
   image: HTMLImageElement | null;
   failed: boolean;
   sourceIndex: number;
+  /** مرحله‌ی فعلی در زنجیره‌ی منابع (برای لایه‌ی برچسب) */
+  step?: number;
 };
 
 class TileCache {
@@ -499,32 +531,42 @@ class TileCache {
     mode: TileMode = 'plain',
   ): HTMLImageElement | null {
     if (typeof Image === 'undefined') return null;
-    const source = firstSourceWithOverlay(dark);
-    if (!source) return null;
-    const key = `label/${mode}/${source.name}/${z}/${x}/${y}`;
+    const order = overlayOrder(dark);
+    if (!order.length) return null;
+    const key = `label/${mode}/${dark ? 'dark' : 'light'}/${z}/${x}/${y}`;
     const found = this.entries.get(key);
     if (found) return found.image;
-    const entry: Entry = { image: null, failed: false, sourceIndex: indexOfSource(source.name) };
+    const entry: Entry = {
+      image: null,
+      failed: false,
+      sourceIndex: order[0],
+      step: 0,
+    };
     this.entries.set(key, entry);
-    if (typeof window !== 'undefined' && mode === 'cors') {
-      const image = new Image();
-      image.crossOrigin = 'anonymous';
-      try {
-        image.referrerPolicy = 'no-referrer';
-      } catch {
-        /* بی‌اثر */
-      }
-      image.onload = () => {
-        entry.image = image;
-        this.emit();
-      };
-      image.onerror = () => {
-        entry.failed = true;
-      };
-      image.src = source.overlay!(z, x, y);
-      return null;
+    this.requestLabel(entry, order, 0, z, x, y, mode);
+    return null;
+  }
+
+  /** درخواست لایه‌ی برچسب؛ اگر منبع خطا داد، منبع برچسب بعدی امتحان می‌شود */
+  private requestLabel(
+    entry: Entry,
+    order: number[],
+    step: number,
+    z: number,
+    x: number,
+    y: number,
+    mode: TileMode,
+  ): void {
+    const index = order[step];
+    const source = TILE_SOURCES[index];
+    if (!source?.overlay) {
+      entry.failed = true;
+      return;
     }
     const image = new Image();
+    if (typeof window !== 'undefined' && mode === 'cors') {
+      image.crossOrigin = 'anonymous';
+    }
     try {
       image.referrerPolicy = 'no-referrer';
     } catch {
@@ -532,13 +574,18 @@ class TileCache {
     }
     image.onload = () => {
       entry.image = image;
+      entry.sourceIndex = index;
       this.emit();
     };
     image.onerror = () => {
-      entry.failed = true;
+      if (step + 1 < order.length) {
+        entry.step = step + 1;
+        this.requestLabel(entry, order, step + 1, z, x, y, mode);
+      } else {
+        entry.failed = true;
+      }
     };
-    image.src = source.overlay!(z, x, y);
-    return null;
+    image.src = source.overlay(z, x, y);
   }
 
   /** وضعیت یک کاشی مشخص در کش */
@@ -576,19 +623,57 @@ export const tileCache = new TileCache();
 
 const tintedCache = new Map<string, HTMLCanvasElement>();
 
+export interface StyledTileOptions {
+  /**
+   * duotone: پایه‌ی تیره‌ی بی‌نوشته (CARTO Dark / Esri Dark) → تیرگی‌ها به رنگ
+   * پس‌زمینه‌ی تم و روشنایی‌ها (معابر) به رنگ تأکیدی نگاشت می‌شوند؛ نتیجه همان
+   * «نقشه‌ی ایران» است: زمینه‌ی تقریباً مشکی + خیابان‌های فیروزه‌ای.
+   * soft: فقط کمی هم‌رنگ‌کردن (وقتی نمی‌توان پیکسل‌ها را خواند).
+   * strong: پایه‌ی روشن (OSM/Positron) با هم‌رنگ‌کردن کامل + تیره‌کردن.
+   */
+  mode?: 'duotone' | 'soft' | 'strong';
+  /** رنگ پس‌زمینه‌ی تم؛ تیرگی‌های نقشه به این رنگ نگاشت می‌شوند */
+  bg?: string;
+}
+
+function parseHex(value: string): [number, number, number] {
+  const text = value.trim().replace('#', '');
+  if (text.length === 3) {
+    return [
+      parseInt(text[0] + text[0], 16),
+      parseInt(text[1] + text[1], 16),
+      parseInt(text[2] + text[2], 16),
+    ];
+  }
+  const num = parseInt(text.slice(0, 6), 16);
+  if (Number.isNaN(num)) return [12, 18, 26];
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+/** کم‌کردن روشنایی پس‌زمینه‌ی تم تا نقشه به سیاهی بزند */
+function deepen([r, g, b]: [number, number, number], amount = 0.55): [number, number, number] {
+  const k = 1 - amount;
+  return [Math.round(r * k), Math.round(g * k), Math.round(b * k)];
+}
+
 /**
- * کاشی را به سبک نقشه‌ی ایران بازرنگ می‌کند: پس‌زمینه‌ی تیره، معابر و خطوط با
- * رنگ تأکیدی (فیروزه‌ای) و نام خیابان‌ها روشن. نتیجه برای هر کاشی یک‌بار ساخته
- * و کش می‌شود تا هنگام پخش هزینه‌ی اضافه نداشته باشد.
+ * کاشی را به سبک نقشه‌ی ایران بازرنگ می‌کند: پس‌زمینه‌ی تیره، معابر با رنگ تأکیدی
+ * (فیروزه‌ای). نام معابر لایه‌ی جداگانه‌ای دارد و این‌جا بازرنگ نمی‌شود، پس
+ * خوانایی نوشته‌ها دست‌نخورده می‌ماند. نتیجه برای هر کاشی یک‌بار ساخته و کش
+ * می‌شود تا هنگام پخش هزینه‌ی اضافه نداشته باشد.
  */
 export function styledTile(
   image: HTMLImageElement,
   accent: string,
   key: string,
-  soft = false,
+  options: StyledTileOptions | boolean = {},
 ): CanvasImageSource {
   if (typeof document === 'undefined') return image;
-  const cached = tintedCache.get(key);
+  const opts: StyledTileOptions =
+    typeof options === 'boolean' ? { mode: options ? 'soft' : 'strong' } : options;
+  const mode = opts.mode ?? 'strong';
+  const cacheKey = `${mode}|${opts.bg ?? ''}|${key}`;
+  const cached = tintedCache.get(cacheKey);
   if (cached) return cached;
   try {
     const width = image.naturalWidth || image.width || 256;
@@ -599,14 +684,54 @@ export function styledTile(
     const ctx = canvas.getContext('2d');
     if (!ctx) return image;
     ctx.drawImage(image, 0, 0, width, height);
-    if (soft) {
-      // کاشی پایه از قبل تیره و خوانا است؛ فقط کمی رنگ‌مایه می‌دهیم تا
-      // نام معابر و کنتراست دست‌نخورده بماند
+
+    if (mode === 'soft') {
+      // کاشی پایه از قبل تیره و خوانا است؛ فقط کمی رنگ‌مایه می‌دهیم
       ctx.globalCompositeOperation = 'color';
       ctx.globalAlpha = 0.4;
       ctx.fillStyle = accent;
       ctx.fillRect(0, 0, width, height);
       ctx.globalAlpha = 1;
+    } else if (mode === 'duotone') {
+      const tone = parseHex(accent);
+      const base = deepen(parseHex(opts.bg ?? '#111a26'), 0.6);
+      let painted = false;
+      try {
+        // نگاشت پیکسل‌به‌پیکسل: روشنایی → بین رنگ تم و رنگ تأکیدی
+        const frame = ctx.getImageData(0, 0, width, height);
+        const data = frame.data;
+        // پنجره‌ی روشنایی: زیر «lo» تیرگی (زمین) و بالای «hi» معابر اصلی
+        const lo = 0.075;
+        const hi = 0.32;
+        for (let i = 0; i < data.length; i += 4) {
+          const luminance =
+            (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+          let t = (luminance - lo) / (hi - lo);
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+          // منحنی ملایم: خطوط فرعی هم دیده شوند ولی معابر اصلی درخشان بمانند
+          t = Math.pow(t, 0.9);
+          const glow = 0.16 * t * t * t;
+          data[i] = base[0] + (tone[0] - base[0]) * t + (255 - tone[0]) * glow;
+          data[i + 1] = base[1] + (tone[1] - base[1]) * t + (255 - tone[1]) * glow;
+          data[i + 2] = base[2] + (tone[2] - base[2]) * t + (255 - tone[2]) * glow;
+        }
+        ctx.putImageData(frame, 0, 0);
+        painted = true;
+      } catch {
+        // بوم آلوده (حالت plain) → روش ترکیبی بدون خواندن پیکسل
+        painted = false;
+      }
+      if (!painted) {
+        ctx.globalCompositeOperation = 'color';
+        ctx.fillStyle = accent;
+        ctx.fillRect(0, 0, width, height);
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = 0.75;
+        ctx.fillStyle = opts.bg ?? '#111a26';
+        ctx.fillRect(0, 0, width, height);
+        ctx.globalAlpha = 1;
+      }
     } else {
       // ۱) رنگ‌مایه‌ی تأکیدی با حفظ روشنایی کاشی
       ctx.globalCompositeOperation = 'color';
@@ -619,7 +744,7 @@ export function styledTile(
     }
     ctx.globalCompositeOperation = 'source-over';
     if (tintedCache.size > 900) tintedCache.clear();
-    tintedCache.set(key, canvas);
+    tintedCache.set(cacheKey, canvas);
     return canvas;
   } catch {
     return image;

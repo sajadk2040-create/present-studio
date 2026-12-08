@@ -41,6 +41,7 @@ import {
 } from './geo';
 import {
   activeSourceIsDarkBase,
+  activeSourceAttribution,
   defaultTileSource,
   styledTile,
   tileCache,
@@ -955,7 +956,8 @@ export class StageRenderer {
     if (project.narration.captions) {
       this.drawCaptions(project, span.scene, local, pal, sceneAccent);
     }
-    this.drawVignette(pal);
+    // صحنه‌ی نقشه: وینیت سبک‌تر، وگرنه نام معابر گوشه‌ها محو می‌شود
+    this.drawVignette(pal, span.scene.kind === 'map' ? 0.26 : 0.45);
     if (project.showProgress) {
       this.drawProgress(spans, index, local, pal, sceneAccent);
     }
@@ -985,7 +987,7 @@ export class StageRenderer {
     }
   }
 
-  private drawVignette(pal: Palette): void {
+  private drawVignette(pal: Palette, strength = 0.45): void {
     const ctx = this.ctx;
     const grad = ctx.createRadialGradient(
       STAGE_W * 0.5,
@@ -996,7 +998,10 @@ export class StageRenderer {
       STAGE_H * 0.92,
     );
     grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, pal.dark ? 'rgba(0,0,0,0.45)' : 'rgba(80,70,55,0.14)');
+    grad.addColorStop(
+      1,
+      pal.dark ? `rgba(0,0,0,${strength})` : 'rgba(80,70,55,0.14)',
+    );
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
   }
@@ -1831,6 +1836,7 @@ export class StageRenderer {
       }
     }
     let drawn = 0;
+    let duotone = false;
     for (let tx = x0; tx <= x1; tx += 1) {
       const wrapped = ((tx % max) + max) % max;
       for (let ty = y0; ty <= y1; ty += 1) {
@@ -1841,11 +1847,16 @@ export class StageRenderer {
         const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
-          // تم تیره: کاشی‌ها با رنگ‌مایه‌ی تم بازرنگ می‌شوند (مثل نقشه‌ی ایران)
-          const soft = pal.dark && activeSourceIsDarkBase(pal.dark);
+          // تم تیره: پایه‌ی تیره‌ی بی‌نوشته با نگاشت دو‌رنگ (زمینه‌ی مشکی + معابر
+          // فیروزه‌ای)؛ پایه‌ی روشن همان بازرنگ همیشگی را می‌گیرد.
+          const darkBase = pal.dark && activeSourceIsDarkBase(pal.dark);
           const source = pal.dark
-            ? styledTile(image, pal.accent, `${pal.accent}|${z}/${wrapped}/${ty}`, soft)
+            ? styledTile(image, pal.accent, `${pal.accent}|${z}/${wrapped}/${ty}`, {
+                mode: darkBase ? 'duotone' : 'strong',
+                bg: pal.bgFrom,
+              })
             : image;
+          duotone = duotone || darkBase;
           ctx.drawImage(source, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
           drawn += 1;
         } else {
@@ -1854,13 +1865,14 @@ export class StageRenderer {
         }
       }
     }
-    // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته (کاشی روشن OSM تیره‌تر می‌شود)
-    ctx.fillStyle = hexToRgba(pal.bgFrom, pal.dark ? 0.18 : 0.1);
+    // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته (کاشی روشن OSM تیره‌تر می‌شود).
+    // در حالت دو‌رنگ، خودِ نگاشت رنگ کافی است؛ پوشش سنگین معابر را کدر می‌کرد.
+    const labelAlpha = ctx.globalAlpha;
+    ctx.fillStyle = hexToRgba(pal.bgFrom, duotone ? 0.06 : pal.dark ? 0.18 : 0.1);
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     // رنگ تأکیدی تم روی نقشه هم می‌نشیند تا با بقیه‌ی صحنه یکی شود
-    const labelAlpha = ctx.globalAlpha;
     ctx.fillStyle = pal.accentSoft;
-    ctx.globalAlpha = labelAlpha * 0.3;
+    ctx.globalAlpha = labelAlpha * (duotone ? 0.08 : 0.3);
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     // نام معابر و خیابان‌ها آخر از همه: بدون بازرنگ، با شفافیت کامل و روی پوشش تم،
     // تا نام‌ها کاملاً خوانا بمانند (وگرنه پوشش تم روی آن‌ها هم می‌افتد)
@@ -1924,7 +1936,7 @@ export class StageRenderer {
     }
     ctx.restore();
     if (drawn) {
-      drawText(ctx, '© OpenStreetMap · CARTO · Esri', 26, STAGE_H - 22, {
+      drawText(ctx, activeSourceAttribution(pal.dark) || '© OpenStreetMap', 26, STAGE_H - 22, {
         size: 10.5,
         weight: 500,
         color: pal.inkFaint,

@@ -279,20 +279,25 @@ export function StreetPicker({
         const sx = (tx / tiles - center.x) * scale + size.w / 2;
         const sy = (ty / tiles - center.y) * scale + size.h / 2;
         if (image) {
-          const soft = surface.dark && activeSourceIsDarkBase(surface.dark);
+          const darkBase = surface.dark && activeSourceIsDarkBase(surface.dark);
           const source = surface.dark
-            ? styledTile(image, accent, `${accent}|${zoom}/${wrapped}/${ty}`, soft)
+            ? styledTile(image, accent, `${accent}|${zoom}/${wrapped}/${ty}`, {
+                mode: darkBase ? 'duotone' : 'strong',
+                bg: surface.bg,
+              })
             : image;
           ctx.drawImage(source, sx, sy, 256.8, 256.8);
         }
       }
     }
 
-    // هماهنگ‌کردن کاشی‌ها با تم پروژه (همان کاری که بوم اصلی می‌کند)
+    // هماهنگ‌کردن کاشی‌ها با تم پروژه (همان کاری که بوم اصلی می‌کند).
+    // در حالت دو‌رنگ پوشش سبک‌تر است تا معابر کدر نشوند.
+    const duotone = surface.dark && activeSourceIsDarkBase(surface.dark);
     ctx.fillStyle = surface.bg;
-    ctx.globalAlpha = surface.tintAlpha;
+    ctx.globalAlpha = surface.tintAlpha * (duotone ? 0.4 : 1);
     ctx.fillRect(0, 0, size.w, size.h);
-    ctx.globalAlpha = 0.06;
+    ctx.globalAlpha = duotone ? 0.04 : 0.06;
     ctx.fillStyle = accent;
     ctx.fillRect(0, 0, size.w, size.h);
     ctx.globalAlpha = 1;

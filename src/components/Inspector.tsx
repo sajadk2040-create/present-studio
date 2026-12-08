@@ -389,7 +389,7 @@ function MapFields({
       </Field>
 
       <Toggle
-        label="نقشه‌ی خیابانی (OpenStreetMap)"
+        label="نقشه‌ی خیابانی (CARTO / OpenStreetMap)"
         checked={Boolean(scene.map.street) || custom}
         onChange={(street) => onPatch({ street })}
         hint={custom ? 'برای نقطه‌های انتخابی همیشه روشن است' : 'در زوم نزدیک کاشی‌های خیابان نمایش داده می‌شود'}

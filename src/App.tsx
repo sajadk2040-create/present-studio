@@ -645,6 +645,10 @@ export default function App() {
             <strong>پریزنتیشن استودیو</strong>
             <span>ساخت گزارش ویدیویی فارسی</span>
           </div>
+          {/* نسخه‌ی برنامه، بالای صفحه و همیشه دیده می‌شود */}
+          <span className="version-pill" dir="ltr" title="نسخه‌ی برنامه">
+            v{APP_VERSION}
+          </span>
         </div>
 
         <div className="topbar-project">
