@@ -121,16 +121,57 @@ export function getCustomTileTemplate(): string | null {
   return customTemplate;
 }
 
+/* --------------------------- منبع سالمِ انتخاب‌شده --------------------------- */
+
+const PREFERRED_KEY = 'present-studio:tiles:preferred';
+let preferredName: string | null = null;
+
+try {
+  if (typeof localStorage !== 'undefined') preferredName = localStorage.getItem(PREFERRED_KEY);
+} catch {
+  /* بی‌اثر */
+}
+
+/**
+ * منبعی که در این شبکه جواب داده را ذخیره می‌کند تا دفعه‌ی بعد نقشه از همان
+ * شروع شود (و درخواست‌های ۴۰۳ تکراری فرستاده نشود).
+ */
+export function setPreferredSource(name: string | null): void {
+  preferredName = name && TILE_SOURCES.some((item) => item.name === name) ? name : null;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (preferredName) localStorage.setItem(PREFERRED_KEY, preferredName);
+      else localStorage.removeItem(PREFERRED_KEY);
+    }
+  } catch {
+    /* بی‌اثر */
+  }
+}
+
+export function getPreferredSource(): string | null {
+  return preferredName;
+}
+
+function indexOfSource(name: string | null): number {
+  if (!name) return -1;
+  return TILE_SOURCES.findIndex((item) => item.name === name);
+}
+
 /** منبع پیش‌فرض (اگر قالب سفارشی تنظیم شده باشد، همان اول می‌آید) */
 export function defaultTileSource(): TileSource {
   return TILE_SOURCES[0];
 }
 
-/** نمایه‌ی منبع پیشنهادی برای شروع؛ Esri در بیشتر شبکه‌ها باز می‌شود */
+/**
+ * نمایه‌ی منبع پیشنهادی برای شروع: منبعی که قبلاً جواب داده، بعد منبع سفارشی،
+ * وگرنه Esri (که در بیشتر شبکه‌ها باز است).
+ */
 export function defaultTileIndex(): number {
-  const custom = TILE_SOURCES.findIndex((item) => item.name === 'custom');
+  const remembered = indexOfSource(preferredName);
+  if (remembered >= 0) return remembered;
+  const custom = indexOfSource('custom');
   if (custom >= 0) return custom;
-  const esri = TILE_SOURCES.findIndex((item) => item.name === 'esri');
+  const esri = indexOfSource('esri');
   return esri >= 0 ? esri : 0;
 }
 
@@ -198,13 +239,16 @@ export function probeSources(timeoutMs = 9000): Promise<SourceProbe[]> {
  * خروجی ویدیو/تصویر سالم بماند.
  */
 function stageOrder(): number[] {
-  const custom = TILE_SOURCES.findIndex((item) => item.name === 'custom');
-  const carto = TILE_SOURCES.findIndex((item) => item.name === 'carto-dark');
-  const esri = TILE_SOURCES.findIndex((item) => item.name === 'esri');
-  const wikimedia = TILE_SOURCES.findIndex((item) => item.name === 'wikimedia');
-  const osm = TILE_SOURCES.findIndex((item) => item.name === 'osm');
-  // Esri هم CORS دارد و هم در شبکه‌هایی که OSM/CARTO را ۴۰۳ می‌دهند باز می‌شود
-  const order = [custom, esri, carto, wikimedia, osm].filter((index) => index >= 0);
+  const preferred = indexOfSource(preferredName);
+  const custom = indexOfSource('custom');
+  const carto = indexOfSource('carto-dark');
+  const esri = indexOfSource('esri');
+  const wikimedia = indexOfSource('wikimedia');
+  const osm = indexOfSource('osm');
+  // اول منبعی که در این شبکه جواب داده، بعد Esri و CARTO (هر دو CORS دارند و در
+  // شبکه‌هایی که OSM را ۴۰۳ می‌دهند باز می‌شوند)، در آخر بقیه
+  const raw = [preferred, custom, esri, carto, wikimedia, osm];
+  const order = raw.filter((index, position) => index >= 0 && raw.indexOf(index) === position);
   return order.length ? order : [0];
 }
 

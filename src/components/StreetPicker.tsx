@@ -6,6 +6,7 @@ import {
   getCustomTileTemplate,
   probeSources,
   setCustomTileTemplate,
+  setPreferredSource,
   TILE_SOURCES,
   tileCache,
   type SourceProbe,
@@ -235,9 +236,10 @@ export function StreetPicker({
       const wrapped = ((tx % tiles) + tiles) % tiles;
       for (let ty = y0; ty <= y1; ty += 1) {
         const image = tileCache.getFrom(sourceIndex, zoom, wrapped, ty, 'plain');
-        const sx = (tx / scale - center.x) * scale + size.w / 2;
-        const sy = (ty / scale - center.y) * scale + size.h / 2;
-        if (image) ctx.drawImage(image, sx, sy, 256.5, 256.5);
+        // مختصات جهانی کاشی = tx / tiles (نه tx / scale)؛ با مقیاس به پیکسل تبدیل می‌شود
+        const sx = (tx / tiles - center.x) * scale + size.w / 2;
+        const sy = (ty / tiles - center.y) * scale + size.h / 2;
+        if (image) ctx.drawImage(image, sx, sy, 256.8, 256.8);
       }
     }
 
@@ -431,6 +433,7 @@ export function StreetPicker({
     if (working.length) {
       const best = working[0];
       setSourceIndex(best.index);
+      setPreferredSource(best.name);
       setProbeUrl(TILE_SOURCES[best.index]?.url(6, 39, 25) ?? null);
       tileCache.resetFailed();
       setTick((value) => value + 1);
