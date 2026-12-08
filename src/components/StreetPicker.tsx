@@ -9,6 +9,7 @@ import {
   setCustomTileTemplate,
   setPreferredSource,
   TILE_SOURCES,
+  activeSourceHasOverlay,
   activeSourceIsDarkBase,
   styledTile,
   tileCache,
@@ -282,7 +283,7 @@ export function StreetPicker({
           const darkBase = surface.dark && activeSourceIsDarkBase(surface.dark);
           const source = surface.dark
             ? styledTile(image, accent, `${accent}|${zoom}/${wrapped}/${ty}`, {
-                mode: darkBase ? 'duotone' : 'strong',
+                mode: darkBase ? 'duotone' : 'night',
                 bg: surface.bg,
               })
             : image;
@@ -293,23 +294,25 @@ export function StreetPicker({
 
     // هماهنگ‌کردن کاشی‌ها با تم پروژه (همان کاری که بوم اصلی می‌کند).
     // در حالت دو‌رنگ پوشش سبک‌تر است تا معابر کدر نشوند.
-    const duotone = surface.dark && activeSourceIsDarkBase(surface.dark);
+    const retinted = Boolean(surface.dark);
     ctx.fillStyle = surface.bg;
-    ctx.globalAlpha = surface.tintAlpha * (duotone ? 0.4 : 1);
+    ctx.globalAlpha = surface.tintAlpha * (retinted ? 0.4 : 1);
     ctx.fillRect(0, 0, size.w, size.h);
-    ctx.globalAlpha = duotone ? 0.04 : 0.06;
+    ctx.globalAlpha = retinted ? 0.04 : 0.06;
     ctx.fillStyle = accent;
     ctx.fillRect(0, 0, size.w, size.h);
     ctx.globalAlpha = 1;
-    // لایه‌ی نام معابر (خوانا، بدون بازرنگ)
-    for (let tx = x0; tx <= x1; tx += 1) {
-      const wrapped = ((tx % tiles) + tiles) % tiles;
-      for (let ty = y0; ty <= y1; ty += 1) {
-        const label = tileCache.getLabels(zoom, wrapped, ty, surface.dark, 'plain');
-        if (!label) continue;
-        const lx = (tx / tiles - center.x) * scale + size.w / 2;
-        const ly = (ty / tiles - center.y) * scale + size.h / 2;
-        ctx.drawImage(label, lx, ly, 256.8, 256.8);
+    // لایه‌ی نام معابر (خوانا، بدون بازرنگ) — فقط اگر پایه‌ی فعال نوشته ندارد
+    if (activeSourceHasOverlay(surface.dark)) {
+      for (let tx = x0; tx <= x1; tx += 1) {
+        const wrapped = ((tx % tiles) + tiles) % tiles;
+        for (let ty = y0; ty <= y1; ty += 1) {
+          const label = tileCache.getLabels(zoom, wrapped, ty, surface.dark, 'plain');
+          if (!label) continue;
+          const lx = (tx / tiles - center.x) * scale + size.w / 2;
+          const ly = (ty / tiles - center.y) * scale + size.h / 2;
+          ctx.drawImage(label, lx, ly, 256.8, 256.8);
+        }
       }
     }
 
@@ -511,7 +514,9 @@ export function StreetPicker({
     setProbes(results);
     if (typeof window !== 'undefined') window.__tileProbeResults = results;
     setBlockedSources(results.filter((item) => !item.ok).map((item) => item.name));
-    const working = results.filter((item) => item.ok);
+    // منابع کلیددار (CARTO) حتی وقتی «خطای HTTP» نمی‌دهند نباید خودکار انتخاب
+    // شوند؛ بدون کلید، تصویرشان واترمارک «API KEY REQUIRED» است.
+    const working = results.filter((item) => item.ok && !item.requiresKey);
     if (working.length) {
       const best = working[0];
       setSourceIndex(best.index);
@@ -622,6 +627,12 @@ export function StreetPicker({
             >
               منبع نقشه: {TILE_SOURCES[sourceIndex]?.label ?? '—'}
             </button>
+            {TILE_SOURCES[sourceIndex]?.requiresKey ? (
+              <span className="picker-key-warn">
+                این منبع از ۲۰۲۶ بدون کلید، واترمارک «API KEY REQUIRED» می‌گذارد؛ منبع
+                بی‌کلید را انتخاب کنید.
+              </span>
+            ) : null}
             {/* همیشه دیده می‌شود: وضعیت کاشی‌ها، آزمایش دسترسی و تلاش دوباره */}
             <div className="picker-diag">
               <span className="picker-diag-count">
@@ -712,10 +723,16 @@ export function StreetPicker({
                 {probes.length ? (
                   <ul className="picker-probe-list">
                     {probes.map((item) => (
-                      <li key={item.name} className={item.ok ? 'is-ok' : 'is-fail'}>
+                      <li key={item.name} className={item.ok && !item.requiresKey ? 'is-ok' : 'is-fail'}>
                         <span>{item.label}</span>
-                        <b>{item.ok ? 'رسید ✓' : 'نرسید ✕'}</b>
-                        {item.ok ? <i>{toFa(item.ms)} م‌ث</i> : null}
+                        <b>
+                          {item.requiresKey
+                            ? 'کلید می‌خواهد'
+                            : item.ok
+                              ? 'رسید ✓'
+                              : 'نرسید ✕'}
+                        </b>
+                        {item.ok && !item.requiresKey ? <i>{toFa(item.ms)} م‌ث</i> : null}
                       </li>
                     ))}
                   </ul>

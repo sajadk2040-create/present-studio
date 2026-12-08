@@ -24,34 +24,51 @@ export interface TileSource {
   overlay?: (z: number, x: number, y: number) => string;
   /** کاشی پایه خودش تیره است (بازرنگ‌کردن سبک‌تر لازم است) */
   darkBase?: boolean;
+  /** این سرویس بدون کلید/توکن واترمارک یا خطا می‌دهد (مثل CARTO از ۲۰۲۶) */
+  requiresKey?: boolean;
 }
 
 export const TILE_SOURCES: TileSource[] = [
   {
     name: 'osm',
-    label: 'روشن (OpenStreetMap)',
+    label: 'آزاد (OpenStreetMap)',
     attribution: '© OpenStreetMap contributors',
     maxZoom: 19,
     url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
   },
   {
+    name: 'osm-de',
+    label: 'آزاد (OpenStreetMap آلمان — آینه)',
+    attribution: '© OpenStreetMap contributors',
+    maxZoom: 19,
+    url: (z, x, y) => `https://tile.openstreetmap.de/${z}/${x}/${y}.png`,
+  },
+  {
+    name: 'osm-hot',
+    label: 'آزاد (HOT / OSM فرانسه — آینه)',
+    attribution: '© OpenStreetMap contributors · HOT',
+    maxZoom: 19,
+    url: (z, x, y) => `https://${'ab'[(x + y) % 2]}.tile.openstreetmap.fr/hot/${z}/${x}/${y}.png`,
+  },
+  {
     name: 'carto-dark',
-    label: 'تیره‌ی آزاد (CARTO Dark Matter)',
+    label: 'تیره (CARTO — کلید می‌خواهد)',
     attribution: '© OpenStreetMap · © CARTO',
     maxZoom: 20,
     darkBase: true,
-    // پایه بدون نوشته؛ نام معابر لایه‌ی جدا دارد
+    // از سپتامبر ۲۰۲۶ کارتو بدون کلید واترمارک «API KEY REQUIRED» می‌گذارد
+    requiresKey: true,
     url: (z, x, y) =>
       `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/dark_nolabels/${z}/${x}/${y}.png`,
-    // نام معابر با وضوح دوبرابر (۲x) تا در خروجی هم تیز بماند
     overlay: (z, x, y) =>
       `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/dark_only_labels/${z}/${x}/${y}@2x.png`,
   },
   {
     name: 'carto-light',
-    label: 'روشن‌ آزاد (CARTO Positron)',
+    label: 'روشن (CARTO — کلید می‌خواهد)',
     attribution: '© OpenStreetMap · © CARTO',
     maxZoom: 20,
+    requiresKey: true,
     url: (z, x, y) =>
       `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/light_nolabels/${z}/${x}/${y}.png`,
     overlay: (z, x, y) =>
@@ -157,15 +174,21 @@ export function getCustomTileTemplate(): string | null {
 
 /* --------------------------- منبع سالمِ انتخاب‌شده --------------------------- */
 
-// نسخه‌ی کلید عوض شد تا ترجیح‌های قدیمی (مثلاً CARTO) پاک شوند و پیش‌فرض
-// تازه «نمای خیابانی Esri» اعمال شود
-const PREFERRED_KEY = 'present-studio:tiles:preferred:v2';
+// نسخه‌ی کلید عوض شد تا ترجیح‌های قدیمی (مثلاً CARTO بدون کلید) پاک شوند و
+// پیش‌فرض تازه «Esri Dark بی‌کلید» اعمال شود
+const PREFERRED_KEY = 'present-studio:tiles:preferred:v3';
 let preferredName: string | null = null;
 
 try {
   if (typeof localStorage !== 'undefined') preferredName = localStorage.getItem(PREFERRED_KEY);
 } catch {
   /* بی‌اثر */
+}
+
+// منبع ذخیره‌شده‌ای که امروز بدون کلید کار نمی‌کند (CARTO) نادیده گرفته می‌شود
+if (preferredName) {
+  const saved = TILE_SOURCES.find((item) => item.name === preferredName);
+  if (saved?.requiresKey) preferredName = null;
 }
 
 /**
@@ -195,7 +218,7 @@ function indexOfSource(name: string | null): number {
 
 /* --------------------- منابع مسدود (نتیجه‌ی آزمایش دسترسی) --------------------- */
 
-const BLOCKED_KEY = 'present-studio:tiles:blocked:v2';
+const BLOCKED_KEY = 'present-studio:tiles:blocked:v3';
 let blockedNames: string[] = [];
 
 try {
@@ -240,8 +263,14 @@ function orderedIndexes(priority: string[]): number[] {
   const result: number[] = [];
   priority.forEach(push);
   TILE_SOURCES.forEach((source) => push(source.name));
-  const allowed = result.filter((index) => !blockedNames.includes(TILE_SOURCES[index].name));
-  return allowed.length ? allowed : result;
+  // منابعی که بدون کلید واترمارک/خطا می‌دهند (مثل CARTO از ۲۰۲۶) خودکار
+  // استفاده نمی‌شوند مگر اینکه کاربر خودش آن‌ها را انتخاب کرده باشد.
+  const usable = result.filter(
+    (index) =>
+      !blockedNames.includes(TILE_SOURCES[index].name) &&
+      (!TILE_SOURCES[index].requiresKey || TILE_SOURCES[index].name === preferredName),
+  );
+  return usable.length ? usable : result;
 }
 
 /** منبع پیش‌فرض (اگر قالب سفارشی تنظیم شده باشد، همان اول می‌آید) */
@@ -256,14 +285,18 @@ export function defaultTileSource(): TileSource {
 export function defaultTileIndex(dark = true): number {
   const remembered = indexOfSource(preferredName);
   if (remembered >= 0 && !blockedNames.includes(preferredName!)) return remembered;
-  // پیش‌فرض تیره → CARTO Dark Matter: کلید/ثبت‌نام نمی‌خواهد، CORS دارد و
-  // برخلاف Esri در شبکه‌های ایران هم معمولاً باز است. بعد Esri و OSM می‌آیند.
-  // تم روشن → CARTO Positron (همان دلایل) و بعد Esri/OSM.
+  // پیش‌فرض‌ها فقط از منابع «بی‌کلید» انتخاب می‌شوند:
+  //  تم تیره  → Esri Dark Gray (پایه‌ی تیره + لایه‌ی نام معابر، بدون کلید)
+  //  تم روشن  → Esri Street Map
+  // اگر Esri در شبکه‌ای مسدود باشد، نقشه به OpenStreetMap می‌افتد و همان‌جا با
+  // «حالت شب» تیره و خوانا می‌شود (بدون کلید و بدون واترمارک).
   const first = orderedIndexes([
-    dark ? 'carto-dark' : 'carto-light',
     dark ? 'esri-dark' : 'esri',
-    'esri',
     'osm',
+    'osm-de',
+    'osm-hot',
+    'esri',
+    'wikimedia',
     'custom',
   ]);
   return first[0] ?? 0;
@@ -271,7 +304,10 @@ export function defaultTileIndex(dark = true): number {
 
 /** ترتیب منابعی که لایه‌ی برچسب (نام معابر) دارند؛ اگر اولی مسدود بود، بعدی */
 function overlayOrder(dark: boolean): number[] {
-  return tileSourceOrder(dark).filter((index) => {
+  const active = defaultTileIndex(dark);
+  const rest = tileSourceOrder(dark);
+  const order = TILE_SOURCES[active]?.overlay ? [active, ...rest] : rest;
+  return order.filter((index) => {
     const source = TILE_SOURCES[index];
     return Boolean(source?.overlay) && !blockedNames.includes(source.name);
   });
@@ -296,12 +332,13 @@ export function activeSourceAttribution(dark = true): string {
 export function tileSourceOrder(dark = true): number[] {
   return orderedIndexes([
     preferredName ?? '',
-    dark ? 'carto-dark' : 'carto-light',
     dark ? 'esri-dark' : 'esri',
-    'esri',
-    'carto-light',
-    'custom',
     'osm',
+    'osm-de',
+    'osm-hot',
+    'esri',
+    'custom',
+    dark ? 'carto-dark' : 'carto-light',
     'esri-satellite',
     'wikimedia',
   ]);
@@ -311,6 +348,15 @@ export function tileSourceOrder(dark = true): number[] {
 export function activeSourceIsDarkBase(dark = true): boolean {
   const index = defaultTileIndex(dark);
   return Boolean(TILE_SOURCES[index]?.darkBase);
+}
+
+/**
+ * آیا منبع فعال خودش لایه‌ی نام معابر دارد؟ اگر پایه نوشته‌هایش را داخل خودش
+ * دارد (OSM)، کشیدن لایه‌ی برچسب اضافه باعث می‌شود نام‌ها دوبار روی هم بیفتند.
+ */
+export function activeSourceHasOverlay(dark = true): boolean {
+  const index = defaultTileIndex(dark);
+  return Boolean(TILE_SOURCES[index]?.overlay);
 }
 
 /** برچسب منبعی که در حال استفاده است (برای نمایش در هر دو جا) */
@@ -325,6 +371,8 @@ export interface SourceProbe {
   label: string;
   ok: boolean;
   ms: number;
+  /** بدون کلید، تصویر واترمارک «API KEY REQUIRED» می‌آید (CARTO) */
+  requiresKey: boolean;
 }
 
 /**
@@ -342,6 +390,7 @@ export function probeSources(timeoutMs = 9000): Promise<SourceProbe[]> {
         label: source.label,
         ok: false,
         ms: 0,
+        requiresKey: Boolean(source.requiresKey),
       })),
     );
   }
@@ -355,7 +404,14 @@ export function probeSources(timeoutMs = 9000): Promise<SourceProbe[]> {
           const finish = (ok: boolean) => {
             if (settled) return;
             settled = true;
-            resolve({ index, name: source.name, label: source.label, ok, ms: Date.now() - started });
+            resolve({
+              index,
+              name: source.name,
+              label: source.label,
+              ok,
+              ms: Date.now() - started,
+              requiresKey: Boolean(source.requiresKey),
+            });
           };
           try {
             image.referrerPolicy = 'no-referrer';
@@ -629,9 +685,11 @@ export interface StyledTileOptions {
    * پس‌زمینه‌ی تم و روشنایی‌ها (معابر) به رنگ تأکیدی نگاشت می‌شوند؛ نتیجه همان
    * «نقشه‌ی ایران» است: زمینه‌ی تقریباً مشکی + خیابان‌های فیروزه‌ای.
    * soft: فقط کمی هم‌رنگ‌کردن (وقتی نمی‌توان پیکسل‌ها را خواند).
-   * strong: پایه‌ی روشن (OSM/Positron) با هم‌رنگ‌کردن کامل + تیره‌کردن.
+   * strong: پایه‌ی روشن با هم‌رنگ‌کردن کامل + تیره‌کردن.
+   * night: پایه‌ی روشن (OSM) در تم تیره → «حالت شب» قاعده‌محور: زمین تیره،
+   *   خیابان‌های سفید فیروزه‌ای، نوشته‌های تیره براق/سفید (خوانا)، آب و پارک تیره.
    */
-  mode?: 'duotone' | 'soft' | 'strong';
+  mode?: 'duotone' | 'soft' | 'strong' | 'night';
   /** رنگ پس‌زمینه‌ی تم؛ تیرگی‌های نقشه به این رنگ نگاشت می‌شوند */
   bg?: string;
 }
@@ -692,6 +750,73 @@ export function styledTile(
       ctx.fillStyle = accent;
       ctx.fillRect(0, 0, width, height);
       ctx.globalAlpha = 1;
+    } else if (mode === 'night') {
+      // حالت شب روی کاشی روشن: قاعده بر اساس روشنایی و اشباع رنگ
+      const base = deepen(parseHex(opts.bg ?? '#111a26'), 0.62);
+      const road = parseHex(accent);
+      let painted = false;
+      try {
+        const frame = ctx.getImageData(0, 0, width, height);
+        const data = frame.data;
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const max = Math.max(r, g, b) / 255;
+          const min = Math.min(r, g, b) / 255;
+          const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+          const sat = max > 0 ? (max - min) / max : 0;
+          let outR: number;
+          let outG: number;
+          let outB: number;
+          if (sat > 0.2 && lum > 0.12 && lum < 0.94) {
+            // آب، پارک، کاربری زمین: تیره با رگه‌ای از همان رنگ
+            outR = base[0] + (r - base[0]) * 0.16;
+            outG = base[1] + (g - base[1]) * 0.16;
+            outB = base[2] + (b - base[2]) * 0.16;
+          } else if (lum > 0.95) {
+            // خیابان (سفید) → رنگ تأکیدی روشن
+            outR = road[0] + (255 - road[0]) * 0.2;
+            outG = road[1] + (255 - road[1]) * 0.2;
+            outB = road[2] + (255 - road[2]) * 0.2;
+          } else if (lum > 0.8) {
+            // زمین/بلوک روشن → پس‌زمینه‌ی تیره
+            outR = base[0];
+            outG = base[1];
+            outB = base[2];
+          } else if (lum > 0.45) {
+            // حاشیه‌ی خیابان‌ها → بین زمینه و تأکیدی
+            const t = (0.8 - lum) / 0.35;
+            outR = base[0] + (road[0] - base[0]) * (0.35 + 0.35 * t);
+            outG = base[1] + (road[1] - base[1]) * (0.35 + 0.35 * t);
+            outB = base[2] + (road[2] - base[2]) * (0.35 + 0.35 * t);
+          } else {
+            // نوشته‌ها و خطوط تیره → روشن و خوانا
+            const k = Math.max(0, Math.min(1, (0.45 - lum) / 0.35));
+            outR = 210 + 45 * k;
+            outG = 240 + 15 * k;
+            outB = 236 + 19 * k;
+          }
+          data[i] = outR;
+          data[i + 1] = outG;
+          data[i + 2] = outB;
+        }
+        ctx.putImageData(frame, 0, 0);
+        painted = true;
+      } catch {
+        painted = false;
+      }
+      if (!painted) {
+        // بوم آلوده: نزدیک‌ترین حالت ترکیبی
+        ctx.globalCompositeOperation = 'color';
+        ctx.fillStyle = accent;
+        ctx.fillRect(0, 0, width, height);
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = 0.8;
+        ctx.fillStyle = opts.bg ?? '#111a26';
+        ctx.fillRect(0, 0, width, height);
+        ctx.globalAlpha = 1;
+      }
     } else if (mode === 'duotone') {
       const tone = parseHex(accent);
       const base = deepen(parseHex(opts.bg ?? '#111a26'), 0.6);

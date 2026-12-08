@@ -42,6 +42,7 @@ import {
 import {
   activeSourceIsDarkBase,
   activeSourceAttribution,
+  activeSourceHasOverlay,
   defaultTileSource,
   styledTile,
   tileCache,
@@ -1836,7 +1837,7 @@ export class StageRenderer {
       }
     }
     let drawn = 0;
-    let duotone = false;
+    let retinted = false;
     for (let tx = x0; tx <= x1; tx += 1) {
       const wrapped = ((tx % max) + max) % max;
       for (let ty = y0; ty <= y1; ty += 1) {
@@ -1852,11 +1853,11 @@ export class StageRenderer {
           const darkBase = pal.dark && activeSourceIsDarkBase(pal.dark);
           const source = pal.dark
             ? styledTile(image, pal.accent, `${pal.accent}|${z}/${wrapped}/${ty}`, {
-                mode: darkBase ? 'duotone' : 'strong',
+                mode: darkBase ? 'duotone' : 'night',
                 bg: pal.bgFrom,
               })
             : image;
-          duotone = duotone || darkBase;
+          retinted = true;
           ctx.drawImage(source, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
           drawn += 1;
         } else {
@@ -1868,16 +1869,16 @@ export class StageRenderer {
     // هماهنگ‌کردن روشنایی کاشی‌ها با پوسته (کاشی روشن OSM تیره‌تر می‌شود).
     // در حالت دو‌رنگ، خودِ نگاشت رنگ کافی است؛ پوشش سنگین معابر را کدر می‌کرد.
     const labelAlpha = ctx.globalAlpha;
-    ctx.fillStyle = hexToRgba(pal.bgFrom, duotone ? 0.06 : pal.dark ? 0.18 : 0.1);
+    ctx.fillStyle = hexToRgba(pal.bgFrom, retinted ? 0.06 : pal.dark ? 0.18 : 0.1);
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     // رنگ تأکیدی تم روی نقشه هم می‌نشیند تا با بقیه‌ی صحنه یکی شود
     ctx.fillStyle = pal.accentSoft;
-    ctx.globalAlpha = labelAlpha * (duotone ? 0.08 : 0.3);
+    ctx.globalAlpha = labelAlpha * (retinted ? 0.08 : 0.3);
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     // نام معابر و خیابان‌ها آخر از همه: بدون بازرنگ، با شفافیت کامل و روی پوشش تم،
     // تا نام‌ها کاملاً خوانا بمانند (وگرنه پوشش تم روی آن‌ها هم می‌افتد)
     ctx.globalAlpha = labelAlpha;
-    if (drawn) {
+    if (drawn && activeSourceHasOverlay(pal.dark)) {
       const labelMode: TileMode = this.tileMode;
       for (let tx = x0; tx <= x1; tx += 1) {
         const wrapped = ((tx % max) + max) % max;
