@@ -156,6 +156,10 @@ uvicorn server:app --host 127.0.0.1 --port 8765
 
 ## اجرا
 
+> راهنمای گام‌به‌گام ویندوز/مک/لینوکس (نصب Node، گرفتن کد، آینه‌ی npm و رفع اشکال):
+> [`docs/run-locally.md`](docs/run-locally.md) — یا فقط `start-local.bat` (ویندوز) و
+> `./start-local.sh` (مک/لینوکس) را اجرا کنید.
+
 ```bash
 npm install
 npm run dev        # http://localhost:5173
