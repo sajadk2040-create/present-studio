@@ -1804,6 +1804,122 @@ export class StageRenderer {
 
   /* ---------------- نقشه‌ی خیابانی ---------------- */
 
+  /** تبدیل طول جغرافیایی/عرض جغرافیایی به مختصات جهان (Web Mercator) */
+  private static mercator(lon: number, lat: number): Pt {
+    const clamped = Math.max(-84, Math.min(84, lat));
+    const rad = (clamped * Math.PI) / 180;
+    return { x: (lon + 180) / 360, y: 0.5 - Math.log((1 + Math.sin(rad)) / (1 - Math.sin(rad))) / (4 * Math.PI) };
+  }
+
+  private static inverseMercator(y: number): number {
+    return (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
+  }
+
+  /** گام مناسب برای خطوط شبکه (۱، ۲، ۵ و توان‌های ده‌تایی) */
+  private static niceStep(target: number): number {
+    const pow = Math.pow(10, Math.floor(Math.log10(Math.max(target, 1e-6))));
+    for (const factor of [1, 2, 5, 10]) {
+      if (pow * factor >= target) return pow * factor;
+    }
+    return pow * 10;
+  }
+
+  /**
+   * نقشه‌ی داخلی (بدون هیچ کاشی): شبکه‌ی طول/عرض جغرافیایی با گام هوشمند،
+   * برچسب درجه‌ها در لبه‌ها و زمینه‌ی تیره‌ی هم‌خوان با تم. مسیر و نشانگرها
+   * بعد از این لایه رسم می‌شوند.
+   */
+  private drawInternalBasemap(
+    camera: Camera,
+    pal: Palette,
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+    scale: number,
+  ): void {
+    const ctx = this.ctx;
+    // زمینه: عمق ملایم از مرکز به لبه‌ها
+    const grad = ctx.createRadialGradient(
+      STAGE_W * 0.5,
+      STAGE_H * 0.5,
+      STAGE_H * 0.1,
+      STAGE_W * 0.5,
+      STAGE_H * 0.5,
+      STAGE_H * 0.95,
+    );
+    grad.addColorStop(0, hexToRgba(pal.bgFrom, pal.dark ? 0.55 : 0.4));
+    grad.addColorStop(1, hexToRgba(pal.bgFrom, pal.dark ? 1 : 0.85));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+    // گام شبکه: حدود ۱۱۰ پیکسل فاصله‌ی خطوط
+    const targetDeg = (110 / scale) * 360;
+    const step = StageRenderer.niceStep(targetDeg);
+    const minLon = left * 360 - 180;
+    const maxLon = right * 360 - 180;
+    const minLat = StageRenderer.inverseMercator(bottom);
+    const maxLat = StageRenderer.inverseMercator(top);
+
+    ctx.lineCap = 'butt';
+    const decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
+    const label = (value: number) => {
+      const text = value.toFixed(decimals).replace('-', '−');
+      return `${text}°`;
+    };
+
+    // نصف‌النهارها
+    const lonStart = Math.ceil(minLon / step) * step;
+    for (let lon = lonStart; lon <= maxLon; lon += step) {
+      const x = ((lon + 180) / 360 - camera.x) * scale + STAGE_W / 2;
+      if (x < -2 || x > STAGE_W + 2) continue;
+      const major = Math.abs(Math.round(lon / step) % 5) === 0;
+      ctx.strokeStyle = hexToRgba(pal.ink, major ? 0.14 : 0.06);
+      ctx.lineWidth = major ? 1.6 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, STAGE_H);
+      ctx.stroke();
+      drawText(ctx, label(lon), x + 5, 18, {
+        size: 10,
+        weight: 500,
+        color: pal.inkFaint,
+        align: 'left',
+        rtl: false,
+      });
+    }
+
+    // مدارها
+    const latStart = Math.ceil(minLat / step) * step;
+    for (let lat = latStart; lat <= maxLat; lat += step) {
+      const point = StageRenderer.mercator(0, lat);
+      const y = (point.y - camera.y) * scale + STAGE_H / 2;
+      if (y < -2 || y > STAGE_H + 2) continue;
+      const major = Math.abs(Math.round(lat / step) % 5) === 0;
+      ctx.strokeStyle = hexToRgba(pal.ink, major ? 0.14 : 0.06);
+      ctx.lineWidth = major ? 1.6 : 1;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(STAGE_W, y);
+      ctx.stroke();
+      drawText(ctx, label(lat), 26, y - 6, {
+        size: 10,
+        weight: 500,
+        color: pal.inkFaint,
+        align: 'left',
+        rtl: false,
+      });
+    }
+
+    drawText(ctx, 'نقشه‌ی داخلی — بدون کاشی', STAGE_W - 26, STAGE_H - 44, {
+      size: 12,
+      weight: 600,
+      color: pal.inkFaint,
+      align: 'right',
+    });
+  }
+
+
   /** کاشی‌های نقشه‌ی خیابانی؛ اگر تصویری نرسیده باشد، جای آن را خالی می‌گذارد */
   private drawStreetBase(camera: Camera, pal: Palette, alpha: number): void {
     const ctx = this.ctx;
@@ -1895,41 +2011,11 @@ export class StageRenderer {
     }
     ctx.globalAlpha = labelAlpha;
 
-    // اگر هیچ کاشی‌ای نرسیده باشد (اینترنت قطع یا مسدود)، یک زمینه‌ی آرام
-    // شماتیک رسم می‌شود: خطوط نازک کم‌رنگ، بدون رنگ تأکیدی و بدون ادعای نقشه.
+    // هیچ کاشی‌ای نرسیده (اینترنت قطع/فیلتر): نقشه‌ی داخلی رسم می‌شود؛
+    // نه شبکه‌ی سبز تزئینی، بلکه شبکه‌ی جغرافیایی واقعی (طول و عرض) با همان
+    // زبان بصری نقشه‌ی کشور: زمینه‌ی تیره، خطوط محو، برچسب‌های کم‌رنگ.
     if (!drawn) {
-      const spacing = 132 / scale;
-      const k0 = Math.floor(left / spacing) - 1;
-      const k1 = Math.ceil(right / spacing) + 1;
-      const j0 = Math.floor(top / spacing) - 1;
-      const j1 = Math.ceil(bottom / spacing) + 1;
-      ctx.lineCap = 'butt';
-      for (let k = k0; k <= k1; k += 1) {
-        const x = (k * spacing - camera.x) * scale + STAGE_W / 2;
-        const major = ((k % 4) + 4) % 4 === 0;
-        ctx.strokeStyle = hexToRgba(pal.ink, major ? 0.1 : 0.045);
-        ctx.lineWidth = major ? 2.2 : 1;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, STAGE_H);
-        ctx.stroke();
-      }
-      for (let j = j0; j <= j1; j += 1) {
-        const y = (j * spacing - camera.y) * scale + STAGE_H / 2;
-        const major = ((j % 4) + 4) % 4 === 0;
-        ctx.strokeStyle = hexToRgba(pal.ink, major ? 0.1 : 0.045);
-        ctx.lineWidth = major ? 2.2 : 1;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(STAGE_W, y);
-        ctx.stroke();
-      }
-      drawText(ctx, 'نقشه‌ی شماتیک — کاشی نقشه نرسید', STAGE_W - 26, STAGE_H - 44, {
-        size: 12,
-        weight: 600,
-        color: pal.inkFaint,
-        align: 'right',
-      });
+      this.drawInternalBasemap(camera, pal, left, top, right, bottom, scale);
     }
     ctx.restore();
     if (drawn) {
