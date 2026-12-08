@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { createPortal } from 'react-dom';
 import { project } from '../lib/geo';
 import {
+  defaultTileIndex,
   getCustomTileTemplate,
+  probeSources,
   setCustomTileTemplate,
   TILE_SOURCES,
   tileCache,
+  type SourceProbe,
 } from '../lib/tiles';
 import iranGeo from '../../public/data/iran-provinces.json';
 import { CITIES, CITY_MAP } from '../data/cities';
@@ -137,7 +140,7 @@ export function StreetPicker({
   const [cityId, setCityId] = useState('shiraz');
   const [tick, setTick] = useState(0);
   /** منبع کاشی؛ اگر یکی در دسترس نبود کاربر می‌تواند دیگری را انتخاب کند */
-  const [sourceIndex, setSourceIndex] = useState(0);
+  const [sourceIndex, setSourceIndex] = useState(() => defaultTileIndex());
   const [status, setStatus] = useState<{ loaded: number; failed: number; pending: number }>({
     loaded: 0,
     failed: 0,
@@ -146,6 +149,7 @@ export function StreetPicker({
   const [drawError, setDrawError] = useState<string | null>(null);
   const [manual, setManual] = useState('');
   const [probe, setProbe] = useState<string | null>(null);
+  const [probes, setProbes] = useState<SourceProbe[]>([]);
   const [probeUrl, setProbeUrl] = useState<string | null>(null);
   const autoProbed = useRef(false);
   const [template, setTemplate] = useState(() => getCustomTileTemplate() ?? '');
@@ -303,6 +307,7 @@ export function StreetPicker({
     // اگر چند کاشی پشت‌سرهم خطا داد، یک‌بار خودکار دسترسی را می‌سنجیم
     if (!stats.loaded && stats.failed >= 3 && !autoProbed.current) {
       autoProbed.current = true;
+      void testTiles();
       window.setTimeout(() => void testTiles(), 0);
     }
 
@@ -409,37 +414,30 @@ export function StreetPicker({
     });
   };
 
+  /**
+   * همه‌ی منابع کاشی را با تصویر ساده آزمایش می‌کند (همان روشی که خود نقشه
+   * استفاده می‌کند). منبعی که جواب بدهد خودکار انتخاب می‌شود؛ این کار وقتی
+   * لازم است که شبکه، بعضی دامنه‌ها را با ۴۰۳ ببندد.
+   */
   const testTiles = async () => {
-    setProbe('در حال آزمایش دسترسی به سرور نقشه…');
-    const source = TILE_SOURCES[sourceIndex] ?? TILE_SOURCES[0];
-    const z = 6;
-    const url = source.url(z, 39, 25);
-    setProbeUrl(url);
-    if (typeof window !== 'undefined') window.__lastTileProbe = url;
-    // همان روشی که نقشه استفاده می‌کند: تصویر ساده، بدون CORS
-    const ImageCtor = typeof Image !== 'undefined' ? Image : null;
-    if (!ImageCtor) {
-      setProbe('این مرورگر تصویر را پشتیبانی نمی‌کند.');
-      return;
+    setProbe('در حال آزمایش همه‌ی منابع نقشه…');
+    const sample = TILE_SOURCES[sourceIndex] ?? TILE_SOURCES[0];
+    setProbeUrl(sample.url(6, 39, 25));
+    if (typeof window !== 'undefined') window.__lastTileProbe = sample.url(6, 39, 25);
+    const results = await probeSources();
+    setProbes(results);
+    if (typeof window !== 'undefined') window.__tileProbeResults = results;
+    const working = results.filter((item) => item.ok);
+    if (working.length) {
+      const best = working[0];
+      setSourceIndex(best.index);
+      setProbeUrl(TILE_SOURCES[best.index]?.url(6, 39, 25) ?? null);
+      tileCache.resetFailed();
+      setTick((value) => value + 1);
+      setProbe(`منبع «${best.label}» جواب داد و انتخاب شد.`);
+    } else {
+      setProbe('هیچ‌یک از منابع کاشی جواب نداد؛ شبکه یا فیلتر، این دامنه‌ها را بسته است.');
     }
-    const outcome = await new Promise<string>((resolve) => {
-      const image = new ImageCtor();
-      const started = Date.now();
-      const timer = window.setTimeout(
-        () => resolve('سرور در ۱۲ ثانیه پاسخ نداد (کندی شبکه).'),
-        12000,
-      );
-      image.onload = () => {
-        window.clearTimeout(timer);
-        resolve(`دسترسی برقرار است (${toFa(Date.now() - started)} میلی‌ثانیه).`);
-      };
-      image.onerror = () => {
-        window.clearTimeout(timer);
-        resolve('درخواست به سرور نقشه مسدود شد (شبکه، فیلتر یا محدودیت مرورگر).');
-      };
-      image.src = url;
-    });
-    setProbe(outcome);
   };
 
   const addManualPoint = () => {
@@ -599,16 +597,36 @@ export function StreetPicker({
               </div>
             ) : null}
             {probe ? (
-              <div className="picker-status is-probe">
-                <span>{probe}</span>
-                {probeUrl ? (
-                  <a className="link-btn" href={probeUrl} target="_blank" rel="noreferrer">
-                    باز کردن کاشی در تب جدید
-                  </a>
+              <div className="picker-status is-probe is-column">
+                <div className="picker-probe-line">
+                  <span>{probe}</span>
+                  {probeUrl ? (
+                    <a className="link-btn" href={probeUrl} target="_blank" rel="noreferrer">
+                      باز کردن کاشی در تب جدید
+                    </a>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      setProbe(null);
+                      setProbes([]);
+                    }}
+                  >
+                    بستن
+                  </button>
+                </div>
+                {probes.length ? (
+                  <ul className="picker-probe-list">
+                    {probes.map((item) => (
+                      <li key={item.name} className={item.ok ? 'is-ok' : 'is-fail'}>
+                        <span>{item.label}</span>
+                        <b>{item.ok ? 'رسید ✓' : 'نرسید ✕'}</b>
+                        {item.ok ? <i>{toFa(item.ms)} م‌ث</i> : null}
+                      </li>
+                    ))}
+                  </ul>
                 ) : null}
-                <button type="button" className="link-btn" onClick={() => setProbe(null)}>
-                  بستن
-                </button>
               </div>
             ) : null}
             {drawError ? (

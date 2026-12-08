@@ -2475,3 +2475,50 @@ kbd {
   opacity: 0.75;
   white-space: nowrap;
 }
+
+/* فهرست نتیجه‌ی آزمایش منابع کاشی */
+.picker-status.is-column {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.picker-probe-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.picker-probe-list {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11.5px;
+}
+
+.picker-probe-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.picker-probe-list b {
+  margin-inline-start: auto;
+  font-weight: 600;
+}
+
+.picker-probe-list i {
+  font-style: normal;
+  opacity: 0.6;
+}
+
+.picker-probe-list li.is-ok b {
+  color: #3ddc97;
+}
+
+.picker-probe-list li.is-fail b {
+  color: #ff8a7a;
+}

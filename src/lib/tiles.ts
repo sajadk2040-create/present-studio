@@ -44,6 +44,14 @@ export const TILE_SOURCES: TileSource[] = [
       `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
   },
   {
+    name: 'esri-satellite',
+    label: 'ماهواره‌ای (Esri)',
+    attribution: '© Esri · Maxar · Earthstar Geographics',
+    maxZoom: 19,
+    url: (z, x, y) =>
+      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+  },
+  {
     name: 'wikimedia',
     label: 'روشن (Wikimedia)',
     attribution: '© OpenStreetMap · Wikimedia',
@@ -118,6 +126,73 @@ export function defaultTileSource(): TileSource {
   return TILE_SOURCES[0];
 }
 
+/** نمایه‌ی منبع پیشنهادی برای شروع؛ Esri در بیشتر شبکه‌ها باز می‌شود */
+export function defaultTileIndex(): number {
+  const custom = TILE_SOURCES.findIndex((item) => item.name === 'custom');
+  if (custom >= 0) return custom;
+  const esri = TILE_SOURCES.findIndex((item) => item.name === 'esri');
+  return esri >= 0 ? esri : 0;
+}
+
+export interface SourceProbe {
+  index: number;
+  name: string;
+  label: string;
+  ok: boolean;
+  ms: number;
+}
+
+/**
+ * همه‌ی منابع کاشی را با تصویر ساده آزمایش می‌کند (همان روشی که خود نقشه
+ * استفاده می‌کند، پس نتیجه‌اش قابل اعتماد است).
+ */
+export function probeSources(timeoutMs = 9000): Promise<SourceProbe[]> {
+  const ImageCtor = typeof Image !== 'undefined' ? Image : null;
+  const targets = TILE_SOURCES.map((source, index) => ({ source, index }));
+  if (!ImageCtor) {
+    return Promise.resolve(
+      targets.map(({ source, index }) => ({
+        index,
+        name: source.name,
+        label: source.label,
+        ok: false,
+        ms: 0,
+      })),
+    );
+  }
+  return Promise.all(
+    targets.map(
+      ({ source, index }) =>
+        new Promise<SourceProbe>((resolve) => {
+          const started = Date.now();
+          const image = new ImageCtor();
+          let settled = false;
+          const finish = (ok: boolean) => {
+            if (settled) return;
+            settled = true;
+            resolve({ index, name: source.name, label: source.label, ok, ms: Date.now() - started });
+          };
+          try {
+            image.referrerPolicy = 'no-referrer';
+          } catch {
+            /* بی‌اثر */
+          }
+          const timer = setTimeout(() => finish(false), timeoutMs);
+          image.onload = () => {
+            clearTimeout(timer);
+            finish(true);
+          };
+          image.onerror = () => {
+            clearTimeout(timer);
+            finish(false);
+          };
+          // کاشی نمونه‌ی تهران در زوم ۶
+          image.src = source.url(6, 39, 25);
+        }),
+    ),
+  );
+}
+
 /**
  * ترتیب منابع برای بوم اصلی: اول منابعی که CORS دارند تا بوم آلوده نشود و
  * خروجی ویدیو/تصویر سالم بماند.
@@ -128,7 +203,8 @@ function stageOrder(): number[] {
   const esri = TILE_SOURCES.findIndex((item) => item.name === 'esri');
   const wikimedia = TILE_SOURCES.findIndex((item) => item.name === 'wikimedia');
   const osm = TILE_SOURCES.findIndex((item) => item.name === 'osm');
-  const order = [custom, carto, esri, wikimedia, osm].filter((index) => index >= 0);
+  // Esri هم CORS دارد و هم در شبکه‌هایی که OSM/CARTO را ۴۰۳ می‌دهند باز می‌شود
+  const order = [custom, esri, carto, wikimedia, osm].filter((index) => index >= 0);
   return order.length ? order : [0];
 }
 
@@ -223,6 +299,13 @@ class TileCache {
     const image = new Image();
     // فقط در مرورگر لازم است؛ در محیط تست بدون DOM باعث می‌شود تصویر لود نشود
     if (typeof window !== 'undefined' && mode === 'cors') image.crossOrigin = 'anonymous';
+    // بسیاری از سرورهای کاشی درخواست‌های دارای Referer سایت‌های ناشناس را با
+    // 403 رد می‌کنند؛ فرستادن بدون Referer امن‌ترین حالت است.
+    try {
+      image.referrerPolicy = 'no-referrer';
+    } catch {
+      /* مرورگر قدیمی */
+    }
     image.onload = () => {
       entry.image = image;
       entry.sourceIndex = index;
