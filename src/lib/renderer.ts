@@ -43,6 +43,8 @@ import {
   activeSourceAttribution,
   activeSourceHasOverlay,
   activeSourceLabel,
+  activeSourceNeedsDarkFilter,
+  isThemedMap,
   activeSourceIsDarkBase,
   defaultTileSource,
   tileCache,
@@ -141,6 +143,12 @@ export function fallbackRouteFor(
 }
 
 const FONT_FAMILY = 'Vazirmatn, "Vazirmatn FD", "Segoe UI", sans-serif';
+
+/**
+ * فیلتر «نقشه‌ی هم‌رنگ تم»: کاشی روشن را تیره و بی‌رنگ می‌کند تا خطوط و نام
+ * معابر روشن روی زمینه‌ی تیره بنشینند — همان زبان بصری نقشه‌ی کریدور.
+ */
+const DARK_TILE_FILTER = 'grayscale(1) invert(1) brightness(1.16) contrast(0.86)';
 
 function font(size: number, weight: number | string = 400): string {
   return `${weight} ${size}px ${FONT_FAMILY}`;
@@ -1250,7 +1258,8 @@ export class StageRenderer {
         if (i === 0) ctx.moveTo(s.x, s.y);
         else ctx.lineTo(s.x, s.y);
       });
-      ctx.strokeStyle = hexToRgba(pal.accent, 0.36);
+      // روی نقشه‌ی روشن، خطِ مقصد با رنگ سبز روشن دیده نمی‌شود
+      ctx.strokeStyle = this.mapIsLight ? 'rgba(6,14,24,0.42)' : hexToRgba(pal.accent, 0.36);
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 8]);
       ctx.stroke();
@@ -1265,6 +1274,14 @@ export class StageRenderer {
         if (i === 0) ctx.moveTo(s.x, s.y);
         else ctx.lineTo(s.x, s.y);
       });
+      // روی نقشه‌ی روشن، خط سبز روشن گم می‌شود؛ یک کاور تیره زیر هاله
+      // دور خط می‌کشد تا در حین حرکت هم کاملاً خوانا باشد.
+      if (this.mapIsLight) {
+        ctx.strokeStyle = 'rgba(4,10,18,0.45)';
+        ctx.lineWidth = 12;
+        ctx.stroke();
+      }
+
       // هاله‌ی نرم زیر خط
       ctx.strokeStyle = hexToRgba(pal.accent, 0.28);
       ctx.lineWidth = 9;
@@ -1970,6 +1987,7 @@ export class StageRenderer {
       }
     }
     let drawn = 0;
+    const darkMap = pal.dark && isThemedMap() && activeSourceNeedsDarkFilter(pal.dark);
     this.mapIsLight = false;
     for (let tx = x0; tx <= x1; tx += 1) {
       const wrapped = ((tx % max) + max) % max;
@@ -1981,19 +1999,26 @@ export class StageRenderer {
         const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
-          // کاشی‌ها با ظاهر اصلی خودِ منبع رسم می‌شوند؛ هیچ بازرنگ/فیلتری روی
-          // نقشه اعمال نمی‌شود تا معابر و نام‌ها دقیقاً مثل خود سرویس باشند.
-          ctx.drawImage(image, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
+          // «هم‌رنگ تم» (پیش‌فرض روشن): در تم تیره، کاشی روشن با فیلتر خنثی
+          // معکوس می‌شود تا نقشه مثل نقشه‌ی کریدور تیره شود و خط مسیر سبز روشن
+          // روی آن کاملاً دیده شود. با خاموش‌کردن گزینه، کاشیِ خام می‌آید.
+          if (darkMap) {
+            ctx.filter = DARK_TILE_FILTER;
+            ctx.drawImage(image, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
+            ctx.filter = 'none';
+          } else {
+            ctx.drawImage(image, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
+          }
           drawn += 1;
         } else {
-          ctx.fillStyle = hexToRgba(pal.ink, 0.035);
+          ctx.fillStyle = darkMap ? 'rgba(255,255,255,0.05)' : hexToRgba(pal.ink, 0.035);
           ctx.fillRect(sx, sy, tileScreen, tileScreen);
         }
       }
     }
     // هیچ پوششی روی نقشه نمی‌نشیند؛ نقشه با همان رنگ اصلی سرویس دیده می‌شود.
     // اگر منبع روشن باشد، متن صحنه با مرکب تیره نوشته می‌شود تا خوانا بماند.
-    this.mapIsLight = drawn > 0 && !activeSourceIsDarkBase(pal.dark);
+    this.mapIsLight = drawn > 0 && !darkMap && !activeSourceIsDarkBase(pal.dark);
     const labelAlpha = ctx.globalAlpha;
     if (drawn && activeSourceHasOverlay(pal.dark)) {
       const labelMode: TileMode = this.tileMode;
@@ -2004,7 +2029,13 @@ export class StageRenderer {
           if (!label) continue;
           const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
           const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
-          ctx.drawImage(label, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
+          if (darkMap) {
+            ctx.filter = DARK_TILE_FILTER;
+            ctx.drawImage(label, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
+            ctx.filter = 'none';
+          } else {
+            ctx.drawImage(label, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
+          }
         }
       }
     }

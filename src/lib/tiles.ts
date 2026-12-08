@@ -109,15 +109,6 @@ export const TILE_SOURCES: TileSource[] = [
     url: (z, x, y) =>
       `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
   },
-  {
-    name: 'wikimedia',
-    label: 'روشن (Wikimedia)',
-    attribution: '© OpenStreetMap · Wikimedia',
-    maxZoom: 19,
-    // ویکی‌مدیا بدون Referer درخواست را ۴۰۳ می‌کند
-    referrer: 'origin',
-    url: (z, x, y) => `https://maps.wikimedia.org/osm-intl/${z}/${x}/${y}.png`,
-  },
 ];
 
 export const BUILTIN_TILE_SOURCES = TILE_SOURCES;
@@ -300,12 +291,11 @@ export function defaultTileIndex(dark = true): number {
   // اگر Esri در شبکه‌ای مسدود باشد، نقشه به OpenStreetMap می‌افتد و همان‌جا با
   // «حالت شب» تیره و خوانا می‌شود (بدون کلید و بدون واترمارک).
   const first = orderedIndexes([
-    dark ? 'esri-dark' : 'esri',
     'osm',
+    dark ? 'esri-dark' : 'esri',
     'osm-de',
     'osm-hot',
     'esri',
-    'wikimedia',
     'custom',
   ]);
   return first[0] ?? 0;
@@ -337,19 +327,65 @@ export function activeSourceAttribution(dark = true): string {
   return TILE_SOURCES[index]?.attribution ?? '';
 }
 
+/* ------------------------- هم‌رنگ‌کردن نقشه با تم ------------------------- */
+
+const THEMED_KEY = 'present-studio:tiles:themed';
+let themedPref: boolean | null = null;
+
+/**
+ * «هم‌رنگ تم»: کاشی‌های روشن (OSM و مانند آن) در تم تیره با یک فیلتر خنثی
+ * معکوس می‌شوند تا نقشه مثل نقشه‌ی کریدور (تیره، با خطوط روشن) دیده شود.
+ * نام معابر هم روشن می‌شود و خوانا می‌ماند. کاربر می‌تواند خاموشش کند.
+ */
+export function isThemedMap(): boolean {
+  if (themedPref === null) {
+    let stored: string | null = null;
+    try {
+      stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(THEMED_KEY);
+    } catch {
+      stored = null;
+    }
+    themedPref = stored === null ? true : stored !== '0';
+  }
+  return themedPref;
+}
+
+export function setThemedMap(value: boolean): void {
+  themedPref = value;
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(THEMED_KEY, value ? '1' : '0');
+  } catch {
+    /* اختیاری */
+  }
+}
+
+/**
+ * آیا این منبع کاشیِ روشن است؟ فقط این‌ها با فیلتر تیره هم‌رنگ تم می‌شوند؛
+ * منبع تیره‌ی خودش یا ماهواره‌ای و منبع سفارشی دست‌نخورده می‌مانند.
+ */
+export function sourceNeedsDarkFilter(index: number): boolean {
+  const source = TILE_SOURCES[index];
+  if (!source) return false;
+  if (source.darkBase) return false;
+  return source.name !== 'esri-satellite' && source.name !== 'custom';
+}
+
+export function activeSourceNeedsDarkFilter(dark = true): boolean {
+  return sourceNeedsDarkFilter(defaultTileIndex(dark));
+}
+
 /** ترتیب منابع برای انتخاب‌گر نقطه و بوم ارائه، یکسان و مشترک */
 export function tileSourceOrder(dark = true): number[] {
   return orderedIndexes([
+    'osm',
     preferredName ?? '',
     dark ? 'esri-dark' : 'esri',
-    'osm',
     'osm-de',
     'osm-hot',
     'esri',
     'custom',
     dark ? 'carto-dark' : 'carto-light',
     'esri-satellite',
-    'wikimedia',
   ]);
 }
 

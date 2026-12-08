@@ -5,6 +5,9 @@ import { project } from '../lib/geo';
 import {
   defaultTileIndex,
   getCustomTileTemplate,
+  isThemedMap,
+  setThemedMap,
+  sourceNeedsDarkFilter,
   probeSources,
   setBlockedSources,
   setCustomTileTemplate,
@@ -21,6 +24,9 @@ import { getCustomRoutingBase, routing, setCustomRoutingBase } from '../lib/rout
 import { toFa } from '../lib/timeline';
 import { CityPicker } from './CityPicker';
 import { CloseIcon, MinusIcon, PlusIcon, TargetIcon, WarningIcon } from './icons';
+
+/** همان فیلتر «هم‌رنگ تم» که بوم پخش استفاده می‌کند */
+const DARK_TILE_FILTER = 'grayscale(1) invert(1) brightness(1.16) contrast(0.86)';
 
 export interface PickedPoint {
   lat: number;
@@ -264,6 +270,8 @@ export function StreetPicker({
     const y0 = Math.max(0, Math.floor(top * tiles));
     const y1 = Math.min(tiles - 1, Math.floor(bottom * tiles));
 
+    const darkMap = surface.dark && isThemedMap() && sourceNeedsDarkFilter(sourceIndex);
+
     // بلوک‌های شهری زیر کاشی‌ها؛ اگر کاشی نرسد، نقشه خالی به نظر نمی‌رسد
     const gap = 96;
     ctx.fillStyle = 'rgba(255,255,255,0.028)';
@@ -283,8 +291,14 @@ export function StreetPicker({
         const sx = (tx / tiles - center.x) * scale + size.w / 2;
         const sy = (ty / tiles - center.y) * scale + size.h / 2;
         if (image) {
-          // ظاهر اصلی منبع؛ بدون بازرنگ (همان چیزی که در پخش هم می‌بینید)
-          ctx.drawImage(image, sx, sy, 256.8, 256.8);
+          // همان رفتار بوم پخش: در تم تیره کاشی روشن هم‌رنگ تم می‌شود
+          if (darkMap) {
+            ctx.filter = DARK_TILE_FILTER;
+            ctx.drawImage(image, sx, sy, 256.8, 256.8);
+            ctx.filter = 'none';
+          } else {
+            ctx.drawImage(image, sx, sy, 256.8, 256.8);
+          }
         }
       }
     }
@@ -662,6 +676,17 @@ export function StreetPicker({
                     ? 'در حال دریافت کاشی…'
                     : 'کاشی نرسید'}
               </span>
+              <button
+                type="button"
+                className={`chip-btn${isThemedMap() ? ' is-active' : ''}`}
+                onClick={() => {
+                  setThemedMap(!isThemedMap());
+                  setTick((value) => value + 1);
+                }}
+                title="نقشه‌ی روشن را تیره و هم‌رنگ تم می‌کند (مثل نقشه‌ی کریدور)"
+              >
+                هم‌رنگ تم: {isThemedMap() ? 'روشن' : 'خاموش'}
+              </button>
               <button type="button" className="chip-btn" onClick={testTiles}>
                 آزمایش دسترسی
               </button>
