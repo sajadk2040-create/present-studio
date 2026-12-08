@@ -13,6 +13,8 @@ import {
   storeProject,
 } from './lib/timeline';
 import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
+import { APP_VERSION } from './lib/version';
+
 import { narrator, type NarratorInfo } from './lib/narration';
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
@@ -718,6 +720,10 @@ export default function App() {
             <KindIcon kind={selectedScene?.kind ?? 'title'} size={14} />
             <span>
               {spans.length} صحنه · {Math.round(player.total)} ثانیه
+            </span>
+            {/* شناسه‌ی ساخت: برای تشخیص اینکه نسخه‌ی تازه اجرا شده است یا نه */}
+            <span className="build-badge" dir="ltr" title="نسخه‌ی برنامه؛ با هر به‌روزرسانی عوض می‌شود">
+              نسخه {APP_VERSION}
             </span>
           </div>
         </aside>

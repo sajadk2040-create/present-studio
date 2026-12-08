@@ -2450,3 +2450,28 @@ kbd {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+
+/* ابزارهای تشخیصی نقشه: همیشه دیده می‌شوند */
+.picker-diag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+
+.picker-diag-count {
+  font-size: 11.5px;
+  color: var(--muted, #8a94a6);
+  white-space: nowrap;
+}
+
+/* شناسه‌ی ساخت در پانوشت نوار کنار */
+.build-badge {
+  margin-inline-start: auto;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--muted, #8a94a6);
+  opacity: 0.75;
+  white-space: nowrap;
+}

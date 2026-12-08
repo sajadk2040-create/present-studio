@@ -417,10 +417,18 @@ export function StreetPicker({
     setProbeUrl(url);
     if (typeof window !== 'undefined') window.__lastTileProbe = url;
     // همان روشی که نقشه استفاده می‌کند: تصویر ساده، بدون CORS
+    const ImageCtor = typeof Image !== 'undefined' ? Image : null;
+    if (!ImageCtor) {
+      setProbe('این مرورگر تصویر را پشتیبانی نمی‌کند.');
+      return;
+    }
     const outcome = await new Promise<string>((resolve) => {
-      const image = new Image();
+      const image = new ImageCtor();
       const started = Date.now();
-      const timer = window.setTimeout(() => resolve('سرور در ۱۲ ثانیه پاسخ نداد (کندی شبکه).'), 12000);
+      const timer = window.setTimeout(
+        () => resolve('سرور در ۱۲ ثانیه پاسخ نداد (کندی شبکه).'),
+        12000,
+      );
       image.onload = () => {
         window.clearTimeout(timer);
         resolve(`دسترسی برقرار است (${toFa(Date.now() - started)} میلی‌ثانیه).`);
@@ -523,6 +531,30 @@ export function StreetPicker({
             >
               منبع نقشه: {TILE_SOURCES[sourceIndex]?.label ?? '—'}
             </button>
+            {/* همیشه دیده می‌شود: وضعیت کاشی‌ها، آزمایش دسترسی و تلاش دوباره */}
+            <div className="picker-diag">
+              <span className="picker-diag-count">
+                {status.loaded > 0
+                  ? `${toFa(status.loaded)} کاشی بارگذاری شد`
+                  : status.pending > 0
+                    ? 'در حال دریافت کاشی…'
+                    : 'کاشی نرسید'}
+              </span>
+              <button type="button" className="chip-btn" onClick={testTiles}>
+                آزمایش دسترسی
+              </button>
+              <button
+                type="button"
+                className="chip-btn"
+                onClick={() => {
+                  tileCache.resetFailed();
+                  setStatus({ loaded: 0, failed: 0, pending: 0 });
+                  setTick((value) => value + 1);
+                }}
+              >
+                تلاش دوباره
+              </button>
+            </div>
           </div>
 
           <div className="picker-canvas-wrap" ref={wrapRef}>
@@ -554,22 +586,9 @@ export function StreetPicker({
                 {status.failed > 0 ? (
                   <>
                     <WarningIcon size={14} />
-                    <span>کاشی‌های نقشه بارگذاری نشد؛ اینترنت را بررسی کنید یا منبع نقشه را عوض کنید.</span>
-                    <button type="button" className="link-btn" onClick={testTiles}>
-                      آزمایش دسترسی
-                    </button>
-                    <button
-                      type="button"
-                      className="link-btn"
-                      onClick={() => {
-                        tileCache.resetFailed();
-                        setStatus({ loaded: 0, failed: 0, pending: 0 });
-                        setSourceIndex((value) => (value + 1) % TILE_SOURCES.length);
-                        setTick((value) => value + 1);
-                      }}
-                    >
-                      تلاش دوباره
-                    </button>
+                    <span>
+                      کاشی‌های نقشه بارگذاری نشد؛ اینترنت را بررسی کنید یا منبع نقشه را عوض کنید.
+                    </span>
                   </>
                 ) : (
                   <>
