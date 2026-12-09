@@ -19,12 +19,22 @@ import {
 
 export { PIPER_VOICES } from './piper';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
-export { supportsInBrowserModel, storedVoices } from './piper';
+export {
+  MODEL_BASE,
+  MODEL_SIZE_HINT,
+  modelFileUrl,
+  storedVoices,
+  supportsInBrowserModel,
+} from './piper';
 export type { DownloadProgress, PiperVoiceId };
 
 export type FaTtsEngine = 'piper' | 'webspeech' | 'none';
 
 export interface FaTtsOptions {
+  /** ریشه‌ی جایگزین دانلود مدل (آینه) وقتی huggingface در دسترس نیست */
+  modelBaseUrl?: string;
+  /** اگر این مدت هیچ بایتی از مدل نرسید، دانلود لغو می‌شود (میلی‌ثانیه) */
+  stallTimeoutMs?: number;
   /** صداي مدل عصبی؛ پیش‌فرض «خانم/آقای amir» یعنی fa_IR-amir-medium */
   voiceId?: PiperVoiceId;
   /** اگر false شود، هرگز تلاش نمی‌کند مدل را دانلود کند */
@@ -99,7 +109,10 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
       return false;
     }
     try {
-      await downloadVoice(voiceId, options.onProgress);
+      await downloadVoice(voiceId, options.onProgress, {
+        baseUrl: options.modelBaseUrl,
+        stallTimeoutMs: options.stallTimeoutMs,
+      });
       return true;
     } catch (error) {
       warn(
@@ -131,9 +144,22 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
 
     if (preferModel && supportsInBrowserModel()) {
       try {
+        // مدل برای هر درخواست جلسه‌ی تازه می‌سازد؛ چند جمله را یک‌جا می‌فرستیم
+        const chunks: string[] = [];
+        let buffer = '';
         for (const sentence of sentences) {
+          if (buffer && buffer.length + sentence.length > 500) {
+            chunks.push(buffer);
+            buffer = sentence;
+          } else {
+            buffer = buffer ? `${buffer} ${sentence}` : sentence;
+          }
+        }
+        if (buffer) chunks.push(buffer);
+
+        for (const chunk of chunks) {
           if (stopped) return;
-          const audio = await synthesize(sentence);
+          const audio = await synthesize(chunk);
           if (stopped) return;
           await playAudio(audio, request, () => stopped);
         }
@@ -141,7 +167,7 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
         return;
       } catch (error) {
         warn(
-          `مدل عصبی در این مرورگر اجرا نشد (${error instanceof Error ? error.message : 'خطای نامشخص'})؛ گفتار مرورگر استفاده می‌شود.`,
+          `مدل عصبی در این مرورگر اجرا نشد (${error instanceof Error ? error.message : 'خطای نامشخص'})؛ گفتار مرورگر استفاده می‌شود. اگر پیام شبکه بود، شاید مرورگر به jsdelivr/cdnjs دسترسی ندارد.`,
         );
       }
     }

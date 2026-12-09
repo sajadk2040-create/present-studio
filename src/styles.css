@@ -1560,6 +1560,20 @@ html[dir='rtl'] .timeline-playhead {
   transition: width 0.25s linear;
 }
 
+.progress-bar.is-indeterminate span {
+  width: 40%;
+  animation: progress-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
 .progress-meta {
   display: flex;
   align-items: center;

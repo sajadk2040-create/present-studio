@@ -1,4 +1,11 @@
-import { createFaTts, splitSentences, storedVoices, supportsInBrowserModel } from 'fa-tts';
+import {
+  MODEL_BASE,
+  MODEL_SIZE_HINT,
+  createFaTts,
+  splitSentences,
+  storedVoices,
+  supportsInBrowserModel,
+} from 'fa-tts';
 import type { FaTts } from 'fa-tts';
 
 /**
@@ -25,14 +32,29 @@ export interface LocalTtsState {
   busy: boolean;
   /** درصد پیشرفت دانلود (۰ تا ۱۰۰) */
   percent: number;
+  /** بایت‌های دانلودشده تا این لحظه */
+  loadedBytes: number;
+  /** حجم کل فایل مدل (۰ = نامعلوم) */
+  totalBytes: number;
   error: string | null;
   message: string | null;
   voiceId: LocalVoiceId;
+  /** ریشه‌ی جایگزین دانلود مدل (آینه)؛ خالی = مخزن رسمی */
+  mirror: string;
 }
 
 type Listener = (state: LocalTtsState) => void;
 
 const STORAGE_KEY = 'present-studio.local-tts';
+const MIRROR_KEY = 'present-studio.local-tts-mirror';
+
+function readMirror(): string {
+  try {
+    return window.localStorage.getItem(MIRROR_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
 
 function readVoice(): LocalVoiceId {
   try {
@@ -53,9 +75,12 @@ class LocalTts {
     prepared: false,
     busy: false,
     percent: 0,
+    loadedBytes: 0,
+    totalBytes: 0,
     error: null,
     message: null,
     voiceId: readVoice(),
+    mirror: readMirror(),
   };
 
   constructor() {
@@ -106,16 +131,41 @@ class LocalTts {
     if (this.engine) return this.engine;
     this.engine = createFaTts({
       voiceId: this.state.voiceId,
+      modelBaseUrl: this.state.mirror.trim() || undefined,
       onProgress: (progress) => {
+        const total = progress.total || MODEL_SIZE_HINT[this.state.voiceId];
         this.set({
           busy: true,
-          percent: Math.round(progress.percent || 0),
-          message: 'در حال دانلود مدل گفتار…',
+          percent: progress.percent || 0,
+          loadedBytes: progress.loaded,
+          totalBytes: total,
+          message:
+            progress.percent > 0
+              ? 'در حال دانلود مدل گفتار…'
+              : 'در حال اتصال به مخزن مدل…',
         });
       },
       onWarning: (message) => this.set({ message }),
     });
     return this.engine;
+  }
+
+  /** تعیین ریشه‌ی جایگزین دانلود مدل (آینه) */
+  setMirror(mirror: string): void {
+    const clean = mirror.trim().replace(/\/+$/, '');
+    try {
+      if (clean) window.localStorage.setItem(MIRROR_KEY, clean);
+      else window.localStorage.removeItem(MIRROR_KEY);
+    } catch {
+      /* بی‌اثر */
+    }
+    this.engine = null;
+    this.set({ mirror: clean, error: null, message: null });
+  }
+
+  /** پیش‌فرض مخزن رسمی مدل */
+  get defaultBase(): string {
+    return MODEL_BASE;
   }
 
   setVoice(voiceId: LocalVoiceId): void {
@@ -136,14 +186,23 @@ class LocalTts {
       this.set({ error: 'این مرورگر موتور مدل عصبی را اجرا نمی‌کند.' });
       return false;
     }
-    this.set({ busy: true, percent: 0, error: null, message: 'در حال آماده‌سازی مدل…' });
+    this.set({
+      busy: true,
+      percent: 0,
+      loadedBytes: 0,
+      totalBytes: MODEL_SIZE_HINT[this.state.voiceId],
+      error: null,
+      message: 'در حال آماده‌سازی مدل…',
+    });
     try {
       const ok = await this.instance().prepare();
       this.set({
         busy: false,
         prepared: ok,
         percent: ok ? 100 : 0,
-        error: ok ? null : 'دانلود مدل ناموفق بود؛ اتصال اینترنت را بررسی کنید.',
+        error: ok
+          ? null
+          : 'دانلود مدل ناموفق بود. اگر شبکه‌ات huggingface را باز نمی‌کند، در «آینه‌ی مدل» یک نشانی جایگزین بگذار.',
         message: ok ? 'مدل گفتار آماده است.' : null,
       });
       return ok;
@@ -177,7 +236,7 @@ class LocalTts {
     } catch {
       /* بی‌اثر */
     }
-    this.set({ prepared: false, percent: 0, message: null, error: null });
+    this.set({ prepared: false, percent: 0, loadedBytes: 0, message: null, error: null });
   }
 
   /** آیا مدل آماده است (بدون صدا زدن دانلود) */

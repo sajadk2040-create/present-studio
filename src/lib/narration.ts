@@ -355,14 +355,36 @@ export class Narrator {
     );
   }
 
-  /** خواندن با مدل عصبی درون مرورگر (بدون سرور) */
+  /**
+   * خواندن با مدل عصبی درون مرورگر (بدون سرور).
+   *
+   * مدل برای هر درخواست، جلسه‌ی استنتاج را از نو می‌سازد؛ پس جمله‌ها را در
+   * دسته‌های چندجمله‌ای (حدود ۵۰۰ نویسه) می‌فرستیم تا بین جمله‌ها مکث
+   * ساختِ مدل پیدا نشود.
+   */
   private speakNextLocal(settings: NarrationSettings, token: number): void {
-    this.playNextSentence(settings, token, 'local', (sentence) => {
-      if (!localTts.ready) {
-        return Promise.reject(new Error('مدل گفتار در مرورگر آماده نیست.'));
-      }
-      return localTts.synthesize(sentence);
-    });
+    this.playNextSentence(
+      settings,
+      token,
+      'local',
+      (sentence) => {
+        if (!localTts.ready) {
+          return Promise.reject(new Error('مدل گفتار در مرورگر آماده نیست.'));
+        }
+        return localTts.synthesize(sentence);
+      },
+      () => {
+        const parts: string[] = [];
+        let length = 0;
+        while (this.queue.length) {
+          const next = this.queue[0];
+          if (parts.length && length + next.length > 500) break;
+          parts.push(this.queue.shift()!);
+          length += next.length + 1;
+        }
+        return parts.length ? parts.join(' ') : null;
+      },
+    );
   }
 
   /**
@@ -376,8 +398,9 @@ export class Narrator {
     token: number,
     kind: 'server' | 'local',
     produce: (sentence: string) => Promise<Blob>,
+    take?: () => string | null,
   ): void {
-    const sentence = this.queue.shift();
+    const sentence = take ? take() : this.queue.shift();
     if (!sentence) {
       this.speaking = false;
       this.finished = true;

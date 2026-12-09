@@ -24,6 +24,13 @@ import {
   WarningIcon,
 } from './icons';
 
+const megabytes = (bytes: number): string => {
+  const value = bytes / (1024 * 1024);
+  if (value >= 100) return String(Math.round(value));
+  if (value >= 10) return value.toFixed(1).replace(/\.0$/, '');
+  return value.toFixed(2);
+};
+
 const ACCENTS = ['#38e8c8', '#4aa8ff', '#a78bfa', '#ff9f43', '#ff5d8f', '#c9f24d'];
 
 export function NarrationPanel({
@@ -105,11 +112,20 @@ export function NarrationPanel({
             </p>
             {local.busy || (local.percent > 0 && !local.prepared) ? (
               <div className="progress-block">
-                <div className="progress-bar">
-                  <span style={{ width: `${local.percent}%` }} />
+                <div className={`progress-bar${local.totalBytes > 0 ? '' : ' is-indeterminate'}`}>
+                  <span
+                    style={
+                      local.totalBytes > 0 ? { width: `${Math.max(2, local.percent)}%` } : undefined
+                    }
+                  />
                 </div>
                 <div className="progress-meta">
-                  <span>{toFa(local.percent)}٪</span>
+                  <span>
+                    {local.totalBytes > 0
+                      ? `${toFa(megabytes(local.loadedBytes))} از ${toFa(megabytes(local.totalBytes))} مگابایت`
+                      : `${toFa(megabytes(local.loadedBytes))} مگابایت`}
+                  </span>
+                  {local.totalBytes > 0 ? <span>{toFa(local.percent)}٪</span> : null}
                   <span>{local.message ?? 'در حال دانلود مدل…'}</span>
                 </div>
               </div>
@@ -145,6 +161,18 @@ export function NarrationPanel({
               </button>
             ) : null}
           </div>
+
+          <Field
+            label="آینه‌ی مدل (اختیاری)"
+            hint="اگر دانلود از huggingface انجام نشد، ریشه‌ی جایگزین را این‌جا بگذار"
+          >
+            <TextInput
+              value={local.mirror}
+              onChange={(event) => localTts.setMirror(event.target.value)}
+              placeholder={localTts.defaultBase}
+              dir="ltr"
+            />
+          </Field>
         </div>
       ) : serverMode ? (
         <div className="server-tts">
