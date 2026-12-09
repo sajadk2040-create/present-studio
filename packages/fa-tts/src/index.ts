@@ -22,6 +22,8 @@ import {
 export { PIPER_VOICES } from './piper';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
 export {
+  BUILTIN_RESPELLINGS,
+  effectivePronunciationMap,
   addPauseMarks,
   applyLexiconWords,
   applyTone,

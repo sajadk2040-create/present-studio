@@ -1046,6 +1046,18 @@ html[dir='rtl'] .timeline-playhead {
   cursor: default;
 }
 
+.test-save-pattern {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.test-pattern-word {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+
 .test-raw {
   display: inline-flex;
   align-items: center;

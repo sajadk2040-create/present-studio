@@ -567,6 +567,32 @@ export function applyLexiconWords(
 }
 
 /**
+ * بازنویسی‌های آواییِ آماده برای واژه‌هایی که موتور صدا (eSpeak/Piper) بلعیده
+ * و یک‌جا می‌خوانَد.
+ *
+ * الگو (کشف کاربر، تأییدشده با فونم): واژه را به هجاهای کوتاه با حرکت کامل
+ * بشکنید، با فاصله جدا کنید و پایانش سکون بگذارید:
+ *
+ *   پرترددترین        → portˌaraddodtˈarin        ❌ یک بلوک، تکیه‌ی غلط
+ *   پُر تَر دُد تَرینْ → pˈor tˈar dˈod tˈarin     ✅ هر هجا جدا و روشن
+ *
+ * فاصله (نه نیم‌فاصله/کاما) لازم است؛ سکونِ پایان هم جلوی کشیده‌شدن را می‌گیرد.
+ * کاربر می‌تواند هر واژه را با همین قالب در «واژگان تلفظ» بازنویسی کند.
+ */
+export const BUILTIN_RESPELLINGS: Record<string, string> = {
+  'پرترددترین': 'پُر تَر دُد تَرینْ',
+  'پرتردد ترین': 'پُر تَر دُد تَرینْ',
+  'پرتردد': 'پُر تَر دُد',
+};
+
+/** نقشه‌ی مؤثر تلفظ: بازنویسی‌های آماده + واژگان کاربر (کاربر برنده است) */
+export function effectivePronunciationMap(
+  map?: Record<string, string>,
+): Record<string, string> {
+  return { ...BUILTIN_RESPELLINGS, ...(map ?? {}) };
+}
+
+/**
  * «واژگان تلفظ» می‌تواند شکل آوایی هم باشد، نه فقط اعراب:
  *   پرترددترین = پر تردد ترین
  *   اکسپورت = اِکسپورت
@@ -786,7 +812,7 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   if (!ezafe) text = stripEzafe(text);
 
   // ۰.۵) نقشه‌ی تلفظ: شکل آوایی واژه‌های سخت (پیش از همه‌چیز)
-  text = applyPronunciationMap(text, lexicon);
+  text = applyPronunciationMap(text, effectivePronunciationMap(lexicon));
 
   // ۲) تاریخ، ساعت، بازه، کسر
   text = expandStructuredNumbers(text);

@@ -3,7 +3,7 @@ import type { NarrationSettings, Project } from '../types';
 import { autoDiacriticsEnabled, ezafeEnabled, speechText, type NarratorInfo } from '../lib/narration';
 import { DiacriticBar } from './DiacriticBar';
 import { toFa } from '../lib/timeline';
-import { clearGlobalLexicon } from '../lib/lexicon';
+import { clearGlobalLexicon, loadGlobalLexicon, saveGlobalLexicon } from '../lib/lexicon';
 import {
   checkServer,
   DEFAULT_TTS_SERVER,
@@ -71,6 +71,7 @@ export function NarrationPanel({
   const [testPhrase, setTestPhrase] = useState('زمان تحویل');
   const [testTip, setTestTip] = useState('');
   const [testRaw, setTestRaw] = useState(false);
+  const [patternWord, setPatternWord] = useState('');
   const testRef = useRef<HTMLTextAreaElement | null>(null);
   /** همان متنی که برای همین عبارت به موتور صدا می‌رود */
   const testPrepared = useMemo(
@@ -591,13 +592,13 @@ export function NarrationPanel({
       </Field>
       <Field
         label="واژگان تلفظ"
-        hint="هر خط: واژه = شکل اعراب‌دار یا شکل آوایی (مثال: پرترددترین = پر تردد ترین)"
+        hint="هر خط: واژه = شکل اعراب‌دار یا هجابندی‌شده. الگوی اثبات‌شده: هجاها با فاصله + حرکت کامل + سکون پایان، مثل «پرترددترین = پُر تَر دُد تَرینْ»"
       >
         <TextArea
           className="lexicon-input"
           rows={3}
           dir="rtl"
-          placeholder={'مدیرعامل = مُدیرعامِل\nپرترددترین = پر تردد ترین\nپهلو = پَهلوی'}
+          placeholder={'مدیرعامل = مُدیرعامِل\nپرترددترین = پُر تَر دُد تَرینْ\nپهلو = پَهلوی'}
           value={lexiconLines}
           onChange={(event) => {
             setLexiconLines(event.target.value);
@@ -612,7 +613,7 @@ export function NarrationPanel({
       </p>
       <Field
         label="آزمایش تلفظ"
-        hint="متن کامل (چند جمله هم می‌شود) را این‌جا بنویسید و «بشنو» را بزنید؛ با همان تنظیم‌های بالا خوانده می‌شود. Ctrl+Enter هم کار می‌کند."
+        hint="الگوی اثبات‌شده برای واژه‌های سخت: هجاها را با فاصله و حرکت کامل بنویسید و پایانش سکون بگذارید — «پُر تَر دُد تَرینْ». بعد «ذخیره به‌عنوان الگو» بزنید تا همیشه همین‌طور خوانده شود. Ctrl+Enter = بشنو"
       >
         <div className="test-phrase-box">
           <TextArea
@@ -677,6 +678,32 @@ export function NarrationPanel({
               {testTip}
             </div>
           ) : null}
+          <div className="test-save-pattern">
+            <TextInput
+              className="test-pattern-word"
+              dir="rtl"
+              placeholder="واژه‌ی اصلی (مثال: پرترددترین)"
+              value={patternWord}
+              onChange={(event) => setPatternWord(event.target.value)}
+            />
+            <button
+              type="button"
+              className="soft-btn"
+              disabled={!patternWord.trim() || !testPhrase.trim() || patternWord.trim() === testPhrase.trim()}
+              title="شکل داخل کادر را برای این واژه ذخیره می‌کند و از این پس در همه‌ی صحنه‌ها استفاده می‌شود"
+              onClick={() => {
+                const word = patternWord.trim();
+                const form = testPhrase.trim();
+                if (!word || !form) return;
+                onChange({ diacriticLexicon: { ...(project.narration.diacriticLexicon ?? {}), [word]: form } });
+                saveGlobalLexicon({ ...loadGlobalLexicon(), [word]: form });
+                setPatternWord('');
+                setTestTip(`الگو ذخیره شد: «${word}» این‌طور خوانده می‌شود.`);
+              }}
+            >
+              ذخیره به‌عنوان الگو
+            </button>
+          </div>
           {testPrepared && !testRaw ? (
             <div className="test-prepared">
               <span className="test-prepared-label">
