@@ -68,6 +68,8 @@ function readVoice(): LocalVoiceId {
 
 class LocalTts {
   private engine: FaTts | null = null;
+  /** مدل خراب یک‌بار پاک می‌شود، نه در حلقه */
+  private repaired = false;
   private listeners = new Set<Listener>();
   private voicesChecked = false;
   private state: LocalTtsState = {
@@ -195,6 +197,7 @@ class LocalTts {
       message: 'در حال آماده‌سازی مدل…',
     });
     try {
+      this.repaired = false;
       const ok = await this.instance().prepare();
       this.set({
         busy: false,
@@ -215,10 +218,27 @@ class LocalTts {
     }
   }
 
-  /** یک جمله را به WAV تبدیل می‌کند (برای پخش/ضبط) */
+  /**
+   * یک جمله را به WAV تبدیل می‌کند (برای پخش/ضبط).
+   *
+   * اگر مدل ذخیره‌شده ناقص/خراب باشد (دانلود نیمه‌کاره‌ی قبلی)، استنتاج خطا
+   * می‌دهد؛ در این حالت یک‌بار کش را پاک می‌کنیم و پیام روشن می‌دهیم تا کاربر
+   * دوباره «آماده‌سازی مدل» را بزند — دانلود ۶۰ مگابایتی بی‌اجازه شروع نمی‌کنیم.
+   */
   async synthesize(sentence: string): Promise<Blob> {
-    const audio = await this.instance().synthesize(sentence);
-    return new Blob([audio], { type: 'audio/wav' });
+    try {
+      const audio = await this.instance().synthesize(sentence);
+      return new Blob([audio], { type: 'audio/wav' });
+    } catch (error) {
+      if (!this.repaired && this.state.prepared) {
+        this.repaired = true;
+        await this.clearModel();
+        this.set({
+          error: 'مدل ذخیره‌شده سالم نبود و پاک شد؛ یک‌بار «آماده‌سازی مدل» را دوباره بزنید.',
+        });
+      }
+      throw error;
+    }
   }
 
   /** خواندن مستقیم یک متن (بدون صف نریشن برنامه) */
