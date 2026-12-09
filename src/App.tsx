@@ -583,7 +583,7 @@ export default function App() {
   }, [project.scenes, project.narration.diacriticLexicon]);
 
   const previewNarration = useCallback(
-    (text: string) => {
+    (text: string, raw = false) => {
       const value = text.trim();
       if (!value) {
         showToast('برای این صحنه متنی نوشته نشده است.');
@@ -591,8 +591,9 @@ export default function App() {
       }
       // پخش پروژه متوقف شود تا فقط متن همین صحنه شنیده شود
       if (player.playing) player.pause();
-      narrator.preview(value, project.narration);
-      showToast('خواندن نمونه‌ی همین صحنه…');
+      // raw: همان متنی که در کادر آزمایش نوشته شده، بدون هیچ آماده‌سازی
+      narrator.preview(value, raw ? { ...project.narration, speechPrep: false } : project.narration);
+      showToast(raw ? 'خواندن متن، بدون آماده‌سازی…' : 'خواندن نمونه…');
     },
     [player, project.narration, showToast],
   );

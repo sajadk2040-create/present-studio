@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { DIACRITIC_KEYS, diacritize, hasDiacritics } from 'fa-tts';
+import { DiacriticBar } from './DiacriticBar';
 import { autoDiacriticsEnabled, ezafeEnabled, speechText } from '../lib/narration';
 import type {
   BulletsScene,
@@ -96,43 +96,6 @@ export function Inspector({
     () => (scene.narration.trim() ? speechText(scene.narration, project.narration) : ''),
     [scene.narration, project.narration],
   );
-
-  /** درج حرکت در محل مکان‌نما (اعراب‌گذاری دستی) */
-  const insertDiacritic = (mark: string) => {
-    const el = narrationRef.current;
-    const text = scene.narration;
-    const start = el?.selectionStart ?? text.length;
-    const end = el?.selectionEnd ?? start;
-    const next = text.slice(0, start) + mark + text.slice(end);
-    patch({ narration: next });
-    requestAnimationFrame(() => {
-      const node = narrationRef.current;
-      if (!node) return;
-      node.focus();
-      const caret = start + mark.length;
-      node.setSelectionRange(caret, caret);
-    });
-  };
-
-  /** اعراب‌گذاری خودکار: انتخاب‌شده یا کل متن صحنه */
-  const applyAutoDiacritics = () => {
-    const el = narrationRef.current;
-    const text = scene.narration;
-    const start = el?.selectionStart ?? 0;
-    const end = el?.selectionEnd ?? 0;
-    const lexicon = project.narration.diacriticLexicon;
-    if (el && end > start) {
-      const next =
-        text.slice(0, start) +
-        diacritize(text.slice(start, end), { extra: lexicon }) +
-        text.slice(end);
-      patch({ narration: next });
-      setManualTip('بخش انتخاب‌شده اعراب‌گذاری شد.');
-      return;
-    }
-    patch({ narration: diacritize(text, { extra: lexicon }) });
-    setManualTip('کل متن صحنه اعراب‌گذاری شد؛ هر واژه را می‌توانید دستی اصلاح کنید.');
-  };
 
   return (
     <div className="panel-section inspector">
@@ -276,28 +239,14 @@ export function Inspector({
         placeholder="متنی که هنگام نمایش این صحنه خوانده می‌شود…"
         onChange={(event) => patch({ narration: event.target.value })}
       />
-      <div className="diacritic-bar" dir="rtl">
-        <button
-          type="button"
-          className="diacritic-auto"
-          onClick={applyAutoDiacritics}
-          disabled={!scene.narration.trim()}
-          title="اعراب‌گذاری خودکار متن (انتخاب‌شده یا کل صحنه)"
-        >
-          {hasDiacritics(scene.narration) ? 'اعراب‌گذاری دوباره' : 'اعراب‌گذاری خودکار'}
-        </button>
-        {DIACRITIC_KEYS.map((key) => (
-          <button
-            key={key.mark}
-            type="button"
-            className="diacritic-key"
-            title={key.title}
-            onClick={() => insertDiacritic(key.mark)}
-          >
-            ـ{key.mark}
-          </button>
-        ))}
-      </div>
+      <DiacriticBar
+        value={scene.narration}
+        onChange={(narration) => patch({ narration })}
+        inputRef={narrationRef}
+        lexicon={project.narration.diacriticLexicon}
+        ezafe={ezafeEnabled(project.narration)}
+        onTip={setManualTip}
+      />
       <div className="hint-row">
         <span>{toFa(scene.narration.length)} نویسه</span>
         <span>≈ {toFa(Math.round(speechSeconds))} ثانیه گفتار</span>

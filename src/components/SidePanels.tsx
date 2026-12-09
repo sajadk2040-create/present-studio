@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { NarrationSettings, Project } from '../types';
-import { autoDiacriticsEnabled, ezafeEnabled, type NarratorInfo } from '../lib/narration';
+import { autoDiacriticsEnabled, ezafeEnabled, speechText, type NarratorInfo } from '../lib/narration';
+import { DiacriticBar } from './DiacriticBar';
 import { toFa } from '../lib/timeline';
 import { clearGlobalLexicon } from '../lib/lexicon';
 import {
@@ -55,7 +56,7 @@ export function NarrationPanel({
   info: NarratorInfo;
   onChange: (patch: Partial<NarrationSettings>) => void;
   onPreview: () => void;
-  onPreviewText: (text: string) => void;
+  onPreviewText: (text: string, raw?: boolean) => void;
   /** متن صحنه‌ی انتخاب‌شده (برای پرکردن کادر آزمایش) */
   currentNarration?: string;
   onTest: () => void;
@@ -68,6 +69,14 @@ export function NarrationPanel({
   const [loadingVoices, setLoadingVoices] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [testPhrase, setTestPhrase] = useState('زمان تحویل');
+  const [testTip, setTestTip] = useState('');
+  const [testRaw, setTestRaw] = useState(false);
+  const testRef = useRef<HTMLTextAreaElement | null>(null);
+  /** همان متنی که برای همین عبارت به موتور صدا می‌رود */
+  const testPrepared = useMemo(
+    () => (testPhrase.trim() ? speechText(testPhrase, { ...project.narration, speechPrep: !testRaw }) : ''),
+    [testPhrase, project.narration, testRaw],
+  );
   const [lexiconLines, setLexiconLines] = useState(() =>
     Object.entries(project.narration.diacriticLexicon ?? {})
       .map(([word, form]) => `${word} = ${form}`)
@@ -607,25 +616,40 @@ export function NarrationPanel({
       >
         <div className="test-phrase-box">
           <TextArea
+            ref={testRef}
             className="test-phrase-input"
             rows={4}
             dir="rtl"
             value={testPhrase}
             placeholder={'زمان تحویل\nپرترددترین کریدور شرق کشور'}
-            onChange={(event) => setTestPhrase(event.target.value)}
+            onChange={(event) => {
+              setTestPhrase(event.target.value);
+              setTestTip('');
+            }}
             onKeyDown={(event) => {
               if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && testPhrase.trim()) {
                 event.preventDefault();
-                onPreviewText(testPhrase);
+                onPreviewText(testPhrase, testRaw);
               }
             }}
+          />
+          <DiacriticBar
+            value={testPhrase}
+            onChange={(next) => {
+              setTestPhrase(next);
+              setTestTip('');
+            }}
+            inputRef={testRef}
+            lexicon={project.narration.diacriticLexicon}
+            ezafe={ezafeEnabled(project.narration)}
+            onTip={setTestTip}
           />
           <div className="test-phrase-actions">
             <button
               type="button"
               className="soft-btn"
               disabled={!testPhrase.trim()}
-              onClick={() => onPreviewText(testPhrase)}
+              onClick={() => onPreviewText(testPhrase, testRaw)}
             >
               <VolumeIcon size={15} /> بشنو
             </button>
@@ -639,7 +663,29 @@ export function NarrationPanel({
             >
               متن صحنه‌ی جاری را بریز
             </button>
+            <label className="test-raw" title="متن را بدون اعراب‌گذاری، تاریخ/عدد و مکث‌گذاری می‌فرستد">
+              <input
+                type="checkbox"
+                checked={testRaw}
+                onChange={(event) => setTestRaw(event.target.checked)}
+              />
+              همان متن، بدون آماده‌سازی
+            </label>
           </div>
+          {testTip ? (
+            <div className="diacritic-tip" role="status">
+              {testTip}
+            </div>
+          ) : null}
+          {testPrepared && !testRaw ? (
+            <div className="test-prepared">
+              <span className="test-prepared-label">
+                متن فرستاده‌شده به موتور صدا
+                {testPrepared === testPhrase ? ' (بدون تغییر)' : ''}
+              </span>
+              <p dir="rtl">{testPrepared}</p>
+            </div>
+          ) : null}
         </div>
       </Field>
 
