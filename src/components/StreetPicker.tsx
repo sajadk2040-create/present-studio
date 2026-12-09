@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { exportTilePack, importTilePack } from '../lib/tileStore';
+import { clearStoredTiles, exportTilePack, importTilePack } from '../lib/tileStore';
 import { project } from '../lib/geo';
 import {
   defaultTileIndex,
@@ -745,6 +745,21 @@ export function StreetPicker({
                 }}
               >
                 تلاش دوباره
+              </button>
+              <button
+                type="button"
+                className="chip-btn"
+                title="کاشی‌های ذخیره‌شده در مرورگر را پاک می‌کند؛ اگر بسته‌ی قبلی خراب یا ۴۰۳ بود، نقشه از شبکه تازه می‌آید"
+                onClick={() => {
+                  void (async () => {
+                    await clearStoredTiles();
+                    tileCache.resetFailed();
+                    setStatus({ loaded: 0, failed: 0, pending: 0 });
+                    setTick((value) => value + 1);
+                  })();
+                }}
+              >
+                پاک‌کردن کاشی‌های ذخیره‌شده
               </button>
             </div>
           </div>

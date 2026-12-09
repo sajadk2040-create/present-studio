@@ -43,8 +43,11 @@ import {
   activeSourceAttribution,
   activeSourceHasOverlay,
   activeSourceLabel,
+  activeSourceName,
   activeSourceNeedsDarkFilter,
   drawMapTile,
+  getBlockedSources,
+  setBlockedSources,
   mapLook,
   type MapLook,
   activeSourceIsDarkBase,
@@ -671,6 +674,8 @@ function buildProvinces(geojson: GeoJSONLike): ProvinceData {
 export class StageRenderer {
   /** آیا نقشه‌ی خیابانی فعلی روشن است؟ (برای انتخاب رنگ متن روی نقشه) */
   private mapIsLight = false;
+  /** چند فریم پشت‌سرهم هیچ کاشی‌ای نرسیده (برای کنار گذاشتن منبع خطادار) */
+  private emptyTileFrames = 0;
 
   private ctx: CanvasRenderingContext2D;
   private canvas: HTMLCanvasElement;
@@ -2026,6 +2031,21 @@ export class StageRenderer {
       }
     }
     ctx.globalAlpha = labelAlpha;
+
+    // اگر چند ثانیه پیاپی هیچ کاشی‌ای نرسید، منبع فعال خودکار کنار گذاشته
+    // می‌شود تا منبع بعدی (که ممکن است ۴۰۳ ندهد) امتحان شود.
+    if (drawn > 0) {
+      this.emptyTileFrames = 0;
+    } else {
+      this.emptyTileFrames += 1;
+      if (this.emptyTileFrames === 120) {
+        const name = activeSourceName(pal.dark);
+        if (name) {
+          setBlockedSources([...getBlockedSources(), name]);
+          tileCache.resetFailed();
+        }
+      }
+    }
 
     // هیچ کاشی‌ای نرسیده (اینترنت قطع/فیلتر): نقشه‌ی داخلی رسم می‌شود؛
     // نه شبکه‌ی سبز تزئینی، بلکه شبکه‌ی جغرافیایی واقعی (طول و عرض) با همان

@@ -506,9 +506,15 @@ export function activeSourceIsDarkBase(dark = true): boolean {
 }
 
 /** برچسب منبعی که در حال استفاده است (برای نمایش در هر دو جا) */
-export function activeSourceLabel(): string {
-  const index = defaultTileIndex();
+export function activeSourceLabel(dark = true): string {
+  const index = defaultTileIndex(dark);
   return TILE_SOURCES[index]?.label ?? '—';
+}
+
+/** نام فنی منبع فعال (برای مسدودکردن خودکار منبعی که ۴۰۳ می‌دهد) */
+export function activeSourceName(dark = true): string {
+  const index = defaultTileIndex(dark);
+  return TILE_SOURCES[index]?.name ?? '';
 }
 
 export interface SourceProbe {
@@ -596,11 +602,22 @@ type Entry = {
   sourceIndex: number;
   /** مرحله‌ی فعلی در زنجیره‌ی منابع (برای لایه‌ی برچسب) */
   step?: number;
+  /** چند بار برای این کاشی تلاش شده (تلاش دوباره با تأخیر) */
+  attempts?: number;
 };
+
+/** حداکثر درخواست کاشی هم‌زمان؛ جلوگیری از سیل درخواست و خطای ۴۰۳ سرور */
+const MAX_IN_FLIGHT = 8;
+/** فاصله‌ی تلاش دوباره برای کاشی‌ای که خطا داد */
+const RETRY_DELAY = 3500;
+const MAX_ATTEMPTS = 3;
 
 class TileCache {
   private entries = new Map<string, Entry>();
   private listeners = new Set<() => void>();
+  /** صف درخواست‌ها: بیش از MAX_IN_FLIGHT درخواست هم‌زمان فرستاده نمی‌شود */
+  private inFlight = 0;
+  private queue: Array<() => void> = [];
   /** وقتی روشن باشد، هر کاشی که از شبکه می‌رسد در IndexedDB ذخیره می‌شود */
   private persist = false;
   /** آدرس‌های blob ساخته‌شده تا آزاد نشوند */
@@ -783,32 +800,72 @@ class TileCache {
       entry.failed = true;
       return;
     }
-    const image = new Image();
-    // فقط در مرورگر لازم است؛ در محیط تست بدون DOM باعث می‌شود تصویر لود نشود
-    if (typeof window !== 'undefined' && mode === 'cors') image.crossOrigin = 'anonymous';
-    // بسیاری از سرورهای کاشی درخواست‌های دارای Referer سایت‌های ناشناس را با
-    // 403 رد می‌کنند؛ فرستادن بدون Referer امن‌ترین حالت است.
-    try {
-      image.referrerPolicy = source.referrer ?? 'no-referrer';
-    } catch {
-      /* مرورگر قدیمی */
-    }
-    const sourceUrl = source.url(z, x, y);
-    image.onload = () => {
-      entry.image = image;
-      entry.sourceIndex = index;
-      this.emit();
-      this.persistTile(image, sourceUrl, z, x, y, false, source.name);
-    };
-    image.onerror = () => {
-      if (step + 1 < order.length) {
-        this.request(entry, key, order, step + 1, z, x, y, mode);
-      } else {
-        // ورودی ناموفق می‌ماند تا هر فریم درخواست تکراری فرستاده نشود
-        entry.failed = true;
+    const start = () => {
+      const image = new Image();
+      // فقط در مرورگر لازم است؛ در محیط تست بدون DOM باعث می‌شود تصویر لود نشود
+      if (typeof window !== 'undefined' && mode === 'cors') image.crossOrigin = 'anonymous';
+      // بسیاری از سرورهای کاشی درخواست‌های دارای Referer سایت‌های ناشناس را با
+      // 403 رد می‌کنند؛ فرستادن بدون Referer امن‌ترین حالت است.
+      try {
+        image.referrerPolicy = source.referrer ?? 'no-referrer';
+      } catch {
+        /* مرورگر قدیمی */
       }
+      const sourceUrl = source.url(z, x, y);
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        this.release();
+      };
+      image.onload = () => {
+        done();
+        entry.image = image;
+        entry.sourceIndex = index;
+        this.emit();
+        this.persistTile(image, sourceUrl, z, x, y, false, source.name);
+      };
+      image.onerror = () => {
+        done();
+        if (step + 1 < order.length) {
+          this.request(entry, key, order, step + 1, z, x, y, mode);
+          return;
+        }
+        // ۴۰۳ معمولاً موقتی است (محدودیت نرخ سرور)؛ یک‌بار دیگر با تأخیر
+        // تلاش می‌کنیم تا نقشه در میانه‌ی پخش خالی نماند.
+        entry.attempts = (entry.attempts ?? 1) + 1;
+        if (entry.attempts <= MAX_ATTEMPTS && typeof setTimeout === 'function') {
+          setTimeout(() => {
+            if (entry.image) return;
+            this.request(entry, key, order, 0, z, x, y, mode);
+          }, RETRY_DELAY);
+          return;
+        }
+        entry.failed = true;
+      };
+      image.src = sourceUrl;
     };
-    image.src = sourceUrl;
+    this.enqueue(start);
+  }
+
+  /** درخواست‌ها را در صف می‌گذارد تا سیل درخواست، خطای ۴۰۳ نسازد */
+  private enqueue(task: () => void): void {
+    this.queue.push(task);
+    this.pump();
+  }
+
+  private pump(): void {
+    while (this.inFlight < MAX_IN_FLIGHT && this.queue.length) {
+      const task = this.queue.shift();
+      if (!task) break;
+      this.inFlight += 1;
+      task();
+    }
+  }
+
+  private release(): void {
+    this.inFlight = Math.max(0, this.inFlight - 1);
+    this.pump();
   }
 
   onLoad(listener: () => void): () => void {
