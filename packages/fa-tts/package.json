@@ -1,0 +1,51 @@
+{
+  "name": "fa-tts",
+  "version": "0.1.0",
+  "description": "گفتار عصبی فارسی در مرورگر، بدون سرور — پیاده‌سازی سبک روی Piper/VITS و ONNX Runtime Web",
+  "type": "module",
+  "license": "MIT",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/fa-tts.umd.cjs",
+  "module": "./dist/fa-tts.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/fa-tts.js",
+      "require": "./dist/fa-tts.umd.cjs"
+    }
+  },
+  "keywords": [
+    "persian",
+    "farsi",
+    "tts",
+    "text-to-speech",
+    "speech-synthesis",
+    "piper",
+    "vits",
+    "onnx",
+    "browser",
+    "offline",
+    "webgpu",
+    "fa-IR"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sajadk2040-create/present-studio.git",
+    "directory": "packages/fa-tts"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vite build --config vite.config.ts && tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@diffusionstudio/vits-web": "^1.0.3"
+  }
+}

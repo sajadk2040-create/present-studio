@@ -2,6 +2,7 @@ import type { Project, SceneSpan } from '../types';
 import { STAGE_H, STAGE_W, StageRenderer, type ProvinceData } from './renderer';
 import { splitSentences } from './timeline';
 import { synthesize } from './ttsServer';
+import { localTts } from './localTts';
 
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -68,7 +69,11 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
   let audioCtx: AudioContext | null = null;
   let audioBuffers: Array<AudioBuffer | null> = [];
   let audioGain = 1;
-  if (project.narration.enabled && project.narration.engine === 'server') {
+  // صداگذاری: سرور Chatterbox یا مدل عصبی درون مرورگر (بدون سرور)
+  const audioEngine = project.narration.engine;
+  const canRecordAudio =
+    project.narration.enabled && (audioEngine === 'server' || audioEngine === 'local');
+  if (canRecordAudio) {
     try {
       const Ctor: typeof AudioContext | undefined =
         typeof AudioContext !== 'undefined' ? AudioContext : undefined;
@@ -76,23 +81,32 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
         audioCtx = new Ctor();
         await audioCtx.resume();
         audioGain = Math.min(1, Math.max(0, project.narration.volume));
-        audioBuffers = await Promise.all(
-          spans.map(async (span) => {
-            const text = span.scene.narration.trim();
-            if (!text) return null;
-            try {
-              const blob = await synthesize(project.narration.serverUrl, text, {
-                voice: project.narration.serverVoice,
-                exaggeration: project.narration.exaggeration,
-                temperature: project.narration.temperature,
-              });
-              const data = await blob.arrayBuffer();
-              return await audioCtx!.decodeAudioData(data);
-            } catch {
-              return null;
-            }
-          }),
-        );
+        const buildBuffer = async (span: SceneSpan): Promise<AudioBuffer | null> => {
+          const text = span.scene.narration.trim();
+          if (!text) return null;
+          try {
+            const blob =
+              audioEngine === 'local'
+                ? await localTts.synthesize(text)
+                : await synthesize(project.narration.serverUrl, text, {
+                    voice: project.narration.serverVoice,
+                    exaggeration: project.narration.exaggeration,
+                    temperature: project.narration.temperature,
+                  });
+            const data = await blob.arrayBuffer();
+            return await audioCtx!.decodeAudioData(data);
+          } catch {
+            return null;
+          }
+        };
+        if (audioEngine === 'local') {
+          // مدل درون‌مرورگر تک‌نخی است؛ قطعه‌ها پشت سر هم ساخته می‌شوند
+          const built: Array<AudioBuffer | null> = [];
+          for (const span of spans) built.push(await buildBuffer(span));
+          audioBuffers = built;
+        } else {
+          audioBuffers = await Promise.all(spans.map(buildBuffer));
+        }
         if (audioBuffers.some(Boolean)) {
           const destination = audioCtx.createMediaStreamDestination();
           stream.addTrack(destination.stream.getAudioTracks()[0]);

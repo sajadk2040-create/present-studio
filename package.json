@@ -13,9 +13,11 @@
     "preview": "vite preview --host 0.0.0.0",
     "map:build": "node scripts/build-map.mjs",
     "typecheck": "tsc -b",
-    "tts": "python tools/chatterbox/server.py"
+    "tts": "python tools/chatterbox/server.py",
+    "build:fa-tts": "vite build --config packages/fa-tts/vite.config.ts && tsc -p packages/fa-tts/tsconfig.build.json"
   },
   "dependencies": {
+    "@diffusionstudio/vits-web": "^1.0.3",
     "@fontsource/vazirmatn": "^5.3.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { NarrationSettings, Project } from '../types';
 import type { NarratorInfo } from '../lib/narration';
 import { toFa } from '../lib/timeline';
 import { checkServer, DEFAULT_TTS_SERVER, type ServerHealth } from '../lib/ttsServer';
+import { LOCAL_TTS_VOICES, localTts, type LocalTtsState } from '../lib/localTts';
 import {
   Field,
   Segmented,
@@ -40,7 +41,11 @@ export function NarrationPanel({
 }) {
   const [health, setHealth] = useState<ServerHealth | null>(null);
   const [checking, setChecking] = useState(false);
+  const [local, setLocal] = useState<LocalTtsState>(() => localTts.getInfo());
   const serverMode = project.narration.engine === 'server';
+  const localMode = project.narration.engine === 'local';
+
+  useEffect(() => localTts.subscribe(setLocal), []);
 
   const runCheck = async () => {
     setChecking(true);
@@ -68,6 +73,7 @@ export function NarrationPanel({
         <Segmented
           options={[
             { value: 'browser', label: 'مرورگر' },
+            { value: 'local', label: 'مدل در مرورگر' },
             { value: 'server', label: 'سرور Chatterbox' },
           ]}
           value={project.narration.engine ?? 'browser'}
@@ -75,7 +81,72 @@ export function NarrationPanel({
         />
       </Field>
 
-      {serverMode ? (
+      {localMode ? (
+        <div className="server-tts">
+          <div className={`status-card${local.prepared ? ' is-ok' : local.error ? ' is-warn' : ''}`}>
+            <div className="status-head">
+              {local.prepared ? <CheckIcon size={16} /> : <SparkIcon size={16} />}
+              <span>
+                {!local.supported
+                  ? 'این مرورگر مدل عصبی را اجرا نمی‌کند'
+                  : local.busy
+                    ? 'در حال آماده‌سازی مدل…'
+                    : local.prepared
+                      ? 'مدل گفتار فارسی آماده است'
+                      : 'مدل گفتار دانلود نشده است'}
+              </span>
+            </div>
+            <p className="status-meta">
+              {!local.supported
+                ? 'برای صدای عصبی، مرورگر به WebAssembly و Web Worker نیاز دارد؛ فعلاً صدای مرورگر یا سرور استفاده می‌شود.'
+                : local.prepared
+                  ? 'گفتار کاملاً داخل مرورگر ساخته می‌شود: بدون سرور، بدون اینترنت، و در خروجی ویدیو ضبط می‌شود.'
+                  : 'مدل حدود ۶۰ مگابایت است و یک‌بار دانلود می‌شود؛ بعد از آن آفلاین کار می‌کند.'}
+            </p>
+            {local.busy || (local.percent > 0 && !local.prepared) ? (
+              <div className="progress-block">
+                <div className="progress-bar">
+                  <span style={{ width: `${local.percent}%` }} />
+                </div>
+                <div className="progress-meta">
+                  <span>{toFa(local.percent)}٪</span>
+                  <span>{local.message ?? 'در حال دانلود مدل…'}</span>
+                </div>
+              </div>
+            ) : null}
+            {local.error ? <p className="status-error">{local.error}</p> : null}
+          </div>
+
+          <Field label="انتخاب صدا">
+            <Select
+              value={local.voiceId}
+              onChange={(event) => localTts.setVoice(event.target.value as typeof local.voiceId)}
+            >
+              {LOCAL_TTS_VOICES.map((voice) => (
+                <option key={voice.id} value={voice.id}>
+                  {voice.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <div className="server-url-row">
+            <button
+              type="button"
+              className="soft-btn"
+              onClick={() => void localTts.prepare()}
+              disabled={local.busy || !local.supported}
+            >
+              {local.busy ? 'در حال دانلود…' : local.prepared ? 'بررسی مجدد' : 'آماده‌سازی مدل'}
+            </button>
+            {local.prepared ? (
+              <button type="button" className="soft-btn danger" onClick={() => void localTts.clearModel()}>
+                حذف مدل
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : serverMode ? (
         <div className="server-tts">
           <div className="field">
             <span className="field-label">آدرس سرور محلی</span>

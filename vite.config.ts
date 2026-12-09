@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -18,6 +19,12 @@ const ttsProxy = {
 export default defineConfig({
   base: './',
   plugins: [react()],
+  resolve: {
+    alias: {
+      // کتابخانه‌ی مستقل گفتار فارسی (packages/fa-tts) بدون انتشار در npm
+      'fa-tts': fileURLToPath(new URL('./packages/fa-tts/src/index.ts', import.meta.url)),
+    },
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,

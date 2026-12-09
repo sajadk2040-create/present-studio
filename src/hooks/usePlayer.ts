@@ -3,6 +3,7 @@ import type { Project, SceneSpan } from '../types';
 import { spanIndexAt, totalDuration } from '../lib/timeline';
 import type { StageRenderer } from '../lib/renderer';
 import { narrator } from '../lib/narration';
+import { localTts } from '../lib/localTts';
 
 interface PlayerOptions {
   project: Project;
@@ -181,7 +182,9 @@ export function usePlayer({
           key: `${span.scene.id}:${index}:${currentProject.narration.engine}:${
             currentProject.narration.engine === 'server'
               ? currentProject.narration.serverVoice ?? ''
-              : currentProject.narration.voiceURI ?? ''
+              : currentProject.narration.engine === 'local'
+                ? localTts.getInfo().voiceId
+                : currentProject.narration.voiceURI ?? ''
           }`,
           text: span.scene.narration,
           playing: playingRef.current,

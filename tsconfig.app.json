@@ -15,7 +15,11 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "fa-tts": ["./packages/fa-tts/src/index.ts"]
+    }
   },
-  "include": ["src"]
+  "include": ["src", "packages/fa-tts/src"]
 }

@@ -181,11 +181,11 @@ export type Scene =
   | StatsScene
   | QuoteScene;
 
-export type TtsEngine = 'browser' | 'server';
+export type TtsEngine = 'browser' | 'local' | 'server';
 
 export interface NarrationSettings {
   enabled: boolean;
-  /** منبع صدا: گفتار خود مرورگر یا سرور محلی Chatterbox */
+  /** منبع صدا: گفتار مرورگر، مدل عصبی درون مرورگر، یا سرور محلی Chatterbox */
   engine: TtsEngine;
   /** آدرس سرور محلی گفتار (پیش‌فرض http://127.0.0.1:8765) */
   serverUrl: string;

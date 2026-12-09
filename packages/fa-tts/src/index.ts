@@ -1,0 +1,236 @@
+import {
+  PIPER_VOICES,
+  downloadVoice,
+  removeVoice,
+  storedVoices,
+  supportsInBrowserModel,
+  synthesizeWithModel,
+  type DownloadProgress,
+  type PiperVoiceId,
+} from './piper';
+import { normalizePersianText, splitSentences } from './text';
+import {
+  persianVoices,
+  speakWithBrowser,
+  stopBrowserSpeech,
+  webspeechAvailable,
+  type SpeakOptions,
+} from './webspeech';
+
+export { PIPER_VOICES } from './piper';
+export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
+export { supportsInBrowserModel, storedVoices } from './piper';
+export type { DownloadProgress, PiperVoiceId };
+
+export type FaTtsEngine = 'piper' | 'webspeech' | 'none';
+
+export interface FaTtsOptions {
+  /** صداي مدل عصبی؛ پیش‌فرض «خانم/آقای amir» یعنی fa_IR-amir-medium */
+  voiceId?: PiperVoiceId;
+  /** اگر false شود، هرگز تلاش نمی‌کند مدل را دانلود کند */
+  allowDownload?: boolean;
+  /** تبدیل رقم‌ها به واژه پیش از خواندن (پیش‌فرض روشن) */
+  numbersToWords?: boolean;
+  /** حداکثر طول هر جمله پیش از ارسال به مدل */
+  maxSentenceLength?: number;
+  onProgress?: (progress: DownloadProgress) => void;
+  onWarning?: (message: string) => void;
+}
+
+export interface SpeakRequest extends SpeakOptions {
+  /** جمله را با مدل عصبی بخوان؛ اگر ممکن نشد، گفتار مرورگر */
+  preferModel?: boolean;
+}
+
+export interface FaTts {
+  /** موتوری که آخرین بار با موفقیت کار کرد */
+  readonly engine: FaTtsEngine;
+  readonly voiceId: PiperVoiceId;
+  /** آیا مدل در همین مرورگر ذخیره شده است */
+  isModelStored(): Promise<boolean>;
+  /** دانلود پیش‌دستانه‌ی مدل با گزارش درصدی */
+  prepare(): Promise<boolean>;
+  /** یک جمله را به WAV (ArrayBuffer) تبدیل می‌کند */
+  synthesize(text: string): Promise<ArrayBuffer>;
+  /** متن را جمله‌به‌جمله می‌خواند و پس از پایان resolve می‌شود */
+  speak(text: string, request?: SpeakRequest): Promise<void>;
+  /** خواندن در جریان را متوقف می‌کند */
+  stop(): void;
+  /** حذف مدل ذخیره‌شده از مرورگر */
+  clearModel(): Promise<void>;
+}
+
+const DEFAULT_VOICE: PiperVoiceId = 'fa_IR-amir-medium';
+
+/**
+ * ساخت یک نمونه‌ی گفتار فارسی که بدون هیچ سروری کار می‌کند.
+ *
+ * ```ts
+ * const tts = createFaTts({ onProgress: (p) => console.log(p.percent) });
+ * await tts.speak('تحویل روزانه ۳۷ درصد افزایش یافت.');
+ * ```
+ */
+export function createFaTts(options: FaTtsOptions = {}): FaTts {
+  const voiceId = options.voiceId ?? DEFAULT_VOICE;
+  let engine: FaTtsEngine = 'none';
+  let stopped = false;
+  const cache = new Map<string, ArrayBuffer>();
+  const CACHE_LIMIT = 24;
+
+  const warn = (message: string) => options.onWarning?.(message);
+
+  const prepareText = (text: string): string =>
+    normalizePersianText(text, { numbersToWords: options.numbersToWords ?? true });
+
+  const isModelStored = async (): Promise<boolean> => {
+    if (!supportsInBrowserModel()) return false;
+    const stored = await storedVoices();
+    return stored.includes(voiceId);
+  };
+
+  const prepare = async (): Promise<boolean> => {
+    if (!supportsInBrowserModel()) {
+      warn('این مرورگر موتور مدل عصبی را اجرا نمی‌کند.');
+      return false;
+    }
+    if (await isModelStored()) return true;
+    if (options.allowDownload === false) {
+      warn('دانلود مدل غیرفعال است؛ ابتدا مدل را آماده کنید.');
+      return false;
+    }
+    try {
+      await downloadVoice(voiceId, options.onProgress);
+      return true;
+    } catch (error) {
+      warn(
+        `دانلود مدل گفتار ناموفق بود (${error instanceof Error ? error.message : 'خطای شبکه'}).`,
+      );
+      return false;
+    }
+  };
+
+  const synthesize = async (text: string): Promise<ArrayBuffer> => {
+    const sentence = prepareText(text);
+    if (!sentence) throw new Error('متنی برای خواندن نیست.');
+    const cachedAudio = cache.get(sentence);
+    if (cachedAudio) return cachedAudio.slice(0);
+    const audio = await synthesizeWithModel(sentence, voiceId, options.onProgress);
+    if (cache.size >= CACHE_LIMIT) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(sentence, audio);
+    return audio.slice(0);
+  };
+
+  const speak = async (text: string, request: SpeakRequest = {}): Promise<void> => {
+    stopped = false;
+    const preferModel = request.preferModel ?? true;
+    const sentences = splitSentences(prepareText(text), options.maxSentenceLength ?? 220);
+    if (!sentences.length) return;
+
+    if (preferModel && supportsInBrowserModel()) {
+      try {
+        for (const sentence of sentences) {
+          if (stopped) return;
+          const audio = await synthesize(sentence);
+          if (stopped) return;
+          await playAudio(audio, request, () => stopped);
+        }
+        engine = 'piper';
+        return;
+      } catch (error) {
+        warn(
+          `مدل عصبی در این مرورگر اجرا نشد (${error instanceof Error ? error.message : 'خطای نامشخص'})؛ گفتار مرورگر استفاده می‌شود.`,
+        );
+      }
+    }
+
+    if (webspeechAvailable()) {
+      for (const sentence of sentences) {
+        if (stopped) return;
+        await speakWithBrowser(sentence, request);
+      }
+      engine = 'webspeech';
+      return;
+    }
+
+    throw new Error('هیچ موتور گفتاری در این محیط در دسترس نیست.');
+  };
+
+  const stop = () => {
+    stopped = true;
+    stopBrowserSpeech();
+  };
+
+  const clearModel = async () => {
+    cache.clear();
+    if (supportsInBrowserModel()) await removeVoice(voiceId);
+  };
+
+  return {
+    get engine() {
+      return engine;
+    },
+    voiceId,
+    isModelStored,
+    prepare,
+    synthesize,
+    speak,
+    stop,
+    clearModel,
+  };
+}
+
+/** پخش یک WAV با Web Audio؛ پس از پایان resolve می‌شود. */
+function playAudio(
+  audio: ArrayBuffer,
+  request: SpeakRequest,
+  isStopped: () => boolean,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (typeof Audio === 'undefined') {
+      reject(new Error('پخش صدا در این محیط ممکن نیست.'));
+      return;
+    }
+    const blob = new Blob([audio], { type: 'audio/wav' });
+    const url = URL.createObjectURL(blob);
+    const element = new Audio(url);
+    element.volume = request.volume ?? 1;
+    element.playbackRate = request.rate ?? 1;
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      if (error) reject(error);
+      else resolve();
+    };
+    request.signal?.addEventListener('abort', () => {
+      try {
+        element.pause();
+      } catch {
+        /* بی‌اثر */
+      }
+      finish();
+    });
+    element.onended = () => finish();
+    element.onerror = () => finish(new Error('پخش صدای ساخته‌شده ناموفق بود.'));
+    const started = element.play();
+    if (started && typeof started.then === 'function') {
+      started.catch(() => finish());
+    }
+    // اگر مرورگر رویداد پایان را نداد، نگهبان بر اساس طول صدا تصمیم می‌گیرد
+    window.setTimeout(
+      () => {
+        if (isStopped()) finish();
+      },
+      Math.max(4000, (audio.byteLength / 2 / 22050) * 1000 + 2500),
+    );
+  });
+}
+
+/** فهرست صداهای فارسی سیستم (برای نمایش به کاربر). */
+export function availableBrowserVoices(): string[] {
+  return persianVoices().map((voice) => voice.name);
+}

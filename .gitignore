@@ -8,3 +8,6 @@ dist-ssr
 coverage
 *.tsbuildinfo
 data-src
+
+# خروجی بسته‌ی مستقل گفتار (packages/fa-tts)
+packages/*/dist

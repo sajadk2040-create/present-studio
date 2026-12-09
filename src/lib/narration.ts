@@ -1,6 +1,7 @@
 import type { NarrationSettings } from '../types';
 import { estimateSpeechSeconds, splitSentences } from './timeline';
 import { synthesize } from './ttsServer';
+import { localTts } from './localTts';
 
 export interface NarratorInfo {
   supported: boolean;
@@ -196,6 +197,10 @@ export class Narrator {
       this.speakNextServer(settings, token);
       return;
     }
+    if (settings.engine === 'local') {
+      this.speakNextLocal(settings, token);
+      return;
+    }
     // مرورگر یا اصلاً گفتار ندارد یا صدای فارسی ندارد → همان اول سراغ سرور
     // گفتار می‌رویم تا «خواندن متن» بی‌صدا نماند.
     const persianVoices = this.voices.filter(isPersian);
@@ -341,6 +346,37 @@ export class Narrator {
   }
 
   private speakNextServer(settings: NarrationSettings, token: number): void {
+    this.playNextSentence(settings, token, 'server', (sentence) =>
+      synthesize(settings.serverUrl, sentence, {
+        voice: settings.serverVoice,
+        exaggeration: settings.exaggeration,
+        temperature: settings.temperature,
+      }),
+    );
+  }
+
+  /** خواندن با مدل عصبی درون مرورگر (بدون سرور) */
+  private speakNextLocal(settings: NarrationSettings, token: number): void {
+    this.playNextSentence(settings, token, 'local', (sentence) => {
+      if (!localTts.ready) {
+        return Promise.reject(new Error('مدل گفتار در مرورگر آماده نیست.'));
+      }
+      return localTts.synthesize(sentence);
+    });
+  }
+
+  /**
+   * قلب مسیرهای صوتی «سرور» و «مدل در مرورگر»: جمله را از منبع می‌گیرد،
+   * پخش می‌کند و در پایان به جمله‌ی بعد می‌رود. اگر منبع شکست خورد، به
+   * ترتیب سراغ منبع دیگر و سپس گفتار مرورگر می‌رود تا «خواندن متن» هرگز
+   * بی‌صدا نماند.
+   */
+  private playNextSentence(
+    settings: NarrationSettings,
+    token: number,
+    kind: 'server' | 'local',
+    produce: (sentence: string) => Promise<Blob>,
+  ): void {
     const sentence = this.queue.shift();
     if (!sentence) {
       this.speaking = false;
@@ -355,11 +391,13 @@ export class Narrator {
     this.lastSettings = settings;
     this.emit();
 
-    synthesize(settings.serverUrl, sentence, {
-      voice: settings.serverVoice,
-      exaggeration: settings.exaggeration,
-      temperature: settings.temperature,
-    })
+    const next = () => {
+      if (token !== this.token) return;
+      if (kind === 'local') this.speakNextLocal(settings, token);
+      else this.speakNextServer(settings, token);
+    };
+
+    produce(sentence)
       .then((blob) => {
         if (token !== this.token) return;
         this.releaseAudio();
@@ -373,7 +411,7 @@ export class Narrator {
         audio.onended = () => {
           if (token !== this.token) return;
           this.audio = null;
-          this.speakNextServer(settings, token);
+          next();
         };
         audio.onerror = () => {
           if (token !== this.token) return;
@@ -403,23 +441,37 @@ export class Narrator {
       .catch((error: unknown) => {
         if (token !== this.token) return;
         const message = error instanceof Error ? error.message : '';
-        // سرور محلی گفتار در دسترس نیست (اجرا نشده/مدل نصب نیست): به‌جای
-        // پیام خطا، همان جمله با موتور گفتار خود مرورگر خوانده می‌شود تا دکمه‌ی
-        // «خواندن متن» هیچ‌وقت بی‌اثر نماند.
-        if (this.synth) {
+        this.speaking = false;
+
+        // ۱) منبع درون‌مرورگری شکست خورد → سرور گفتار (اگر تنظیم شده باشد)
+        if (kind === 'local' && settings.serverUrl && !this.serverRetryUsed) {
+          this.serverRetryUsed = true;
           this.queue.unshift(sentence);
-          this.speaking = false;
           this.error = null;
           this.warning =
-            'سرور گفتار در دسترس نیست؛ متن با صدای مرورگر خوانده می‌شود. برای صدای فارسی طبیعی، سرور Chatterbox را اجرا کنید.';
+            'مدل گفتار در مرورگر آماده نیست؛ این جمله با سرور گفتار خوانده می‌شود.';
+          this.emit();
+          this.speakNextServer({ ...settings, engine: 'server' }, token);
+          return;
+        }
+
+        // ۲) سرور هم نبود → گفتار خود مرورگر
+        if (this.synth) {
+          this.queue.unshift(sentence);
+          this.error = null;
+          this.warning =
+            'سرور گفتار در دسترس نیست؛ متن با صدای مرورگر خوانده می‌شود. برای صدای طبیعی، مدل را در مرورگر آماده کنید یا سرور Chatterbox را اجرا کنید.';
           this.emit();
           this.speakNext({ ...settings, engine: 'browser' }, token);
           return;
         }
-        this.error = message.includes('503')
-          ? 'مدل سرور گفتار هنوز آماده نشده است؛ چند لحظه صبر کنید.'
-          : `سرور گفتار پاسخ نداد (${message || 'خطای شبکه'}). آدرس سرور را بررسی کنید.`;
-        this.speaking = false;
+
+        this.error =
+          kind === 'local'
+            ? 'مدل گفتار در مرورگر اجرا نشد. یک‌بار در پنل «نریشن»، مدل را آماده کنید.'
+            : message.includes('503')
+              ? 'مدل سرور گفتار هنوز آماده نشده است؛ چند لحظه صبر کنید.'
+              : `سرور گفتار پاسخ نداد (${message || 'خطای شبکه'}). آدرس سرور را بررسی کنید.`;
         this.emit();
       });
   }
@@ -527,6 +579,18 @@ export class Narrator {
 
   /** آزمایش صدا با یک نمونه‌ی کوتاه فارسی؛ نتیجه در پنل نمایش داده می‌شود */
   test(settings: NarrationSettings): void {
+    if (settings.engine === 'local') {
+      this.lastTest = localTts.ready
+        ? 'در حال آزمایش مدل گفتار درون مرورگر…'
+        : 'مدل گفتار در مرورگر آماده نیست؛ ابتدا «آماده‌سازی مدل» را بزنید.';
+      this.emit();
+      this.unlock();
+      this.start(
+        'این یک آزمایش صدا برای نریشن فارسی است. اگر این جمله را می‌شنوید، همه‌چیز درست است.',
+        { ...settings, enabled: true },
+      );
+      return;
+    }
     if (settings.engine !== 'server' && !this.synth) {
       this.lastTest = 'مرورگر شما از گفتار پشتیبانی نمی‌کند.';
       this.emit();
@@ -574,7 +638,10 @@ export class Narrator {
     restartToken: number;
   }): void {
     const { key, text, playing, settings, restartToken } = params;
-    const canSpeak = settings.engine === 'server' ? true : Boolean(this.synth);
+    const canSpeak =
+      settings.engine === 'server' || settings.engine === 'local'
+        ? true
+        : Boolean(this.synth);
     if (!canSpeak || !settings.enabled) {
       if (this.speaking || this.paused) this.stop();
       return;
