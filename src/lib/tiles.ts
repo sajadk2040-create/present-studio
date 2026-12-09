@@ -38,16 +38,19 @@ export interface TileSource {
 export const TILE_SOURCES: TileSource[] = [
   {
     name: 'osm',
-    label: 'آزاد (OpenStreetMap)',
+    label: 'آزاد (OpenStreetMap اصلی — ممکن است بلاک شود)',
     attribution: '© OpenStreetMap contributors',
     maxZoom: 19,
+    // tile.openstreetmap.org درخواست بی‌Referer را با «osm.wiki/block» بلاک می‌کند
+    referrer: 'origin',
     url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
   },
   {
     name: 'osm-de',
-    label: 'آزاد (OpenStreetMap آلمان — آینه)',
+    label: 'آزاد (OpenStreetMap آلمان — آینه، پیشنهادی)',
     attribution: '© OpenStreetMap contributors',
     maxZoom: 19,
+    referrer: 'origin',
     url: (z, x, y) => `https://tile.openstreetmap.de/${z}/${x}/${y}.png`,
   },
   {
@@ -55,6 +58,7 @@ export const TILE_SOURCES: TileSource[] = [
     label: 'آزاد (HOT / OSM فرانسه — آینه)',
     attribution: '© OpenStreetMap contributors · HOT',
     maxZoom: 19,
+    referrer: 'origin',
     url: (z, x, y) => `https://${'ab'[(x + y) % 2]}.tile.openstreetmap.fr/hot/${z}/${x}/${y}.png`,
   },
   {
@@ -218,7 +222,7 @@ function indexOfSource(name: string | null): number {
 
 /* --------------------- منابع مسدود (نتیجه‌ی آزمایش دسترسی) --------------------- */
 
-const BLOCKED_KEY = 'present-studio:tiles:blocked:v3';
+const BLOCKED_KEY = 'present-studio:tiles:blocked:v4';
 let blockedNames: string[] = [];
 
 try {
@@ -291,10 +295,10 @@ export function defaultTileIndex(dark = true): number {
   // اگر Esri در شبکه‌ای مسدود باشد، نقشه به OpenStreetMap می‌افتد و همان‌جا با
   // «حالت شب» تیره و خوانا می‌شود (بدون کلید و بدون واترمارک).
   const first = orderedIndexes([
-    'osm',
-    dark ? 'esri-dark' : 'esri',
     'osm-de',
     'osm-hot',
+    'osm',
+    dark ? 'esri-dark' : 'esri',
     'esri',
     'custom',
   ]);
@@ -478,11 +482,11 @@ export function drawMapTile(
 /** ترتیب منابع برای انتخاب‌گر نقطه و بوم ارائه، یکسان و مشترک */
 export function tileSourceOrder(dark = true): number[] {
   return orderedIndexes([
+    'osm-de',
+    'osm-hot',
     'osm',
     preferredName ?? '',
     dark ? 'esri-dark' : 'esri',
-    'osm-de',
-    'osm-hot',
     'esri',
     'custom',
     dark ? 'carto-dark' : 'carto-light',
@@ -820,6 +824,20 @@ class TileCache {
       };
       image.onload = () => {
         done();
+        // سرور OSM وقتی درخواست را بلاک کند، یک تصویرِ صفحه‌ی خطای بزرگ‌تر از
+        // کاشی (متن «osm.wiki/block») برمی‌گرداند که با onload هم بارگذاری
+        // می‌شود. اندازه‌ی غیر‌کاشی را خطا حساب می‌کنیم تا هرگز روی اسلاید نیاید.
+        const width = image.naturalWidth || 0;
+        const badShape = Boolean(width) && width !== 256 && source.name.startsWith('osm');
+        if (badShape) {
+          image.onerror = null;
+          if (step + 1 < order.length) {
+            this.request(entry, key, order, step + 1, z, x, y, mode);
+          } else {
+            entry.failed = true;
+          }
+          return;
+        }
         entry.image = image;
         entry.sourceIndex = index;
         this.emit();
