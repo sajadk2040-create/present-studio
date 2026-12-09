@@ -1259,8 +1259,8 @@ export class StageRenderer {
         else ctx.lineTo(s.x, s.y);
       });
       // روی نقشه‌ی روشن، خطِ مقصد با رنگ سبز روشن دیده نمی‌شود
-      ctx.strokeStyle = this.mapIsLight ? 'rgba(6,14,24,0.42)' : hexToRgba(pal.accent, 0.36);
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = this.mapIsLight ? 'rgba(6,14,24,0.5)' : hexToRgba(pal.accent, 0.36);
+      ctx.lineWidth = this.mapIsLight ? 2.6 : 2;
       ctx.setLineDash([6, 8]);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -1277,8 +1277,8 @@ export class StageRenderer {
       // روی نقشه‌ی روشن، خط سبز روشن گم می‌شود؛ یک کاور تیره زیر هاله
       // دور خط می‌کشد تا در حین حرکت هم کاملاً خوانا باشد.
       if (this.mapIsLight) {
-        ctx.strokeStyle = 'rgba(4,10,18,0.45)';
-        ctx.lineWidth = 12;
+        ctx.strokeStyle = 'rgba(4,10,18,0.55)';
+        ctx.lineWidth = 14;
         ctx.stroke();
       }
 
@@ -1293,14 +1293,15 @@ export class StageRenderer {
       const start = toScreen(traveled[0]);
       const end = toScreen(traveled[traveled.length - 1]);
       const grad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
-      grad.addColorStop(0, hexToRgba(pal.accent, 0.35));
+      // روی نقشه‌ی روشن خط پررنگ‌تر و تیره‌تر می‌شود تا در حرکت گم نشود
+      grad.addColorStop(0, hexToRgba(pal.accent, this.mapIsLight ? 0.7 : 0.35));
       grad.addColorStop(1, pal.accent);
       ctx.strokeStyle = grad;
-      ctx.lineWidth = 3.6;
+      ctx.lineWidth = this.mapIsLight ? 4.6 : 3.6;
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = this.mapIsLight ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.5)';
+      ctx.lineWidth = this.mapIsLight ? 1.4 : 1;
       ctx.stroke();
     }
     ctx.restore();
