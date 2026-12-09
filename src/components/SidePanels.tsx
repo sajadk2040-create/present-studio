@@ -313,6 +313,14 @@ export function NarrationPanel({
             </Select>
           </Field>
 
+          {health?.kind === 'espeak' || health?.kind === 'edge' ? (
+            <p className="field-hint">
+              این صداها با مدل Chatterbox کلون می‌شوند؛ سرور الان با موتور{' '}
+              {health.kind === 'espeak' ? 'eSpeak (رباتیک)' : 'edge-tts'} کار می‌کند و انتخاب صدا
+              روی آن اثری ندارد. برای این صداها torch و مدل Chatterbox لازم است.
+            </p>
+          ) : null}
+
           {selectedVoice ? (
             <p className="field-hint">
               {selectedVoice.detail ?? ''}
