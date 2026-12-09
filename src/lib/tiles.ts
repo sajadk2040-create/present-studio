@@ -327,43 +327,45 @@ export function activeSourceAttribution(dark = true): string {
   return TILE_SOURCES[index]?.attribution ?? '';
 }
 
-/* ------------------------- هم‌رنگ‌کردن نقشه با تم ------------------------- */
+/* --------------------------- ظاهر نقشه (سه حالت) -------------------------- */
 
-const THEMED_KEY = 'present-studio:tiles:themed';
-let themedPref: boolean | null = null;
+export type MapLook = 'raw' | 'filter' | 'duotone';
 
-/**
- * «هم‌رنگ تم» (اختیاری، پیش‌فرض خاموش): کاشی روشن با فیلتر خنثی معکوس می‌شود.
- * چون روی بعضی سبک‌های کاشی (آب و کاربری زمین) رنگ گرم می‌سازد، پیش‌فرض خاموش
- * است؛ نقشه با ظاهر اصلی سرویس نمایش داده می‌شود.
- */
-export function isThemedMap(): boolean {
-  if (themedPref === null) {
+const LOOK_KEY = 'present-studio:tiles:look';
+
+/** فیلتر آماده‌ی تیره‌سازی (حالت «هم‌رنگ تم») */
+export const THEME_TILE_FILTER =
+  'grayscale(1) invert(1) brightness(1.16) contrast(0.86)';
+
+const LOOKS: MapLook[] = ['raw', 'filter', 'duotone'];
+let lookPref: MapLook | null = null;
+
+/** ظاهر انتخاب‌شده برای کاشی‌های نقشه؛ پیش‌فرض «خام» (رنگ خودِ سرویس) */
+export function mapLook(): MapLook {
+  if (lookPref === null) {
     let stored: string | null = null;
     try {
-      stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(THEMED_KEY);
+      stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(LOOK_KEY);
     } catch {
       stored = null;
     }
-    // پیش‌فرض خاموش: نقشه با همان ظاهر سرویس می‌آید. کاربر می‌تواند از پنجره‌ی
-    // نقشه روشنش کند؛ آن‌وقت «هم‌رنگ تم» به‌صورت اختیاری اعمال می‌شود.
-    themedPref = stored === '1';
+    lookPref = LOOKS.find((item) => item === stored) ?? 'raw';
   }
-  return themedPref;
+  return lookPref;
 }
 
-export function setThemedMap(value: boolean): void {
-  themedPref = value;
+export function setMapLook(value: MapLook): void {
+  lookPref = value;
   try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(THEMED_KEY, value ? '1' : '0');
+    if (typeof localStorage !== 'undefined') localStorage.setItem(LOOK_KEY, value);
   } catch {
     /* اختیاری */
   }
 }
 
 /**
- * آیا این منبع کاشیِ روشن است؟ فقط این‌ها با فیلتر تیره هم‌رنگ تم می‌شوند؛
- * منبع تیره‌ی خودش یا ماهواره‌ای و منبع سفارشی دست‌نخورده می‌مانند.
+ * آیا این منبع کاشیِ روشن است؟ فقط این‌ها بازرنگ/فیلتر می‌شوند؛ منبع تیره‌ی
+ * خودش، ماهواره‌ای و منبع سفارشی دست‌نخورده می‌مانند.
  */
 export function sourceNeedsDarkFilter(index: number): boolean {
   const source = TILE_SOURCES[index];
@@ -374,6 +376,103 @@ export function sourceNeedsDarkFilter(index: number): boolean {
 
 export function activeSourceNeedsDarkFilter(dark = true): boolean {
   return sourceNeedsDarkFilter(defaultTileIndex(dark));
+}
+
+/**
+ * «دوتُنی تیره»: بازرنگ پیکسلی که نقشه‌ی روشن را به همان زبان نقشه‌ی کریدور
+ * می‌برد — زمینه‌ی تیره، معابر روشن، نام خیابان‌ها روشن و آب/پارک تیره.
+ * اگر خواندن پیکسل ممکن نباشد (بوم آلوده/مرورگر قدیمی) تصویر اصلی برمی‌گردد.
+ */
+const duotoneCache = new WeakMap<HTMLImageElement, HTMLCanvasElement | null>();
+
+export function duotoneTile(image: HTMLImageElement): HTMLImageElement | HTMLCanvasElement {
+  const cached = duotoneCache.get(image);
+  if (cached !== undefined) return cached ?? image;
+  if (typeof document === 'undefined') return image;
+  try {
+    const width = image.naturalWidth || 256;
+    const height = image.naturalHeight || 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      duotoneCache.set(image, null);
+      return image;
+    }
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, width, height);
+    const data = pixels.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const l = 0.299 * r + 0.587 * g + 0.114 * b;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const sat = max === 0 ? 0 : (max - min) / max;
+      let tr: number;
+      let tg: number;
+      let tb: number;
+      if (l <= 90) {
+        // متن و خطوط تیره‌ی نقشه → نوشته‌ی روشن
+        tr = 232; tg = 240; tb = 248;
+      } else if (b > r + 12 && b > g + 6) {
+        // آب → آبی خیلی تیره
+        tr = 17; tg = 40; tb = 56;
+      } else if (g > r + 10 && g > b + 10) {
+        // پارک و فضای سبز → سبز تیره
+        tr = 18; tg = 38; tb = 26;
+      } else if (l >= 246) {
+        // معابر و سطوح سفید → خاکستری روشن
+        tr = 62; tg = 74; tb = 88;
+      } else if (sat > 0.18 && l > 150) {
+        // معابر اصلی زرد/نارنجی → خاکستری گرمِ روشن‌تر
+        tr = 88; tg = 92; tb = 96;
+      } else if (l >= 170) {
+        // زمینه (زمین) → تیره‌ی خنثی
+        tr = 13; tg = 21; tb = 30;
+      } else {
+        // حاشیه‌ها و سایه‌ها
+        tr = 38; tg = 47; tb = 58;
+      }
+      data[i] = tr;
+      data[i + 1] = tg;
+      data[i + 2] = tb;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    duotoneCache.set(image, canvas);
+    return canvas;
+  } catch {
+    duotoneCache.set(image, null);
+    return image;
+  }
+}
+
+/**
+ * یک کاشی را با ظاهر انتخاب‌شده رسم می‌کند؛ هم بوم ارائه و هم انتخاب‌گر نقطه از
+ * همین تابع استفاده می‌کنند تا ظاهر در هر دو جا یکی باشد.
+ */
+export function drawMapTile(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  x: number,
+  y: number,
+  size: number,
+  look: MapLook,
+): void {
+  if (look === 'filter') {
+    ctx.save();
+    ctx.filter = THEME_TILE_FILTER;
+    ctx.drawImage(image, x, y, size, size);
+    ctx.restore();
+    return;
+  }
+  if (look === 'duotone') {
+    ctx.drawImage(duotoneTile(image), x, y, size, size);
+    return;
+  }
+  ctx.drawImage(image, x, y, size, size);
 }
 
 /** ترتیب منابع برای انتخاب‌گر نقطه و بوم ارائه، یکسان و مشترک */

@@ -2468,6 +2468,13 @@ kbd {
   color: #ffb86b;
 }
 
+.picker-look-label {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  margin-inline-start: 2px;
+}
+
 .picker-diag-count {
   font-size: 11.5px;
   color: var(--muted, #8a94a6);

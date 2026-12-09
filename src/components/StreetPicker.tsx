@@ -5,9 +5,11 @@ import { project } from '../lib/geo';
 import {
   defaultTileIndex,
   getCustomTileTemplate,
-  isThemedMap,
-  setThemedMap,
+  drawMapTile,
+  mapLook,
+  setMapLook,
   sourceNeedsDarkFilter,
+  type MapLook,
   probeSources,
   setBlockedSources,
   setCustomTileTemplate,
@@ -24,9 +26,6 @@ import { getCustomRoutingBase, routing, setCustomRoutingBase } from '../lib/rout
 import { toFa } from '../lib/timeline';
 import { CityPicker } from './CityPicker';
 import { CloseIcon, MinusIcon, PlusIcon, TargetIcon, WarningIcon } from './icons';
-
-/** همان فیلتر «هم‌رنگ تم» که بوم پخش استفاده می‌کند */
-const DARK_TILE_FILTER = 'grayscale(1) invert(1) brightness(1.16) contrast(0.86)';
 
 export interface PickedPoint {
   lat: number;
@@ -270,7 +269,9 @@ export function StreetPicker({
     const y0 = Math.max(0, Math.floor(top * tiles));
     const y1 = Math.min(tiles - 1, Math.floor(bottom * tiles));
 
-    const darkMap = surface.dark && isThemedMap() && sourceNeedsDarkFilter(sourceIndex);
+    // همان سه ظاهرِ بوم ارائه: خام / هم‌رنگ تم / دوتُنی تیره
+    const look: MapLook =
+      surface.dark && sourceNeedsDarkFilter(sourceIndex) ? mapLook() : 'raw';
 
     // بلوک‌های شهری زیر کاشی‌ها؛ اگر کاشی نرسد، نقشه خالی به نظر نمی‌رسد
     const gap = 96;
@@ -291,14 +292,7 @@ export function StreetPicker({
         const sx = (tx / tiles - center.x) * scale + size.w / 2;
         const sy = (ty / tiles - center.y) * scale + size.h / 2;
         if (image) {
-          // همان رفتار بوم پخش: در تم تیره کاشی روشن هم‌رنگ تم می‌شود
-          if (darkMap) {
-            ctx.filter = DARK_TILE_FILTER;
-            ctx.drawImage(image, sx, sy, 256.8, 256.8);
-            ctx.filter = 'none';
-          } else {
-            ctx.drawImage(image, sx, sy, 256.8, 256.8);
-          }
+          drawMapTile(ctx, image, sx, sy, 256.8, look);
         }
       }
     }
@@ -313,7 +307,7 @@ export function StreetPicker({
           if (!label) continue;
           const lx = (tx / tiles - center.x) * scale + size.w / 2;
           const ly = (ty / tiles - center.y) * scale + size.h / 2;
-          ctx.drawImage(label, lx, ly, 256.8, 256.8);
+          drawMapTile(ctx, label, lx, ly, 256.8, look);
         }
       }
     }
@@ -676,17 +670,31 @@ export function StreetPicker({
                     ? 'در حال دریافت کاشی…'
                     : 'کاشی نرسید'}
               </span>
-              <button
-                type="button"
-                className={`chip-btn${isThemedMap() ? ' is-active' : ''}`}
-                onClick={() => {
-                  setThemedMap(!isThemedMap());
-                  setTick((value) => value + 1);
-                }}
-                title="نقشه‌ی روشن را تیره و هم‌رنگ تم می‌کند (مثل نقشه‌ی کریدور)"
-              >
-                هم‌رنگ تم: {isThemedMap() ? 'روشن' : 'خاموش'}
-              </button>
+              <span className="picker-look-label">ظاهر نقشه:</span>
+              {([
+                ['raw', 'خام (رنگ خود سرویس)'],
+                ['filter', 'هم‌رنگ تم'],
+                ['duotone', 'دوتُنی تیره'],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`chip-btn${mapLook() === value ? ' is-active' : ''}`}
+                  onClick={() => {
+                    setMapLook(value);
+                    setTick((tick) => tick + 1);
+                  }}
+                  title={
+                    value === 'raw'
+                      ? 'نقشه با همان رنگ سرویس، بدون هیچ بازرنگ'
+                      : value === 'filter'
+                        ? 'تیره‌سازی با فیلتر آماده (ممکن است روی آب/پارک ته‌رنگ بدهد)'
+                        : 'بازرنگ پیکسلی: زمینه‌ی تیره، معابر و نام‌ها روشن، شبیه نقشه‌ی کریدور'
+                  }
+                >
+                  {label}
+                </button>
+              ))}
               <button type="button" className="chip-btn" onClick={testTiles}>
                 آزمایش دسترسی
               </button>

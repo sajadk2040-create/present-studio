@@ -44,7 +44,9 @@ import {
   activeSourceHasOverlay,
   activeSourceLabel,
   activeSourceNeedsDarkFilter,
-  isThemedMap,
+  drawMapTile,
+  mapLook,
+  type MapLook,
   activeSourceIsDarkBase,
   defaultTileSource,
   tileCache,
@@ -144,11 +146,6 @@ export function fallbackRouteFor(
 
 const FONT_FAMILY = 'Vazirmatn, "Vazirmatn FD", "Segoe UI", sans-serif';
 
-/**
- * فیلتر «نقشه‌ی هم‌رنگ تم»: کاشی روشن را تیره و بی‌رنگ می‌کند تا خطوط و نام
- * معابر روشن روی زمینه‌ی تیره بنشینند — همان زبان بصری نقشه‌ی کریدور.
- */
-const DARK_TILE_FILTER = 'grayscale(1) invert(1) brightness(1.16) contrast(0.86)';
 
 function font(size: number, weight: number | string = 400): string {
   return `${weight} ${size}px ${FONT_FAMILY}`;
@@ -1988,7 +1985,10 @@ export class StageRenderer {
       }
     }
     let drawn = 0;
-    const darkMap = pal.dark && isThemedMap() && activeSourceNeedsDarkFilter(pal.dark);
+    // ظاهر نقشه: خام (پیش‌فرض) / هم‌رنگ تم (فیلتر) / دوتُنی تیره (بازرنگ پیکسلی)
+    const look: MapLook =
+      pal.dark && activeSourceNeedsDarkFilter(pal.dark) ? mapLook() : 'raw';
+    const darkMap = look !== 'raw';
     this.mapIsLight = false;
     for (let tx = x0; tx <= x1; tx += 1) {
       const wrapped = ((tx % max) + max) % max;
@@ -2000,16 +2000,7 @@ export class StageRenderer {
         const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
-          // «هم‌رنگ تم» (پیش‌فرض روشن): در تم تیره، کاشی روشن با فیلتر خنثی
-          // معکوس می‌شود تا نقشه مثل نقشه‌ی کریدور تیره شود و خط مسیر سبز روشن
-          // روی آن کاملاً دیده شود. با خاموش‌کردن گزینه، کاشیِ خام می‌آید.
-          if (darkMap) {
-            ctx.filter = DARK_TILE_FILTER;
-            ctx.drawImage(image, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
-            ctx.filter = 'none';
-          } else {
-            ctx.drawImage(image, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
-          }
+          drawMapTile(ctx, image, sx, sy, tileScreen + 0.7, look);
           drawn += 1;
         } else {
           ctx.fillStyle = darkMap ? 'rgba(255,255,255,0.05)' : hexToRgba(pal.ink, 0.035);
@@ -2030,13 +2021,7 @@ export class StageRenderer {
           if (!label) continue;
           const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
           const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
-          if (darkMap) {
-            ctx.filter = DARK_TILE_FILTER;
-            ctx.drawImage(label, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
-            ctx.filter = 'none';
-          } else {
-            ctx.drawImage(label, sx, sy, tileScreen + 0.7, tileScreen + 0.7);
-          }
+          drawMapTile(ctx, label, sx, sy, tileScreen + 0.7, look);
         }
       }
     }
