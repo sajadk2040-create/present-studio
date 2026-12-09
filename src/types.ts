@@ -210,6 +210,8 @@ export interface NarrationSettings {
   tone?: 'natural' | 'spoken' | 'formal';
   /** مکث‌گذاری هوشمند در جمله‌های بلند */
   smartPauses?: boolean;
+  /** کسره‌ی اضافه (اِ) پیش از واژه‌ی بعد — اگر صداگذار «ه» می‌خوانَد خاموش کنید */
+  ezafe?: boolean;
 }
 
 export interface Project {

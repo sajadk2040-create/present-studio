@@ -225,6 +225,11 @@ const NUMERALS = new Set([
   'نهصد','هزار','میلیون','میلیارد','نیم',
 ]);
 
+/** پیشوندهای صفت‌ساز: خودشان اضافه نمی‌گیرند («پرترددِ» غلط است) */
+const PREFIXES = new Set([
+  'پر', 'کم', 'بی', 'هم', 'نیم', 'تک', 'چند', 'دیر', 'زود', 'خوش', 'بد', 'تازه', 'نو',
+]);
+
 /** واژه‌هایی که معمولاً با کسره‌ی اضافه به واژه‌ی بعد می‌چسبند */
 const EZAFE_HOSTS = /(?:^|[\u0600-\u06FF])$/;
 
@@ -336,16 +341,19 @@ export function diacritize(text: string, options: DiacritizeOptions = {}): strin
       }
 
       const bare = stripDiacritics(part);
+      const nextBare = next ? stripDiacritics(next) : null;
+      const nextIsNumeral =
+        nextBare !== null && (NUMERALS.has(nextBare) || /^[\u06F0-\u06F9\d]+$/.test(nextBare));
       const currentIsHost =
         EZAFE_HOSTS.test(word) &&
         !FUNCTION_WORDS.has(bare) &&
         !VERBS.has(bare) &&
         !NUMERALS.has(bare) &&
+        !PREFIXES.has(bare) &&
+        !bare.endsWith('ترین') &&
+        nextBare !== 'ترین' &&
         !FUNCTION_WORDS.has(part);
       const afterPreposition = previous !== null && PREPOSITIONS.has(stripDiacritics(previous));
-      const nextBare = next ? stripDiacritics(next) : null;
-      const nextIsNumeral =
-        nextBare !== null && (NUMERALS.has(nextBare) || /^[\u06F0-\u06F9\d]+$/.test(nextBare));
       // هر واژه‌ای که با پیشوند «می/نمی» شروع شود فعل است
       const nextIsVerb =
         nextBare !== null && (VERBS.has(nextBare) || /^(?:نمی|می)[\u200c]?/.test(nextBare));

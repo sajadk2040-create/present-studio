@@ -476,7 +476,80 @@ export function restoreHalfSpaces(input: string): string {
 }
 
 /* ------------------------------------------------------------------ *
- * ۶) مکث‌گذاری و نشانه‌گذاری گفتاری
+ * ۷.۵) پاک‌سازی اعرابِ خطرناک
+ * ------------------------------------------------------------------ */
+
+/**
+ * تشدید و تنوین را از متنِ صدا حذف می‌کند.
+ *
+ * موتورهای گفتار (به‌ویژه eSpeak) تشدید (ّ) را نمی‌شناسند و خودِ واژه‌ی
+ * «تشدید» را می‌خوانند: «مُحَمَّد» → «مُحَمَد‑تشدید». تنوین هم در فارسی
+ * گفتاری کاربردی ندارد. فتحه/کسره/ضمه/سکون می‌مانند چون تلفظ را دقیق می‌کنند.
+ */
+export function stripUnsafeMarks(input: string): string {
+  return input.replace(/[\u0651\u064B\u064C\u064D]+/gu, '');
+}
+
+/* ------------------------------------------------------------------ *
+ * ۸) شکستن واژه‌های مرکب سخت برای موتور گفتار
+ * ------------------------------------------------------------------ */
+
+/**
+ * صفت‌های عالی («پرترددترین»، «کم‌سابقه‌ترین») را پیش از «ترین» جدا می‌کند.
+ * موتور گفتار واژه‌ی چسبیده‌ی بلند را غلط می‌خواند؛ «پرتردد ترین» خیلی
+ * واضح‌تر خوانده می‌شود. فقط برای صدا است؛ متن نمایشی تغییر نمی‌کند.
+ */
+export function splitHardCompounds(input: string): string {
+  return input
+    .split(/(\s+)/)
+    .map((token) => {
+      if (!/^[\u0621-\u06FF\u200c]+$/.test(token)) return token;
+      if (token.length >= 9 && token.endsWith('ترین')) {
+        return `${token.slice(0, -4)} ترین`;
+      }
+      return token;
+    })
+    .join('');
+}
+
+/* ------------------------------------------------------------------ *
+ * ۹) نقشه‌ی تلفظ (بازنویسی آوایی واژه‌های سخت)
+ * ------------------------------------------------------------------ */
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * «واژگان تلفظ» می‌تواند شکل آوایی هم باشد، نه فقط اعراب:
+ *   پرترددترین = پر تردد ترین
+ *   اکسپورت = اِکسپورت
+ * این‌جا آن واژه‌ها پیش از هر پردازش دیگری جایگزین می‌شوند (فقط برای صدا).
+ */
+export function applyPronunciationMap(
+  input: string,
+  map?: Record<string, string>,
+): string {
+  if (!map) return input;
+  let text = input;
+  for (const [word, form] of Object.entries(map)) {
+    const key = word.trim();
+    const value = form.trim();
+    if (!key || !value) continue;
+    // اگر فقط اعراب است، در مرحله‌ی اعراب‌گذاری اعمال می‌شود
+    if (!/\s/.test(value) && stripDiacritics(value) === stripDiacritics(key)) continue;
+    if (!/[\u0621-\u06FF\u200c]/.test(key)) continue;
+    const pattern = new RegExp(
+      `(?<![\\u0621-\\u06FF\\u200c])${escapeRegExp(key)}(?![\\u0621-\\u06FF\\u200c])`,
+      'gu',
+    );
+    text = text.replace(pattern, value);
+  }
+  return text;
+}
+
+/* ------------------------------------------------------------------ *
+ * ۱۰) مکث‌گذاری و نشانه‌گذاری گفتاری
  * ------------------------------------------------------------------ */
 
 /** واژه‌های عددی: مکث بین «سی» و «و» و «هفت» نمی‌گذاریم */
@@ -615,6 +688,8 @@ export function expandAbbreviations(input: string): string {
  * ------------------------------------------------------------------ */
 
 export interface SpeechPrepOptions {
+  /** کسره‌ی اضافه (اِ) پیش از واژه‌ی بعد — اگر صداگذار «ه» بخواند خاموش کنید */
+  ezafe?: boolean;
   /** اعراب‌گذاری خودکار پیش از خواندن (پیش‌فرض روشن) */
   diacritize?: boolean;
   /** لحن خواندن */
@@ -646,6 +721,7 @@ export interface SpeechPrepReport {
  */
 export function prepareForSpeech(input: string, options: SpeechPrepOptions = {}): string {
   const {
+    ezafe = true,
     diacritize: withDiacritics = true,
     tone = 'natural',
     numbers = true,
@@ -660,6 +736,9 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   let text = normalizePersianText(input, { numbersToWords: false });
   text = restoreHalfSpaces(text);
 
+  // ۰) نقشه‌ی تلفظ: شکل آوایی واژه‌های سخت (پیش از همه‌چیز)
+  text = applyPronunciationMap(text, lexicon);
+
   // ۲) تاریخ، ساعت، بازه، کسر
   text = expandStructuredNumbers(text);
 
@@ -673,13 +752,25 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   // ۵) لحن طبیعی
   text = applyTone(text, tone);
 
-  // ۶) رفع ابهام واژه‌های چندتلفظی
+  // ۶) شکستن مرکب‌های سخت و رفع ابهام واژه‌های چندتلفظی
+  text = splitHardCompounds(text);
   if (homographs) text = resolveHomographs(text);
 
   // ۷) اعراب‌گذاری هدفمند (اعراب دستی کاربر حفظ می‌شود)
-  if (withDiacritics) text = diacritize(text, { extra: lexicon });
+  if (withDiacritics) text = diacritize(text, { extra: lexicon, ezafe });
 
-  // ۸) مکث‌گذاری گفتاری
+  // ۸) حذف اعرابی که موتور گفتار را خراب می‌کند (تشدید/تنوین)
+  text = stripUnsafeMarks(text);
+
+  // ۸.۵) صفت عالی جدا شده («پرتردد ترین») اضافه‌اش را روی «ترین» می‌گیرد
+  if (withDiacritics && ezafe) {
+    text = text.replace(
+      /ترین(?=\s+(?!(?:و|در|به|از|با|که|را|تا|بر|این|آن|نیست|است|بود|شد|شود|کند|دارد)(?![\u0621-\u06FF]))[\u0621-\u06FF])/gu,
+      'ترینِ',
+    );
+  }
+
+  // ۹) مکث‌گذاری گفتاری
   text = addPauseMarks(text, { smart: smartPauses });
 
   return text;

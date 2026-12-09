@@ -536,6 +536,12 @@ export function NarrationPanel({
         </Select>
       </Field>
       <Toggle
+        label="کسره‌ی اضافه (اِ)"
+        checked={project.narration.ezafe !== false}
+        onChange={(ezafe) => onChange({ ezafe })}
+        hint="اگر صداگذار «زمان تحویل» را «زمانه تحویل» می‌خوانَد، این را خاموش کنید"
+      />
+      <Toggle
         label="مکث‌گذاری هوشمند"
         checked={project.narration.smartPauses !== false}
         onChange={(smartPauses) => onChange({ smartPauses })}
@@ -562,13 +568,13 @@ export function NarrationPanel({
       </Field>
       <Field
         label="واژگان تلفظ"
-        hint="هر خط: واژه = شکل اعراب‌دار (مثال: پهلو = پَهلوی)"
+        hint="هر خط: واژه = شکل اعراب‌دار یا شکل آوایی (مثال: پرترددترین = پر تردد ترین)"
       >
         <TextArea
           className="lexicon-input"
           rows={3}
           dir="rtl"
-          placeholder={'مدیرعامل = مُدیرعامِل\nپهلو = پَهلوی'}
+          placeholder={'مدیرعامل = مُدیرعامِل\nپرترددترین = پر تردد ترین\nپهلو = پَهلوی'}
           value={lexiconLines}
           onChange={(event) => {
             setLexiconLines(event.target.value);

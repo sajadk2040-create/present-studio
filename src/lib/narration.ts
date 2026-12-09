@@ -38,6 +38,7 @@ export function speechText(text: string, settings: NarrationSettings): string {
       diacritize: settings.diacritize !== false,
       tone: settings.tone ?? 'natural',
       smartPauses: settings.smartPauses !== false,
+      ezafe: settings.ezafe !== false,
       lexicon: settings.diacriticLexicon,
     });
   }
