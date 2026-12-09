@@ -196,6 +196,17 @@ export class Narrator {
       this.speakNextServer(settings, token);
       return;
     }
+    // مرورگر یا اصلاً گفتار ندارد یا صدای فارسی ندارد → همان اول سراغ سرور
+    // گفتار می‌رویم تا «خواندن متن» بی‌صدا نماند.
+    const persianVoices = this.voices.filter(isPersian);
+    if ((!this.synth || persianVoices.length === 0) && settings.serverUrl) {
+      this.warning = this.synth
+        ? 'صدای فارسی در مرورگر نیست؛ متن با سرور گفتار خوانده می‌شود.'
+        : 'مرورگر از گفتار پشتیبانی نمی‌کند؛ متن با سرور گفتار خوانده می‌شود.';
+      this.emit();
+      this.speakNextServer(settings, token);
+      return;
+    }
     if (!this.synth) return;
     const sentence = this.queue.shift();
 

@@ -482,10 +482,11 @@ export function drawMapTile(
 /** ترتیب منابع برای انتخاب‌گر نقطه و بوم ارائه، یکسان و مشترک */
 export function tileSourceOrder(dark = true): number[] {
   return orderedIndexes([
+    // انتخاب صریح کاربر همیشه اول است؛ بعد آینه‌ها، بعد بقیه
+    preferredName ?? '',
     'osm-de',
     'osm-hot',
     'osm',
-    preferredName ?? '',
     dark ? 'esri-dark' : 'esri',
     'esri',
     'custom',
@@ -513,6 +514,12 @@ export function activeSourceIsDarkBase(dark = true): boolean {
 export function activeSourceLabel(dark = true): string {
   const index = defaultTileIndex(dark);
   return TILE_SOURCES[index]?.label ?? '—';
+}
+
+/** بیشترین زوم کاشی که منبع فعال پشتیبانی می‌کند */
+export function activeSourceMaxZoom(dark = true): number {
+  const index = defaultTileIndex(dark);
+  return TILE_SOURCES[index]?.maxZoom ?? 19;
 }
 
 /** نام فنی منبع فعال (برای مسدودکردن خودکار منبعی که ۴۰۳ می‌دهد) */
@@ -611,10 +618,17 @@ type Entry = {
 };
 
 /** حداکثر درخواست کاشی هم‌زمان؛ جلوگیری از سیل درخواست و خطای ۴۰۳ سرور */
-const MAX_IN_FLIGHT = 8;
+const MAX_IN_FLIGHT = 12;
+/** اگر پاسخ کاشی در این مدت نیامد، درخواست شکست‌خورده حساب می‌شود */
+const TILE_TIMEOUT = 4000;
 /** فاصله‌ی تلاش دوباره برای کاشی‌ای که خطا داد */
 const RETRY_DELAY = 3500;
 const MAX_ATTEMPTS = 3;
+/** چند خطای پیاپی یک منبع، یعنی «این منبع در دسترس نیست» */
+const SOURCE_FAILURE_LIMIT = 5;
+
+/** شمارنده‌ی خطاهای پیاپی هر منبع (با هر موفقیت صفر می‌شود) */
+const sourceFailures = new Map<string, number>();
 
 class TileCache {
   private entries = new Map<string, Entry>();
@@ -822,8 +836,30 @@ class TileCache {
         settled = true;
         this.release();
       };
+      // محافظ: درخواستی که معلق بماند کل صف را قفل می‌کند و نقشه خالی می‌ماند
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      if (typeof setTimeout === 'function') {
+        timer = setTimeout(() => {
+          if (settled) return;
+          image.onload = null;
+          image.onerror = null;
+          try {
+            image.src = '';
+          } catch {
+            /* بی‌اثر */
+          }
+          done();
+          this.fail(entry, key, order, step, z, x, y, mode);
+        }, TILE_TIMEOUT);
+      }
+      const clear = () => {
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
+      };
       image.onload = () => {
+        clear();
         done();
+        sourceFailures.set(source.name, 0);
         // سرور OSM وقتی درخواست را بلاک کند، یک تصویرِ صفحه‌ی خطای بزرگ‌تر از
         // کاشی (متن «osm.wiki/block») برمی‌گرداند که با onload هم بارگذاری
         // می‌شود. اندازه‌ی غیر‌کاشی را خطا حساب می‌کنیم تا هرگز روی اسلاید نیاید.
@@ -844,26 +880,56 @@ class TileCache {
         this.persistTile(image, sourceUrl, z, x, y, false, source.name);
       };
       image.onerror = () => {
+        clear();
         done();
-        if (step + 1 < order.length) {
-          this.request(entry, key, order, step + 1, z, x, y, mode);
-          return;
-        }
-        // ۴۰۳ معمولاً موقتی است (محدودیت نرخ سرور)؛ یک‌بار دیگر با تأخیر
-        // تلاش می‌کنیم تا نقشه در میانه‌ی پخش خالی نماند.
-        entry.attempts = (entry.attempts ?? 1) + 1;
-        if (entry.attempts <= MAX_ATTEMPTS && typeof setTimeout === 'function') {
-          setTimeout(() => {
-            if (entry.image) return;
-            this.request(entry, key, order, 0, z, x, y, mode);
-          }, RETRY_DELAY);
-          return;
-        }
-        entry.failed = true;
+        this.fail(entry, key, order, step, z, x, y, mode);
       };
       image.src = sourceUrl;
     };
     this.enqueue(start);
+  }
+
+  /** مسیر شکست: منبع بعدی، و اگر نبود تلاش دوباره با تأخیر */
+  private fail(
+    entry: Entry,
+    key: string,
+    order: number[],
+    step: number,
+    z: number,
+    x: number,
+    y: number,
+    mode: TileMode,
+  ): void {
+    // قطع‌کننده‌ی مدار: اگر یک منبع چند بار پیاپی خطا بدهد (۴۰۳/بی‌پاسخ)،
+    // همان‌جا کنار گذاشته می‌شود تا بقیه‌ی کاشی‌ها معطلِ آن نمانند.
+    const name = TILE_SOURCES[order[step]]?.name;
+    if (name) {
+      const count = (sourceFailures.get(name) ?? 0) + 1;
+      sourceFailures.set(name, count);
+      if (count >= SOURCE_FAILURE_LIMIT && !blockedNames.includes(name)) {
+        const nextBlocked = [...blockedNames, name];
+        if (nextBlocked.length < TILE_SOURCES.length) {
+          setBlockedSources(nextBlocked);
+          sourceFailures.clear();
+          this.resetFailed();
+        }
+      }
+    }
+    if (step + 1 < order.length) {
+      this.request(entry, key, order, step + 1, z, x, y, mode);
+      return;
+    }
+    // ۴۰۳/قطعی موقتی است (محدودیت نرخ سرور)؛ دوباره با تأخیر تلاش می‌کنیم تا
+    // نقشه در میانه‌ی پخش خالی نماند.
+    entry.attempts = (entry.attempts ?? 1) + 1;
+    if (entry.attempts <= MAX_ATTEMPTS && typeof setTimeout === 'function') {
+      setTimeout(() => {
+        if (entry.image) return;
+        this.request(entry, key, order, 0, z, x, y, mode);
+      }, RETRY_DELAY);
+      return;
+    }
+    entry.failed = true;
   }
 
   /** درخواست‌ها را در صف می‌گذارد تا سیل درخواست، خطای ۴۰۳ نسازد */

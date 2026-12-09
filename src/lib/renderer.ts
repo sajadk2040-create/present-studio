@@ -43,6 +43,7 @@ import {
   activeSourceAttribution,
   activeSourceHasOverlay,
   activeSourceLabel,
+  activeSourceMaxZoom,
   activeSourceName,
   activeSourceNeedsDarkFilter,
   drawMapTile,
@@ -51,7 +52,6 @@ import {
   mapLook,
   type MapLook,
   activeSourceIsDarkBase,
-  defaultTileSource,
   tileCache,
   tileZoomForScale,
   type TileMode,
@@ -676,6 +676,8 @@ export class StageRenderer {
   private mapIsLight = false;
   /** چند فریم پشت‌سرهم هیچ کاشی‌ای نرسیده (برای کنار گذاشتن منبع خطادار) */
   private emptyTileFrames = 0;
+  /** اگر کاشی‌های این زوم نیامدند، یک پله پایین‌تر درخواست می‌شود */
+  private tileZoomDrop = 0;
 
   private ctx: CanvasRenderingContext2D;
   private canvas: HTMLCanvasElement;
@@ -715,14 +717,14 @@ export class StageRenderer {
    */
   mapTileRequests(project: Project, spans: SceneSpan[], samples = 7): Array<{ z: number; x: number; y: number }> {
     const collected = new Map<string, { z: number; x: number; y: number }>();
-    const maxZoom = defaultTileSource().maxZoom;
+    const maxZoom = activeSourceMaxZoom();
     for (const span of spans) {
       const scene = span.scene;
       if (scene.kind !== 'map') continue;
       const streetMode = Boolean(scene.map.street || (scene.map.fromPoint && scene.map.toPoint));
       if (!streetMode) continue;
       const route = this.resolveRoute(scene).route;
-      const sceneMaxZoom = scene.map.fromPoint || scene.map.street ? 17 : 8.2;
+      const sceneMaxZoom = scene.map.fromPoint || scene.map.street ? 18.2 : 8.2;
       for (let i = 0; i < samples; i += 1) {
         const t = (i / Math.max(1, samples - 1)) * Math.max(0.001, scene.duration - 0.01);
         const camera = cameraForMapScene(scene, route, t, STAGE_W, STAGE_H, sceneMaxZoom).camera;
@@ -1959,7 +1961,10 @@ export class StageRenderer {
   private drawStreetBase(camera: Camera, pal: Palette, alpha: number): void {
     const ctx = this.ctx;
     const scale = cameraScale(camera, STAGE_W, STAGE_H);
-    const z = tileZoomForScale(scale, defaultTileSource().maxZoom);
+    const baseZ = tileZoomForScale(scale, activeSourceMaxZoom(pal.dark));
+    // اگر کاشی‌های این سطح زوم موجود نباشند (بعضی سرورها z19 ندارند)، یک پله
+    // پایین‌تر درخواست می‌شود تا نقشه به‌جای خالی‌ماندن، کشیده ولی دیده شود.
+    const z = Math.max(2, baseZ - this.tileZoomDrop);
     const max = Math.pow(2, z);
     const tileWorld = 1 / max;
     const tileScreen = tileWorld * scale;
@@ -2036,9 +2041,16 @@ export class StageRenderer {
     // می‌شود تا منبع بعدی (که ممکن است ۴۰۳ ندهد) امتحان شود.
     if (drawn > 0) {
       this.emptyTileFrames = 0;
+      this.tileZoomDrop = 0;
     } else {
       this.emptyTileFrames += 1;
-      if (this.emptyTileFrames === 120) {
+      if (this.emptyTileFrames % 30 === 0 && this.tileZoomDrop < 3) {
+        this.tileZoomDrop += 1;
+        tileCache.resetFailed();
+      }
+      // فقط وقتی واقعاً خطا داشته‌ایم (نه وقتی کاشی‌ها هنوز در صف‌اند)
+      const failed = tileCache.stats(this.tileMode).failed;
+      if (this.emptyTileFrames === 180 && failed > 0) {
         const name = activeSourceName(pal.dark);
         if (name) {
           setBlockedSources([...getBlockedSources(), name]);
