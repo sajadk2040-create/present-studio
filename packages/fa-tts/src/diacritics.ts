@@ -202,7 +202,8 @@ const VERBS = new Set([
   'گردد', 'گردید', 'گردند', 'گردیم', 'برآورد', 'حاصل', 'انتظار', 'تلقی', 'محسوب',
   'می‌رود', 'می‌آید', 'می‌ماند', 'می‌رسد', 'می‌یابد', 'می‌دهد', 'می‌گیرد', 'می‌کند',
   'یافته', 'داده', 'گرفته', 'آمده', 'رفته', 'مانده', 'بوده', 'خواهد', 'باید', 'نمی‌شود',
-  'برگزار', 'برپا', 'برقرار', 'آغاز', 'ادامه',
+  'برگزار', 'برپا', 'برقرار', 'رسیده', 'برده', 'شده', 'کرده', 'یافته', 'داده', 'آمده',
+  'رفته', 'مانده', 'گشته', 'نموده', 'داشته',
   'داشت', 'دارد', 'دارند', 'داریم', 'دارید',
 ]);
 
@@ -260,7 +261,12 @@ export function attachEzafe(word: string): string {
   // «حاشیه‌ی» / «خانه‌ی» / «همه‌ی» از قبل کسره‌ی اضافه دارند
   if (word.endsWith('ه\u200cی') || word.endsWith('ه‌ی')) return word;
   const last = word.slice(-1);
-  if (last === 'ه' || last === 'ة') return `${word}${EZAFE}`;
+  if (last === 'ه' || last === 'ة') {
+    // «ماه»، «راه»، «کوه»، «شاه» → «ماهِ» (نه «ماهٔ»)
+    const before = word.slice(-2, -1);
+    if (before && /[اآوهی]/.test(before)) return `${word}${KASRA}`;
+    return `${word}${EZAFE}`;
+  }
   if (last === 'ا' || last === 'آ' || last === 'و') return `${word}ی${KASRA}`;
   if (last === 'ی') return `${word}${KASRA}`;
   if (/[\u0600-\u06FF]/.test(last)) return `${word}${KASRA}`;
@@ -340,7 +346,9 @@ export function diacritize(text: string, options: DiacritizeOptions = {}): strin
       const nextBare = next ? stripDiacritics(next) : null;
       const nextIsNumeral =
         nextBare !== null && (NUMERALS.has(nextBare) || /^[\u06F0-\u06F9\d]+$/.test(nextBare));
-      const nextIsVerb = nextBare !== null && VERBS.has(nextBare);
+      // هر واژه‌ای که با پیشوند «می/نمی» شروع شود فعل است
+      const nextIsVerb =
+        nextBare !== null && (VERBS.has(nextBare) || /^(?:نمی|می)[\u200c]?/.test(nextBare));
       const nextIsContent =
         nextBare !== null && !FUNCTION_WORDS.has(nextBare) && PERSIAN_WORD.test(next!);
       // بعد از حرف اضافه فقط وقتی اضافه می‌گذاریم که واژه‌ی بعد صفت باشد

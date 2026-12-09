@@ -459,9 +459,13 @@ const ZWNJ = '\u200c';
  */
 export function restoreHalfSpaces(input: string): string {
   let text = input;
-  const prefixVerbs =
-    'شود|کند|کند|رود|دهد|گیرد|تواند|خواهد|یابد|ماند|گردد|باشد|شد|کرد|داد|گرفت|آید|آورد|گیرند|کنند|شوند|دهند';
-  text = text.replace(new RegExp(`(نمی|می)\\s+(${prefixVerbs})(?![\\u0621-\\u06FF])`, 'g'), `$1${ZWNJ}$2`);
+  // «می کند/می کنیم/می توان» → «می‌کند/می‌کنیم/می‌توان»
+  text = text.replace(
+    /(نمی|می)\s+([\u0621-\u06FF][\u0621-\u06FF\u200c]*)(?![\u0621-\u06FF])/g,
+    (match, prefix: string, word: string) =>
+      // فقط وقتی واژه‌ی بعد شکل فعلی دارد (پایان با م/ی/د/ن/ه)
+      /[می\u06CCدن\u0647]$/.test(word) ? `${prefix}${ZWNJ}${word}` : match,
+  );
   // «کتاب ها» → «کتاب‌ها»
   text = text.replace(/([\u0621-\u06FF]) (ها|های|هایی|هایم|هایت|هایش)(?![\u0621-\u06FF])/g, `$1${ZWNJ}$2`);
   // «آماده اند» → «آماده‌اند»

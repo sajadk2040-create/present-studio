@@ -83,6 +83,7 @@ export function Inspector({
   const narrationRef = useRef<HTMLTextAreaElement | null>(null);
   const [manualTip, setManualTip] = useState('');
   const [showPrepared, setShowPrepared] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود */
   const prepared = useMemo(
@@ -310,9 +311,23 @@ export function Inspector({
             {showPrepared ? 'بستن متن آماده‌شده' : 'دیدن متن آماده‌شده برای صدا'}
           </button>
           {showPrepared ? (
-            <div className="prepared-text" dir="rtl">
-              {prepared}
-            </div>
+            <>
+              <div className="prepared-text" dir="rtl">
+                {prepared}
+              </div>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(prepared).then(() => {
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 1600);
+                  });
+                }}
+              >
+                {copied ? 'رونوشت شد ✓' : 'رونوشت متن آماده‌شده'}
+              </button>
+            </>
           ) : null}
         </div>
       ) : null}
