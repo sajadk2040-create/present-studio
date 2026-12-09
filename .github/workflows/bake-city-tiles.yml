@@ -7,6 +7,11 @@ name: bake city tiles
 
 on:
   workflow_dispatch:
+  # اجرای خودکار وقتی فایل نشانه‌گر عوض شود (چون workflow_dispatch فقط از شاخه‌ی
+  # پیش‌فرض قابل صدا زدن است). برای ساخت/به‌روزرسانی بسته، این فایل را push کنید.
+  push:
+    paths:
+      - '.github/bake-tiles-trigger'
     inputs:
       zooms:
         description: 'زوم‌ها (با کاما)'
@@ -34,9 +39,9 @@ jobs:
 
       - name: ساخت کاشی‌ها
         env:
-          ZOOMS: ${{ inputs.zooms }}
-          RADIUS: ${{ inputs.radius }}
-          CITIES: ${{ inputs.cities }}
+          ZOOMS: ${{ inputs.zooms || '12,13,14,15,16' }}
+          RADIUS: ${{ inputs.radius || '2.5' }}
+          CITIES: ${{ inputs.cities || '' }}
         run: |
           node scripts/build-city-tiles.mjs --zooms "$ZOOMS" --radius "$RADIUS" ${CITIES:+--cities "$CITIES"}
 
