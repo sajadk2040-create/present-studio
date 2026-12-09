@@ -66,6 +66,18 @@ export class Narrator {
   private retries = 0;
   /** یک‌بار اگر مرورگر صدا نداد، با سرور گفتار امتحان شده است */
   private serverRetryUsed = false;
+  /**
+   * بودجه‌ی «افتادن به منبع بعدی» برای هر متن.
+   * بدون این سقف، زنجیره‌ی سرور → مرورگر → سرور می‌توانست بی‌پایان بچرخد و
+   * همان جمله مدام از اول خوانده شود (و صفحه هم قفل کند).
+   */
+  private fallbackSteps = 4;
+  /** منابعی که برای همین متن شکست خورده‌اند؛ هیچ‌کدام دوباره امتحان نمی‌شوند */
+  private failedSources = new Set<'server' | 'local' | 'browser'>();
+  /** تعداد جمله‌های پشت‌سرهمی که ساخته نشدند (برای توقف به‌جای تکرار) */
+  private consecutiveFailures = 0;
+  /** متنی که همین حالا در حال خواندن است (برای جلوگیری از شروع دوباره‌ی آن) */
+  private activeText = '';
 
   /** پخش صدا از سرور Chatterbox */
   private audio: HTMLAudioElement | null = null;
@@ -159,6 +171,18 @@ export class Narrator {
     }
   }
 
+  /** یک قدم از بودجه‌ی افتادن را مصرف می‌کند؛ اگر تمام شده باشد false */
+  private consumeFallback(): boolean {
+    if (this.fallbackSteps <= 0) return false;
+    this.fallbackSteps -= 1;
+    return true;
+  }
+
+  /** آیا اجازه‌ی رفتن به این منبع را داریم (قبلاً شکست نخورده و بودجه هست)؟ */
+  private canFallTo(source: 'server' | 'local' | 'browser'): boolean {
+    return !this.failedSources.has(source) && this.consumeFallback();
+  }
+
   private clearTimers(): void {
     if (this.watchdog !== null) {
       window.clearTimeout(this.watchdog);
@@ -205,6 +229,15 @@ export class Narrator {
     // گفتار می‌رویم تا «خواندن متن» بی‌صدا نماند.
     const persianVoices = this.voices.filter(isPersian);
     if ((!this.synth || persianVoices.length === 0) && settings.serverUrl) {
+      this.failedSources.add('browser');
+      if (!this.canFallTo('server')) {
+        // سرور قبلاً هم امتحان شده و جواب نداده؛ نچرخیم
+        this.error =
+          'صدا پخش نشد: سرور گفتار پاسخ نداد و مرورگر هم صدای فارسی ندارد. سرور را اجرا کنید یا صدای فارسی نصب کنید.';
+        this.speaking = false;
+        this.emit();
+        return;
+      }
       this.warning = this.synth
         ? 'صدای فارسی در مرورگر نیست؛ متن با سرور گفتار خوانده می‌شود.'
         : 'مرورگر از گفتار پشتیبانی نمی‌کند؛ متن با سرور گفتار خوانده می‌شود.';
@@ -212,7 +245,12 @@ export class Narrator {
       this.speakNextServer(settings, token);
       return;
     }
-    if (!this.synth) return;
+    if (!this.synth) {
+      this.error = 'مرورگر از گفتار پشتیبانی نمی‌کند و سرور گفتار هم تنظیم نشده است.';
+      this.speaking = false;
+      this.emit();
+      return;
+    }
     const sentence = this.queue.shift();
 
     if (!sentence) {
@@ -291,11 +329,13 @@ export class Narrator {
           settings.engine === 'browser' &&
           !this.serverRetryUsed &&
           settings.serverUrl &&
+          this.canFallTo('server') &&
           token === this.token
         ) {
           // مرورگر صدا نداد (اغلب چون صدای فارسی نصب نیست): همان جمله با سرور
           // گفتار خوانده می‌شود تا دکمه‌ی «خواندن متن» بی‌اثر نماند.
           this.serverRetryUsed = true;
+          this.failedSources.add('browser');
           this.queue.unshift(sentence);
           this.speaking = false;
           this.warning = 'صدای مرورگر پخش نشد؛ متن با سرور گفتار خوانده می‌شود.';
@@ -423,6 +463,7 @@ export class Narrator {
     produce(sentence)
       .then((blob) => {
         if (token !== this.token) return;
+        this.consecutiveFailures = 0;
         this.releaseAudio();
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
@@ -465,9 +506,30 @@ export class Narrator {
         if (token !== this.token) return;
         const message = error instanceof Error ? error.message : '';
         this.speaking = false;
+        this.consecutiveFailures += 1;
+
+        // یک‌بار همان جمله را از همان منبع دوباره امتحان کن (خطای گذرا)،
+        // بعد اگر باز هم نشد، منبع عوض می‌شود؛ هرگز حلقه‌ی بی‌پایان نداریم.
+        if (this.consecutiveFailures === 1) {
+          this.queue.unshift(sentence);
+          this.warning = 'ساخت صدا ناموفق بود؛ یک‌بار دیگر تلاش می‌شود…';
+          this.emit();
+          window.setTimeout(() => {
+            if (token !== this.token) return;
+            if (kind === 'local') this.speakNextLocal(settings, token);
+            else this.speakNextServer(settings, token);
+          }, 700);
+          return;
+        }
+        this.failedSources.add(kind);
 
         // ۱) منبع درون‌مرورگری شکست خورد → سرور گفتار (اگر تنظیم شده باشد)
-        if (kind === 'local' && settings.serverUrl && !this.serverRetryUsed) {
+        if (
+          kind === 'local' &&
+          settings.serverUrl &&
+          !this.serverRetryUsed &&
+          this.canFallTo('server')
+        ) {
           this.serverRetryUsed = true;
           this.queue.unshift(sentence);
           this.error = null;
@@ -478,14 +540,23 @@ export class Narrator {
           return;
         }
 
-        // ۲) سرور هم نبود → گفتار خود مرورگر
-        if (this.synth) {
+        // ۲) سرور هم نبود → گفتار خود مرورگر (با بودجه، تا حلقه نشود)
+        if (this.synth && this.canFallTo('browser')) {
           this.queue.unshift(sentence);
           this.error = null;
           this.warning =
             'سرور گفتار در دسترس نیست؛ متن با صدای مرورگر خوانده می‌شود. برای صدای طبیعی، مدل را در مرورگر آماده کنید یا سرور Chatterbox را اجرا کنید.';
           this.emit();
           this.speakNext({ ...settings, engine: 'browser' }, token);
+          return;
+        }
+
+        // اگر فقط همین یک جمله خراب بود، بقیه‌ی نریشن را ادامه بده؛
+        // اما بعد از سه جمله‌ی ناکام پشت سر هم، با پیام روشن متوقف شو.
+        if (this.consecutiveFailures < 3) {
+          this.warning = 'یک جمله ساخته نشد؛ جمله‌های بعدی خوانده می‌شوند.';
+          this.emit();
+          this.playNextSentence(settings, token, kind, produce, take);
           return;
         }
 
@@ -582,9 +653,15 @@ export class Narrator {
     }
   }
 
-  private start(text: string, settings: NarrationSettings): void {
+  private start(text: string, settings: NarrationSettings, force = false): void {
+    // اگر همین متن در حال خواندن است، از اول شروع نکن (پرش/تکرار صدا)
+    if (!force && this.activeText === text && (this.speaking || this.paused)) return;
     this.stop();
     this.serverRetryUsed = false;
+    this.fallbackSteps = 4;
+    this.failedSources.clear();
+    this.consecutiveFailures = 0;
+    this.activeText = text;
     this.lastSettings = settings;
     const sentences = splitSentences(text);
     if (!sentences.length) return;
@@ -597,7 +674,8 @@ export class Narrator {
   preview(text: string, settings: NarrationSettings): void {
     this.unlock();
     this.lastTest = null;
-    this.start(text, settings);
+    // دکمه‌ی «خواندن متن» باید همیشه از نو بخواند، حتی اگر همان متن در جریان باشد
+    this.start(text, settings, true);
   }
 
   /** آزمایش صدا با یک نمونه‌ی کوتاه فارسی؛ نتیجه در پنل نمایش داده می‌شود */
@@ -631,6 +709,7 @@ export class Narrator {
     this.start(
       'این یک آزمایش صدا برای نریشن فارسی است. اگر این جمله را می‌شنوید، همه‌چیز درست است.',
       { ...settings, enabled: true },
+      true,
     );
     window.setTimeout(() => {
       if (this.speaking) {
@@ -686,6 +765,22 @@ export class Narrator {
       // پیش از start ثبت می‌کنیم تا فریم بعدی دوباره از صفر شروع نکند
       this.lastKey = key;
       this.lastRestart = restartToken;
+
+      /**
+       * اگر صحنه عوض شد ولی جمله‌ی قبلی هنوز نیمه‌کاره در حال خواندن است،
+       * صدا را قطع نکن؛ متن صحنه‌ی تازه به انتهای صف اضافه می‌شود. قبلاً این
+       * حالت صدا را وسط جمله می‌برید و از ابتدای متن بعدی شروع می‌کرد.
+       * (اگر صف خیلی عقب افتاده باشد، برای همگام‌شدن از نو شروع می‌کنیم.)
+       */
+      if (keyChanged && !restarted && this.speaking && this.queue.length <= 6) {
+        const pieces = splitSentences(text).filter((sentence) => !this.queue.includes(sentence));
+        if (pieces.length) {
+          this.queue.push(...pieces);
+          this.emit();
+          return;
+        }
+      }
+
       this.start(text, settings);
       return;
     }
