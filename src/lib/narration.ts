@@ -2,7 +2,7 @@ import type { NarrationSettings } from '../types';
 import { estimateSpeechSeconds, splitSentences } from './timeline';
 import { hasSpeechCache, synthesize } from './ttsServer';
 import { localTts } from './localTts';
-import { diacritize, prepareForSpeech } from 'fa-tts';
+import { applyLexiconWords, diacritize, prepareForSpeech } from 'fa-tts';
 
 export interface NarratorInfo {
   supported: boolean;
@@ -31,19 +31,49 @@ type Listener = (info: NarratorInfo) => void;
  * متن نهایی برای ساخت صدا: اعراب‌گذاری خودکار (اگر روشن باشد).
  * اگر کاربر خودش روی واژه‌ای اعراب گذاشته باشد، دست‌نخورده می‌ماند.
  */
+/**
+ * آیا کسره‌ی اضافه (اِ) فرستاده شود؟
+ *
+ * مدل درون‌مرورگر و صداهای سیستم با eSpeak فونم‌بندی می‌شوند و کسره را با
+ * صدای «ه» ادا می‌کنند («زمان تحویل» → «زمانه تحویل»). برای آن‌ها پیش‌فرض
+ * خاموش است؛ برای سرور Chatterbox (که با متن اعراب‌دار آموزش دیده) روشن.
+ */
+/**
+ * آیا اعراب‌گذاری خودکار انجام شود؟
+ *
+ * اندازه‌گیری روی فونم‌های eSpeak (موتور مدل درون‌مرورگر و صداهای سیستم) نشان
+ * می‌دهد اعراب خودکار آن‌ها را خراب می‌کند: «شبکه» → `ʃabˈakeː` ولی
+ * «شَبَکِه» → `ʃabˈakeh` (پایان واژه با «ه» خوانده می‌شود)، «است» → `ˈaːst`
+ * (کشیده)، و تکیه‌ی چند واژه جابه‌جا می‌شود. پس برای این موتورها پیش‌فرض
+ * خاموش است؛ سرور Chatterbox که با متن اعراب‌دار آموزش دیده، روشن.
+ * اصلاح‌های دستی و «واژگان تلفظ» در هر حالت اعمال می‌شوند.
+ */
+export function autoDiacriticsEnabled(settings: NarrationSettings): boolean {
+  if (settings.diacritize !== undefined) return settings.diacritize;
+  return settings.engine === 'server';
+}
+
+export function ezafeEnabled(settings: NarrationSettings): boolean {
+  if (settings.ezafe !== undefined) return settings.ezafe;
+  return settings.engine === 'server';
+}
+
 export function speechText(text: string, settings: NarrationSettings): string {
   // آماده‌سازی کامل: تاریخ/عدد/واحد، لحن، رفع ابهام، اعراب و مکث
   if (settings.speechPrep !== false) {
     return prepareForSpeech(text, {
-      diacritize: settings.diacritize !== false,
+      diacritize: autoDiacriticsEnabled(settings),
       tone: settings.tone ?? 'natural',
       smartPauses: settings.smartPauses !== false,
-      ezafe: settings.ezafe !== false,
+      ezafe: ezafeEnabled(settings),
       lexicon: settings.diacriticLexicon,
     });
   }
-  if (settings.diacritize === false) return text;
-  return diacritize(text, { extra: settings.diacriticLexicon });
+  if (!autoDiacriticsEnabled(settings)) {
+    return settings.diacriticLexicon ? applyLexiconWords(text, settings.diacriticLexicon) : text;
+  }
+  const extra = settings.diacriticLexicon;
+  return diacritize(text, { extra, ezafe: ezafeEnabled(settings) });
 }
 
 const isPersian = (voice: SpeechSynthesisVoice) =>

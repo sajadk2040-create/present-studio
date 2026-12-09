@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { NarrationSettings, Project } from '../types';
-import type { NarratorInfo } from '../lib/narration';
+import { autoDiacriticsEnabled, ezafeEnabled, type NarratorInfo } from '../lib/narration';
 import { toFa } from '../lib/timeline';
 import { clearGlobalLexicon } from '../lib/lexicon';
 import {
@@ -518,9 +518,13 @@ export function NarrationPanel({
       />
       <Toggle
         label="اعراب‌گذاری خودکار پیش از خواندن"
-        checked={project.narration.diacritize !== false}
+        checked={autoDiacriticsEnabled(project.narration)}
         onChange={(diacritize) => onChange({ diacritize })}
-        hint="تلفظ واژه‌های مبهم را دقیق می‌کند؛ اعراب دستی شما دست‌نخورده می‌ماند"
+        hint={
+          project.narration.engine === 'server'
+            ? 'سرور Chatterbox با متن اعراب‌دار بهتر می‌خوانَد'
+            : 'برای مدل درون‌مرورگر و صداهای سیستم پیش‌فرض خاموش است: اعراب، تکیه و پایان «ه» را خراب می‌کند؛ اصلاح‌های دستی و واژگان تلفظ همیشه اعمال می‌شوند'
+        }
       />
       <Toggle
         label="آماده‌سازی گفتار طبیعی"
@@ -540,9 +544,13 @@ export function NarrationPanel({
       </Field>
       <Toggle
         label="کسره‌ی اضافه (اِ)"
-        checked={project.narration.ezafe !== false}
+        checked={ezafeEnabled(project.narration)}
         onChange={(ezafe) => onChange({ ezafe })}
-        hint="اگر صداگذار «زمان تحویل» را «زمانه تحویل» می‌خوانَد، این را خاموش کنید"
+        hint={
+          project.narration.engine === 'server'
+            ? 'سرور Chatterbox با متن اعراب‌دار بهتر می‌خوانَد؛ اگر «زمانه» شنیدید خاموش کنید'
+            : 'مدل درون‌مرورگر و صداهای سیستم کسره را «ه» می‌خوانند؛ برای همین پیش‌فرض خاموش است'
+        }
       />
       <Toggle
         label="مکث‌گذاری هوشمند"

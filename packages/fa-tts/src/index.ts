@@ -23,6 +23,7 @@ export { PIPER_VOICES } from './piper';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
 export {
   addPauseMarks,
+  applyLexiconWords,
   applyTone,
   dayToOrdinal,
   expandAbbreviations,

@@ -21,7 +21,7 @@ import { storedTileStats } from './lib/tileStore';
 import { narrator, type NarratorInfo } from './lib/narration';
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
-import { learnPatterns } from './lib/lexicon';
+import { learnPatterns, migrateLexiconOnce } from './lib/lexicon';
 import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
@@ -569,6 +569,7 @@ export default function App() {
    * را دوباره اعراب‌گذاری کنید.
    */
   useEffect(() => {
+    migrateLexiconOnce();
     const texts = project.scenes.map((scene) => scene.narration ?? '');
     const signature = texts.join('\u0001');
     if (signature === learnSigRef.current) return;
@@ -598,7 +599,10 @@ export default function App() {
 
   const changeNarration = useCallback(
     (patch: Partial<NarrationSettings>) => {
-      updateProject({ narration: { ...project.narration, ...patch } });
+      // اگر کاربر خودش اعراب/اضافه را تنظیم کند، پیش‌فرض موتور دیگر جایگزین نمی‌شود
+      const touched =
+        'diacritize' in patch || 'ezafe' in patch ? { diacriticsTouched: true } : {};
+      updateProject({ narration: { ...project.narration, ...touched, ...patch } });
     },
     [project.narration, updateProject],
   );

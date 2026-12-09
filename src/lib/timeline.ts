@@ -1,4 +1,5 @@
 import type {
+  NarrationSettings,
   BulletsScene,
   ChartScene,
   FocusScene,
@@ -537,7 +538,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     theme: input.theme ?? fallback.theme,
     showProgress: input.showProgress ?? fallback.showProgress,
     watermark: input.watermark ?? fallback.watermark,
-    narration: { ...fallback.narration, ...(input.narration ?? {}) },
+    narration: normalizeNarration(input.narration, fallback.narration),
     media: Array.isArray(input.media)
       ? (input.media as MediaItem[]).filter(
           (item) => item && typeof item.id === 'string' && typeof item.src === 'string',
@@ -545,6 +546,26 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
       : [],
     scenes: normalizedScenes.length ? normalizedScenes : fallback.scenes,
   } as Project;
+}
+
+/**
+ * تنظیم‌های نریشن + مهاجرت پروژه‌های قدیمی.
+ *
+ * تا نسخه‌ی ۱٫۲۶، «اعراب‌گذاری خودکار» برای همه روشن ذخیره می‌شد. اندازه‌گیری
+ * روی فونم‌های eSpeak (موتور مدل درون‌مرورگر و صداهای سیستم) نشان داد این اعراب
+ * به تلفظ آسیب می‌زند؛ پس اگر کاربر خودش دستی تنظیمش نکرده باشد، برای موتورهای
+ * غیرسرور به پیش‌فرض موتور (خاموش) برمی‌گردد.
+ */
+function normalizeNarration(
+  input: Partial<NarrationSettings> | undefined,
+  fallback: NarrationSettings,
+): NarrationSettings {
+  const merged = { ...fallback, ...(input ?? {}) } as NarrationSettings;
+  if (!merged.diacriticsTouched && merged.engine !== 'server') {
+    delete merged.diacritize;
+    delete merged.ezafe;
+  }
+  return merged;
 }
 
 const STORAGE_KEY = 'present-studio:project:v2';

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { DIACRITIC_KEYS, diacritize, hasDiacritics } from 'fa-tts';
-import { speechText } from '../lib/narration';
+import { autoDiacriticsEnabled, ezafeEnabled, speechText } from '../lib/narration';
 import type {
   BulletsScene,
   ChartScene,
@@ -319,9 +319,9 @@ export function Inspector({
           {showPrepared ? (
             <>
               <div className="prepared-meta">
-                اضافه: {project.narration.ezafe === false ? 'خاموش' : 'روشن'} · لحن:{' '}
+                اضافه: {ezafeEnabled(project.narration) ? 'روشن' : 'خاموش'} · لحن:{' '}
                 {TONE_LABEL[project.narration.tone ?? 'natural']} · اعراب:{' '}
-                {project.narration.diacritize === false ? 'خاموش' : 'روشن'}
+                {autoDiacriticsEnabled(project.narration) ? 'روشن' : 'خاموش'}
               </div>
               <div className="prepared-text" dir="rtl">
                 {prepared}

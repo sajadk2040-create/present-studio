@@ -6,7 +6,7 @@
  * این‌طور هر اصلاح فقط یک‌بار لازم است و اعراب‌گذاری دوباره تکرار نمی‌شود.
  */
 
-import { hasDiacritics, stripDiacritics } from 'fa-tts';
+import { diacritize, hasDiacritics, stripDiacritics } from 'fa-tts';
 
 export type Lexicon = Record<string, string>;
 
@@ -64,6 +64,39 @@ export function clearGlobalLexicon(): void {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
     /* بی‌اثر */
+  }
+}
+
+/**
+ * الگوهایی که دقیقاً همان خروجی اعراب‌گذاری خودکار هستند حذف می‌شوند؛
+ * چون از نسخه‌ی ۱٫۲۷ برای موتور درون‌مرورگر اعراب خودکار خاموش است و این
+ * الگوها فقط همان اعرابِ زیان‌بار را برمی‌گرداندند. اصلاح‌های واقعی کاربر
+ * (که با خروجی خودکار متفاوت‌اند) دست‌نخورده می‌مانند.
+ */
+export function pruneAutoPatterns(lexicon: Lexicon): { lexicon: Lexicon; removed: number } {
+  const kept: Lexicon = {};
+  let removed = 0;
+  for (const [word, form] of Object.entries(lexicon)) {
+    if (stripDiacritics(form) === stripDiacritics(word) && form === diacritize(word)) {
+      removed += 1;
+      continue;
+    }
+    kept[word] = form;
+  }
+  return { lexicon: kept, removed };
+}
+
+/** یک‌بار پس از به‌روزرسانی، الگوهای خودکارِ قدیمی را پاک می‌کند */
+export function migrateLexiconOnce(): { removed: number } {
+  const FLAG = 'present-studio:lexicon:migrated:v1';
+  try {
+    if (localStorage.getItem(FLAG)) return { removed: 0 };
+    const { lexicon, removed } = pruneAutoPatterns(loadGlobalLexicon());
+    saveGlobalLexicon(lexicon);
+    localStorage.setItem(FLAG, '1');
+    return { removed };
+  } catch {
+    return { removed: 0 };
   }
 }
 

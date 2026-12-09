@@ -212,6 +212,8 @@ export interface NarrationSettings {
   smartPauses?: boolean;
   /** کسره‌ی اضافه (اِ) پیش از واژه‌ی بعد — اگر صداگذار «ه» می‌خوانَد خاموش کنید */
   ezafe?: boolean;
+  /** کاربر خودش اعراب/اضافه را تنظیم کرده؟ (برای پیش‌فرض‌های وابسته به موتور) */
+  diacriticsTouched?: boolean;
 }
 
 export interface Project {

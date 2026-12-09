@@ -543,6 +543,30 @@ function escapeRegExp(value: string): string {
 }
 
 /**
+ * واژه‌های «واژگان تلفظ» را در متن جایگزین می‌کند (بدون اعراب‌گذاری خودکار).
+ * برای وقتی است که اعراب خودکار خاموش است ولی اصلاح‌های کاربر باید بمانند.
+ */
+export function applyLexiconWords(
+  input: string,
+  map?: Record<string, string>,
+): string {
+  if (!map) return input;
+  let text = input;
+  for (const [word, form] of Object.entries(map)) {
+    const key = word.trim();
+    const value = form.trim();
+    if (!key || !value) continue;
+    if (!/[\u0621-\u06FF\u200c]/.test(key)) continue;
+    const pattern = new RegExp(
+      `(?<![\\u0621-\\u06FF\\u200c])${escapeRegExp(key)}(?![\\u0621-\\u06FF\\u200c])`,
+      'gu',
+    );
+    text = text.replace(pattern, value);
+  }
+  return text;
+}
+
+/**
  * «واژگان تلفظ» می‌تواند شکل آوایی هم باشد، نه فقط اعراب:
  *   پرترددترین = پر تردد ترین
  *   اکسپورت = اِکسپورت
@@ -783,6 +807,8 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
 
   // ۷) اعراب‌گذاری هدفمند (اعراب دستی کاربر حفظ می‌شود)
   if (withDiacritics) text = diacritize(text, { extra: lexicon, ezafe });
+  // اگر اعراب خودکار خاموش است، اصلاح‌های کاربر (واژگان) باز هم اعمال شوند
+  else if (lexicon) text = applyLexiconWords(text, lexicon);
 
   // ۷.۹) بار دیگر: اعراب‌گذاری ممکن است کسره‌ی اضافه گذاشته باشد
   if (!ezafe) text = stripEzafe(text);
