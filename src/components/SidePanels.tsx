@@ -45,6 +45,7 @@ export function NarrationPanel({
   info,
   onChange,
   onPreview,
+  onPreviewText,
   onTest,
   onPrepare,
   onCancelPrepare,
@@ -53,6 +54,7 @@ export function NarrationPanel({
   info: NarratorInfo;
   onChange: (patch: Partial<NarrationSettings>) => void;
   onPreview: () => void;
+  onPreviewText: (text: string) => void;
   onTest: () => void;
   onPrepare: () => void;
   onCancelPrepare: () => void;
@@ -62,6 +64,7 @@ export function NarrationPanel({
   const [local, setLocal] = useState<LocalTtsState>(() => localTts.getInfo());
   const [loadingVoices, setLoadingVoices] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [testPhrase, setTestPhrase] = useState('زمان تحویل');
   const [lexiconLines, setLexiconLines] = useState(() =>
     Object.entries(project.narration.diacriticLexicon ?? {})
       .map(([word, form]) => `${word} = ${form}`)
@@ -587,6 +590,27 @@ export function NarrationPanel({
         اعراب‌گذاری همه‌ی صحنه‌ها خودکار انجام می‌شود؛ نیازی به زدن دکمه نیست. اعراب فقط برای
         موتور صدا استفاده می‌شود و در زیرنویس و روی صحنه بدون اعراب نمایش داده می‌شود.
       </p>
+      <Field
+        label="آزمایش تلفظ یک عبارت"
+        hint="با همان تنظیم‌های بالا خوانده می‌شود؛ برای پیدا کردن تلفظ درست یک واژه"
+      >
+        <div className="test-phrase-row">
+          <TextInput
+            value={testPhrase}
+            dir="rtl"
+            placeholder="زمان تحویل"
+            onChange={(event) => setTestPhrase(event.target.value)}
+          />
+          <button
+            type="button"
+            className="soft-btn"
+            disabled={!testPhrase.trim()}
+            onClick={() => onPreviewText(testPhrase)}
+          >
+            بشنو
+          </button>
+        </div>
+      </Field>
       <button type="button" className="soft-btn" onClick={onPreview}>
         <MicIcon size={15} /> خواندن همین صحنه
       </button>

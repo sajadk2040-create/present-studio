@@ -70,6 +70,12 @@ const ROUTE_MODE_OPTIONS: Array<{ value: 'real' | 'arc'; label: string }> = [
   { value: 'arc', label: 'قوس شماتیک' },
 ];
 
+const TONE_LABEL: Record<'natural' | 'spoken' | 'formal', string> = {
+  natural: 'طبیعی',
+  spoken: 'گفتاری',
+  formal: 'رسمی',
+};
+
 export function Inspector({
   scene,
   project,
@@ -312,6 +318,11 @@ export function Inspector({
           </button>
           {showPrepared ? (
             <>
+              <div className="prepared-meta">
+                اضافه: {project.narration.ezafe === false ? 'خاموش' : 'روشن'} · لحن:{' '}
+                {TONE_LABEL[project.narration.tone ?? 'natural']} · اعراب:{' '}
+                {project.narration.diacritize === false ? 'خاموش' : 'روشن'}
+              </div>
               <div className="prepared-text" dir="rtl">
                 {prepared}
               </div>

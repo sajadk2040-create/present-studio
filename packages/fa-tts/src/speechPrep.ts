@@ -476,6 +476,28 @@ export function restoreHalfSpaces(input: string): string {
 }
 
 /* ------------------------------------------------------------------ *
+ * ۷.۴) حذف کسره‌ی اضافه (برای موتورهایی که آن را «ه» می‌خوانند)
+ * ------------------------------------------------------------------ */
+
+/**
+ * همه‌ی نشانه‌های کسره‌ی اضافه را از متن برمی‌دارد:
+ *  - کسره‌ی پایان واژه («زَمانِ» → «زَمان»)
+ *  - همزه‌ی اضافه («خانهٔ» → «خانه»)
+ *  - «ی» حامل اضافه («خانه‌ی» → «خانه»، «شبکه‌ی» → «شبکه»)
+ *
+ * اعراب درون واژه (مثل «کِتاب») دست‌نخورده می‌ماند. این کار برای وقتی است
+ * که کاربر «کسره‌ی اضافه» را خاموش کرده ولی متن صحنه از قبل اعراب دارد.
+ */
+export function stripEzafe(input: string): string {
+  if (!input) return input;
+  return input
+    .replace(/\u0654/gu, '')
+    .replace(/([\u0621-\u06FF\u200c])\u0650(?![\u0621-\u06FF\u200c])/gu, '$1')
+    .replace(/ه\u200cی(?![\u0621-\u06FF\u200c])/gu, 'ه')
+    .replace(/ه\u200cی(?=[\s.,!؟:؛…])/gu, 'ه');
+}
+
+/* ------------------------------------------------------------------ *
  * ۷.۵) پاک‌سازی اعرابِ خطرناک
  * ------------------------------------------------------------------ */
 
@@ -736,7 +758,10 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   let text = normalizePersianText(input, { numbersToWords: false });
   text = restoreHalfSpaces(text);
 
-  // ۰) نقشه‌ی تلفظ: شکل آوایی واژه‌های سخت (پیش از همه‌چیز)
+  // ۰) اگر «کسره‌ی اضافه» خاموش است، اعراب اضافه‌ی متن هم برداشته شود
+  if (!ezafe) text = stripEzafe(text);
+
+  // ۰.۵) نقشه‌ی تلفظ: شکل آوایی واژه‌های سخت (پیش از همه‌چیز)
   text = applyPronunciationMap(text, lexicon);
 
   // ۲) تاریخ، ساعت، بازه، کسر
@@ -758,6 +783,9 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
 
   // ۷) اعراب‌گذاری هدفمند (اعراب دستی کاربر حفظ می‌شود)
   if (withDiacritics) text = diacritize(text, { extra: lexicon, ezafe });
+
+  // ۷.۹) بار دیگر: اعراب‌گذاری ممکن است کسره‌ی اضافه گذاشته باشد
+  if (!ezafe) text = stripEzafe(text);
 
   // ۸) حذف اعرابی که موتور گفتار را خراب می‌کند (تشدید/تنوین)
   text = stripUnsafeMarks(text);

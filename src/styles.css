@@ -1017,6 +1017,17 @@ html[dir='rtl'] .timeline-playhead {
   border-color: var(--line, rgba(255, 255, 255, 0.16));
 }
 
+.test-phrase-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.test-phrase-row .input,
+.test-phrase-row input {
+  flex: 1;
+}
+
 .lexicon-summary {
   display: flex;
   align-items: center;
@@ -1041,6 +1052,12 @@ html[dir='rtl'] .timeline-playhead {
   flex-direction: column;
   gap: 6px;
   margin-top: 2px;
+}
+
+.prepared-meta {
+  font-size: 10px;
+  color: var(--faint);
+  padding: 0 2px;
 }
 
 .prepared-text {

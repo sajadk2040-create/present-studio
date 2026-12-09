@@ -1070,6 +1070,7 @@ export default function App() {
                 info={info}
                 onChange={changeNarration}
                 onPreview={() => previewNarration(selectedScene?.narration ?? '')}
+                onPreviewText={previewNarration}
                 onTest={() => narrator.test(project.narration)}
                 onPrepare={prepareNarration}
                 onCancelPrepare={cancelPrepare}
