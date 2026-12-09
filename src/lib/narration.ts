@@ -2,7 +2,7 @@ import type { NarrationSettings } from '../types';
 import { estimateSpeechSeconds, splitSentences } from './timeline';
 import { hasSpeechCache, synthesize } from './ttsServer';
 import { localTts } from './localTts';
-import { diacritize } from 'fa-tts';
+import { diacritize, prepareForSpeech } from 'fa-tts';
 
 export interface NarratorInfo {
   supported: boolean;
@@ -32,6 +32,15 @@ type Listener = (info: NarratorInfo) => void;
  * اگر کاربر خودش روی واژه‌ای اعراب گذاشته باشد، دست‌نخورده می‌ماند.
  */
 export function speechText(text: string, settings: NarrationSettings): string {
+  // آماده‌سازی کامل: تاریخ/عدد/واحد، لحن، رفع ابهام، اعراب و مکث
+  if (settings.speechPrep !== false) {
+    return prepareForSpeech(text, {
+      diacritize: settings.diacritize !== false,
+      tone: settings.tone ?? 'natural',
+      smartPauses: settings.smartPauses !== false,
+      lexicon: settings.diacriticLexicon,
+    });
+  }
   if (settings.diacritize === false) return text;
   return diacritize(text, { extra: settings.diacriticLexicon });
 }

@@ -40,7 +40,7 @@ const SCALES = ['', ' هزار', ' میلیون', ' میلیارد'];
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
-function digitsToLatin(input: string): string {
+export function digitsToLatin(input: string): string {
   return input.replace(/[۰-۹٠-٩]/g, (char) => {
     const persian = PERSIAN_DIGITS.indexOf(char);
     if (persian >= 0) return String(persian);

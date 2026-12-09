@@ -10,6 +10,7 @@ import {
 } from './piper';
 import { normalizePersianText, splitSentences } from './text';
 import { diacritize } from './diacritics';
+import { prepareForSpeech, type SpeechPrepOptions } from './speechPrep';
 import {
   persianVoices,
   speakWithBrowser,
@@ -20,6 +21,19 @@ import {
 
 export { PIPER_VOICES } from './piper';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
+export {
+  addPauseMarks,
+  applyTone,
+  dayToOrdinal,
+  expandAbbreviations,
+  expandStructuredNumbers,
+  expandUnits,
+  prepareForSpeech,
+  resolveHomographs,
+  restoreHalfSpaces,
+  type SpeechPrepOptions,
+  type SpeechTone,
+} from './speechPrep';
 export {
   DIACRITIC_KEYS,
   attachEzafe,
@@ -51,6 +65,12 @@ export interface FaTtsOptions {
   numbersToWords?: boolean;
   /** اعراب‌گذاری خودکار پیش از خواندن (پیش‌فرض روشن) */
   autoDiacritics?: boolean;
+  /** آماده‌سازی کامل گفتار: اعداد/تاریخ/واحد، لحن، مکث (پیش‌فرض روشن) */
+  speechPrep?: boolean;
+  /** لحن خواندن */
+  tone?: 'natural' | 'spoken' | 'formal';
+  /** مکث‌گذاری هوشمند در جمله‌های بلند */
+  smartPauses?: boolean;
   /** حداکثر طول هر جمله پیش از ارسال به مدل */
   maxSentenceLength?: number;
   onProgress?: (progress: DownloadProgress) => void;
@@ -102,10 +122,18 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
   const warn = (message: string) => options.onWarning?.(message);
 
   const prepareText = (text: string): string => {
-    const normalized = normalizePersianText(text, {
-      numbersToWords: options.numbersToWords ?? true,
-    });
-    return options.autoDiacritics === false ? normalized : diacritize(normalized);
+    if (options.speechPrep === false) {
+      const normalized = normalizePersianText(text, {
+        numbersToWords: options.numbersToWords ?? true,
+      });
+      return options.autoDiacritics === false ? normalized : diacritize(normalized);
+    }
+    return prepareForSpeech(text, {
+      diacritize: options.autoDiacritics !== false,
+      numbers: options.numbersToWords !== false,
+      tone: options.tone ?? 'natural',
+      smartPauses: options.smartPauses !== false,
+    } satisfies SpeechPrepOptions);
   };
 
   const isModelStored = async (): Promise<boolean> => {

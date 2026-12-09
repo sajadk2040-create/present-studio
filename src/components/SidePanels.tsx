@@ -518,6 +518,28 @@ export function NarrationPanel({
         onChange={(diacritize) => onChange({ diacritize })}
         hint="تلفظ واژه‌های مبهم را دقیق می‌کند؛ اعراب دستی شما دست‌نخورده می‌ماند"
       />
+      <Toggle
+        label="آماده‌سازی گفتار طبیعی"
+        checked={project.narration.speechPrep !== false}
+        onChange={(speechPrep) => onChange({ speechPrep })}
+        hint="تاریخ، ساعت، درصد، واحد و پول را واژه‌ای می‌کند و ساخت‌های کتابی را طبیعی‌تر"
+      />
+      <Field label="لحن خواندن">
+        <Select
+          value={project.narration.tone ?? 'natural'}
+          onChange={(event) => onChange({ tone: event.target.value as 'natural' | 'spoken' | 'formal' })}
+        >
+          <option value="natural">طبیعی و روان (پیشنهاد)</option>
+          <option value="spoken">گفتاری و صمیمی</option>
+          <option value="formal">رسمی و عین متن</option>
+        </Select>
+      </Field>
+      <Toggle
+        label="مکث‌گذاری هوشمند"
+        checked={project.narration.smartPauses !== false}
+        onChange={(smartPauses) => onChange({ smartPauses })}
+        hint="جمله‌های بلند در محل نفس‌گیری مکث می‌گیرند"
+      />
       <Field
         label="واژگان تلفظ"
         hint="هر خط: واژه = شکل اعراب‌دار (مثال: پهلو = پَهلوی)"

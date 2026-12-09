@@ -1,6 +1,6 @@
 {
   "name": "fa-tts",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "گفتار عصبی فارسی در مرورگر، بدون سرور — پیاده‌سازی سبک روی Piper/VITS و ONNX Runtime Web",
   "type": "module",
   "license": "MIT",

@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { DIACRITIC_KEYS, diacritize, hasDiacritics } from 'fa-tts';
+import { speechText } from '../lib/narration';
 import type {
   BulletsScene,
   ChartScene,
@@ -81,6 +82,13 @@ export function Inspector({
   const speechSeconds = estimateSpeechSeconds(scene.narration, project.narration.rate);
   const narrationRef = useRef<HTMLTextAreaElement | null>(null);
   const [manualTip, setManualTip] = useState('');
+  const [showPrepared, setShowPrepared] = useState(false);
+
+  /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود */
+  const prepared = useMemo(
+    () => (scene.narration.trim() ? speechText(scene.narration, project.narration) : ''),
+    [scene.narration, project.narration],
+  );
 
   /** درج حرکت در محل مکان‌نما (اعراب‌گذاری دستی) */
   const insertDiacritic = (mark: string) => {
@@ -290,6 +298,22 @@ export function Inspector({
       {manualTip ? (
         <div className="diacritic-tip" role="status">
           {manualTip}
+        </div>
+      ) : null}
+      {prepared && prepared !== scene.narration ? (
+        <div className="prepared-box">
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => setShowPrepared((value) => !value)}
+          >
+            {showPrepared ? 'بستن متن آماده‌شده' : 'دیدن متن آماده‌شده برای صدا'}
+          </button>
+          {showPrepared ? (
+            <div className="prepared-text" dir="rtl">
+              {prepared}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

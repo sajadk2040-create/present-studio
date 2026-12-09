@@ -1,0 +1,682 @@
+/**
+ * آماده‌سازی متن فارسی برای «گفتار طبیعی» پیش از ساخت صدا.
+ *
+ * این ماژول همان کاری را می‌کند که یک گوینده‌ی حرفه‌ای پیش از خواندن انجام
+ * می‌دهد؛ ولی به‌صورت خودکار و قاعده‌محور:
+ *
+ *  ۱) اعداد، تاریخ، ساعت، درصد، واحد و پول را به شکل گفتاری می‌نویسد
+ *     («۱۴۰۳/۰۵/۱۲» → «دوازدهمِ مردادِ هزار و چهارصد و سه»)
+ *  ۲) واژه‌های چندتلفظی را با توجه به بافت جمله رفع ابهام می‌کند
+ *     («مُهرِ شرکت» در برابر «مِهرِ مادری»)
+ *  ۳) ساخت‌های کتابی را به فارسی طبیعی و گفتاریِ محترمانه تبدیل می‌کند
+ *     («می‌باشد» → «است»)
+ *  ۴) نشانه‌گذاری را برای مکث طبیعی بهینه می‌کند و جمله‌های بلند را
+ *     در محل درست نفس‌گیری می‌شکند
+ *  ۵) و در پایان، اعراب‌گذاری هدفمند انجام می‌دهد.
+ *
+ * قاعده‌ی طلایی: معنا، محتوا و ترتیب مطالب تغییر نمی‌کند؛ هیچ جمله‌ای حذف
+ * یا اضافه نمی‌شود. فقط «چگونه خوانده‌شدن» بهتر می‌شود.
+ */
+
+import { diacritize, hasDiacritics, stripDiacritics } from './diacritics';
+import { digitsToLatin, digitsToWords, normalizePersianText, numberToPersianWords } from './text';
+
+/* ------------------------------------------------------------------ *
+ * ۱) اعداد، تاریخ، ساعت
+ * ------------------------------------------------------------------ */
+
+const JALALI_MONTHS = [
+  'فروردین',
+  'اردیبهشت',
+  'خرداد',
+  'تیر',
+  'مرداد',
+  'شهریور',
+  'مهر',
+  'آبان',
+  'آذر',
+  'دی',
+  'بهمن',
+  'اسفند',
+];
+
+const GREGORIAN_MONTHS = [
+  'ژانویه',
+  'فوریه',
+  'مارس',
+  'آوریل',
+  'مه',
+  'ژوئن',
+  'ژوئیه',
+  'اوت',
+  'سپتامبر',
+  'اکتبر',
+  'نوامبر',
+  'دسامبر',
+];
+
+const ORDINALS = [
+  '',
+  'یکم',
+  'دوم',
+  'سوم',
+  'چهارم',
+  'پنجم',
+  'ششم',
+  'هفتم',
+  'هشتم',
+  'نهم',
+  'دهم',
+  'یازدهم',
+  'دوازدهم',
+  'سیزدهم',
+  'چهاردهم',
+  'پانزدهم',
+  'شانزدهم',
+  'هفدهم',
+  'هجدهم',
+  'نوزدهم',
+  'بیستم',
+  'بیست‌ویکم',
+  'بیست‌ودوم',
+  'بیست‌وسوم',
+  'بیست‌وچهارم',
+  'بیست‌وپنجم',
+  'بیست‌وششم',
+  'بیست‌وهفتم',
+  'بیست‌وهشتم',
+  'بیست‌ونهم',
+  'سی‌ام',
+  'سی‌ویکم',
+];
+
+/** روزِ ماه به شکل ترتیبی: ۱۲ → «دوازدهم» */
+export function dayToOrdinal(day: number): string {
+  if (day >= 1 && day <= 31) return ORDINALS[day];
+  return numberToPersianWords(day);
+}
+
+const FRACTIONS: Record<string, string> = {
+  '1/2': 'نیم',
+  '1/3': 'یک‌سوم',
+  '2/3': 'دو‌سوم',
+  '1/4': 'یک‌چهارم',
+  '3/4': 'سه‌چهارم',
+  '1/5': 'یک‌پنجم',
+  '1/8': 'یک‌هشتم',
+  '1/10': 'یک‌دهم',
+};
+
+/** تاریخ شمسی/میلادی، ساعت، بازه و کسر ساده را به واژه تبدیل می‌کند. */
+export function expandStructuredNumbers(input: string): string {
+  // رقم‌های فارسی/عربی به لاتین تا الگوهای عددی یکسان کار کنند
+  let text = digitsToLatin(input).replace(/٫/g, '.'); // ممیز فارسی
+
+  // کسرهای پرکاربرد: ۱/۲ → نیم
+  text = text.replace(/\b(\d{1,2})\/(\d{1,2})\b/g, (match, a: string, b: string) => {
+    const key = `${Number(a)}/${Number(b)}`;
+    return FRACTIONS[key] ?? match;
+  });
+
+  // تاریخ: ۱۴۰۳/۰۵/۱۲ یا 2024-05-12
+  text = text.replace(
+    /\b(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})\b/g,
+    (_match, y: string, m: string, d: string) => {
+      const year = Number(y);
+      const month = Number(m);
+      const day = Number(d);
+      if (month < 1 || month > 12 || day < 1 || day > 31) return _match;
+      const gregorian = year >= 1800;
+      const monthName = gregorian
+        ? (GREGORIAN_MONTHS[month - 1] ?? '')
+        : (JALALI_MONTHS[month - 1] ?? '');
+      const yearWords = numberToPersianWords(year);
+      const calendar = gregorian ? 'میلادی' : '';
+      const tail = calendar ? ` ${calendar}` : '';
+      return `${dayToOrdinal(day)}ِ ${monthName}ِ ${yearWords}${tail}`;
+    },
+  );
+
+  // ساعت: ۱۴:۳۰ یا 14:00 (اگر «ساعت» قبلش آمده، تکرار نشود)
+  text = text.replace(/(?:ساعت\s*)?\b(\d{1,2}):(\d{2})\b/g, (_match, h: string, m: string) => {
+    const hour = Number(h);
+    const minute = Number(m);
+    if (hour > 24 || minute > 59) return _match;
+    const hourWords = numberToPersianWords(hour);
+    if (minute === 0) return `ساعتِ ${hourWords}`;
+    if (minute === 30) return `ساعتِ ${hourWords} و سی دقیقه`;
+    if (minute === 15) return `ساعتِ ${hourWords} و پانزده دقیقه`;
+    return `ساعتِ ${hourWords} و ${numberToPersianWords(minute)} دقیقه`;
+  });
+
+  // بازه‌ی عددی: ۱۰–۲۰ یا 10 - 20 → «ده تا بیست»
+  text = text.replace(
+    /\b(\d+)\s*[-–—]\s*(\d+)\b/g,
+    (_match, a: string, b: string) =>
+      `${numberToPersianWords(Number(a))} تا ${numberToPersianWords(Number(b))}`,
+  );
+
+  return text;
+}
+
+/* ------------------------------------------------------------------ *
+ * ۲) واحدها، درصد و پول
+ * ------------------------------------------------------------------ */
+
+const UNITS: Array<[RegExp, string]> = [
+  [/(?<![a-z])km\s*\/\s*h(?![a-z])/gi, 'کیلومتر بر ساعت'],
+  [/(?<![a-z])km2(?![a-z0-9])|(?<![a-z])km²/gi, 'کیلومتر مربع'],
+  [/(?<![a-z])m2(?![a-z0-9])|(?<![a-z])m²/gi, 'متر مربع'],
+  [/(?<![a-z])m3(?![a-z0-9])|(?<![a-z])m³/gi, 'متر مکعب'],
+  [/(?<![a-z])kwh(?![a-z])/gi, 'کیلووات‌ساعت'],
+  [/(?<![a-z])km(?![a-z0-9])/gi, 'کیلومتر'],
+  [/(?<![a-z])cm(?![a-z0-9])/gi, 'سانتی‌متر'],
+  [/(?<![a-z])mm(?![a-z0-9])/gi, 'میلی‌متر'],
+  [/(?<![a-z])kg(?![a-z0-9])/gi, 'کیلوگرم'],
+  [/(?<![a-z])mg(?![a-z0-9])/gi, 'میلی‌گرم'],
+  [/(?<![a-z])ml(?![a-z0-9])/gi, 'میلی‌لیتر'],
+  [/(?<![a-z])kw(?![a-z0-9])/gi, 'کیلووات'],
+  [/(?<![a-z])mw(?![a-z0-9])/gi, 'مگاوات'],
+  [/(?<![a-z])gb(?![a-z0-9])/gi, 'گیگابایت'],
+  [/(?<![a-z])mb(?![a-z0-9])/gi, 'مگابایت'],
+  [/(?<![a-z])tb(?![a-z0-9])/gi, 'ترابایت'],
+  [/(?<![a-z])ha(?![a-z0-9])/gi, 'هکتار'],
+  [/(?<![a-z])ton(?![a-z0-9])/gi, 'تن'],
+  [/°\s*c(?![a-z])/gi, 'درجه سانتی‌گراد'],
+];
+
+/** درصد، واحدهای لاتین و نمادهای پول را به واژه‌ی خوانا تبدیل می‌کند. */
+export function expandUnits(input: string): string {
+  let text = digitsToLatin(input);
+  text = text.replace(/(\d)\s*٪/g, '$1 درصد');
+  text = text.replace(/(\d)\s*%/g, '$1 درصد');
+  text = text.replace(/[$\uFF04]/g, ' دلار ');
+  text = text.replace(/€/g, ' یورو ');
+  text = text.replace(/£/g, ' پوند ');
+  text = text.replace(/¥/g, ' ین ');
+  for (const [pattern, word] of UNITS) text = text.replace(pattern, ` ${word} `);
+  // «۱۲ ریال» و «۱۲ تومان» طبیعی‌اند؛ کاری لازم نیست
+  return text.replace(/\s{2,}/g, ' ');
+}
+
+/* ------------------------------------------------------------------ *
+ * ۳) واژه‌های چندتلفظی (رفع ابهام با بافت جمله)
+ * ------------------------------------------------------------------ */
+
+interface HomographCase {
+  /** واژه‌ی بعدی (بی‌اعراب) */
+  after?: RegExp;
+  /** واژه‌ی قبلی (بی‌اعراب) */
+  before?: RegExp;
+  /** صورت اعراب‌دار درست */
+  value: string;
+}
+
+interface HomographRule {
+  word: string;
+  /** تلفظ پیش‌فرض وقتی هیچ نشانه‌ای در بافت نبود */
+  fallback: string;
+  cases: HomographCase[];
+  /** اگر هیچ‌کدام از حالت‌ها مطابق نبود، بازنویسی نشود (خاموش) */
+  silent?: boolean;
+}
+
+/** عبارت‌های چندواژه‌ای که پیش از قاعده‌ی تک‌واژه‌ای بررسی می‌شوند */
+const HOMOGRAPH_PHRASES: Array<[RegExp, string]> = [
+  [/مهر\s+و\s+امضا/g, 'مُهر و امضا'],
+  [/مهر\s+و\s+محبت/g, 'مِهر و محبت'],
+  [/مهر\s+مادری/g, 'مِهرِ مادری'],
+  [/مهر\s+و\s+وفا/g, 'مِهر و وفا'],
+  [/ماهِ?\s+مهر(?!\S)/g, 'ماهِ مِهر'],
+  [/مهر\s+ازدواج/g, 'مَهرِ ازدواج'],
+  [/مُهر\s+پایان/g, 'مُهرِ پایان'],
+  [/کرم\s+ابریشم/g, 'کِرمِ ابریشم'],
+  [/کرم\s+خاکی/g, 'کِرمِ خاکی'],
+  [/کرم\s+رایانه/gi, 'کِرمِ رایانه'],
+  [/کرم\s+و\s+بخشش/g, 'کَرَم و بخشش'],
+  [/خوش\s+خلق/g, 'خوش‌خُلق'],
+  [/ضرب‌?المثل/g, 'ضَرب‌المَثَل'],
+];
+
+const HOMOGRAPHS: HomographRule[] = [
+  {
+    word: 'مهر',
+    fallback: 'مِهر',
+    cases: [
+      {
+        after:
+          /^(?:اداره|ثبت|رسمی|شرکت|پایان|تأیید|تایید|مالیات|برقی|دیجیتال|زده|زدن|اسناد|مدارک|گواهی|مجوز|دولت)/,
+        value: 'مُهر',
+      },
+      { after: /^(?:ازدواج|همسر|زن|شوهر|مهریه)/, value: 'مَهر' },
+      { before: /^(?:ماهِ?|ماه)$/, value: 'مِهر' },
+    ],
+  },
+  {
+    word: 'کرم',
+    fallback: 'کِرِم',
+    cases: [
+      { after: /^(?:ابریشم|خاکی|رایانه|رایانه‌ای|ها|های)/, value: 'کِرم' },
+      { after: /^(?:و|اهل|بخشش|بزرگی)$/, value: 'کَرَم' },
+      { before: /^(?:اهل|صاحب)$/, value: 'کَرَم' },
+      { after: /^(?:دست|صورت|پوست|آفتاب|مرطوب|اصلاح|شیو|بدن)/, value: 'کِرِم' },
+    ],
+  },
+  {
+    word: 'جرم',
+    fallback: 'جُرم',
+    cases: [
+      { after: /^(?:آسمانی|ماده|زمین|خورشید|سنگین|مخصوص|اتمی|نسبی)/, value: 'جِرم' },
+      { before: /^(?:ارتکاب|مجازات|سبک|شدید)$/, value: 'جُرم' },
+    ],
+  },
+  {
+    word: 'ملک',
+    fallback: 'مِلک',
+    cases: [
+      { after: /^(?:آسمان|آسمان‌ها|مقرب)/, value: 'مَلَک' },
+      { after: /^(?:مسکونی|تجاری|اداری|خرید|فروش|ثبت|شخصی)/, value: 'مِلک' },
+    ],
+  },
+  {
+    word: 'خلق',
+    fallback: 'خَلق',
+    cases: [
+      { after: /^(?:خوش|عزیز|نیکو|بد)/, value: 'خُلق' },
+      { before: /^(?:خوش|بد)$/, value: 'خُلق' },
+    ],
+  },
+  {
+    word: 'مثل',
+    fallback: 'مِثل',
+    cases: [
+      { after: /^(?:معروف|زدن|می‌زنند|است|این‌که)/, value: 'مَثَل' },
+      { before: /^(?:ضرب)$/, value: 'مَثَل' },
+    ],
+  },
+  {
+    word: 'گل',
+    fallback: 'گُل',
+    cases: [
+      { after: /^(?:و|آلود|رس|سفال|خشتی|نرم|کوزه)/, value: 'گِل' },
+      { after: /^(?:سرخ|داده|ها|فروش|آرایی|رز|نرگس|ابی|ابی‌ها|های)/, value: 'گُل' },
+    ],
+  },
+  {
+    word: 'تن',
+    fallback: 'تَن',
+    cases: [
+      { after: /^(?:آهن|فولاد|بار|ظرفیت|محموله|ذخیره|سیمان|گندم|محمول)/, value: 'تُن' },
+      { before: /^(?:هزار|صد|میلیون)$/, value: 'تُن' },
+    ],
+  },
+  {
+    word: 'دین',
+    fallback: 'دین',
+    cases: [
+      { after: /^(?:مالی|پرداخت|بدهکار|طلب|تسویه|شرعی)/, value: 'دِین' },
+      { after: /^(?:اسلام|مبین|الهی|و|دنیا)/, value: 'دین' },
+    ],
+  },
+];
+
+const PERSIAN_WORD = /^[\u0621-\u06CC\u200c]+$/;
+
+/** متن را به واژه‌ها و جداکننده‌ها می‌شکند (جداکننده‌ها حفظ می‌شوند). */
+function splitTokens(text: string): string[] {
+  return text.split(/(\s+|[.,!?؟؛:«»()\-–—…]+)/u);
+}
+
+/**
+ * واژه‌های چندتلفظی را با توجه به واژه‌ی قبل/بعد رفع ابهام می‌کند.
+ * اعراب دستی کاربر روی همان واژه همیشه مقدم است.
+ */
+export function resolveHomographs(input: string): string {
+  if (!input.trim()) return input;
+  let text = input;
+  for (const [pattern, replacement] of HOMOGRAPH_PHRASES) text = text.replace(pattern, replacement);
+
+  const tokens = splitTokens(text);
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (!PERSIAN_WORD.test(token)) continue;
+    if (hasDiacritics(token)) continue; // اعراب دستی کاربر
+    const bare = stripDiacritics(token);
+    if (!bare) continue;
+    const rule = HOMOGRAPHS.find((item) => item.word === bare);
+    if (!rule) continue;
+
+    const nextWord = nextNeighbor(tokens, index, 1);
+    const prevWord = nextNeighbor(tokens, index, -1);
+    const match = rule.cases.find(
+      (item) =>
+        (!item.after || item.after.test(nextWord)) && (!item.before || item.before.test(prevWord)),
+    );
+    if (match) {
+      tokens[index] = match.value;
+      continue;
+    }
+    if (!rule.silent && rule.fallback) tokens[index] = rule.fallback;
+  }
+  return tokens.join('');
+}
+
+/** واژه‌ی بعدی/قبلی (بی‌اعراب) با پرش از جداکننده‌ها */
+function nextNeighbor(tokens: string[], index: number, step: 1 | -1): string {
+  let cursor = index + step;
+  while (cursor >= 0 && cursor < tokens.length) {
+    const candidate = tokens[cursor];
+    if (PERSIAN_WORD.test(candidate)) return stripDiacritics(candidate);
+    cursor += step;
+  }
+  return '';
+}
+
+/* ------------------------------------------------------------------ *
+ * ۴) لحن و طبیعی‌سازی
+ * ------------------------------------------------------------------ */
+
+export type SpeechTone = 'natural' | 'spoken' | 'formal';
+
+export interface ToneOptions {
+  tone?: SpeechTone;
+  /** تبدیل رقم به واژه (پیش‌فرض روشن) */
+  numbers?: boolean;
+}
+
+/**
+ * الگوی یک عبارت فارسی با مرز واژه‌ی یونیکد.
+ * (`\b` در جاوااسکریپت با حروف فارسی کار نمی‌کند چون \w فقط لاتین است.)
+ */
+const FA = '[\\u0621-\\u06FF\\u200c]';
+function P(phrase: string, flags = 'g'): RegExp {
+  const body = phrase.replace(/\s+/g, '\\s+');
+  return new RegExp(`(?<!${FA})${body}(?!${FA})`, flags);
+}
+
+/** ساخت‌های کتابی → فارسی طبیعی (معنا دست‌نخورده) */
+const NATURAL_MAP: Array<[RegExp, string]> = [
+  [P('می‌باشد'), 'است'],
+  [P('می‌باشند'), 'هستند'],
+  [P('می‌باشیم'), 'هستیم'],
+  [P('می‌بایست'), 'باید'],
+  [P('می‌بایستی'), 'باید'],
+  [P('می‌گردد'), 'می‌شود'],
+  [P('می‌گردند'), 'می‌شوند'],
+  [P('می‌گردیم'), 'می‌شویم'],
+  [P('میگردد'), 'می‌شود'],
+  [P('بدین‌ترتیب'), 'به این ترتیب'],
+  [P('بدین‌صورت'), 'به این صورت'],
+  [P('بدین‌گونه'), 'به این شکل'],
+  [P('در جهت'), 'برای'],
+  [P('جهتِ'), 'برای'],
+  [/جهت\s+(?!شرقی|غربی|شمالی|جنوبی|وضعیت|حرکت|جریان|بازار)/g, 'برای '],
+  [P('بر روی'), 'روی'],
+  [P('به عمل آمد'), 'انجام شد'],
+  [P('انجام گردید'), 'انجام شد'],
+  [P('صورت گرفت'), 'انجام شد'],
+  [P('در خصوص'), 'درباره'],
+  [P('در رابطه با'), 'درباره'],
+  [P('از این رو'), 'بنابراین'],
+  [P('به همین دلیل'), 'به همین دلیل'],
+  [P('لذا'), 'بنابراین'],
+  [P('فلذا'), 'بنابراین'],
+  [P('علیهذا'), 'بنابراین'],
+  [P('و همچنین'), 'همچنین'],
+  [P('و یا'), 'یا'],
+];
+
+/**
+ * لحن متن را برای خواندن طبیعی‌تر می‌کند.
+ *  - `natural` (پیش‌فرض): حذف ساخت‌های کتابی، بدون تغییر لحن جمله.
+ *  - `spoken`: علاوه بر آن، پایان جمله‌های خبری «هست» می‌شود (گفتار محاوره‌ی مؤدبانه).
+ *  - `formal`: هیچ تغییری نمی‌دهد (برای اسناد رسمی که باید عیناً خوانده شوند).
+ */
+export function applyTone(input: string, tone: SpeechTone = 'natural'): string {
+  if (tone === 'formal') return input;
+  let text = input;
+  for (const [pattern, replacement] of NATURAL_MAP) text = text.replace(pattern, replacement);
+  if (tone === 'spoken') {
+    // «این کتاب خوب است.» → «این کتاب خوب هست.»
+    text = text.replace(/(?<=[\u0621-\u06FF])\s+است(?=\s*[.!؟…]|$)/gu, ' هست');
+  }
+  // حذف تکرارهای ناشی از جایگزینی («بنابراین بنابراین»)
+  text = text.replace(/(بنابراین)(?:\s+و?\s*بنابراین)+/g, '$1');
+  text = text.replace(/\b(\S+)\s+\1\b(?!-)/gu, '$1');
+  return text.replace(/\s{2,}/g, ' ');
+}
+
+/* ------------------------------------------------------------------ *
+ * ۵) بازگرداندن نیم‌فاصله (برای تلفظ پیوسته و طبیعی)
+ * ------------------------------------------------------------------ */
+
+const ZWNJ = '\u200c';
+
+/**
+ * پس از یکدست‌سازی نویسه‌ها، نیم‌فاصله‌ها به فاصله تبدیل می‌شوند؛ این‌جا
+ * ترکیب‌های پرکاربرد را دوباره می‌چسبانیم تا موتور گفتار «می شود» را
+ * «می‌شود» بخواند و اعراب‌گذاری هم درست انجام شود.
+ */
+export function restoreHalfSpaces(input: string): string {
+  let text = input;
+  const prefixVerbs =
+    'شود|کند|کند|رود|دهد|گیرد|تواند|خواهد|یابد|ماند|گردد|باشد|شد|کرد|داد|گرفت|آید|آورد|گیرند|کنند|شوند|دهند';
+  text = text.replace(new RegExp(`(نمی|می)\\s+(${prefixVerbs})(?![\\u0621-\\u06FF])`, 'g'), `$1${ZWNJ}$2`);
+  // «کتاب ها» → «کتاب‌ها»
+  text = text.replace(/([\u0621-\u06FF]) (ها|های|هایی|هایم|هایت|هایش)(?![\u0621-\u06FF])/g, `$1${ZWNJ}$2`);
+  // «آماده اند» → «آماده‌اند»
+  text = text.replace(/([\u0621-\u06FF]) (اند|ایم|اید|ام|ای)(?![\u0621-\u06FF])/g, `$1${ZWNJ}$2`);
+  // «همه ی» / «خانه ی» → «همه‌ی» / «خانه‌ی»
+  text = text.replace(/([\u0621-\u06FF]) ی(?![\u0621-\u06FF])/g, `$1${ZWNJ}ی`);
+  return text;
+}
+
+/* ------------------------------------------------------------------ *
+ * ۶) مکث‌گذاری و نشانه‌گذاری گفتاری
+ * ------------------------------------------------------------------ */
+
+/** واژه‌های عددی: مکث بین «سی» و «و» و «هفت» نمی‌گذاریم */
+const NUMBER_WORDS = new Set([
+  'صفر','یک','دو','سه','چهار','پنج','شش','هفت','هشت','نه','ده','یازده','دوازده','سیزده',
+  'چهارده','پانزده','شانزده','هفده','هجده','نوزده','بیست','سی','چهل','پنجاه','شصت',
+  'هفتاد','هشتاد','نود','صد','دویست','سیصد','چهارصد','پانصد','ششصد','هفتصد','هشتصد',
+  'نهصد','هزار','میلیون','میلیارد','هستند','نیم',
+]);
+
+/** پیوندهایی که شکستن جمله پیش از آن‌ها طبیعی‌ترین مکث را می‌دهد */
+const STRONG_CONJUNCTIONS = new Set([
+  'اما',
+  'ولی',
+  'زیرا',
+  'چون',
+  'بنابراین',
+  'اگر',
+  'وقتی',
+  'هنگامی',
+  'پس',
+]);
+
+/** پیوندهای ضعیف‌تر (فقط اگر پیوند قوی پیدا نشد) */
+const WEAK_CONJUNCTIONS = new Set(['و', 'که', 'تا']);
+
+/** جمله‌های بلند را در محل «نفس‌گیری» به بخش‌های کوتاه‌تر می‌شکند. */
+function insertClausePauses(sentence: string): string {
+  const words = sentence.split(/\s+/).filter(Boolean);
+  if (words.length < 24) return sentence;
+  const breaks = words.length > 46 ? 2 : 1;
+  let result = words.slice();
+  for (let step = 0; step < breaks; step += 1) {
+    const midpoint = Math.floor(result.length / (breaks + 1)) * (step + 1);
+    let best = -1;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const allowed of [STRONG_CONJUNCTIONS, WEAK_CONJUNCTIONS]) {
+      for (let index = 2; index < result.length - 2; index += 1) {
+        const word = stripDiacritics(result[index]).replace(/[،؛:.]/g, '');
+        if (!allowed.has(word)) continue;
+        const previous = stripDiacritics(result[index - 1] ?? '').replace(/[،؛:.]/g, '');
+        const following = stripDiacritics(result[index + 1] ?? '').replace(/[،؛:.]/g, '');
+        // وسط عدد یا پیش از عدد، مکث نگذار
+        if (NUMBER_WORDS.has(previous) || NUMBER_WORDS.has(following)) continue;
+        // پیش از «و» بعد از فعل، مکث طبیعی نیست
+        if (word === 'و' && /(?:کرد|شد|است|بود|دارد|دارند|یافت|داد|گرفت)$/.test(previous)) continue;
+        // اگر پیش از این پیوند نشانه‌ای هست، مکث لازم نیست
+        if (/[،؛:,.؟!]/.test(result[index - 1] ?? '')) continue;
+        const distance = Math.abs(index - midpoint);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = index;
+        }
+      }
+      if (best >= 0) break;
+    }
+    if (best < 0) break;
+    result[best - 1] = `${result[best - 1]}،`;
+  }
+  return result.join(' ');
+}
+
+export interface PauseOptions {
+  /** مکث‌گذاری هوشمند در جمله‌های بلند (پیش‌فرض روشن) */
+  smart?: boolean;
+}
+
+/** نشانه‌گذاری را برای خواندن طبیعی مرتب می‌کند (بدون تغییر معنا). */
+export function addPauseMarks(input: string, options: PauseOptions = {}): string {
+  const smart = options.smart ?? true;
+  let text = input
+    .replace(/[•▪◦●◆■□○►]/g, ' ')
+    .replace(/[|\\^~`_#*]+/g, ' ')
+    .replace(/[<>[\]{}]/g, ' ')
+    .replace(/\.{3,}/g, '…')
+    .replace(/([!؟])\1+/g, '$1')
+    .replace(/\s*؛\s*/g, '، ')
+    .replace(/\s+([،.!؟:…])/g, '$1')
+    .replace(/([،.!؟:…])(?=[^\s،.!؟:…])/g, '$1 ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  const spaceAfter = (value: string) =>
+    value
+      .replace(/\s+([،.!؟:…])/g, '$1')
+      .replace(/([،.!؟:…])(?=[^\s،.!؟:…])/g, '$1 ');
+
+  if (!smart) return spaceAfter(text);
+
+  const sentences: string[] = [];
+  let current = '';
+  for (const char of text) {
+    current += char;
+    if (/[.!؟…]/.test(char)) {
+      sentences.push(current);
+      current = '';
+    }
+  }
+  if (current.trim()) sentences.push(current);
+  return spaceAfter(
+    sentences
+      .map((sentence) => {
+      const trailing = sentence.match(/[.!؟…]+\s*$/)?.[0] ?? '';
+      const body = trailing ? sentence.slice(0, -trailing.length) : sentence;
+        return insertClausePauses(body.trim()) + trailing;
+      })
+      .join('')
+      .replace(/\s{2,}/g, ' ')
+      .trim(),
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * ۶) اختصارها و واژه‌های خارجی
+ * ------------------------------------------------------------------ */
+
+const ABBREVIATIONS: Array<[RegExp, string]> = [
+  [/(?<![\u0621-\u06FF])ه\.?\s?ش(?![\u0621-\u06FF])/g, 'هجری شمسی'],
+  [/(?<![\u0621-\u06FF])ه\.?\s?ق(?![\u0621-\u06FF])/g, 'هجری قمری'],
+  [/(?<![\u0621-\u06FF])ق\.?\s?م(?![\u0621-\u06FF])/g, 'قبل از میلاد'],
+  [/\betc\.?\b/gi, 'و غیره'],
+  [/\be\.?g\.?\b/gi, 'مثلاً'],
+  [/\bi\.?e\.?\b/gi, 'یعنی'],
+  [/\bvs\.?\b/gi, 'در مقابل'],
+  [/&/g, ' و '],
+];
+
+export function expandAbbreviations(input: string): string {
+  let text = input;
+  for (const [pattern, replacement] of ABBREVIATIONS) text = text.replace(pattern, replacement);
+  return text;
+}
+
+/* ------------------------------------------------------------------ *
+ * ۷) خط لوله‌ی کامل
+ * ------------------------------------------------------------------ */
+
+export interface SpeechPrepOptions {
+  /** اعراب‌گذاری خودکار پیش از خواندن (پیش‌فرض روشن) */
+  diacritize?: boolean;
+  /** لحن خواندن */
+  tone?: SpeechTone;
+  /** تبدیل رقم‌ها به واژه (پیش‌فرض روشن) */
+  numbers?: boolean;
+  /** رفع ابهام واژه‌های چندتلفظی (پیش‌فرض روشن) */
+  homographs?: boolean;
+  /** مکث‌گذاری هوشمند (پیش‌فرض روشن) */
+  smartPauses?: boolean;
+  /** واژگان سفارشی کاربر (واژه → صورت اعراب‌دار) */
+  lexicon?: Record<string, string>;
+}
+
+/** خلاصه‌ی کاری که روی متن انجام شد (برای نمایش در رابط برنامه) */
+export interface SpeechPrepReport {
+  dates: number;
+  times: number;
+  units: number;
+  homographs: number;
+  pauses: number;
+}
+
+/**
+ * متن فارسی را برای خواندن طبیعی آماده می‌کند.
+ *
+ * ترتیب کار مهم است: اول ساختارها (تاریخ/ساعت/واحد) به واژه تبدیل می‌شوند،
+ * بعد رقم‌های باقی‌مانده، بعد لحن و رفع ابهام، و در آخر اعراب و مکث.
+ */
+export function prepareForSpeech(input: string, options: SpeechPrepOptions = {}): string {
+  const {
+    diacritize: withDiacritics = true,
+    tone = 'natural',
+    numbers = true,
+    homographs = true,
+    smartPauses = true,
+    lexicon,
+  } = options;
+
+  if (!input || !input.trim()) return input ?? '';
+
+  // ۱) نویسه‌های عربی/فارسی یکدست (رقم‌ها فعلاً دست‌نخورده می‌مانند)
+  let text = normalizePersianText(input, { numbersToWords: false });
+  text = restoreHalfSpaces(text);
+
+  // ۲) تاریخ، ساعت، بازه، کسر
+  text = expandStructuredNumbers(text);
+
+  // ۳) درصد/واحد/پول — بعد رقم‌های باقی‌مانده
+  text = expandUnits(text);
+  if (numbers) text = digitsToWords(text);
+
+  // ۴) اختصارها
+  text = expandAbbreviations(text);
+
+  // ۵) لحن طبیعی
+  text = applyTone(text, tone);
+
+  // ۶) رفع ابهام واژه‌های چندتلفظی
+  if (homographs) text = resolveHomographs(text);
+
+  // ۷) اعراب‌گذاری هدفمند (اعراب دستی کاربر حفظ می‌شود)
+  if (withDiacritics) text = diacritize(text, { extra: lexicon });
+
+  // ۸) مکث‌گذاری گفتاری
+  text = addPauseMarks(text, { smart: smartPauses });
+
+  return text;
+}

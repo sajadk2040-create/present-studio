@@ -100,7 +100,7 @@ const LEXICON: Record<string, string> = {
   'پروژه': 'پروژِه',
   'برنامه': 'بَرنامِه',
   'اطلاعات': 'اِطلاعات',
-  'داده': 'دادِه',
+  'داده': 'داده',
   'نتیجه': 'نَتیجِه',
   'عملکرد': 'عَمَلکَرد',
   'وضعیت': 'وَضعیَت',
@@ -139,12 +139,12 @@ const LEXICON: Record<string, string> = {
   'شد': 'شُد',
   'کند': 'کُنَد',
   'کرد': 'کَرد',
-  'کرده': 'کَردِه',
+  'کرده': 'کَرده',
   'شدند': 'شُدَند',
   'کردند': 'کَردَند',
   'می‌شود': 'می‌شَوَد',
   'می‌کند': 'می‌کُنَد',
-  'شده': 'شُدِه',
+  'شده': 'شُده',
   'داشته': 'داشتِه',
   'دارد': 'دارَد',
   'دارند': 'دارَند',
@@ -152,7 +152,7 @@ const LEXICON: Record<string, string> = {
   'باشد': 'باشَد',
   'نیستند': 'نیستَند',
   'رسید': 'رَسید',
-  'رسیده': 'رَسیدِه',
+  'رسیده': 'رَسیده',
   'رسیدند': 'رَسیدَند',
   'یافت': 'یافت',
   'گرفت': 'گِرِفت',
@@ -199,6 +199,11 @@ const VERBS = new Set([
   'می‌دهد', 'می‌رسد', 'نمی‌شود', 'نمی‌کند', 'داریم', 'دارید', 'هستیم', 'بودیم',
   'گفت', 'گفتند', 'افزود', 'افزودند', 'اعلام', 'اشاره', 'تصریح', 'تأکید', 'بیان',
   'شامل', 'برخوردار', 'موجب', 'منجر', 'باعث', 'نیازمند', 'وابسته',
+  'گردد', 'گردید', 'گردند', 'گردیم', 'برآورد', 'حاصل', 'انتظار', 'تلقی', 'محسوب',
+  'می‌رود', 'می‌آید', 'می‌ماند', 'می‌رسد', 'می‌یابد', 'می‌دهد', 'می‌گیرد', 'می‌کند',
+  'یافته', 'داده', 'گرفته', 'آمده', 'رفته', 'مانده', 'بوده', 'خواهد', 'باید', 'نمی‌شود',
+  'برگزار', 'برپا', 'برقرار', 'آغاز', 'ادامه',
+  'داشت', 'دارد', 'دارند', 'داریم', 'دارید',
 ]);
 
 /** صفت‌ها: بعد از حرف اضافه هم می‌توانند کسره‌ی اضافه بگیرند («سالِ گذشته») */
@@ -209,6 +214,14 @@ const ADJECTIVES = new Set([
   'شرقی', 'غربی', 'شمالی', 'جنوبی', 'مرکزی', 'اقتصادی', 'اجتماعی', 'فرهنگی', 'صنعتی',
   'کشاورزی', 'تجاری', 'عمرانی', 'ریلی', 'جاده‌ای', 'هوایی', 'دریایی', 'شهری', 'روستایی',
   'بین‌المللی', 'سراسری', 'استانی', 'کشوری', 'روزمره', 'پیوسته', 'مستمر',
+]);
+
+/** واژه‌های عددی: کسره‌ی اضافه نمی‌گیرند («سی و هفت درصد») */
+const NUMERALS = new Set([
+  'صفر','یک','دو','سه','چهار','پنج','شش','هفت','هشت','نه','ده','یازده','دوازده','سیزده',
+  'چهارده','پانزده','شانزده','هفده','هجده','نوزده','بیست','سی','چهل','پنجاه','شصت',
+  'هفتاد','هشتاد','نود','صد','دویست','سیصد','چهارصد','پانصد','ششصد','هفتصد','هشتصد',
+  'نهصد','هزار','میلیون','میلیارد','نیم',
 ]);
 
 /** واژه‌هایی که معمولاً با کسره‌ی اضافه به واژه‌ی بعد می‌چسبند */
@@ -244,6 +257,8 @@ function fromLexicon(word: string, extra?: Record<string, string>): string | nul
 export function attachEzafe(word: string): string {
   if (!word) return word;
   if (hasDiacritics(word.slice(-1)) || word.endsWith(EZAFE)) return word;
+  // «حاشیه‌ی» / «خانه‌ی» / «همه‌ی» از قبل کسره‌ی اضافه دارند
+  if (word.endsWith('ه\u200cی') || word.endsWith('ه‌ی')) return word;
   const last = word.slice(-1);
   if (last === 'ه' || last === 'ة') return `${word}${EZAFE}`;
   if (last === 'ا' || last === 'آ' || last === 'و') return `${word}ی${KASRA}`;
@@ -319,15 +334,18 @@ export function diacritize(text: string, options: DiacritizeOptions = {}): strin
         EZAFE_HOSTS.test(word) &&
         !FUNCTION_WORDS.has(bare) &&
         !VERBS.has(bare) &&
+        !NUMERALS.has(bare) &&
         !FUNCTION_WORDS.has(part);
       const afterPreposition = previous !== null && PREPOSITIONS.has(stripDiacritics(previous));
       const nextBare = next ? stripDiacritics(next) : null;
+      const nextIsNumeral =
+        nextBare !== null && (NUMERALS.has(nextBare) || /^[\u06F0-\u06F9\d]+$/.test(nextBare));
       const nextIsVerb = nextBare !== null && VERBS.has(nextBare);
       const nextIsContent =
         nextBare !== null && !FUNCTION_WORDS.has(nextBare) && PERSIAN_WORD.test(next!);
       // بعد از حرف اضافه فقط وقتی اضافه می‌گذاریم که واژه‌ی بعد صفت باشد
       const prepositionBlocks = afterPreposition && !(nextBare && ADJECTIVES.has(nextBare));
-      if (currentIsHost && nextIsContent && !nextIsVerb && !prepositionBlocks) {
+      if (currentIsHost && nextIsContent && !nextIsVerb && !nextIsNumeral && !prepositionBlocks) {
         word = attachEzafe(word);
       }
     }

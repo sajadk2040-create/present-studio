@@ -204,6 +204,12 @@ export interface NarrationSettings {
   diacritize?: boolean;
   /** واژگان سفارشی: نگاشت واژه → شکل اعراب‌دار (برای اصلاح تلفظ) */
   diacriticLexicon?: Record<string, string>;
+  /** آماده‌سازی کامل گفتار (اعداد/تاریخ/واحد + لحن + مکث) — پیش‌فرض روشن */
+  speechPrep?: boolean;
+  /** لحن خواندن: طبیعی / گفتاری / رسمی */
+  tone?: 'natural' | 'spoken' | 'formal';
+  /** مکث‌گذاری هوشمند در جمله‌های بلند */
+  smartPauses?: boolean;
 }
 
 export interface Project {
