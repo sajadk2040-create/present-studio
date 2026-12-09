@@ -55,11 +55,12 @@ export function tileBundleState(): TileBundleState {
 export function isTileBaked(z: number, x: number, y: number): boolean {
   const manifest = state.manifest;
   if (!manifest) return false;
-  const zoom = Math.min(z, manifest.maxZoom);
-  if (zoom < manifest.minZoom || zoom > manifest.maxZoom) return false;
+  // زوم عمیق‌تر از بسته را از بسته نمی‌دهیم (کاشی زوم دیگر را نمی‌توان جای
+  // کاشی زوم بالاتر گذاشت)، تا درخت زوم پایین بیاید یا از شبکه گرفته شود.
+  if (z < manifest.minZoom || z > manifest.maxZoom) return false;
   return manifest.coverage.some(
     (rect) =>
-      rect.z === zoom &&
+      rect.z === z &&
       x >= rect.minX &&
       x <= rect.maxX &&
       y >= rect.minY &&
@@ -69,8 +70,7 @@ export function isTileBaked(z: number, x: number, y: number): boolean {
 
 /** نشانی فایل محلی یک کاشی */
 export function bundleTileUrl(z: number, x: number, y: number): string {
-  const zoom = state.manifest ? Math.min(z, state.manifest.maxZoom) : z;
-  return `${state.base}${zoom}/${x}/${y}.png`;
+  return `${state.base}${z}/${x}/${y}.png`;
 }
 
 /** آیا این مختصات هندسی داخل یکی از شهرهای بسته است؟ */

@@ -560,7 +560,15 @@ export function activeSourceLabel(dark = true): string {
 /** بیشترین زوم کاشی که منبع فعال پشتیبانی می‌کند */
 export function activeSourceMaxZoom(dark = true): number {
   const index = defaultTileIndex(dark);
-  return TILE_SOURCES[index]?.maxZoom ?? 19;
+  const active = TILE_SOURCES[index];
+  // بسته‌ی محلی فقط تا زوم مشخصی کاشی دارد؛ ولی درخواست‌ها را به بیشینه‌ی
+  // منابع آزاد می‌بریم تا اگر شبکه باز بود، زوم عمیق‌تر از شبکه بیاید و اگر
+  // نبود، حلقه‌ی افتادن زوم (tileZoomDrop) به کاشی‌های محلی برگردد.
+  if (active?.name === BUNDLE_SOURCE_NAME) {
+    const free = TILE_SOURCES.filter((source) => !source.requiresKey);
+    return Math.max(active.maxZoom, ...free.map((source) => source.maxZoom));
+  }
+  return active?.maxZoom ?? 19;
 }
 
 /** نام فنی منبع فعال (برای مسدودکردن خودکار منبعی که ۴۰۳ می‌دهد) */
