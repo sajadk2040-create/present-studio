@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react';
 import type { NarrationSettings, Project } from '../types';
 import type { NarratorInfo } from '../lib/narration';
 import { toFa } from '../lib/timeline';
-import { checkServer, DEFAULT_TTS_SERVER, type ServerHealth } from '../lib/ttsServer';
+import {
+  checkServer,
+  DEFAULT_TTS_SERVER,
+  prepareVoices,
+  type ServerHealth,
+} from '../lib/ttsServer';
 import { LOCAL_TTS_VOICES, localTts, type LocalTtsState } from '../lib/localTts';
 import {
   Field,
@@ -49,10 +54,53 @@ export function NarrationPanel({
   const [health, setHealth] = useState<ServerHealth | null>(null);
   const [checking, setChecking] = useState(false);
   const [local, setLocal] = useState<LocalTtsState>(() => localTts.getInfo());
+  const [loadingVoices, setLoadingVoices] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const serverMode = project.narration.engine === 'server';
   const localMode = project.narration.engine === 'local';
 
   useEffect(() => localTts.subscribe(setLocal), []);
+
+  // در حالت سرور، وضعیت و فهرست صداها خودکار گرفته می‌شود
+  useEffect(() => {
+    if (!serverMode) return;
+    let alive = true;
+    void (async () => {
+      const result = await checkServer(project.narration.serverUrl || DEFAULT_TTS_SERVER);
+      if (!alive) return;
+      setHealth(result);
+      if (result.ok && result.resolvedUrl && result.resolvedUrl !== project.narration.serverUrl) {
+        onChange({ serverUrl: result.resolvedUrl });
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // فقط بار اول/تغییر حالت؛ تغییر آدرس دستی نباید مدام درخواست بفرستد
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverMode]);
+
+  const loadVoices = async () => {
+    setLoadingVoices(true);
+    setVoiceNote(null);
+    const result = await prepareVoices(project.narration.serverUrl || DEFAULT_TTS_SERVER);
+    setLoadingVoices(false);
+    if (result.error) {
+      setVoiceNote(result.error);
+      return;
+    }
+    setHealth((previous) => (previous ? { ...previous, voices: result.voices } : previous));
+    const ready = result.voices.filter((voice) => voice.ready).length;
+    setVoiceNote(
+      ready === result.voices.length
+        ? 'همه‌ی نمونه‌صداها آماده‌اند.'
+        : `${toFa(ready)} از ${toFa(result.voices.length)} صدا آماده شد؛ بقیه از اینترنت سرور دانلود می‌شوند.`,
+    );
+  };
+
+  const selectedVoice = (health?.voices ?? []).find(
+    (voice) => voice.id === project.narration.serverVoice,
+  );
 
   const runCheck = async () => {
     setChecking(true);
@@ -241,19 +289,50 @@ export function NarrationPanel({
             </p>
           )}
 
-          <Field label="نمونه‌ی صدا (اختیاری)">
+          <Field
+            label="نمونه‌ی صدا"
+            hint="شش صدای رسمی مخزن مدل: استودیویی، دوبله، حماسی، درام، محاوره‌ای"
+          >
             <Select
               value={project.narration.serverVoice ?? ''}
-              onChange={(event) => onChange({ serverVoice: event.target.value || null })}
+              onChange={(event) => {
+                const value = event.target.value || null;
+                const voice = (health?.voices ?? []).find((item) => item.id === value);
+                onChange({
+                  serverVoice: value,
+                  ...(voice?.exaggeration != null ? { exaggeration: voice.exaggeration } : {}),
+                });
+              }}
             >
               <option value="">صدای پیش‌فرض مدل</option>
               {(health?.voices ?? []).map((voice) => (
                 <option key={voice.id} value={voice.id}>
-                  {voice.label}
+                  {voice.ready === false ? `${voice.label} — آماده نیست` : voice.label}
                 </option>
               ))}
             </Select>
           </Field>
+
+          {selectedVoice ? (
+            <p className="field-hint">
+              {selectedVoice.detail ?? ''}
+              {selectedVoice.exaggeration != null
+                ? ` · احساس کلام پیشنهادی: ${toFa(selectedVoice.exaggeration.toFixed(2))}`
+                : ''}
+            </p>
+          ) : null}
+
+          <div className="server-url-row">
+            <button
+              type="button"
+              className="soft-btn"
+              onClick={() => void loadVoices()}
+              disabled={loadingVoices}
+            >
+              {loadingVoices ? 'در حال دریافت صداها…' : 'دریافت نمونه‌صداها'}
+            </button>
+          </div>
+          {voiceNote ? <p className="status-meta">{voiceNote}</p> : null}
 
           <Slider
             label="احساس کلام"

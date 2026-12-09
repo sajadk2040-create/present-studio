@@ -56,6 +56,59 @@ BASE_DIR = Path(__file__).resolve().parent
 VOICES_DIR = BASE_DIR / "voices"
 ENGINE_FILE = BASE_DIR / "persian_tts_engine.py"
 
+# ---------------------------------------------------------------- صداها
+# فهرست صداهای مخزن مدل (نمونه‌های رسمی همان ریپو). هر نمونه به‌عنوان
+# «صدای مرجع» برای کلون‌سازی صفر-شات استفاده می‌شود؛ نخستین بار از
+# huggingface دانلود و در پوشه‌ی voices ذخیره می‌شود.
+VOICE_CATALOG = [
+    {
+        "id": "mana",
+        "file": "samples/01_mana_cinema.wav",
+        "label": "مانا — استودیویی / رسمی",
+        "detail": "گویندگی خبری و روایت رسمی، دیکسیون استودیویی",
+        "exaggeration": 0.40,
+    },
+    {
+        "id": "tahami",
+        "file": "samples/02_tahami_long_ezafe.wav",
+        "label": "ابوالحسن تهامی — دوبلور",
+        "detail": "صدای گرم دوبله، مناسب متن بلند و چندپاراگرافی",
+        "exaggeration": 0.46,
+    },
+    {
+        "id": "medghalchi",
+        "file": "samples/03_medghalchi_epic.wav",
+        "label": "نصرالله مدقالچی — حماسی",
+        "detail": "روایت حماسی و سینمایی با طنین قوی",
+        "exaggeration": 0.52,
+    },
+    {
+        "id": "yakideh",
+        "file": "samples/04_yakideh_drama.wav",
+        "label": "منوچهر یکیده — دراماتیک",
+        "detail": "لحن درام و تعلیق، مناسب روایت داستانی",
+        "exaggeration": 0.50,
+    },
+    {
+        "id": "shokoofandeh",
+        "file": "samples/05_shokoofandeh_expressive.wav",
+        "label": "زهره شکوفنده — محاوره‌ای و هیجانی",
+        "detail": "گفتار روزمره با هیجان بالا و لحن صمیمی",
+        "exaggeration": 0.62,
+    },
+    {
+        "id": "conversational",
+        "file": "samples/06_conversational_numbers.wav",
+        "label": "محاوره‌ای — اعداد و پرسش",
+        "detail": "مناسب جمله‌های گفتاری، قیمت و عدد فارسی",
+        "exaggeration": 0.54,
+    },
+]
+
+VOICE_BY_ID = {voice["id"]: voice for voice in VOICE_CATALOG}
+# حداکثر طول نمونه‌ی مرجع (ثانیه)؛ نمونه‌ی بلند، استنتاج را کند می‌کند
+REFERENCE_MAX_SEC = 10.0
+
 STATE = {
     "model": None,
     "kind": None,
@@ -79,11 +132,86 @@ class TTSRequest(BaseModel):
     repetition_penalty: float = 1.6
 
 
+def _voice_url(file: str) -> str:
+    return f"https://huggingface.co/{MODEL_REPO}/resolve/main/{file}"
+
+
+def _trim_reference(path: Path) -> None:
+    """نمونه‌ی مرجع را به REFERENCE_MAX_SEC کوتاه می‌کند (اگر soundfile هست)."""
+    if sf is None or np is None:
+        return
+    try:
+        data, rate = sf.read(str(path), dtype="float32")
+        limit = int(REFERENCE_MAX_SEC * rate)
+        if len(data) > limit:
+            sf.write(str(path), data[:limit], rate)
+    except Exception as exc:  # noqa: BLE001 - کوتاه‌کردن اختیاری است
+        print(f"[chatterbox] trim failed: {exc}", flush=True)
+
+
+def ensure_voice(voice_id: str) -> Optional[Path]:
+    """فایل نمونه‌ی صدای کاتالوگ را (یک‌بار) دانلود می‌کند."""
+    entry = VOICE_BY_ID.get(voice_id)
+    if not entry:
+        return None
+    target = VOICES_DIR / f"{voice_id}.wav"
+    if target.exists() and target.stat().st_size > 1024:
+        return target
+    VOICES_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        from huggingface_hub import hf_hub_download
+
+        downloaded = hf_hub_download(MODEL_REPO, entry["file"])
+        target.write_bytes(Path(downloaded).read_bytes())
+    except Exception:  # noqa: BLE001 - بدون huggingface_hub هم باید کار کند
+        import urllib.request
+
+        with urllib.request.urlopen(_voice_url(entry["file"]), timeout=30) as response:
+            target.write_bytes(response.read())
+    _trim_reference(target)
+    print(f"[chatterbox] voice ready: {voice_id} ({target.stat().st_size} bytes)", flush=True)
+    return target
+
+
+def voice_list() -> List[dict]:
+    """فهرست صداها برای رابط کاربری: کاتالوگ + هر فایل دستی در پوشه‌ی voices."""
+    voices: List[dict] = []
+    for entry in VOICE_CATALOG:
+        path = VOICES_DIR / f"{entry['id']}.wav"
+        voices.append({**entry, "ready": path.exists() and path.stat().st_size > 1024})
+    known = {voice["id"] for voice in voices}
+    if VOICES_DIR.exists():
+        for file in sorted(VOICES_DIR.glob("*.wav")):
+            if file.stem in known or file.stem == "default":
+                continue
+            voices.append(
+                {
+                    "id": file.stem,
+                    "label": file.stem,
+                    "detail": "نمونه‌ی صوتی دستی در پوشه‌ی voices",
+                    "exaggeration": None,
+                    "ready": True,
+                }
+            )
+    return voices
+
+
 def _voice_path(voice: Optional[str]) -> Optional[str]:
     """مسیر فایل نمونه‌ی صدا برای کلون‌سازی؛ None یعنی صدای پیش‌فرض مدل."""
     if not voice:
         default = VOICES_DIR / "default.wav"
         return str(default) if default.exists() else None
+    if voice in VOICE_BY_ID:
+        try:
+            path = ensure_voice(voice)
+        except Exception as exc:  # noqa: BLE001 - شبکه/دسترسی
+            raise HTTPException(
+                status_code=503,
+                detail=f"نمونه‌ی صدا دانلود نشد ({exc})",
+            ) from exc
+        if path is None:
+            raise HTTPException(status_code=503, detail="نمونه‌ی صدا دانلود نشد")
+        return str(path)
     candidate = (VOICES_DIR / Path(voice).name).resolve()
     if not str(candidate).startswith(str(VOICES_DIR.resolve())):
         raise HTTPException(status_code=400, detail="مسیر صدا معتبر نیست")
@@ -250,10 +378,6 @@ def _startup() -> None:
 
 @app.get("/health")
 def health() -> dict:
-    voices = []
-    if VOICES_DIR.exists():
-        for file in sorted(VOICES_DIR.glob("*.wav")):
-            voices.append({"id": file.name, "label": file.stem})
     return {
         "ok": True,
         "ready": STATE["ready"],
@@ -261,7 +385,7 @@ def health() -> dict:
         "device": STATE["device"],
         "model": MODEL_REPO,
         "error": STATE["error"],
-        "voices": voices,
+        "voices": voice_list(),
         "fallback": _espeak.status() if _espeak else None,
         "edge": _edge.available() if _edge else False,
         "espeak": _espeak.available() if _espeak else False,
@@ -269,8 +393,15 @@ def health() -> dict:
 
 
 @app.get("/voices")
-def voices() -> dict:
-    return health()
+def voices(download: int = 0) -> dict:
+    """فهرست صداهای مدل؛ با ?download=1 همه‌ی نمونه‌ها گرفته و آماده می‌شوند."""
+    if download:
+        for entry in VOICE_CATALOG:
+            try:
+                ensure_voice(entry["id"])
+            except Exception as exc:  # noqa: BLE001 - بقیه ادامه می‌یابند
+                print(f"[chatterbox] voice {entry['id']} failed: {exc}", flush=True)
+    return {"ok": True, "model": MODEL_REPO, "voices": voice_list()}
 
 
 @app.post("/tts")

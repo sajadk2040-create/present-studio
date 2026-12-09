@@ -9,6 +9,12 @@
 export interface ServerVoice {
   id: string;
   label: string;
+  /** توضیح کوتاه لحن/کاربرد صدا */
+  detail?: string | null;
+  /** شدت احساس پیشنهادی این صدا */
+  exaggeration?: number | null;
+  /** نمونه‌ی مرجع صدا در سرور آماده است */
+  ready?: boolean;
 }
 
 export interface ServerHealth {
@@ -139,6 +145,42 @@ export async function checkServer(
     resolvedUrl: null,
     note: environmentNote(normalizeServerUrl(url)),
   };
+}
+
+/**
+ * همه‌ی نمونه‌صداهای کاتالوگ مدل را در سرور آماده می‌کند
+ * (`GET /voices?download=1`). فایل‌ها یک‌بار دانلود و کنار سرور ذخیره می‌شوند.
+ */
+export async function prepareVoices(
+  url: string,
+  timeoutMs = 120_000,
+): Promise<{ voices: ServerVoice[]; error: string | null }> {
+  const candidates = candidateUrls(url);
+  let lastError = 'سرور پاسخ نداد.';
+  for (const base of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(`${base}/voices?download=1`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      clearTimeout(timer);
+      if (!response.ok) {
+        lastError = `سرور خطا برگرداند (HTTP ${response.status}).`;
+        continue;
+      }
+      const data = (await response.json()) as { voices?: ServerVoice[] };
+      return { voices: data.voices ?? [], error: null };
+    } catch (error) {
+      clearTimeout(timer);
+      lastError =
+        error instanceof DOMException && error.name === 'AbortError'
+          ? 'آماده‌سازی صداها زمان‌بر شد؛ چند لحظه بعد دوباره بزنید.'
+          : 'آماده‌سازی صداها ممکن نشد (سرور یا اینترنت سرور).';
+    }
+  }
+  return { voices: [], error: lastError };
 }
 
 function cacheKey(base: string, text: string, options: SpeakOptions): string {
