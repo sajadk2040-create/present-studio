@@ -1,3 +1,4 @@
+import { stripDiacritics } from 'fa-tts';
 import iranGeo from '../../public/data/iran-provinces.json';
 import type {
   BulletsScene,
@@ -3342,8 +3343,10 @@ export class StageRenderer {
     pal: Palette,
     accent: string,
   ): void {
-    const sentences = scene.narration
-      ? scene.narration
+    // اعراب فقط برای موتور صدا است؛ روی صحنه و زیرنویس نمایش داده نمی‌شود
+    const captionSource = stripDiacritics(scene.narration ?? '');
+    const sentences = captionSource
+      ? captionSource
           .split(/(?<=[.!؟?])\s+|\n+/)
           .map((s) => s.trim())
           .filter(Boolean)

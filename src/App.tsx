@@ -21,6 +21,7 @@ import { storedTileStats } from './lib/tileStore';
 import { narrator, type NarratorInfo } from './lib/narration';
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
+import { learnPatterns } from './lib/lexicon';
 import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
@@ -88,6 +89,7 @@ export default function App() {
   const stageColumnRef = useRef<HTMLDivElement | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const learnSigRef = useRef('');
 
   const spans = useMemo(() => sceneSpans(project), [project]);
   const selectedIndex = Math.max(
@@ -560,6 +562,25 @@ export default function App() {
 
   const cancelPrepare = useCallback(() => narrator.cancelPrepare(), []);
 
+  /**
+   * الگوهای تلفظ: هر واژه‌ای که در متن صحنه‌ها حرکت (اعراب) دارد — چه اصلاح
+   * دستی خودتان و چه نتیجه‌ی اعراب‌گذاری خودکار — به‌عنوان الگو ذخیره می‌شود
+   * تا در همه‌ی صحنه‌ها و پروژه‌های بعدی استفاده شود. دیگر لازم نیست یک واژه
+   * را دوباره اعراب‌گذاری کنید.
+   */
+  useEffect(() => {
+    const texts = project.scenes.map((scene) => scene.narration ?? '');
+    const signature = texts.join('\u0001');
+    if (signature === learnSigRef.current) return;
+    learnSigRef.current = signature;
+    const { lexicon, added } = learnPatterns(texts, project.narration.diacriticLexicon ?? {});
+    if (added <= 0) return;
+    setProject((current) => ({
+      ...current,
+      narration: { ...current.narration, diacriticLexicon: lexicon },
+    }));
+  }, [project.scenes, project.narration.diacriticLexicon]);
+
   const previewNarration = useCallback(
     (text: string) => {
       const value = text.trim();
@@ -567,10 +588,12 @@ export default function App() {
         showToast('برای این صحنه متنی نوشته نشده است.');
         return;
       }
+      // پخش پروژه متوقف شود تا فقط متن همین صحنه شنیده شود
+      if (player.playing) player.pause();
       narrator.preview(value, project.narration);
-      showToast('در حال خواندن نمونه…');
+      showToast('خواندن نمونه‌ی همین صحنه…');
     },
-    [project.narration, showToast],
+    [player, project.narration, showToast],
   );
 
   const changeNarration = useCallback(

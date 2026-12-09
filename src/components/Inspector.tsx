@@ -82,7 +82,7 @@ export function Inspector({
   const speechSeconds = estimateSpeechSeconds(scene.narration, project.narration.rate);
   const narrationRef = useRef<HTMLTextAreaElement | null>(null);
   const [manualTip, setManualTip] = useState('');
-  const [showPrepared, setShowPrepared] = useState(false);
+  const [showPrepared, setShowPrepared] = useState(true);
   const [copied, setCopied] = useState(false);
 
   /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود */
@@ -258,7 +258,7 @@ export function Inspector({
           onClick={() => onPreviewNarration(scene.narration)}
           disabled={!scene.narration.trim()}
         >
-          <VolumeIcon size={13} /> خواندن نمونه
+          <VolumeIcon size={13} /> خواندن همین صحنه
         </button>
       </div>
       <TextArea
@@ -308,7 +308,7 @@ export function Inspector({
             className="link-btn"
             onClick={() => setShowPrepared((value) => !value)}
           >
-            {showPrepared ? 'بستن متن آماده‌شده' : 'دیدن متن آماده‌شده برای صدا'}
+            {showPrepared ? 'بستن متن آماده‌شده' : 'متن آماده‌شده برای صدا (خودکار)'}
           </button>
           {showPrepared ? (
             <>

@@ -1,3 +1,4 @@
+import { stripDiacritics } from 'fa-tts';
 import type { Project, SceneSpan } from '../types';
 import { STAGE_H, STAGE_W, StageRenderer, type ProvinceData } from './renderer';
 import { splitSentences } from './timeline';
@@ -263,7 +264,7 @@ export function buildSrt(spans: SceneSpan[]): string {
     for (const sentence of sentences) {
       const duration = Math.max(0.8, (sentence.length / chars) * usable);
       cues.push(
-        `${index}\n${srtTime(cursor)} --> ${srtTime(cursor + duration)}\n${sentence}\n`,
+        `${index}\n${srtTime(cursor)} --> ${srtTime(cursor + duration)}\n${stripDiacritics(sentence)}\n`,
       );
       index += 1;
       cursor += duration;

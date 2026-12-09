@@ -114,6 +114,8 @@ export class Narrator {
   private audio: HTMLAudioElement | null = null;
   /** جمله‌ای که همین حالا خوانده می‌شود (برای ادامه پس از توقف) */
   private currentSentence: string | null = null;
+  /** «خواندن نمونه» فعال است: فقط همین متن خوانده می‌شود و پخش پروژه دخالت نمی‌کند */
+  private previewing = false;
   /** صف باید ادامه پیدا می‌کرد ولی پخش متوقف بود */
   private holdNext = false;
   /** مرورگر توقف را نادیده گرفت و جمله‌ی جاری باید از سر خوانده شود */
@@ -298,6 +300,7 @@ export class Narrator {
     if (!sentence) {
       this.speaking = false;
       this.finished = true;
+      this.previewing = false;
       this.emit();
       return;
     }
@@ -498,6 +501,7 @@ export class Narrator {
     if (!sentence) {
       this.speaking = false;
       this.finished = true;
+      this.previewing = false;
       this.emit();
       return;
     }
@@ -651,6 +655,7 @@ export class Narrator {
     this.currentSentence = null;
     this.holdNext = false;
     this.replayCurrent = false;
+    this.previewing = false;
     if (this.pauseWatch !== null) window.clearTimeout(this.pauseWatch);
     this.pauseWatch = null;
     this.clearTimers();
@@ -908,6 +913,8 @@ export class Narrator {
     this.lastTest = null;
     // دکمه‌ی «خواندن متن» باید همیشه از نو بخواند، حتی اگر همان متن در جریان باشد
     this.start(text, settings, true);
+    // قفل بعد از start روشن می‌شود (stop داخل start آن را پاک می‌کند)
+    this.previewing = true;
   }
 
   /** آزمایش صدا با یک نمونه‌ی کوتاه فارسی؛ نتیجه در پنل نمایش داده می‌شود */
@@ -972,6 +979,11 @@ export class Narrator {
     restartToken: number;
   }): void {
     const { key, text, playing, settings, restartToken } = params;
+    // در حال «خواندن نمونه» فقط همان متن صحنه خوانده می‌شود
+    if (this.previewing) {
+      if (!playing) return;
+      this.previewing = false; // کاربر پخش پروژه را زد
+    }
     const canSpeak =
       settings.engine === 'server' || settings.engine === 'local'
         ? true

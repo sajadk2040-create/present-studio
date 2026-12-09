@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { NarrationSettings, Project } from '../types';
 import type { NarratorInfo } from '../lib/narration';
 import { toFa } from '../lib/timeline';
+import { clearGlobalLexicon } from '../lib/lexicon';
 import {
   checkServer,
   DEFAULT_TTS_SERVER,
@@ -541,6 +542,25 @@ export function NarrationPanel({
         hint="جمله‌های بلند در محل نفس‌گیری مکث می‌گیرند"
       />
       <Field
+        label="الگوهای تلفظ"
+        hint="هر اصلاح دستی یا اعراب‌گذاری خودکار، خودکار ذخیره می‌شود و در همه‌ی صحنه‌ها و پروژه‌های بعدی به‌کار می‌رود"
+      >
+        <div className="lexicon-summary">
+          <span>{toFa(Object.keys(project.narration.diacriticLexicon ?? {}).length)} الگو ذخیره شده</span>
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              clearGlobalLexicon();
+              onChange({ diacriticLexicon: {} });
+              setLexiconLines('');
+            }}
+          >
+            پاک‌کردن الگوها
+          </button>
+        </div>
+      </Field>
+      <Field
         label="واژگان تلفظ"
         hint="هر خط: واژه = شکل اعراب‌دار (مثال: پهلو = پَهلوی)"
       >
@@ -557,8 +577,12 @@ export function NarrationPanel({
         />
       </Field>
 
+      <p className="narration-note">
+        اعراب‌گذاری همه‌ی صحنه‌ها خودکار انجام می‌شود؛ نیازی به زدن دکمه نیست. اعراب فقط برای
+        موتور صدا استفاده می‌شود و در زیرنویس و روی صحنه بدون اعراب نمایش داده می‌شود.
+      </p>
       <button type="button" className="soft-btn" onClick={onPreview}>
-        <MicIcon size={15} /> خواندن متن صحنه‌ی جاری
+        <MicIcon size={15} /> خواندن همین صحنه
       </button>
       <button type="button" className="soft-btn" onClick={onTest}>
         <VolumeIcon size={15} /> آزمایش صدا (یک جمله‌ی کوتاه)

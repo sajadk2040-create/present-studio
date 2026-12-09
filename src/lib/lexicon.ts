@@ -1,0 +1,100 @@
+/**
+ * الگوهای تلفظ (واژگان اعراب‌دار) که از اصلاح‌های دستی کاربر یاد گرفته می‌شوند.
+ *
+ * قاعده: هر واژه‌ای که در متن صحنه حرکت (اعراب) داشته باشد، به‌عنوان «الگو»
+ * ذخیره می‌شود تا در همه‌ی صحنه‌ها و پروژه‌های بعدی همان تلفظ استفاده شود.
+ * این‌طور هر اصلاح فقط یک‌بار لازم است و اعراب‌گذاری دوباره تکرار نمی‌شود.
+ */
+
+import { hasDiacritics, stripDiacritics } from 'fa-tts';
+
+export type Lexicon = Record<string, string>;
+
+const STORAGE_KEY = 'present-studio:lexicon:v1';
+
+/** واژه‌های متن را جدا می‌کند (نیم‌فاصله حفظ می‌شود) */
+function tokenize(text: string): string[] {
+  return text.split(/[\s.,!?؟؛:«»()\-–—…\n\r\t•*|/]+/u).filter(Boolean);
+}
+
+/** واژه‌های اعراب‌دار متن را به‌صورت الگو برمی‌گرداند */
+export function extractPatterns(text: string): Lexicon {
+  const out: Lexicon = {};
+  for (const token of tokenize(text ?? '')) {
+    if (!hasDiacritics(token)) continue;
+    const bare = stripDiacritics(token).trim();
+    if (!bare || bare === token) continue;
+    // فقط واژه‌های فارسی
+    if (!/^[\u0621-\u06CC\u200c]+$/.test(bare)) continue;
+    // کسره‌ی اضافه‌ی پایان واژه جزو «تلفظ» نیست؛ وقت لازم خودکار اضافه می‌شود
+    const form = token.replace(/[\u0650\u0654]+$/u, '');
+    if (!form || form === bare) continue;
+    out[bare] = form;
+  }
+  return out;
+}
+
+/** الگوهای ذخیره‌شده در این مرورگر (مشترک بین پروژه‌ها) */
+export function loadGlobalLexicon(): Lexicon {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Lexicon = {};
+    for (const [word, form] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof form === 'string' && word.trim() && form.trim()) out[word] = form;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveGlobalLexicon(lexicon: Lexicon): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(lexicon));
+  } catch {
+    /* حافظه پر است یا دسترسی نداریم */
+  }
+}
+
+export function clearGlobalLexicon(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* بی‌اثر */
+  }
+}
+
+export function globalLexiconSize(): number {
+  return Object.keys(loadGlobalLexicon()).length;
+}
+
+/**
+ * الگوهای همه‌ی متن‌ها را جمع می‌کند و با الگوهای موجود ادغام می‌کند.
+ * الگوی تازه بر الگوی قبلی مقدم است (آخرین اصلاح کاربر برنده است).
+ */
+export function learnPatterns(
+  texts: string[],
+  current: Lexicon = {},
+  options: { persist?: boolean } = {},
+): { lexicon: Lexicon; added: number } {
+  const merged: Lexicon = { ...loadGlobalLexicon(), ...current };
+  let added = 0;
+  for (const text of texts) {
+    const patterns = extractPatterns(text);
+    for (const [word, form] of Object.entries(patterns)) {
+      if (merged[word] === form) continue;
+      merged[word] = form;
+      added += 1;
+    }
+  }
+  if (options.persist !== false && added > 0) saveGlobalLexicon(merged);
+  return { lexicon: merged, added };
+}
+
+/** متن نمایشی (زیرنویس/پیش‌نمایش) بدون اعراب — اعراب فقط برای موتور صدا */
+export function displayText(text: string): string {
+  return stripDiacritics(text ?? '');
+}
