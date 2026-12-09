@@ -14,6 +14,7 @@ import {
   Segmented,
   Select,
   Slider,
+  TextArea,
   TextInput,
   Toggle,
 } from './primitives';
@@ -60,6 +61,11 @@ export function NarrationPanel({
   const [local, setLocal] = useState<LocalTtsState>(() => localTts.getInfo());
   const [loadingVoices, setLoadingVoices] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [lexiconLines, setLexiconLines] = useState(() =>
+    Object.entries(project.narration.diacriticLexicon ?? {})
+      .map(([word, form]) => `${word} = ${form}`)
+      .join('\n'),
+  );
   const serverMode = project.narration.engine === 'server';
   const localMode = project.narration.engine === 'local';
 
@@ -506,6 +512,28 @@ export function NarrationPanel({
         checked={project.narration.captions}
         onChange={(captions) => onChange({ captions })}
       />
+      <Toggle
+        label="اعراب‌گذاری خودکار پیش از خواندن"
+        checked={project.narration.diacritize !== false}
+        onChange={(diacritize) => onChange({ diacritize })}
+        hint="تلفظ واژه‌های مبهم را دقیق می‌کند؛ اعراب دستی شما دست‌نخورده می‌ماند"
+      />
+      <Field
+        label="واژگان تلفظ"
+        hint="هر خط: واژه = شکل اعراب‌دار (مثال: پهلو = پَهلوی)"
+      >
+        <TextArea
+          className="lexicon-input"
+          rows={3}
+          dir="rtl"
+          placeholder={'مدیرعامل = مُدیرعامِل\nپهلو = پَهلوی'}
+          value={lexiconLines}
+          onChange={(event) => {
+            setLexiconLines(event.target.value);
+            onChange({ diacriticLexicon: parseLexiconLines(event.target.value) });
+          }}
+        />
+      </Field>
 
       <button type="button" className="soft-btn" onClick={onPreview}>
         <MicIcon size={15} /> خواندن متن صحنه‌ی جاری
@@ -646,4 +674,16 @@ export function ProjectPanel({
       </div>
     </div>
   );
+}
+
+/** «واژه = شکل اعراب‌دار» در هر خط → نگاشت */
+export function parseLexiconLines(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/u)) {
+    const [rawWord, ...rest] = line.split(/[=:]/u);
+    const word = rawWord?.trim();
+    const form = rest.join('=').trim();
+    if (word && form) out[word] = form;
+  }
+  return out;
 }

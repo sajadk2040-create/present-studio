@@ -200,6 +200,10 @@ export interface NarrationSettings {
   pitch: number;
   volume: number;
   captions: boolean;
+  /** اعراب‌گذاری خودکار متن پیش از ساخت صدا (پیش‌فرض روشن) */
+  diacritize?: boolean;
+  /** واژگان سفارشی: نگاشت واژه → شکل اعراب‌دار (برای اصلاح تلفظ) */
+  diacriticLexicon?: Record<string, string>;
 }
 
 export interface Project {

@@ -2,6 +2,7 @@ import type { NarrationSettings } from '../types';
 import { estimateSpeechSeconds, splitSentences } from './timeline';
 import { hasSpeechCache, synthesize } from './ttsServer';
 import { localTts } from './localTts';
+import { diacritize } from 'fa-tts';
 
 export interface NarratorInfo {
   supported: boolean;
@@ -25,6 +26,15 @@ export interface NarratorInfo {
 }
 
 type Listener = (info: NarratorInfo) => void;
+
+/**
+ * متن نهایی برای ساخت صدا: اعراب‌گذاری خودکار (اگر روشن باشد).
+ * اگر کاربر خودش روی واژه‌ای اعراب گذاشته باشد، دست‌نخورده می‌ماند.
+ */
+export function speechText(text: string, settings: NarrationSettings): string {
+  if (settings.diacritize === false) return text;
+  return diacritize(text, { extra: settings.diacriticLexicon });
+}
 
 const isPersian = (voice: SpeechSynthesisVoice) =>
   /^fa/i.test(voice.lang) || /persian|farsi|فارسی/i.test(voice.name);
@@ -93,6 +103,13 @@ export class Narrator {
 
   /** پخش صدا از سرور Chatterbox */
   private audio: HTMLAudioElement | null = null;
+  /** جمله‌ای که همین حالا خوانده می‌شود (برای ادامه پس از توقف) */
+  private currentSentence: string | null = null;
+  /** صف باید ادامه پیدا می‌کرد ولی پخش متوقف بود */
+  private holdNext = false;
+  /** مرورگر توقف را نادیده گرفت و جمله‌ی جاری باید از سر خوانده شود */
+  private replayCurrent = false;
+  private pauseWatch: number | null = null;
   private audioUrl: string | null = null;
   private pendingAudio: HTMLAudioElement | null = null;
 
@@ -280,6 +297,7 @@ export class Narrator {
     this.finished = false;
     this.error = null;
     this.retries = 0;
+    this.currentSentence = sentence;
     this.lastSettings = settings;
     this.emit();
 
@@ -304,6 +322,12 @@ export class Narrator {
       utterance.onend = () => {
         if (token !== this.token) return;
         this.clearTimers();
+        // اگر کاربر مکث کرده، جمله‌ی بعدی پخش نشود تا «ادامه» زده شود
+        if (this.paused) {
+          this.holdNext = true;
+          this.emit();
+          return;
+        }
         this.speakNext(settings, token);
       };
       utterance.onerror = (event) => {
@@ -403,7 +427,7 @@ export class Narrator {
 
   private speakNextServer(settings: NarrationSettings, token: number): void {
     this.playNextSentence(settings, token, 'server', (sentence) =>
-      synthesize(settings.serverUrl, sentence, {
+      synthesize(settings.serverUrl, speechText(sentence, settings), {
         voice: settings.serverVoice,
         exaggeration: settings.exaggeration,
         temperature: settings.temperature,
@@ -427,7 +451,7 @@ export class Narrator {
         if (!localTts.ready) {
           return Promise.reject(new Error('مدل گفتار در مرورگر آماده نیست.'));
         }
-        return localTts.synthesize(sentence);
+        return localTts.synthesize(speechText(sentence, settings));
       },
       () => {
         const parts: string[] = [];
@@ -456,6 +480,11 @@ export class Narrator {
     produce: (sentence: string) => Promise<Blob>,
     take?: () => string | null,
   ): void {
+    // هنگام مکث، هیچ جمله‌ی تازه‌ای شروع نمی‌شود؛ بعد از «ادامه» از همین‌جا
+    if (this.paused) {
+      this.holdNext = true;
+      return;
+    }
     const sentence = take ? take() : this.queue.shift();
     if (!sentence) {
       this.speaking = false;
@@ -470,8 +499,14 @@ export class Narrator {
     this.lastSettings = settings;
     this.emit();
 
+    this.currentSentence = sentence;
+
     const next = () => {
       if (token !== this.token) return;
+      if (this.paused) {
+        this.holdNext = true;
+        return;
+      }
       if (kind === 'local') this.speakNextLocal(settings, token);
       else this.speakNextServer(settings, token);
     };
@@ -604,6 +639,11 @@ export class Narrator {
     this.speaking = false;
     this.paused = false;
     this.finished = false;
+    this.currentSentence = null;
+    this.holdNext = false;
+    this.replayCurrent = false;
+    if (this.pauseWatch !== null) window.clearTimeout(this.pauseWatch);
+    this.pauseWatch = null;
     this.clearTimers();
     this.releaseAudio();
     try {
@@ -632,21 +672,60 @@ export class Narrator {
     } catch {
       /* بی‌اثر */
     }
+    /**
+     * بعضی مرورگرها (کروم دسکتاپ با صداهای محلی) `speechSynthesis.pause()`
+     * را نادیده می‌گیرند و متن ادامه پیدا می‌کند. کمی بعد بررسی می‌کنیم؛
+     * اگر واقعاً متوقف نشده باشد، خودمان قطع می‌کنیم و جمله‌ی جاری را
+     * برای «ادامه» نگه می‌داریم تا مکث بی‌اثر نماند.
+     */
+    if (this.pauseWatch !== null) window.clearTimeout(this.pauseWatch);
+    if (this.synth) {
+      this.pauseWatch = window.setTimeout(() => {
+        this.pauseWatch = null;
+        if (!this.paused || !this.synth) return;
+        if (!this.synth.speaking || this.synth.paused) return;
+        try {
+          this.synth.cancel();
+        } catch {
+          /* بی‌اثر */
+        }
+        this.speaking = false;
+        this.replayCurrent = true;
+        this.holdNext = true;
+        this.warning = 'این مرورگر مکث گفتار را نپذیرفت؛ جمله‌ی جاری هنگام «ادامه» از سر خوانده می‌شود.';
+        this.emit();
+      }, 400);
+    }
     this.emit();
   }
 
   resume(): void {
     if (!this.paused) return;
     this.paused = false;
+    if (this.pauseWatch !== null) {
+      window.clearTimeout(this.pauseWatch);
+      this.pauseWatch = null;
+    }
     try {
       this.synth?.resume();
     } catch {
       /* بی‌اثر */
     }
     this.emit();
+
+    // جمله‌ای که مرورگر نیمه‌کاره رها کرد → از سر همان جمله ادامه بده
+    if (this.replayCurrent && this.currentSentence) {
+      this.replayCurrent = false;
+      this.holdNext = false;
+      this.queue.unshift(this.currentSentence);
+      if (this.lastSettings) this.speakNext(this.lastSettings, this.token);
+      return;
+    }
+
     if (this.pendingAudio) {
       const audio = this.pendingAudio;
       this.pendingAudio = null;
+      this.speaking = true;
       try {
         (audio.play() as Promise<void> | undefined)?.catch(() => undefined);
       } catch {
@@ -654,16 +733,37 @@ export class Narrator {
       }
       return;
     }
+
     if (this.audio) {
-      try {
-        (this.audio.play() as Promise<void> | undefined)?.catch(() => undefined);
-      } catch {
-        /* بی‌اثر */
+      const audio = this.audio;
+      // اگر صدا در همان لحظه‌ی مکث تمام شده بود، از اول پخشش نکن
+      const ended =
+        audio.ended ||
+        (Number.isFinite(audio.duration) && audio.duration > 0 &&
+          audio.currentTime >= audio.duration - 0.05);
+      if (!ended) {
+        this.speaking = true;
+        try {
+          (audio.play() as Promise<void> | undefined)?.catch(() => undefined);
+        } catch {
+          /* بی‌اثر */
+        }
+        return;
       }
+      this.releaseAudio();
+      if (this.lastSettings) this.speakNext(this.lastSettings, this.token);
       return;
     }
+
+    // صف در میانه‌ی کار بود و فقط به‌خاطر مکث نگه داشته شد
+    if (this.holdNext || this.speaking) {
+      this.holdNext = false;
+      if (this.lastSettings) this.speakNext(this.lastSettings, this.token);
+      return;
+    }
+
+    // جمله‌ای که پیش از توقف شروع نشده بود، از ابتدا خوانده شود
     if (!this.speaking) {
-      // جمله‌ای که پیش از توقف شروع نشده بود، از ابتدا خوانده شود
       this.token += 1;
       if (this.lastSettings) this.speakNext(this.lastSettings, this.token);
     }
@@ -720,19 +820,20 @@ export class Narrator {
     let failed = 0;
     for (const sentence of sentences) {
       if (token !== this.prepareToken) break;
+      const prepared = speechText(sentence, settings);
       const cached =
         engine === 'local'
-          ? localTts.has(sentence)
-          : hasSpeechCache(settings.serverUrl, sentence, {
+          ? localTts.has(prepared)
+          : hasSpeechCache(settings.serverUrl, prepared, {
               voice: settings.serverVoice,
               exaggeration: settings.exaggeration,
               temperature: settings.temperature,
             });
       if (!cached) {
         try {
-          if (engine === 'local') await localTts.synthesize(sentence);
+          if (engine === 'local') await localTts.synthesize(prepared);
           else
-            await synthesize(settings.serverUrl, sentence, {
+            await synthesize(settings.serverUrl, prepared, {
               voice: settings.serverVoice,
               exaggeration: settings.exaggeration,
               temperature: settings.temperature,
@@ -777,10 +878,11 @@ export class Narrator {
     const engine = settings.engine === 'local' ? 'local' : 'server';
     for (const text of texts) {
       for (const sentence of splitSentences(text)) {
+        const prepared = speechText(sentence, settings);
         const cached =
           engine === 'local'
-            ? localTts.has(sentence)
-            : hasSpeechCache(settings.serverUrl, sentence, {
+            ? localTts.has(prepared)
+            : hasSpeechCache(settings.serverUrl, prepared, {
                 voice: settings.serverVoice,
                 exaggeration: settings.exaggeration,
                 temperature: settings.temperature,

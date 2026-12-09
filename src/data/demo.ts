@@ -209,6 +209,7 @@ export const DEMO_PROJECT: Project = {
     pitch: 1,
     volume: 1,
     captions: true,
+    diacritize: true,
   },
   scenes,
 };

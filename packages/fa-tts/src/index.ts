@@ -9,6 +9,7 @@ import {
   type PiperVoiceId,
 } from './piper';
 import { normalizePersianText, splitSentences } from './text';
+import { diacritize } from './diacritics';
 import {
   persianVoices,
   speakWithBrowser,
@@ -19,6 +20,13 @@ import {
 
 export { PIPER_VOICES } from './piper';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
+export {
+  DIACRITIC_KEYS,
+  attachEzafe,
+  diacritize,
+  hasDiacritics,
+  stripDiacritics,
+} from './diacritics';
 export {
   MODEL_BASE,
   MODEL_SIZE_HINT,
@@ -41,6 +49,8 @@ export interface FaTtsOptions {
   allowDownload?: boolean;
   /** تبدیل رقم‌ها به واژه پیش از خواندن (پیش‌فرض روشن) */
   numbersToWords?: boolean;
+  /** اعراب‌گذاری خودکار پیش از خواندن (پیش‌فرض روشن) */
+  autoDiacritics?: boolean;
   /** حداکثر طول هر جمله پیش از ارسال به مدل */
   maxSentenceLength?: number;
   onProgress?: (progress: DownloadProgress) => void;
@@ -91,8 +101,12 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
 
   const warn = (message: string) => options.onWarning?.(message);
 
-  const prepareText = (text: string): string =>
-    normalizePersianText(text, { numbersToWords: options.numbersToWords ?? true });
+  const prepareText = (text: string): string => {
+    const normalized = normalizePersianText(text, {
+      numbersToWords: options.numbersToWords ?? true,
+    });
+    return options.autoDiacritics === false ? normalized : diacritize(normalized);
+  };
 
   const isModelStored = async (): Promise<boolean> => {
     if (!supportsInBrowserModel()) return false;

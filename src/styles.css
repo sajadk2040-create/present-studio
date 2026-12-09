@@ -965,6 +965,64 @@ html[dir='rtl'] .timeline-playhead {
   line-height: 2;
 }
 
+.diacritic-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 5px 6px;
+  border-radius: 9px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+}
+
+.diacritic-auto {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  background: var(--surface-3, rgba(255, 255, 255, 0.07));
+  color: var(--text, inherit);
+  cursor: pointer;
+}
+
+.diacritic-auto:hover:not(:disabled) {
+  border-color: var(--accent, #6c8cff);
+  color: var(--accent, #6c8cff);
+}
+
+.diacritic-auto:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.diacritic-key {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text, inherit);
+  cursor: pointer;
+}
+
+.diacritic-key:hover {
+  background: var(--surface-3, rgba(255, 255, 255, 0.09));
+  border-color: var(--line, rgba(255, 255, 255, 0.16));
+}
+
+.diacritic-tip {
+  font-size: 10.5px;
+  color: var(--accent, #6c8cff);
+  margin-top: -2px;
+}
+
 .hint-row {
   display: flex;
   justify-content: space-between;

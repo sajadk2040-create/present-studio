@@ -1,3 +1,4 @@
+import { forwardRef } from 'react';
 import type {
   ChangeEvent,
   InputHTMLAttributes,
@@ -43,9 +44,13 @@ export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={`input ${props.className ?? ''}`.trim()} />;
 }
 
-export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={`textarea ${props.className ?? ''}`.trim()} />;
-}
+export const TextArea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
+  function TextArea(props, ref) {
+    return (
+      <textarea {...props} ref={ref} className={`textarea ${props.className ?? ''}`.trim()} />
+    );
+  },
+);
 
 export function Select({
   children,
