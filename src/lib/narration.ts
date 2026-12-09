@@ -63,6 +63,8 @@ export class Narrator {
   private lastTest: string | null = null;
   private unlocked = false;
   private retries = 0;
+  /** یک‌بار اگر مرورگر صدا نداد، با سرور گفتار امتحان شده است */
+  private serverRetryUsed = false;
 
   /** پخش صدا از سرور Chatterbox */
   private audio: HTMLAudioElement | null = null;
@@ -269,6 +271,20 @@ export class Narrator {
         if (started || this.synth?.speaking) return;
         if (attempt < 2) {
           speak(attempt + 1);
+        } else if (
+          settings.engine === 'browser' &&
+          !this.serverRetryUsed &&
+          settings.serverUrl &&
+          token === this.token
+        ) {
+          // مرورگر صدا نداد (اغلب چون صدای فارسی نصب نیست): همان جمله با سرور
+          // گفتار خوانده می‌شود تا دکمه‌ی «خواندن متن» بی‌اثر نماند.
+          this.serverRetryUsed = true;
+          this.queue.unshift(sentence);
+          this.speaking = false;
+          this.warning = 'صدای مرورگر پخش نشد؛ متن با سرور گفتار خوانده می‌شود.';
+          this.emit();
+          this.speakNext({ ...settings, engine: 'server' }, token);
         } else {
           this.error =
             'صدا پخش نشد. مطمئن شوید بلندی صدای سیستم باز است و مرورگر صدای فارسی دارد.';
@@ -376,6 +392,19 @@ export class Narrator {
       .catch((error: unknown) => {
         if (token !== this.token) return;
         const message = error instanceof Error ? error.message : '';
+        // سرور محلی گفتار در دسترس نیست (اجرا نشده/مدل نصب نیست): به‌جای
+        // پیام خطا، همان جمله با موتور گفتار خود مرورگر خوانده می‌شود تا دکمه‌ی
+        // «خواندن متن» هیچ‌وقت بی‌اثر نماند.
+        if (this.synth) {
+          this.queue.unshift(sentence);
+          this.speaking = false;
+          this.error = null;
+          this.warning =
+            'سرور گفتار در دسترس نیست؛ متن با صدای مرورگر خوانده می‌شود. برای صدای فارسی طبیعی، سرور Chatterbox را اجرا کنید.';
+          this.emit();
+          this.speakNext({ ...settings, engine: 'browser' }, token);
+          return;
+        }
         this.error = message.includes('503')
           ? 'مدل سرور گفتار هنوز آماده نشده است؛ چند لحظه صبر کنید.'
           : `سرور گفتار پاسخ نداد (${message || 'خطای شبکه'}). آدرس سرور را بررسی کنید.`;
@@ -469,6 +498,7 @@ export class Narrator {
 
   private start(text: string, settings: NarrationSettings): void {
     this.stop();
+    this.serverRetryUsed = false;
     this.lastSettings = settings;
     const sentences = splitSentences(text);
     if (!sentences.length) return;

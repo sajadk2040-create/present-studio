@@ -23,9 +23,22 @@ import threading
 from pathlib import Path
 from typing import List, Optional
 
-import numpy as np
-import soundfile as sf
+try:  # numpy فقط برای مسیر مدل سنگین لازم است
+    import numpy as np
+except Exception:  # noqa: BLE001
+    np = None  # type: ignore[assignment]
+
+try:
+    import soundfile as sf
+except Exception:  # noqa: BLE001
+    sf = None  # type: ignore[assignment]
+
 from fastapi import FastAPI, HTTPException
+
+try:  # جایگزین سبک گفتار (بدون torch)
+    import espeak_fallback as _espeak
+except Exception:  # noqa: BLE001 - اختیاری است
+    _espeak = None  # type: ignore[assignment]
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -131,6 +144,10 @@ def load_model() -> None:
         except Exception as exc:  # noqa: BLE001 - خطا برای کاربر نمایش داده می‌شود
             STATE["error"] = f"{type(exc).__name__}: {exc}"
             print(f"[chatterbox] load failed: {STATE['error']}", flush=True)
+            # جایگزین سبک: اگر eSpeak نصب باشد، «خواندن متن» بی‌صدا نمی‌ماند
+            if _espeak and _espeak.available():
+                STATE.update(ready=True, kind="espeak", error=None)
+                print("[chatterbox] using eSpeak fallback", flush=True)
 
 
 def synthesize(req: TTSRequest) -> np.ndarray:
@@ -229,6 +246,7 @@ def health() -> dict:
         "model": MODEL_REPO,
         "error": STATE["error"],
         "voices": voices,
+        "fallback": _espeak.status() if _espeak else None,
     }
 
 
@@ -239,6 +257,16 @@ def voices() -> dict:
 
 @app.post("/tts")
 def tts(req: TTSRequest) -> Response:
+    if STATE["kind"] == "espeak" and _espeak:
+        try:
+            data = _espeak.synthesize_wav(req.text)
+            return Response(
+                content=data,
+                media_type="audio/wav",
+                headers={"Cache-Control": "no-store"},
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=500, detail=f"eSpeak: {exc}") from exc
     audio = synthesize(req)
     buffer = io.BytesIO()
     sf.write(buffer, audio, SAMPLE_RATE, format="WAV", subtype="PCM_16")

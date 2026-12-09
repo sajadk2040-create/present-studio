@@ -53,10 +53,19 @@ export function serverStatus(): ServerHealth {
   };
 }
 
-/** نسخه‌های جایگزین آدرس: ۱۲۷٫۰٫۰٫۱ و localhost معمولاً یکی جواب می‌دهد */
+/**
+ * نسخه‌های جایگزین آدرس:
+ *  ۱) پروکسی هم‌مبدأ (`/tts-server`) — در پیش‌نمایش چت که مرورگر به ۱۲۷٫۰٫۰٫۱
+ *     رایانه‌ی کاربر دسترسی ندارد، و در حالت توسعه که vite پروکسی می‌کند.
+ *  ۲) آدرس خودِ تنظیمات، ۳) swap بین localhost و 127.0.0.1.
+ */
 function candidateUrls(url: string): string[] {
   const base = normalizeServerUrl(url);
-  const urls = [base];
+  const urls: string[] = [];
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    urls.push(`${window.location.origin}/tts-server`);
+  }
+  urls.push(base);
   try {
     const parsed = new URL(base);
     const alt = new URL(base);
@@ -65,7 +74,7 @@ function candidateUrls(url: string): string[] {
   } catch {
     /* آدرس نامعتبر */
   }
-  return urls;
+  return [...new Set(urls)];
 }
 
 function environmentNote(base: string): string | null {
@@ -154,17 +163,33 @@ export async function synthesize(
   const hit = cache.get(key);
   if (hit) return hit;
 
-  const response = await fetch(`${base}/tts`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      text,
-      voice: options.voice ?? null,
-      exaggeration: options.exaggeration ?? 0.5,
-      cfg_weight: options.cfgWeight ?? 0.5,
-      temperature: options.temperature ?? 0.6,
-    }),
+  const payload = JSON.stringify({
+    text,
+    voice: options.voice ?? null,
+    exaggeration: options.exaggeration ?? 0.5,
+    cfg_weight: options.cfgWeight ?? 0.5,
+    temperature: options.temperature ?? 0.6,
   });
+  // اولین آدرسی که پاسخ HTTP بدهد استفاده می‌شود (پروکسی هم‌مبدأ اول است)
+  let response: Response | null = null;
+  let lastNetworkError: unknown = null;
+  for (const candidate of candidateUrls(base)) {
+    try {
+      response = await fetch(`${candidate}/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      break;
+    } catch (error) {
+      lastNetworkError = error;
+    }
+  }
+  if (!response) {
+    throw new Error(
+      lastNetworkError instanceof Error ? lastNetworkError.message : 'سرور گفتار در دسترس نیست.',
+    );
+  }
   if (!response.ok) {
     let detail = `HTTP ${response.status}`;
     try {

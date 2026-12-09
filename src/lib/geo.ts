@@ -364,6 +364,9 @@ export function cameraForMapScene(
 
   // ناحیه‌ی آزاد: کارت اطلاعات سمت راست و نوار زیرنویس پایین را خالی می‌گذاریم
   const inset: Inset = { left: 150, right: 460, top: 190, bottom: 170 };
+  // در حالت «دنبال‌کردن نشانگر» نقطه‌ی جاری دقیقاً وسط کادر می‌نشیند تا
+  // حرکت مسیر کاملاً دیده شود (کارت اطلاعات روی نقشه می‌افتد).
+  const markerInset: Inset = { left: 0, right: 0, top: 0, bottom: 0 };
 
   // سقف زوم: دستی می‌تواند از سقف خودکار هم جلوتر برود
   const ceiling = Math.min(19, maxZoom + Math.max(0, bias) + 1.4);
@@ -406,10 +409,11 @@ export function cameraForMapScene(
 
   // ۳) دوربین چسبیده به نشانگر: پنجره‌ی کوچک اطراف نقطه‌ی جاری
   if (follow === 'marker') {
-    // پنجره‌ی نزدیک نشانگر: برای مسیر خیابانی حدود ۵۰۰ متر عرض
+    // پنجره‌ی نزدیک نشانگر: برای مسیر خیابانی حدود ۴۰۰ متر عرض، تا نام
+    // معابر و خیابان‌ها واضح خوانده شود.
     const span = Math.min(
-      Math.max(route.length * 0.25, 8e-6),
-      route.length > 0.0015 ? 0.02 : 6e-5,
+      Math.max(route.length * 0.12, 1.1e-5),
+      route.length > 0.0015 ? 1.2e-5 : 6e-5,
     );
     box = {
       minX: marker.point.x - span / 2,
@@ -421,7 +425,15 @@ export function cameraForMapScene(
 
   const capBonus = route.length < 0.0015 ? 1.9 : 0.85;
   const cap = Math.min(fullFit.z + capBonus + Math.max(0, bias), ceiling);
-  const framed = fitCamera(box, width, height, 0, cap, inset);
+  // در حالت نشانگر، قاب بدون حاشیه بسته می‌شود تا نشانگر مرکز بماند
+  const framed = fitCamera(
+    box,
+    width,
+    height,
+    0,
+    cap,
+    follow === 'marker' ? markerInset : inset,
+  );
   // در آغاز صحنه کمی عقب‌تر می‌ایستیم تا مسیر کامل دیده شود
   const intro = follow === 'marker' ? 0 : (1 - smoothstep(u / 0.16)) * 0.12;
 

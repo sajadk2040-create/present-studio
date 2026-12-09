@@ -13,3 +13,6 @@ chatterbox-tts>=0.1.2
 # PyTorch را متناسب با سیستم نصب کنید (نسخه‌ی CUDA یا CPU)
 torch>=2.1
 torchaudio>=2.1
+# اختیاری: موتور سبک گفتار فارسی بدون torch (اگر مدل سنگین نصب نیست)
+espeakng-loader>=0.2
+py-espeak-ng>=0.1

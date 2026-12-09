@@ -1634,7 +1634,7 @@ export class StageRenderer {
       local,
       STAGE_W,
       STAGE_H,
-      scene.map.fromPoint || scene.map.street ? 17 : 8.2,
+      scene.map.fromPoint || scene.map.street ? 18.2 : 8.2,
     );
     let camera = composed.camera;
     const progress = composed.progress;
@@ -1653,7 +1653,7 @@ export class StageRenderer {
         0,
         STAGE_W,
         STAGE_H,
-        nextCustom ? 17 : 8.2,
+        nextCustom ? 18.2 : 8.2,
       );
       const blend = clamp((local - (scene.duration - 0.65)) / 0.65);
       camera = mixCamera(camera, nextCam.camera, blend);
@@ -2083,7 +2083,9 @@ export class StageRenderer {
     const zoomEase = smoothstep(clamp((u - 0.02) / 0.6));
     const startSpan = 0.075;
     const zoom = clamp(scene.focus.zoom);
-    const endSpan = 0.0026 * (1 - zoom) * (1 - zoom) + 0.00003;
+    // منحنی زوم: در ۸۰٪ به بعد به سطح خیابان می‌رسد (~۵۰۰ متر) و در ۱۰۰٪
+    // حدود ۱۶۰ متر عرض کادر می‌شود؛ پیش‌تر همان ۸۰٪ حدود ۳ کیلومتر بود.
+    const endSpan = 0.0026 * Math.pow(1 - zoom, 3) + 0.000004;
     const span = lerp(startSpan, endSpan, zoomEase);
     const box: BBox = {
       minX: center.x - span / 2,

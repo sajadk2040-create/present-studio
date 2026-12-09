@@ -295,6 +295,8 @@ export default function App() {
             fromLabel: points[0].label,
             toLabel: points[1].label,
             street: true,
+            // مسیر درون‌شهری: دوربین نشانگر را وسط نگه می‌دارد تا حرکت دیده شود
+            follow: 'marker',
           },
         };
         updateScene(next);
