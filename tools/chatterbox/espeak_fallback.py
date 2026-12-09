@@ -81,19 +81,71 @@ def status() -> dict:
     }
 
 
-def synthesize_wav(text: str, voice: str = "fa", speed: int = 165) -> bytes:
+_ONES = ["صفر", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه"]
+_TEENS = [
+    "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده",
+]
+_TENS = ["", "", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"]
+_HUNDREDS = ["", "صد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد"]
+
+
+def _number_words(value: int) -> str:
+    if value == 0:
+        return _ONES[0]
+    parts: list[str] = []
+    if value >= 1000:
+        thousands = value // 1000
+        parts.append(_number_words(thousands) + " هزار")
+        value %= 1000
+    if value >= 100:
+        parts.append(_HUNDREDS[value // 100])
+        value %= 100
+    if 10 <= value < 20:
+        parts.append(_TEENS[value - 10])
+    elif value >= 20:
+        tens, ones = divmod(value, 10)
+        parts.append(_TENS[tens])
+        if ones:
+            parts.append(_ONES[ones])
+    elif value > 0:
+        parts.append(_ONES[value])
+    return " و ".join(part for part in parts if part)
+
+
+def prepare_text(text: str) -> str:
+    """رقم‌ها را به واژه تبدیل می‌کند تا eSpeak درست بخواند («۳۷٪» → «سی و هفت درصد»)."""
+    import re
+
+    normalized = text.replace("٪", "%").replace("‏", "").strip()
+
+    def replace(match: "re.Match[str]") -> str:
+        try:
+            return _number_words(int(match.group(0)))
+        except ValueError:
+            return match.group(0)
+
+    normalized = re.sub(r"\d+", replace, normalized)
+    normalized = normalized.replace("%", " درصد ")
+    normalized = re.sub(r"\s+", " ", normalized)
+    return normalized.strip()
+
+
+def synthesize_wav(text: str, voice: str = "fa", speed: int = 145) -> bytes:
     """متن را می‌خواند و بایت‌های یک فایل WAV برمی‌گرداند."""
     if not _init():
         raise RuntimeError(_state["error"] or "eSpeak در دسترس نیست")
+    spoken = prepare_text(text)
     lib = _state["lib"]
     with _lock:
         lib.espeak_SetVoiceByName(voice.encode())
         try:
-            lib.espeak_SetParameter(1, int(speed), 0)  # espeakRATE
+            lib.espeak_SetParameter(1, int(speed), 0)  # espeakRATE (کلمه در دقیقه)
+            lib.espeak_SetParameter(3, 45, 0)  # espeakPITCH: کمی بم‌تر، کم‌تر نازک
+            lib.espeak_SetParameter(4, 30, 0)  # espeakINFLECTION: آهنگ ملایم‌تر
         except Exception:  # noqa: BLE001
             pass
         _state["chunks"] = []
-        payload = text.encode("utf-8")
+        payload = spoken.encode("utf-8")
         lib.espeak_Synth(payload, len(payload) + 1, 0, POS_CHARACTER, 0, CHARS_UTF8, None, None, None)
         lib.espeak_Synchronize()
         pcm = b"".join(_state["chunks"])

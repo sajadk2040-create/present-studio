@@ -102,7 +102,9 @@ export function NarrationPanel({
                     : health.ready
                       ? health.kind === 'espeak'
                         ? 'سرور پاسخ داد — موتور سبک eSpeak (صدای رباتیک فارسی)'
-                        : `مدل آماده است (${health.device ?? 'cpu'})`
+                        : health.kind === 'edge'
+                          ? 'سرور پاسخ داد — گفتار عصبی edge-tts (صدای طبیعی فارسی)'
+                          : `مدل آماده است (${health.device ?? 'cpu'})`
                       : 'سرور پاسخ داد ولی مدل هنوز آماده نیست'}
                 </span>
               </div>
@@ -111,8 +113,10 @@ export function NarrationPanel({
                   ? `آدرس بررسی‌شده: ${project.narration.serverUrl || DEFAULT_TTS_SERVER}`
                   : health.ready
                     ? health.kind === 'espeak'
-                      ? 'مدل سنگین Chatterbox نصب نیست؛ متن با eSpeak فارسی خوانده می‌شود. برای صدای طبیعی، torch و مدل را در tools/chatterbox نصب کنید.'
-                      : 'نریشن با صدای Chatterbox خوانده می‌شود و در خروجی ویدیو هم صدا ضبط می‌شود.'
+                      ? 'مدل سنگین Chatterbox نصب نیست و edge-tts هم به اینترنت نرسید؛ متن با eSpeak خوانده می‌شود. برای صدای طبیعی: pip install edge-tts (بدون کلید) یا نصب torch و مدل Chatterbox.'
+                      : health.kind === 'edge'
+                        ? 'صدای عصبی فارسی مایکروسافت (Dilara/Farid) بدون کلید؛ برای صدای Chatterbox، torch و مدل را نصب کنید.'
+                        : 'نریشن با صدای Chatterbox خوانده می‌شود و در خروجی ویدیو هم صدا ضبط می‌شود.'
                     : 'بارگذاری مدل در سرور در حال انجام است؛ چند لحظه بعد «بررسی اتصال» را دوباره بزنید.'}
               </p>
               {!health.ok ? (

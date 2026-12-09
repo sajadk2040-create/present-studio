@@ -39,6 +39,11 @@ try:  # جایگزین سبک گفتار (بدون torch)
     import espeak_fallback as _espeak
 except Exception:  # noqa: BLE001 - اختیاری است
     _espeak = None  # type: ignore[assignment]
+
+try:  # گفتار عصبیِ طبیعی (بدون کلید، نیازمند اینترنت)
+    import edge_fallback as _edge
+except Exception:  # noqa: BLE001 - اختیاری است
+    _edge = None  # type: ignore[assignment]
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -144,10 +149,21 @@ def load_model() -> None:
         except Exception as exc:  # noqa: BLE001 - خطا برای کاربر نمایش داده می‌شود
             STATE["error"] = f"{type(exc).__name__}: {exc}"
             print(f"[chatterbox] load failed: {STATE['error']}", flush=True)
-            # جایگزین سبک: اگر eSpeak نصب باشد، «خواندن متن» بی‌صدا نمی‌ماند
-            if _espeak and _espeak.available():
-                STATE.update(ready=True, kind="espeak", error=None)
-                print("[chatterbox] using eSpeak fallback", flush=True)
+            # جایگزین‌ها: اول گفتار عصبی edge-tts (طبیعی، نیازمند اینترنت) و
+            # بعد eSpeak (کاملاً آفلاین، رباتیک). هیچ‌کدام مدل سنگین لازم ندارند.
+            kind = None
+            if _edge and _edge.available():
+                # آزمایش کوتاه: اگر شبکه بسته باشد، همان اول eSpeak انتخاب شود
+                try:
+                    _edge.synthesize("سلام", timeout=4.0)
+                    kind = "edge"
+                except Exception as edge_error:  # noqa: BLE001
+                    print(f"[chatterbox] edge unavailable: {edge_error}", flush=True)
+            if kind is None and _espeak and _espeak.available():
+                kind = "espeak"
+            if kind:
+                STATE.update(ready=True, kind=kind, error=None)
+                print(f"[chatterbox] using {kind} fallback", flush=True)
 
 
 def synthesize(req: TTSRequest) -> np.ndarray:
@@ -247,6 +263,8 @@ def health() -> dict:
         "error": STATE["error"],
         "voices": voices,
         "fallback": _espeak.status() if _espeak else None,
+        "edge": _edge.available() if _edge else False,
+        "espeak": _espeak.available() if _espeak else False,
     }
 
 
@@ -257,6 +275,20 @@ def voices() -> dict:
 
 @app.post("/tts")
 def tts(req: TTSRequest) -> Response:
+    if STATE["kind"] == "edge" and _edge:
+        try:
+            data = _edge.synthesize(req.text, rate=1.0)
+            return Response(
+                content=data,
+                media_type="audio/mpeg",
+                headers={"Cache-Control": "no-store"},
+            )
+        except Exception as exc:  # noqa: BLE001 - شبکه بسته است: برو سراغ eSpeak
+            print(f"[chatterbox] edge failed → espeak: {exc}", flush=True)
+            if _espeak and _espeak.available():
+                STATE["kind"] = "espeak"
+            else:
+                raise HTTPException(status_code=502, detail=f"edge-tts: {exc}") from exc
     if STATE["kind"] == "espeak" and _espeak:
         try:
             data = _espeak.synthesize_wav(req.text)
