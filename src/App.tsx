@@ -14,7 +14,8 @@ import {
 } from './lib/timeline';
 import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
 import { APP_VERSION } from './lib/version';
-import { activeSourceLabel, preloadTiles, tileCache } from './lib/tiles';
+import { activeSourceLabel, installBundleSource, preloadTiles, tileCache } from './lib/tiles';
+import { loadTileBundle } from './lib/tileBundle';
 import { storedTileStats } from './lib/tileStore';
 
 import { narrator, type NarratorInfo } from './lib/narration';
@@ -115,6 +116,29 @@ export default function App() {
     rendererRef,
     onSceneChange: handleSceneChange,
   });
+
+  /**
+   * پیش‌پردازش نقشه: به‌محض آماده‌شدن «بسته‌ی محلی کاشی‌ها» (فایل‌هایی که خودمان
+   * در مخزن گذاشته‌ایم)، کاشی‌های صحنه‌ی اول از همان فایل‌های محلی در کش گرم
+   * می‌شوند؛ پخش نقشه دیگر منتظر شبکه نمی‌ماند.
+   */
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const manifest = await loadTileBundle();
+      if (!alive || !manifest) return;
+      installBundleSource();
+      const requests = rendererRef.current?.mapTileRequests(project, spans, 3) ?? [];
+      if (!requests.length) return;
+      void preloadTiles(requests.slice(0, 160), {
+        dark: project.theme !== 'sand',
+        mode: 'plain',
+      }).catch(() => undefined);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [project, spans]);
 
   /* ---------- نقشه ---------- */
   useEffect(() => {
@@ -505,6 +529,19 @@ export default function App() {
         return;
       }
     }
+    // پیش‌پردازش صدا: پیش از شروع پخش، نریشن در پس‌زمینه ساخته می‌شود تا
+    // برنامه وسط پخش منتظر ساخت صدا نماند.
+    if (
+      !player.playing &&
+      project.narration.enabled &&
+      (project.narration.engine === 'server' || project.narration.engine === 'local')
+    ) {
+      const texts = project.scenes.map((scene) => scene.narration);
+      const info = narrator.getInfo();
+      if (!info.preparing && !narrator.isPrepared(texts, project.narration)) {
+        void narrator.prepare(texts, project.narration);
+      }
+    }
     if (!player.playing && narrator.getInfo().voiceCount === 0) {
       window.setTimeout(() => {
         if (narrator.getInfo().voiceCount === 0) {
@@ -514,6 +551,14 @@ export default function App() {
     }
     player.toggle();
   }, [player, showToast, preloadState.running, project, spans, runPreload]);
+
+  /** پیش‌ساخت صدا برای همه‌ی صحنه‌ها (پخش بدون معطلی) */
+  const prepareNarration = useCallback(() => {
+    const texts = project.scenes.map((scene) => scene.narration);
+    void narrator.prepare(texts, project.narration);
+  }, [project]);
+
+  const cancelPrepare = useCallback(() => narrator.cancelPrepare(), []);
 
   const previewNarration = useCallback(
     (text: string) => {
@@ -1003,6 +1048,8 @@ export default function App() {
                 onChange={changeNarration}
                 onPreview={() => previewNarration(selectedScene?.narration ?? '')}
                 onTest={() => narrator.test(project.narration)}
+                onPrepare={prepareNarration}
+                onCancelPrepare={cancelPrepare}
               />
             ) : null}
           </div>

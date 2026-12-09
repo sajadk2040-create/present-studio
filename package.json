@@ -12,6 +12,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "map:build": "node scripts/build-map.mjs",
+    "tiles:build": "node scripts/build-city-tiles.mjs",
     "typecheck": "tsc -b",
     "tts": "python tools/chatterbox/server.py",
     "build:fa-tts": "vite build --config packages/fa-tts/vite.config.ts && tsc -p packages/fa-tts/tsconfig.build.json"

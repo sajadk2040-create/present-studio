@@ -44,12 +44,16 @@ export function NarrationPanel({
   onChange,
   onPreview,
   onTest,
+  onPrepare,
+  onCancelPrepare,
 }: {
   project: Project;
   info: NarratorInfo;
   onChange: (patch: Partial<NarrationSettings>) => void;
   onPreview: () => void;
   onTest: () => void;
+  onPrepare: () => void;
+  onCancelPrepare: () => void;
 }) {
   const [health, setHealth] = useState<ServerHealth | null>(null);
   const [checking, setChecking] = useState(false);
@@ -135,6 +139,47 @@ export function NarrationPanel({
           onChange={(engine) => onChange({ engine: engine as NarrationSettings['engine'] })}
         />
       </Field>
+
+      {(localMode || serverMode) ? (
+        <div className="progress-block">
+          <div className="server-url-row">
+            <button
+              type="button"
+              className="soft-btn"
+              onClick={onPrepare}
+              disabled={info.preparing}
+            >
+              {info.preparing ? 'در حال پیش‌ساخت…' : 'پیش‌ساخت صدا'}
+            </button>
+            {info.preparing ? (
+              <button type="button" className="soft-btn danger" onClick={onCancelPrepare}>
+                توقف
+              </button>
+            ) : null}
+          </div>
+          {info.preparing || info.prepareDone > 0 ? (
+            <>
+              <div className="progress-bar">
+                <span
+                  style={{
+                    width: `${
+                      info.prepareTotal
+                        ? Math.round((info.prepareDone * 100) / info.prepareTotal)
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+              <div className="progress-meta">
+                <span>
+                  {toFa(info.prepareDone)} از {toFa(info.prepareTotal)} جمله
+                </span>
+              </div>
+            </>
+          ) : null}
+          {info.prepareMessage ? <p className="status-meta">{info.prepareMessage}</p> : null}
+        </div>
+      ) : null}
 
       {localMode ? (
         <div className="server-tts">

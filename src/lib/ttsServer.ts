@@ -194,6 +194,11 @@ function cacheKey(base: string, text: string, options: SpeakOptions): string {
   ].join('|');
 }
 
+/** آیا این جمله از قبل ساخته و کش شده است؟ (برای پیش‌ساخت صدا) */
+export function hasSpeechCache(url: string, text: string, options: SpeakOptions = {}): boolean {
+  return cache.has(cacheKey(normalizeServerUrl(url), text, options));
+}
+
 /** ساخته‌شده در حافظه کش می‌شود */
 export async function synthesize(
   url: string,
@@ -244,7 +249,7 @@ export async function synthesize(
   }
   const blob = await response.blob();
   cache.set(key, blob);
-  if (cache.size > 80) {
+  if (cache.size > 400) {
     const first = cache.keys().next().value;
     if (first) cache.delete(first);
   }

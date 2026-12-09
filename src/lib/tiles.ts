@@ -12,6 +12,7 @@
  */
 
 import { getStoredTile, isTileStoreAvailable, putStoredTile } from './tileStore';
+import { bundleTileUrl, isTileBaked, loadTileBundle, tileBundleState } from './tileBundle';
 
 export interface TileSource {
   name: string;
@@ -116,6 +117,44 @@ export const TILE_SOURCES: TileSource[] = [
 ];
 
 export const BUILTIN_TILE_SOURCES = TILE_SOURCES;
+
+/* ------------------------ بسته‌ی محلی کاشی‌ها (GitHub) ------------------------ */
+
+export const BUNDLE_SOURCE_NAME = 'bundle';
+
+/**
+ * منبع «بسته‌ی محلی» را در ابتدای فهرست می‌گذارد؛ فقط وقتی فهرست
+ * `public/tiles/index.json` موجود باشد (خروجی اسکریپت بیلد کاشی‌ها).
+ */
+export function installBundleSource(): boolean {
+  const manifest = tileBundleState().manifest;
+  if (!manifest) return false;
+  const existing = TILE_SOURCES.findIndex((item) => item.name === BUNDLE_SOURCE_NAME);
+  if (existing >= 0) TILE_SOURCES.splice(existing, 1);
+  TILE_SOURCES.unshift({
+    name: BUNDLE_SOURCE_NAME,
+    label: `بسته‌ی محلی — ${manifest.cities.length} شهر (بدون اینترنت)`,
+    attribution: manifest.attribution,
+    maxZoom: manifest.maxZoom,
+    url: (z, x, y) => bundleTileUrl(z, x, y),
+  });
+  return true;
+}
+
+// بارگذاری بی‌صدا در استارتاپ برنامه
+if (typeof window !== 'undefined') {
+  void loadTileBundle().then((manifest) => {
+    if (manifest) {
+      installBundleSource();
+      // منبع فعلی را دوباره ارزیابی می‌کنیم تا نقشه از بسته‌ی محلی شروع شود
+      try {
+        window.dispatchEvent(new CustomEvent('present-studio:tile-bundle', { detail: manifest }));
+      } catch {
+        /* بی‌اثر */
+      }
+    }
+  });
+}
 
 export type TileMode = 'cors' | 'plain';
 
@@ -295,6 +334,7 @@ export function defaultTileIndex(dark = true): number {
   // اگر Esri در شبکه‌ای مسدود باشد، نقشه به OpenStreetMap می‌افتد و همان‌جا با
   // «حالت شب» تیره و خوانا می‌شود (بدون کلید و بدون واترمارک).
   const first = orderedIndexes([
+    BUNDLE_SOURCE_NAME,
     'osm-de',
     'osm-hot',
     'osm',
@@ -482,8 +522,9 @@ export function drawMapTile(
 /** ترتیب منابع برای انتخاب‌گر نقطه و بوم ارائه، یکسان و مشترک */
 export function tileSourceOrder(dark = true): number[] {
   return orderedIndexes([
-    // انتخاب صریح کاربر همیشه اول است؛ بعد آینه‌ها، بعد بقیه
+    // انتخاب صریح کاربر همیشه اول است؛ بعد بسته‌ی محلی، بعد آینه‌ها، بعد بقیه
     preferredName ?? '',
+    BUNDLE_SOURCE_NAME,
     'osm-de',
     'osm-hot',
     'osm',
@@ -816,6 +857,16 @@ class TileCache {
     const source = TILE_SOURCES[index];
     if (!source) {
       entry.failed = true;
+      return;
+    }
+    // بسته‌ی محلی فقط کاشی‌های ساخته‌شده را دارد؛ بقیه مستقیم از منبع بعدی
+    // گرفته می‌شوند (بدون این‌که بسته را «خطادار» حساب کنیم).
+    if (source.name === BUNDLE_SOURCE_NAME && !isTileBaked(z, x, y)) {
+      if (step + 1 < order.length) {
+        this.request(entry, key, order, step + 1, z, x, y, mode);
+      } else {
+        entry.failed = true;
+      }
       return;
     }
     const start = () => {

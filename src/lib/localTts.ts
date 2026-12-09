@@ -241,6 +241,15 @@ class LocalTts {
     }
   }
 
+  /** آیا این جمله از قبل ساخته و کش شده است؟ */
+  has(sentence: string): boolean {
+    try {
+      return this.instance().has(sentence);
+    } catch {
+      return false;
+    }
+  }
+
   /** خواندن مستقیم یک متن (بدون صف نریشن برنامه) */
   async speak(text: string, options: { rate?: number; volume?: number } = {}): Promise<void> {
     await this.instance().speak(text, options);

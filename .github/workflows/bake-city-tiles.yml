@@ -1,0 +1,54 @@
+# ساخت و ذخیره‌ی بسته‌ی محلی کاشی‌های نقشه برای شهرها (بدون وابستگی به سرویس بیرونی)
+#
+# اجرا: تب Actions → «bake city tiles» → Run workflow
+# کاشی‌ها در `public/tiles/` ساخته و به همان شاخه commit می‌شوند؛ از آن پس
+# برنامه نقشه را اول از همین فایل‌ها می‌سازد (آفلاین و پایدار).
+name: bake city tiles
+
+on:
+  workflow_dispatch:
+    inputs:
+      zooms:
+        description: 'زوم‌ها (با کاما)'
+        default: '12,13,14,15,16'
+      radius:
+        description: 'شعاع هر شهر به کیلومتر'
+        default: '2.5'
+      cities:
+        description: 'شهرها (خالی = همه‌ی پیش‌فرض‌ها)'
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: ساخت کاشی‌ها
+        env:
+          ZOOMS: ${{ inputs.zooms }}
+          RADIUS: ${{ inputs.radius }}
+          CITIES: ${{ inputs.cities }}
+        run: |
+          node scripts/build-city-tiles.mjs --zooms "$ZOOMS" --radius "$RADIUS" ${CITIES:+--cities "$CITIES"}
+
+      - name: commit بسته به شاخه
+        run: |
+          git config user.name "tile-baker"
+          git config user.email "actions@users.noreply.github.com"
+          git add public/tiles
+          if git diff --cached --quiet; then
+            echo "تغییری نبود"
+            exit 0
+          fi
+          git commit -m "chore(tiles): بسته‌ی محلی کاشی‌های شهرها [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

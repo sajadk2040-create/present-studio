@@ -1,6 +1,6 @@
 import type { NarrationSettings } from '../types';
 import { estimateSpeechSeconds, splitSentences } from './timeline';
-import { synthesize } from './ttsServer';
+import { hasSpeechCache, synthesize } from './ttsServer';
 import { localTts } from './localTts';
 
 export interface NarratorInfo {
@@ -15,6 +15,13 @@ export interface NarratorInfo {
   warning: string | null;
   /** پیام کوتاه نتیجه‌ی آخرین آزمایش صدا */
   lastTest: string | null;
+  /** پیش‌ساخت صدا در جریان است */
+  preparing: boolean;
+  /** جمله‌های آماده‌شده از کل */
+  prepareDone: number;
+  prepareTotal: number;
+  /** پیام وضعیت پیش‌ساخت */
+  prepareMessage: string | null;
 }
 
 type Listener = (info: NarratorInfo) => void;
@@ -62,6 +69,11 @@ export class Narrator {
   private error: string | null = null;
   private warning: string | null = null;
   private lastTest: string | null = null;
+  private preparing = false;
+  private prepareDone = 0;
+  private prepareTotal = 0;
+  private prepareMessage: string | null = null;
+  private prepareToken = 0;
   private unlocked = false;
   private retries = 0;
   /** یک‌بار اگر مرورگر صدا نداد، با سرور گفتار امتحان شده است */
@@ -123,6 +135,10 @@ export class Narrator {
       error: this.error,
       warning: this.warning,
       lastTest: this.lastTest,
+      preparing: this.preparing,
+      prepareDone: this.prepareDone,
+      prepareTotal: this.prepareTotal,
+      prepareMessage: this.prepareMessage,
     };
   }
 
@@ -668,6 +684,111 @@ export class Narrator {
     this.queue = sentences;
     this.token += 1;
     this.speakNext(settings, this.token);
+  }
+
+  /* --------------------------- پیش‌ساخت صدا (پیش‌پردازش) --------------------------- */
+
+  /**
+   * همه‌ی جمله‌های نریشن را از قبل می‌سازد تا هنگام پخش، برنامه منتظر ساخت
+   * صدا نماند (کندی/هنگ پخش از همین انتظار می‌آمد).
+   *
+   * صدا در حافظه کش می‌شود و `speakNextServer`/`speakNextLocal` از همان کش
+   * می‌خوانند؛ پس پخش فوری شروع می‌شود. اگر جمله‌ای ناموفق بود، بقیه ادامه
+   * می‌یابند.
+   */
+  async prepare(
+    texts: string[],
+    settings: NarrationSettings,
+    options: { engine?: 'server' | 'local' } = {},
+  ): Promise<{ done: number; total: number; failed: number }> {
+    const engine = options.engine ?? (settings.engine === 'local' ? 'local' : 'server');
+    const sentences: string[] = [];
+    for (const text of texts) {
+      for (const sentence of splitSentences(text)) sentences.push(sentence);
+    }
+    if (!sentences.length) return { done: 0, total: 0, failed: 0 };
+
+    this.prepareToken += 1;
+    const token = this.prepareToken;
+    this.preparing = true;
+    this.prepareTotal = sentences.length;
+    this.prepareDone = 0;
+    this.prepareMessage =
+      engine === 'local' ? 'در حال ساخت صدا با مدل مرورگر…' : 'در حال ساخت صدا با سرور…';
+    this.emit();
+
+    let failed = 0;
+    for (const sentence of sentences) {
+      if (token !== this.prepareToken) break;
+      const cached =
+        engine === 'local'
+          ? localTts.has(sentence)
+          : hasSpeechCache(settings.serverUrl, sentence, {
+              voice: settings.serverVoice,
+              exaggeration: settings.exaggeration,
+              temperature: settings.temperature,
+            });
+      if (!cached) {
+        try {
+          if (engine === 'local') await localTts.synthesize(sentence);
+          else
+            await synthesize(settings.serverUrl, sentence, {
+              voice: settings.serverVoice,
+              exaggeration: settings.exaggeration,
+              temperature: settings.temperature,
+            });
+        } catch {
+          failed += 1;
+          if (engine === 'server' && failed >= 3 && this.prepareDone === 0) {
+            this.preparing = false;
+            this.prepareMessage = 'سرور گفتار پاسخ نداد؛ پیش‌ساخت متوقف شد.';
+            this.emit();
+            return { done: this.prepareDone, total: sentences.length, failed };
+          }
+        }
+      }
+      this.prepareDone += 1;
+      this.prepareMessage = `آماده‌سازی صدا: ${this.prepareDone} از ${sentences.length}`;
+      this.emit();
+    }
+
+    if (token === this.prepareToken) {
+      this.preparing = false;
+      this.prepareMessage =
+        failed === 0
+          ? 'همه‌ی نریشن آماده است؛ پخش بدون معطلی شروع می‌شود.'
+          : `${this.prepareDone} جمله آماده شد، ${failed} جمله ساخته نشد.`;
+      this.emit();
+    }
+    return { done: this.prepareDone, total: sentences.length, failed };
+  }
+
+  /** توقف پیش‌ساخت */
+  cancelPrepare(): void {
+    if (!this.preparing) return;
+    this.prepareToken += 1;
+    this.preparing = false;
+    this.prepareMessage = 'پیش‌ساخت متوقف شد.';
+    this.emit();
+  }
+
+  /** آیا صداهای این متن‌ها (تقریباً) آماده‌اند؟ */
+  isPrepared(texts: string[], settings: NarrationSettings): boolean {
+    const engine = settings.engine === 'local' ? 'local' : 'server';
+    for (const text of texts) {
+      for (const sentence of splitSentences(text)) {
+        const cached =
+          engine === 'local'
+            ? localTts.has(sentence)
+            : hasSpeechCache(settings.serverUrl, sentence, {
+                voice: settings.serverVoice,
+                exaggeration: settings.exaggeration,
+                temperature: settings.temperature,
+              });
+        if (!cached) return false;
+      }
+    }
+    return true;
   }
 
   /** خواندن یک‌باره‌ی متن (دکمه‌ی «آزمایش صدا») */

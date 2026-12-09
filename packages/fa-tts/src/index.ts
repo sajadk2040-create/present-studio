@@ -62,6 +62,8 @@ export interface FaTts {
   prepare(): Promise<boolean>;
   /** یک جمله را به WAV (ArrayBuffer) تبدیل می‌کند */
   synthesize(text: string): Promise<ArrayBuffer>;
+  /** آیا این متن از قبل ساخته و کش شده است؟ */
+  has(text: string): boolean;
   /** متن را جمله‌به‌جمله می‌خواند و پس از پایان resolve می‌شود */
   speak(text: string, request?: SpeakRequest): Promise<void>;
   /** خواندن در جریان را متوقف می‌کند */
@@ -85,7 +87,7 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
   let engine: FaTtsEngine = 'none';
   let stopped = false;
   const cache = new Map<string, ArrayBuffer>();
-  const CACHE_LIMIT = 24;
+  const CACHE_LIMIT = 400;
 
   const warn = (message: string) => options.onWarning?.(message);
 
@@ -200,6 +202,7 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
     },
     voiceId,
     isModelStored,
+    has: (text: string) => cache.has(prepareText(text)),
     prepare,
     synthesize,
     speak,
