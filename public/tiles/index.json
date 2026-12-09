@@ -1,0 +1,382 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-09T10:45:53.442Z",
+  "source": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  "attribution": "© OpenStreetMap contributors",
+  "minZoom": 12,
+  "maxZoom": 16,
+  "tileCount": 1458,
+  "sizeBytes": 29129635,
+  "cities": [
+    {
+      "slug": "tehran",
+      "name": "تهران",
+      "lat": 35.6892,
+      "lon": 51.389
+    },
+    {
+      "slug": "mashhad",
+      "name": "مشهد",
+      "lat": 36.2972,
+      "lon": 59.6067
+    },
+    {
+      "slug": "isfahan",
+      "name": "اصفهان",
+      "lat": 32.6539,
+      "lon": 51.666
+    },
+    {
+      "slug": "shiraz",
+      "name": "شیراز",
+      "lat": 29.5918,
+      "lon": 52.5837
+    },
+    {
+      "slug": "tabriz",
+      "name": "تبریز",
+      "lat": 38.0962,
+      "lon": 46.2738
+    },
+    {
+      "slug": "bandar-abbas",
+      "name": "بندرعباس",
+      "lat": 27.1832,
+      "lon": 56.2666
+    },
+    {
+      "slug": "ahvaz",
+      "name": "اهواز",
+      "lat": 31.3183,
+      "lon": 48.6706
+    },
+    {
+      "slug": "rasht",
+      "name": "رشت",
+      "lat": 37.2808,
+      "lon": 49.5832
+    }
+  ],
+  "coverage": [
+    {
+      "city": "tehran",
+      "z": 12,
+      "minX": 2632,
+      "minY": 1612,
+      "maxX": 2633,
+      "maxY": 1613
+    },
+    {
+      "city": "tehran",
+      "z": 13,
+      "minX": 5264,
+      "minY": 3224,
+      "maxX": 5266,
+      "maxY": 3226
+    },
+    {
+      "city": "tehran",
+      "z": 14,
+      "minX": 10529,
+      "minY": 6449,
+      "maxX": 10532,
+      "maxY": 6452
+    },
+    {
+      "city": "tehran",
+      "z": 15,
+      "minX": 21059,
+      "minY": 12899,
+      "maxX": 21064,
+      "maxY": 12904
+    },
+    {
+      "city": "tehran",
+      "z": 16,
+      "minX": 42118,
+      "minY": 25799,
+      "maxX": 42128,
+      "maxY": 25809
+    },
+    {
+      "city": "mashhad",
+      "z": 12,
+      "minX": 2725,
+      "minY": 1603,
+      "maxX": 2726,
+      "maxY": 1604
+    },
+    {
+      "city": "mashhad",
+      "z": 13,
+      "minX": 5451,
+      "minY": 3207,
+      "maxX": 5453,
+      "maxY": 3209
+    },
+    {
+      "city": "mashhad",
+      "z": 14,
+      "minX": 10903,
+      "minY": 6415,
+      "maxX": 10906,
+      "maxY": 6418
+    },
+    {
+      "city": "mashhad",
+      "z": 15,
+      "minX": 21806,
+      "minY": 12831,
+      "maxX": 21812,
+      "maxY": 12836
+    },
+    {
+      "city": "mashhad",
+      "z": 16,
+      "minX": 43613,
+      "minY": 25662,
+      "maxX": 43624,
+      "maxY": 25673
+    },
+    {
+      "city": "isfahan",
+      "z": 12,
+      "minX": 2635,
+      "minY": 1654,
+      "maxX": 2636,
+      "maxY": 1654
+    },
+    {
+      "city": "isfahan",
+      "z": 13,
+      "minX": 5271,
+      "minY": 3308,
+      "maxX": 5272,
+      "maxY": 3309
+    },
+    {
+      "city": "isfahan",
+      "z": 14,
+      "minX": 10542,
+      "minY": 6616,
+      "maxX": 10544,
+      "maxY": 6619
+    },
+    {
+      "city": "isfahan",
+      "z": 15,
+      "minX": 21084,
+      "minY": 13233,
+      "maxX": 21089,
+      "maxY": 13238
+    },
+    {
+      "city": "isfahan",
+      "z": 16,
+      "minX": 42168,
+      "minY": 26467,
+      "maxX": 42178,
+      "maxY": 26477
+    },
+    {
+      "city": "shiraz",
+      "z": 12,
+      "minX": 2645,
+      "minY": 1694,
+      "maxX": 2646,
+      "maxY": 1695
+    },
+    {
+      "city": "shiraz",
+      "z": 13,
+      "minX": 5291,
+      "minY": 3389,
+      "maxX": 5293,
+      "maxY": 3391
+    },
+    {
+      "city": "shiraz",
+      "z": 14,
+      "minX": 10583,
+      "minY": 6779,
+      "maxX": 10586,
+      "maxY": 6782
+    },
+    {
+      "city": "shiraz",
+      "z": 15,
+      "minX": 21167,
+      "minY": 13559,
+      "maxX": 21172,
+      "maxY": 13564
+    },
+    {
+      "city": "shiraz",
+      "z": 16,
+      "minX": 42335,
+      "minY": 27119,
+      "maxX": 42345,
+      "maxY": 27128
+    },
+    {
+      "city": "tabriz",
+      "z": 12,
+      "minX": 2574,
+      "minY": 1578,
+      "maxX": 2574,
+      "maxY": 1578
+    },
+    {
+      "city": "tabriz",
+      "z": 13,
+      "minX": 5148,
+      "minY": 3156,
+      "maxX": 5149,
+      "maxY": 3157
+    },
+    {
+      "city": "tabriz",
+      "z": 14,
+      "minX": 10296,
+      "minY": 6312,
+      "maxX": 10299,
+      "maxY": 6315
+    },
+    {
+      "city": "tabriz",
+      "z": 15,
+      "minX": 20593,
+      "minY": 12625,
+      "maxX": 20598,
+      "maxY": 12631
+    },
+    {
+      "city": "tabriz",
+      "z": 16,
+      "minX": 41186,
+      "minY": 25251,
+      "maxX": 41197,
+      "maxY": 25262
+    },
+    {
+      "city": "bandar-abbas",
+      "z": 12,
+      "minX": 2687,
+      "minY": 1726,
+      "maxX": 2688,
+      "maxY": 1726
+    },
+    {
+      "city": "bandar-abbas",
+      "z": 13,
+      "minX": 5375,
+      "minY": 3452,
+      "maxX": 5376,
+      "maxY": 3453
+    },
+    {
+      "city": "bandar-abbas",
+      "z": 14,
+      "minX": 10751,
+      "minY": 6904,
+      "maxX": 10753,
+      "maxY": 6906
+    },
+    {
+      "city": "bandar-abbas",
+      "z": 15,
+      "minX": 21503,
+      "minY": 13809,
+      "maxX": 21507,
+      "maxY": 13813
+    },
+    {
+      "city": "bandar-abbas",
+      "z": 16,
+      "minX": 43006,
+      "minY": 27618,
+      "maxX": 43015,
+      "maxY": 27627
+    },
+    {
+      "city": "ahvaz",
+      "z": 12,
+      "minX": 2601,
+      "minY": 1672,
+      "maxX": 2602,
+      "maxY": 1672
+    },
+    {
+      "city": "ahvaz",
+      "z": 13,
+      "minX": 5202,
+      "minY": 3344,
+      "maxX": 5204,
+      "maxY": 3345
+    },
+    {
+      "city": "ahvaz",
+      "z": 14,
+      "minX": 10405,
+      "minY": 6688,
+      "maxX": 10408,
+      "maxY": 6691
+    },
+    {
+      "city": "ahvaz",
+      "z": 15,
+      "minX": 20811,
+      "minY": 13377,
+      "maxX": 20816,
+      "maxY": 13382
+    },
+    {
+      "city": "ahvaz",
+      "z": 16,
+      "minX": 41623,
+      "minY": 26754,
+      "maxX": 41633,
+      "maxY": 26764
+    },
+    {
+      "city": "rasht",
+      "z": 12,
+      "minX": 2611,
+      "minY": 1589,
+      "maxX": 2612,
+      "maxY": 1590
+    },
+    {
+      "city": "rasht",
+      "z": 13,
+      "minX": 5223,
+      "minY": 3179,
+      "maxX": 5224,
+      "maxY": 3181
+    },
+    {
+      "city": "rasht",
+      "z": 14,
+      "minX": 10447,
+      "minY": 6359,
+      "maxX": 10449,
+      "maxY": 6362
+    },
+    {
+      "city": "rasht",
+      "z": 15,
+      "minX": 20894,
+      "minY": 12719,
+      "maxX": 20899,
+      "maxY": 12724
+    },
+    {
+      "city": "rasht",
+      "z": 16,
+      "minX": 41789,
+      "minY": 25439,
+      "maxX": 41799,
+      "maxY": 25449
+    }
+  ]
+}
