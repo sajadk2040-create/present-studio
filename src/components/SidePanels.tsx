@@ -46,6 +46,7 @@ export function NarrationPanel({
   onChange,
   onPreview,
   onPreviewText,
+  currentNarration,
   onTest,
   onPrepare,
   onCancelPrepare,
@@ -55,6 +56,8 @@ export function NarrationPanel({
   onChange: (patch: Partial<NarrationSettings>) => void;
   onPreview: () => void;
   onPreviewText: (text: string) => void;
+  /** متن صحنه‌ی انتخاب‌شده (برای پرکردن کادر آزمایش) */
+  currentNarration?: string;
   onTest: () => void;
   onPrepare: () => void;
   onCancelPrepare: () => void;
@@ -599,26 +602,47 @@ export function NarrationPanel({
         موتور صدا استفاده می‌شود و در زیرنویس و روی صحنه بدون اعراب نمایش داده می‌شود.
       </p>
       <Field
-        label="آزمایش تلفظ یک عبارت"
-        hint="با همان تنظیم‌های بالا خوانده می‌شود؛ برای پیدا کردن تلفظ درست یک واژه"
+        label="آزمایش تلفظ"
+        hint="متن کامل (چند جمله هم می‌شود) را این‌جا بنویسید و «بشنو» را بزنید؛ با همان تنظیم‌های بالا خوانده می‌شود. Ctrl+Enter هم کار می‌کند."
       >
-        <div className="test-phrase-row">
-          <TextInput
-            value={testPhrase}
+        <div className="test-phrase-box">
+          <TextArea
+            className="test-phrase-input"
+            rows={4}
             dir="rtl"
-            placeholder="زمان تحویل"
+            value={testPhrase}
+            placeholder={'زمان تحویل\nپرترددترین کریدور شرق کشور'}
             onChange={(event) => setTestPhrase(event.target.value)}
+            onKeyDown={(event) => {
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && testPhrase.trim()) {
+                event.preventDefault();
+                onPreviewText(testPhrase);
+              }
+            }}
           />
-          <button
-            type="button"
-            className="soft-btn"
-            disabled={!testPhrase.trim()}
-            onClick={() => onPreviewText(testPhrase)}
-          >
-            بشنو
-          </button>
+          <div className="test-phrase-actions">
+            <button
+              type="button"
+              className="soft-btn"
+              disabled={!testPhrase.trim()}
+              onClick={() => onPreviewText(testPhrase)}
+            >
+              <VolumeIcon size={15} /> بشنو
+            </button>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                if (currentNarration) setTestPhrase(currentNarration);
+              }}
+              disabled={!currentNarration}
+            >
+              متن صحنه‌ی جاری را بریز
+            </button>
+          </div>
         </div>
       </Field>
+
       <button type="button" className="soft-btn" onClick={onPreview}>
         <MicIcon size={15} /> خواندن همین صحنه
       </button>
