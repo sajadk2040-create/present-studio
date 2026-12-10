@@ -6077,3 +6077,89 @@ textarea:focus-visible,
   color: var(--accent);
 }
 
+
+/* ---------------- صحنه‌ی کلیپ با رونویس (از ۱٫۷۵٫۰) ---------------- */
+
+.clip-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.022);
+}
+
+.clip-editor-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.clip-editor-head span:last-child {
+  font-weight: 500;
+  color: var(--faint);
+}
+
+.clip-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: end;
+}
+
+.clip-cues {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.clip-cue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px 9px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.03);
+  transition: border-color 0.16s var(--ease-ui), background-color 0.16s var(--ease-ui);
+}
+
+.clip-cue:hover {
+  border-color: rgba(56, 232, 200, 0.35);
+  background: rgba(56, 232, 200, 0.05);
+}
+
+.clip-cue-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+.clip-cue-head strong {
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.clip-cue-head > span {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-cue-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.clip-cue-hint {
+  margin: 0;
+  font-size: 10px;
+  color: var(--faint);
+}

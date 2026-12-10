@@ -5,6 +5,7 @@ import { DiacriticBar } from './DiacriticBar';
 import { EmojiBar } from './EmojiBar';
 import { TableEditor } from './TableEditor';
 import { NewspaperEditor } from './NewspaperEditor';
+import { ClipEditor } from './ClipEditor';
 import { explainHomographs, stripDiacritics } from 'fa-tts';
 import {
   autoDiacriticsEnabled,
@@ -30,6 +31,7 @@ import type {
   StatsScene,
   TableScene,
   NewspaperScene,
+  ClipScene,
   TrailScene,
   TitleScene,
   TravelMode,
@@ -719,6 +721,16 @@ export function Inspector({
         <TableEditor
           table={(scene as TableScene).table}
           onChange={(table) => onChange({ ...scene, table } as TableScene)}
+        />
+      ) : null}
+
+      {scene.kind === 'clip' ? (
+        <ClipEditor
+          data={(scene as ClipScene).clip}
+          media={project.media ?? []}
+          duration={scene.duration}
+          onChange={(clip) => onChange({ ...scene, clip } as ClipScene)}
+          onUpdateMedia={onUpdateMedia}
         />
       ) : null}
 

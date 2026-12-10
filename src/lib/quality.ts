@@ -86,6 +86,9 @@ export function sceneTexts(scene: Scene): string[] {
     case 'table':
       list.push(...scene.table.columns, ...scene.table.rows.flat());
       break;
+    case 'clip':
+      list.push(...scene.clip.cues.map((cue) => cue.text));
+      break;
     case 'newspaper':
       list.push(scene.newspaper.lead, ...scene.newspaper.chart.map((point) => point.label));
       list.push(...scene.newspaper.table.columns, ...scene.newspaper.table.rows.flat());
@@ -326,6 +329,55 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         }
         if (!scene.table.columns.some((column) => column.trim())) {
           push('info', `table-header-empty-${index}`, index, where, 'سرستون خالی است', 'همه‌ی سرستون‌ها خالی‌اند؛ خواننده نمی‌داند هر ستون چیست.');
+        }
+        break;
+      }
+      case 'clip': {
+        const data = scene.clip;
+        const video = (project.media ?? []).find((item) => item.id === data.mediaId);
+        if (!video) {
+          push(
+            'warn',
+            `clip-media-${index}`,
+            index,
+            where,
+            'کلیپ انتخاب نشده',
+            'این صحنه ویدیویی ندارد؛ فقط کارت خالی و متن نشان داده می‌شود.',
+          );
+        } else if (video.kind !== 'video') {
+          push(
+            'warn',
+            `clip-not-video-${index}`,
+            index,
+            where,
+            'فایل این صحنه ویدیو نیست',
+            'یک فایل mp4/webm به کتابخانه اضافه کنید و همین‌جا انتخابش کنید.',
+          );
+        }
+        if (!data.cues.length) {
+          push('warn', `clip-cues-${index}`, index, where, 'متن گفتار خالی است', 'بدون رونویس، پنل کنار کلیپ خالی می‌ماند.');
+        }
+        const short = data.cues.filter((cue) => cue.text.length / Math.max(0.2, cue.end - cue.start) > 22);
+        if (short.length) {
+          push(
+            'info',
+            `clip-fast-cue-${index}`,
+            index,
+            where,
+            'متن از زمانش جلوتر است',
+            `${toFa(short.length)} جمله برای زمانش بلند است؛ خواندنش از پخش کلیپ عقب می‌ماند.`,
+          );
+        }
+        const length = data.cues.reduce((max, cue) => Math.max(max, cue.end), 0);
+        if (length > scene.duration + 0.5) {
+          push(
+            'info',
+            `clip-longer-${index}`,
+            index,
+            where,
+            'رونویس از صحنه بلندتر است',
+            `آخرین جمله تا ثانیه‌ی ${toFa(Math.round(length))} می‌رود و صحنه ${toFa(Math.round(scene.duration))} ثانیه است.`,
+          );
         }
         break;
       }

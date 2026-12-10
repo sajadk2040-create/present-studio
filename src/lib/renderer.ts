@@ -20,6 +20,7 @@ import type {
   StatsScene,
   TableScene,
   NewspaperScene,
+  ClipScene,
   TitleScene,
   TravelMode,
 } from '../types';
@@ -137,6 +138,12 @@ import {
   normalizeMarker,
   type MarkerSettings,
 } from './marker';
+import {
+  activeCueIndex,
+  clipLength,
+  cueProgress,
+  normalizeClip,
+} from './clip';
 import {
   NEWSPAPER_REGION_RECTS,
   newspaperPhases,
@@ -1098,6 +1105,14 @@ export class StageRenderer {
   private routes = new Map<string, Route>();
   private highlights = new Map<string, Set<string>>();
   private images = new Map<string, { img: HTMLImageElement | null; failed: boolean }>();
+  /**
+   * کلیپ‌های ویدیویی صحنه‌ی «کلیپ» (از ۱٫۷۵٫۰). یک عنصر ویدیو برای هر منبع
+   * نگه داشته می‌شود تا هر فریم از همان عنصر کشیده شود؛ جابه‌جایی زمان فقط
+   * وقتی انجام می‌شود که اختلاف از نیم‌ثانیه بیشتر شود.
+   */
+  private videos = new Map<string, HTMLVideoElement>();
+  /** آخرین منبع ویدیوی کشیده‌شده، برای هم‌گام‌سازی پخش */
+  private clipState: { key: string; time: number } = { key: '', time: 0 };
   private revision = 0;
   /**
    * حالت کاشی: `plain` فقط برای بوم پیش‌نمایش روی صفحه (بدون crossOrigin، هیچ
@@ -1596,6 +1611,9 @@ export class StageRenderer {
         break;
       case 'newspaper':
         this.drawNewspaperScene(project, span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'clip':
+        this.drawClipScene(project, span.scene, local, alpha, pal, sceneAccent);
         break;
       default:
         break;
@@ -6312,6 +6330,279 @@ export class StageRenderer {
         color: pal.inkFaint,
         align: 'right',
         maxWidth: cardW,
+      });
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * عنصر ویدیوی یک کلیپ را برمی‌گرداند (فقط در مرورگر).
+   * منبع‌های «blob:» پس از تازه‌سازی صفحه از بین می‌روند؛ در آن حالت
+   * روی تصویر جانشین/پس‌زمینه می‌افتد و صحنه خالی نمی‌ماند.
+   */
+  private videoFor(item: MediaItem | null): HTMLVideoElement | null {
+    if (!item) return null;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const cached = this.videos.get(item.src);
+    if (cached) return cached;
+    try {
+      const video = document.createElement('video') as HTMLVideoElement;
+      video.src = item.src;
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.addEventListener('loadeddata', () => {
+        this.revision += 1;
+      });
+      this.videos.set(item.src, video);
+      return video;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * صحنه‌ی کلیپ با رونویس (از ۱٫۷۵٫۰).
+   *
+   * کلیپ در یک کارت ۱۶:۹ پخش می‌شود و متن گفتار کنارش می‌آید؛ جمله‌ی در حال
+   * پخش روشن است، عبارت مهم داخلش هایلایت می‌شود و متن آرام بالا می‌رود.
+   * زمان پخش از `offset` کلیپ + زمان داخلی صحنه می‌آید.
+   */
+  private drawClipScene(
+    project: Project,
+    scene: ClipScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const data = normalizeClip(scene.clip);
+    const scenePal: Palette = { ...pal, accent };
+    this.drawMapBackdrop(scenePal, 0.12, -240);
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 176, maxWidth: 900 });
+
+    const total = Math.max(2, clipLength(data));
+    const time = Math.min(total, Math.max(0, local));
+    const media = (project.media ?? []).find((item) => item.id === data.mediaId) ?? null;
+    const posterItem = (project.media ?? []).find((item) => item.id === data.posterId) ?? null;
+    const poster = posterItem ? this.imageFor(posterItem) : null;
+
+    /* پیشرفت پخش کلیپ */
+    const wanted = data.offset + time;
+    const video = this.videoFor(media);
+    let videoFrame: HTMLVideoElement | null = null;
+    if (video && video.readyState >= 2 && video.videoWidth > 0) {
+      const key = `${scene.id}:${media?.src ?? ''}`;
+      if (this.clipState.key !== key) {
+        this.clipState = { key, time: wanted };
+        try {
+          video.currentTime = wanted;
+        } catch {
+          /* برخی مرورگرها تا آماده‌شدن متادیتا اجازه‌ی seek نمی‌دهند */
+        }
+        video.muted = !data.audio;
+        void video.play().catch(() => undefined);
+      } else {
+        const drift = Math.abs(video.currentTime - wanted);
+        if (drift > 0.45) {
+          try {
+            video.currentTime = wanted;
+          } catch {
+            /* ignore */
+          }
+        }
+        if (video.paused && !video.ended) {
+          void video.play().catch(() => undefined);
+        }
+      }
+      video.muted = !data.audio;
+      videoFrame = video;
+    }
+
+    /* کارت کلیپ */
+    const cardX = 118;
+    const cardW = 812;
+    const cardY = 252;
+    const cardH = 458;
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+
+    ctx.save();
+    rr(ctx, cardX, cardY, cardW, cardH, 18);
+    ctx.clip();
+    if (videoFrame) {
+      const ratio = videoFrame.videoWidth / Math.max(1, videoFrame.videoHeight);
+      const targetRatio = cardW / cardH;
+      let sw = videoFrame.videoWidth;
+      let sh = videoFrame.videoHeight;
+      if (ratio > targetRatio) sw = sh * targetRatio;
+      else sh = sw / targetRatio;
+      const sx = (videoFrame.videoWidth - sw) / 2;
+      const sy = (videoFrame.videoHeight - sh) / 2;
+      ctx.drawImage(videoFrame, sx, sy, sw, sh, cardX, cardY, cardW, cardH);
+    } else if (poster) {
+      const src = coverRect(poster, cardW, cardH, 1.03, 0, 0);
+      ctx.drawImage(poster, src.sx, src.sy, src.sw, src.sh, cardX, cardY, cardW, cardH);
+    } else {
+      const grad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
+      grad.addColorStop(0, hexToRgba(accent, 0.24));
+      grad.addColorStop(1, 'rgba(4,7,12,0.85)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(cardX, cardY, cardW, cardH);
+      drawText(ctx, media ? 'کلیپ آماده‌ی پخش نیست' : 'کلیپ انتخاب نشده', cardX + cardW / 2, cardY + cardH / 2 - 8, {
+        size: 22,
+        weight: 700,
+        color: hexToRgba(pal.ink, 0.55),
+        align: 'center',
+      });
+      drawText(
+        ctx,
+        media ? 'پس از تازه‌سازی صفحه، فایل کلیپ را دوباره انتخاب کنید' : 'در پنل، فایل ویدیو را اضافه کنید',
+        cardX + cardW / 2,
+        cardY + cardH / 2 + 24,
+        { size: 14, weight: 500, color: hexToRgba(pal.ink, 0.34), align: 'center' },
+      );
+    }
+    // پرده‌ی پایین کارت برای زیرنویس گوینده
+    const shade = ctx.createLinearGradient(0, cardY + cardH * 0.62, 0, cardY + cardH);
+    shade.addColorStop(0, 'rgba(4,7,12,0)');
+    shade.addColorStop(1, 'rgba(4,7,12,0.82)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(cardX, cardY + cardH * 0.62, cardW, cardH * 0.38);
+    ctx.restore();
+
+    rr(ctx, cardX, cardY, cardW, cardH, 18);
+    ctx.strokeStyle = hexToRgba(accent, 0.28);
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // گوینده و منبع
+    drawText(ctx, data.speaker, cardX + cardW - 22, cardY + cardH - 46, {
+      size: 22,
+      weight: 700,
+      color: 'rgba(255,255,255,0.95)',
+      maxWidth: cardW - 44,
+      shadow: 'rgba(0,0,0,0.5)',
+    });
+    if (data.source) {
+      drawText(ctx, data.source, cardX + cardW - 22, cardY + cardH - 22, {
+        size: 13.5,
+        weight: 500,
+        color: 'rgba(255,255,255,0.66)',
+        maxWidth: cardW - 44,
+      });
+    }
+
+    // نوار پیشرفت کلیپ
+    const trackW = cardW - 44;
+    rr(ctx, cardX + 22, cardY + cardH + 14, trackW, 5, 3);
+    ctx.fillStyle = hexToRgba(pal.ink, 0.12);
+    ctx.fill();
+    const played = Math.min(1, time / total);
+    if (played > 0.001) {
+      rr(ctx, cardX + 22 + trackW * (1 - played), cardY + cardH + 14, trackW * played, 5, 3);
+      ctx.fillStyle = accent;
+      ctx.fill();
+    }
+    // دکمه‌ی پخش کوچک، فقط نشانه‌ی بصری
+    ctx.beginPath();
+    ctx.arc(cardX + 20, cardY + 22, 13, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(4,7,12,0.55)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cardX + 16, cardY + 15);
+    ctx.lineTo(cardX + 26, cardY + 22);
+    ctx.lineTo(cardX + 16, cardY + 29);
+    ctx.closePath();
+    ctx.fillStyle = accent;
+    ctx.fill();
+
+    /* رونویس */
+    const panelX = 962;
+    const panelW = 520;
+    const panelY = 252;
+    const panelH = 458;
+    rr(ctx, panelX, panelY, panelW, panelH, 18);
+    ctx.fillStyle = pal.panel;
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(pal.ink, 0.1);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    drawText(ctx, 'متن گفتار', panelX + panelW - 22, panelY + 36, {
+      size: 15,
+      weight: 700,
+      color: pal.inkDim,
+      maxWidth: panelW - 44,
+    });
+
+    const cues = data.cues;
+    const active = activeCueIndex(data, time);
+    const lineH = 52;
+    const visible = Math.max(3, Math.floor((panelH - 84) / lineH));
+    // پنجره‌ی متن حول جمله‌ی فعال می‌لغزد (مثل تله‌پرامپتر)
+    const maxStart = Math.max(0, cues.length - visible);
+    const windowStart = Math.min(maxStart, Math.max(0, active - Math.floor(visible / 2)));
+    const phrase = scene.highlightPhrase?.trim() ?? '';
+    const marker = normalizeMarker(scene.marker) ?? {
+      style: 'band' as const,
+      color: accent,
+      opacity: 0.32,
+      radius: 8,
+      thickness: 1,
+      order: 1,
+    };
+    cues.slice(windowStart, windowStart + visible).forEach((cue, offsetIndex) => {
+      const index = windowStart + offsetIndex;
+      const isActive = index === active;
+      const done = index < active;
+      const y = panelY + 74 + offsetIndex * lineH;
+      const reveal = isActive ? cueProgress(cue, time) : done ? 1 : 0;
+      ctx.save();
+      ctx.globalAlpha = ctx.globalAlpha * (isActive ? 1 : done ? 0.42 : 0.3);
+      if (isActive) {
+        rr(ctx, panelX + 12, y - 4, panelW - 24, lineH - 6, 10);
+        ctx.fillStyle = hexToRgba(accent, 0.1);
+        ctx.fill();
+        ctx.fillStyle = accent;
+        ctx.fillRect(panelX + 6, y - 2, 3, lineH - 12);
+      }
+      if (isActive && phrase && locatePhrase(cue.text, phrase)) {
+        const lines = layoutRichText(ctx, cue.text, phrase, panelW - 56, 19, 500);
+        drawRichParagraph(ctx, lines, panelX + panelW - 24, y + 6, {
+          size: 19,
+          weight: 500,
+          color: pal.ink,
+          accent,
+          lineHeight: 28,
+          maxLines: 2,
+          sweep: reveal,
+          marker,
+          markerReveal: reveal,
+        });
+      } else {
+        drawParagraph(ctx, cue.text, panelX + panelW - 24, y + 6, panelW - 56, {
+          size: 19,
+          weight: isActive ? 600 : 500,
+          color: isActive ? pal.ink : pal.inkDim,
+          lineHeight: 28,
+          maxLines: 2,
+          align: 'right',
+        });
+      }
+      ctx.restore();
+    });
+
+    // شمارنده‌ی جمله‌ها
+    if (cues.length) {
+      drawText(ctx, `${toFa(active + 1)} از ${toFa(cues.length)}`, panelX + 22, panelY + panelH - 20, {
+        size: 12.5,
+        weight: 600,
+        color: pal.inkFaint,
+        align: 'left',
       });
     }
 

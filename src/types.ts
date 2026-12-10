@@ -1,5 +1,6 @@
 import type { AspectId } from './lib/aspect';
 import type { NewspaperData } from './lib/newspaper';
+import type { ClipData } from './lib/clip';
 import type { CaptionStyle } from './lib/caption';
 import type { BeatSettings } from './lib/beats';
 import type { MarkerStyle } from './lib/marker';
@@ -18,7 +19,8 @@ export type SceneKind =
   | 'trail'
   | 'report'
   | 'table'
-  | 'newspaper';
+  | 'newspaper'
+  | 'clip';
 
 export interface GeoPoint {
   lat: number;
@@ -30,6 +32,12 @@ export interface MediaItem {
   name: string;
   /** مسیر داخلی مثل /media/a.jpg یا data URL پس از بارگذاری */
   src: string;
+  /**
+   * نوع رسانه (از ۱٫۷۵٫۰). خالی یعنی تصویر؛ «video» یعنی کلیپ. کلیپ‌ها
+   * معمولاً به‌صورت آدرس موقت مرورگر نگه داشته می‌شوند و پس از بستن صفحه
+   * باید دوباره انتخاب شوند.
+   */
+  kind?: 'image' | 'video';
 }
 
 export type TravelMode = 'road' | 'rail' | 'air';
@@ -320,6 +328,12 @@ export interface NewspaperScene extends BaseScene {
   newspaper: NewspaperData;
 }
 
+/** صحنه‌ی کلیپ با رونویس و هایلایت هم‌زمان (از ۱٫۷۵٫۰) */
+export interface ClipScene extends BaseScene {
+  kind: 'clip';
+  clip: ClipData;
+}
+
 export interface BulletsScene extends BaseScene {
   kind: 'bullets';
   bullets: string[];
@@ -419,7 +433,8 @@ export type Scene =
   | TrailScene
   | ReportScene
   | TableScene
-  | NewspaperScene;
+  | NewspaperScene
+  | ClipScene;
 
 export type TtsEngine = 'browser' | 'local' | 'server';
 

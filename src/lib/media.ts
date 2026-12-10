@@ -52,3 +52,28 @@ export async function fileToMedia(file: File): Promise<MediaItem> {
     return { id: newMediaId(), name, src: dataUrl };
   }
 }
+
+/**
+ * تبدیل فایل ویدیویی به آیتم کتابخانه (از ۱٫۷۵٫۰).
+ *
+ * ویدیوها برخلاف تصویر فشرده نمی‌شوند و به‌صورت آدرس موقت مرورگر
+ * (`blob:`) نگه داشته می‌شوند؛ ذخیره‌ی فایل چندمگابایتی در localStorage
+ * سهمیه‌ی مرورگر را پر می‌کرد و پروژه از دست می‌رفت. نتیجه‌ی صادقانه: کلیپ
+ * تا وقتی صفحه باز است کار می‌کند و پس از بستن/تازه‌سازی، باید دوباره
+ * انتخاب شود.
+ */
+export function videoMedia(file: File): MediaItem | null {
+  if (!file.type.startsWith('video/')) return null;
+  const name = file.name.replace(/\.[^.]+$/, '') || 'کلیپ';
+  const src =
+    typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(file)
+      : '';
+  if (!src) return null;
+  return { id: newMediaId(), name, src, kind: 'video' };
+}
+
+/** آیا این فایل ویدیویی است؟ */
+export function isVideoFile(file: File): boolean {
+  return file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv|ogg)$/i.test(file.name);
+}

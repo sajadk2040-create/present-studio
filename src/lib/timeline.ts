@@ -22,6 +22,7 @@ import type {
   TableData,
   TableScene,
   NewspaperScene,
+  ClipScene,
   TitleScene,
   TravelMode,
 } from '../types';
@@ -30,6 +31,7 @@ import { haversineKm } from './geo';
 import { isThemeId } from './themes';
 import { normalizeMarker } from './marker';
 import { defaultNewspaper, DEFAULT_NEWSPAPER_SHOTS, normalizeNewspaper } from './newspaper';
+import { DEFAULT_CLIP, normalizeClip } from './clip';
 import { normalizeTypeStyle } from './typography';
 import { normalizeChartKind, normalizeTrend } from './infographic';
 import { DEFAULT_SOCIAL, normalizeSocial } from './social';
@@ -327,6 +329,18 @@ export const DEFAULT_SCENE_TEMPLATES = {
         ...defaultNewspaper(),
         shots: DEFAULT_NEWSPAPER_SHOTS.map((shot) => ({ ...shot })),
       },
+    };
+  },
+  clip(): ClipScene {
+    return {
+      id: newId('clip'),
+      kind: 'clip',
+      title: 'شهردار شیراز: شهر در حال تغییر است',
+      subtitle: 'گفت‌وگوی خبری درباره‌ی حمل‌ونقل عمومی',
+      narration: '',
+      duration: 14,
+      autoDuration: false,
+      clip: { ...DEFAULT_CLIP, cues: DEFAULT_CLIP.cues.map((cue) => ({ ...cue })) },
     };
   },
   bullets(): BulletsScene {
@@ -673,6 +687,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             kind: 'table',
             table: normalizeTable((scene as TableScene).table),
           } as TableScene;
+        case 'clip':
+          return {
+            ...base,
+            kind: 'clip',
+            clip: normalizeClip((scene as ClipScene).clip),
+          } as ClipScene;
         case 'newspaper':
           return {
             ...base,
