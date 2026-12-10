@@ -762,6 +762,12 @@ export class StageRenderer {
   private localTime = 0;
   /** طول تخمینی نریشن صحنه‌ی جاری؛ برای هم‌گام‌کردن هایلایت با گزارش */
   private speechSeconds = 0;
+  /**
+   * نسبت واقعی متنِ خوانده‌شده (۰ تا ۱) که از خود صدا می‌آید.
+   * وقتی پخش صدا در جریان است، زیرنویس به‌جای تخمین زمانی از همین عدد
+   * استفاده می‌کند تا کلمه‌ی روشن دقیقاً همان کلمه‌ای باشد که شنیده می‌شود.
+   */
+  private speechRatio: number | null = null;
   /** چند فریم پشت‌سرهم هیچ کاشی‌ای نرسیده (برای کنار گذاشتن منبع خطادار) */
   private emptyTileFrames = 0;
   /** اگر کاشی‌های این زوم نیامدند، یک پله پایین‌تر درخواست می‌شود */
@@ -921,6 +927,17 @@ export class StageRenderer {
 
   getRevision(): number {
     return this.revision;
+  }
+
+  /**
+   * هم‌گام‌سازی زیرنویس با صدای در حال پخش.
+   *
+   * `ratio` نسبت متنِ خوانده‌شده تا این لحظه است (۰ ابتدای نریشن، ۱ انتها) یا
+   * `null` وقتی صدایی در جریان نیست؛ در حالت `null` زیرنویس مثل قبل از
+   * زمان‌بندی تخمینی استفاده می‌کند.
+   */
+  setSpeechCursor(ratio: number | null): void {
+    this.speechRatio = ratio === null || !Number.isFinite(ratio) ? null : clamp(ratio);
   }
 
   /** باطل‌کردن کش تصویر (مثلاً وقتی هندسه‌ی مسیر تازه رسیده است) */
@@ -3981,7 +3998,9 @@ export class StageRenderer {
     const totalChars = sentences.reduce((sum, s) => sum + s.length, 0) || 1;
     const sceneTime = clamp(local - 0.45, 0, Math.max(0.001, scene.duration - 0.75));
     const sceneShare = sceneTime / Math.max(0.001, scene.duration - 0.95);
-    const target = clamp(sceneShare) * totalChars;
+    // اگر صدا در جریان است، جای واقعیِ خواندن را از خودش بگیر؛ وگرنه تخمین زمانی
+    const target =
+      this.speechRatio === null ? clamp(sceneShare) * totalChars : clamp(this.speechRatio) * totalChars;
 
     let acc = 0;
     let current = sentences[0];

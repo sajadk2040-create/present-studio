@@ -167,6 +167,10 @@ export function usePlayer({
       }
 
       if (dirtyRef.current && rendererRef.current) {
+        // اگر صدا در جریان است، زیرنویس از جای واقعیِ خواندن جلو می‌رود
+        rendererRef.current.setSpeechCursor(
+          playingRef.current ? narrator.getCursor()?.ratio ?? null : null,
+        );
         rendererRef.current.draw(currentProject, spansNow, timeRef.current);
         dirtyRef.current = false;
       }

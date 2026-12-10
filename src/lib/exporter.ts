@@ -1,7 +1,7 @@
 import { stripDiacritics } from 'fa-tts';
 import type { Project, SceneSpan } from '../types';
 import { STAGE_H, STAGE_W, StageRenderer, type ProvinceData } from './renderer';
-import { splitSentences } from './timeline';
+import { spanIndexAt, splitSentences } from './timeline';
 import { synthesize } from './ttsServer';
 import { localTts } from './localTts';
 
@@ -65,6 +65,11 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
   const stream = canvas.captureStream(fps);
 
   const scheduleRef: { current: (() => void) | null } = { current: null };
+  /**
+   * مبدأ زمانی صدا در ضبط: برای هم‌گام‌کردن زیرنویس با صدای میکس‌شده.
+   * اگر صدایی ساخته نشود، `null` می‌ماند و زیرنویس مثل قبل زمانی تخمینی می‌شود.
+   */
+  let audioOrigin: { startAt: number; buffers: Array<AudioBuffer | null> } | null = null;
 
   // نریشن سرور (Chatterbox): ساخت همه‌ی قطعه‌ها و میکس در استریم ضبط
   let audioCtx: AudioContext | null = null;
@@ -118,6 +123,7 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
             master.gain.value = audioGain;
             master.connect(destination);
             const startAt = ctx.currentTime + 0.2;
+            audioOrigin = { startAt, buffers: audioBuffers };
             spans.forEach((span, index) => {
               const buffer = audioBuffers[index];
               if (!buffer) return;
@@ -200,6 +206,20 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
         return;
       }
       const elapsed = Math.min(total, (now - start) / 1000);
+      // جای واقعیِ خواندن را از فایل صوتیِ همان صحنه می‌گیریم (نه تخمین زمانی)،
+      // تا کلمه‌ی روشن در ویدیوی خروجی همان کلمه‌ای باشد که شنیده می‌شود.
+      if (audioOrigin && audioCtx) {
+        const index = spanIndexAt(spans, Math.min(elapsed, total - 0.001));
+        const buffer = audioOrigin.buffers[index];
+        if (buffer && buffer.duration > 0.05) {
+          const played = audioCtx.currentTime - (audioOrigin.startAt + spans[index].start);
+          renderer.setSpeechCursor(played / buffer.duration);
+        } else {
+          renderer.setSpeechCursor(null);
+        }
+      } else {
+        renderer.setSpeechCursor(null);
+      }
       renderer.draw(project, spans, elapsed);
       options.onProgress?.(elapsed / total, elapsed);
       if (elapsed >= total) {

@@ -96,6 +96,16 @@ export function readingPlan(settings: NarrationSettings) {
   };
 }
 
+/**
+ * نسبت متنِ خوانده‌شده: جای شروع جمله + پیشرفت داخل جمله، تقسیم بر طول متن.
+ * جدا و خالص است تا بدون مرورگر/صدا هم قابل آزمون باشد.
+ */
+export function spokenRatio(startChars: number, withinChars: number, length: number): number {
+  const total = Math.max(1, length);
+  const value = (Math.max(0, startChars) + Math.max(0, withinChars)) / total;
+  return value <= 0 ? 0 : value >= 1 ? 1 : value;
+}
+
 export function speechText(text: string, settings: NarrationSettings): string {
   // آماده‌سازی کامل: تاریخ/عدد/واحد، لحن، رفع ابهام، اعراب و مکث
   if (settings.speechPrep !== false) {
@@ -182,6 +192,15 @@ export class Narrator {
   private consecutiveFailures = 0;
   /** متنی که همین حالا در حال خواندن است (برای جلوگیری از شروع دوباره‌ی آن) */
   private activeText = '';
+  /**
+   * جای هر جمله در متن صحنه (بر حسب نویسه) و طول متن.
+   * از همین دو عدد، «نسبت خوانده‌شده» ساخته می‌شود؛ زیرنویس با آن هم‌گام می‌شود.
+   */
+  private sentenceOffsets = new Map<string, number>();
+  private sceneLength = 1;
+  /** نسبت پیشرفت داخل جمله‌ی جاری که از رویداد onboundary مرورگر می‌آید */
+  private boundaryRatio = 0;
+  private boundaryAt = 0;
 
   /** پخش صدا از سرور Chatterbox */
   private audio: HTMLAudioElement | null = null;
@@ -402,7 +421,21 @@ export class Narrator {
         started = true;
         this.warning = null;
         this.speaking = true;
+        this.boundaryRatio = 0;
+        this.boundaryAt = Date.now();
         this.emit();
+      };
+      /**
+       * هم‌گامی واقعی: مرورگر با هر کلمه، جای آن را در جمله اعلام می‌کند.
+       * همین عدد به زیرنویس می‌رود تا کلمه‌ی روشن همان کلمه‌ی شنیده‌شده باشد،
+       * نه تخمین «سهم حروف از زمان».
+       */
+      utterance.onboundary = (event) => {
+        if (token !== this.token) return;
+        const charIndex = Number((event as SpeechSynthesisEvent).charIndex);
+        if (!Number.isFinite(charIndex) || charIndex < 0) return;
+        this.boundaryRatio = Math.min(1, charIndex / Math.max(1, sentence.length));
+        this.boundaryAt = Date.now();
       };
       utterance.onend = () => {
         if (token !== this.token) return;
@@ -728,6 +761,39 @@ export class Narrator {
     this.speakNext(settings, this.token);
   }
 
+  /**
+   * جای واقعیِ خواندن در متن صحنه (۰ تا ۱) یا `null`.
+   *
+   * - موتور «سرور» و «مدل مرورگر»: طول فایل صوتی در حال پخش، دقیق‌ترین منبع است.
+   * - موتور «مرورگر»: رویداد onboundary جای کلمه را می‌دهد (تا ۲٫۵ ثانیه تازه است).
+   * - اگر هیچ‌کدام نبود، `null` برمی‌گردد تا زیرنویس به تخمین زمانی برگردد.
+   */
+  getCursor(): { ratio: number; at: number } | null {
+    const sentence = this.currentSentence;
+    if (!sentence || !this.sceneLength) return null;
+    // مدل مرورگر چند جمله را در یک قطعه می‌خواند؛ مبدأ را از جمله‌ی اول همان قطعه می‌گیریم
+    let start = this.sentenceOffsets.get(sentence);
+    if (start === undefined) {
+      const first = splitSentences(sentence)[0];
+      start = first === undefined ? 0 : this.sentenceOffsets.get(first) ?? 0;
+    }
+    const audio = this.audio;
+    if (audio && Number.isFinite(audio.duration) && audio.duration > 0.05 && !audio.paused) {
+      const progress = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+      return {
+        ratio: spokenRatio(start, progress * sentence.length, this.sceneLength),
+        at: Date.now(),
+      };
+    }
+    if (this.boundaryAt && Date.now() - this.boundaryAt < 2500) {
+      return {
+        ratio: spokenRatio(start, this.boundaryRatio * sentence.length, this.sceneLength),
+        at: this.boundaryAt,
+      };
+    }
+    return null;
+  }
+
   stop(): void {
     this.token += 1;
     this.queue = [];
@@ -735,6 +801,8 @@ export class Narrator {
     this.paused = false;
     this.finished = false;
     this.currentSentence = null;
+    this.boundaryRatio = 0;
+    this.boundaryAt = 0;
     this.holdNext = false;
     this.replayCurrent = false;
     this.previewing = false;
@@ -878,6 +946,16 @@ export class Narrator {
     const sentences = splitSentences(text);
     if (!sentences.length) return;
     this.queue = sentences;
+    // جای هر جمله در متن، برای هم‌گامی زیرنویس با صدای واقعی
+    this.sentenceOffsets = new Map<string, number>();
+    let offset = 0;
+    for (const sentence of sentences) {
+      if (!this.sentenceOffsets.has(sentence)) this.sentenceOffsets.set(sentence, offset);
+      offset += sentence.length + 1;
+    }
+    this.sceneLength = Math.max(1, text.length);
+    this.boundaryRatio = 0;
+    this.boundaryAt = 0;
     this.token += 1;
     this.speakNext(settings, this.token);
   }
