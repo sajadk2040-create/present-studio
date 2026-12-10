@@ -28,6 +28,16 @@ import type {
 import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
 import {
+  DEFAULT_REGION,
+  DEFAULT_REGION_STYLE,
+  REGION_MODES,
+  REGION_MODE_LABELS,
+  normalizeRegion,
+  normalizeRegionStyle,
+  regionFromPoints,
+  type RegionMode,
+} from '../lib/region';
+import {
   DEFAULT_MARKER,
   MARKER_STYLES,
   MARKER_STYLE_LABELS,
@@ -1722,6 +1732,88 @@ const HIGHLIGHT_MOTIONS: Array<{ value: HighlightScene['highlight']['motion']; l
   { value: 'pan-right', label: 'اسکرول راست' },
 ];
 
+/**
+ * انتخاب مستطیلی روی تصویر با کشیدن ماوس/انگشت.
+ * پس‌از انتخاب، همان ناحیه با رنگ و سبک دلخواه در صحنه برجسته می‌شود.
+ */
+function RegionPicker({
+  src,
+  region,
+  color,
+  onChange,
+}: {
+  src: string;
+  region: { x: number; y: number; w: number; h: number } | null;
+  color: string;
+  onChange: (region: { x: number; y: number; w: number; h: number }) => void;
+}) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
+  const [band, setBand] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
+  const pointAt = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = boxRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return { x: 0, y: 0 };
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * rect.width,
+      y: ((event.clientY - rect.top) / rect.height) * rect.height,
+    };
+  };
+
+  const container = () => {
+    const rect = boxRef.current?.getBoundingClientRect();
+    return { width: rect?.width ?? 1, height: rect?.height ?? 1 };
+  };
+
+  const shown = band ?? region;
+
+  return (
+    <div
+      className="region-picker"
+      ref={boxRef}
+      role="group"
+      aria-label="انتخاب ناحیه روی تصویر"
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const start = pointAt(event);
+        setDragStart(start);
+        setBand({ x: start.x, y: start.y, w: 1, h: 1 });
+      }}
+      onPointerMove={(event) => {
+        if (!dragStart) return;
+        const current = pointAt(event);
+        const { width, height } = container();
+        setBand(regionFromPoints(dragStart, current, { width, height }));
+      }}
+      onPointerUp={() => {
+        if (band) onChange({ x: band.x, y: band.y, w: band.w, h: band.h });
+        setDragStart(null);
+        setBand(null);
+      }}
+      onPointerCancel={() => {
+        setDragStart(null);
+        setBand(null);
+      }}
+    >
+      <img src={src} alt="تصویر انتخاب ناحیه" draggable={false} />
+      {shown ? (
+        <span
+          className="region-band"
+          style={{
+            left: `${shown.x * 100}%`,
+            top: `${shown.y * 100}%`,
+            width: `${shown.w * 100}%`,
+            height: `${shown.h * 100}%`,
+            borderColor: color,
+            background: `${color}22`,
+          }}
+        />
+      ) : null}
+      <span className="region-hint">با کشیدن روی تصویر، ناحیه را انتخاب کنید</span>
+    </div>
+  );
+}
+
 function HighlightFields({
   scene,
   project,
@@ -1735,6 +1827,8 @@ function HighlightFields({
 }) {
   const { busy, upload } = useUpload(project, onUpdateMedia);
   const current = (project.media ?? []).find((item) => item.id === scene.highlight.mediaId);
+  const regionRect = normalizeRegion(scene.highlight.region);
+  const regionStyle = normalizeRegionStyle(scene.highlight.regionStyle);
 
   return (
     <>
@@ -1808,6 +1902,129 @@ function HighlightFields({
         format={(value) => `${toFa(Math.round(value * 100))}٪`}
         onChange={(intensity) => onPatch({ intensity })}
       />
+
+      {current ? (
+        <>
+          <div className="divider" />
+          <div className="panel-title small">
+            <SparkIcon size={15} /> ناحیه‌ی هایلایت روی تصویر
+          </div>
+          <Toggle
+            label="کادرکشی روی تصویر"
+            hint="روی تصویر بکشید تا همان مستطیل در صحنه برجسته شود"
+            checked={Boolean(scene.highlight.region)}
+            onChange={(on) =>
+              onPatch({
+                region: on ? { ...DEFAULT_REGION } : null,
+                regionStyle: on
+                  ? (regionStyle ?? { ...DEFAULT_REGION_STYLE, color: scene.accent || project.accent })
+                  : null,
+              })
+            }
+          />
+          {scene.highlight.region && regionRect ? (
+            <>
+              <RegionPicker
+                src={current.src}
+                region={regionRect}
+                color={regionStyle?.color ?? project.accent}
+                onChange={(next) => onPatch({ region: next })}
+              />
+              <Field label="نمایش ناحیه" hint="کادر رنگی، نورافکن یا زیرخط">
+                <Segmented
+                  options={REGION_MODES.map((mode) => ({
+                    value: mode,
+                    label: REGION_MODE_LABELS[mode],
+                  }))}
+                  value={(regionStyle?.mode ?? 'box') as RegionMode}
+                  onChange={(mode) => onPatch({ regionStyle: { ...(regionStyle ?? DEFAULT_REGION_STYLE), mode } })}
+                />
+              </Field>
+              <label className="callout-color">
+                رنگ ناحیه
+                <input
+                  type="color"
+                  value={regionStyle?.color ?? project.accent}
+                  onChange={(event) =>
+                    onPatch({
+                      regionStyle: { ...(regionStyle ?? DEFAULT_REGION_STYLE), color: event.target.value },
+                    })
+                  }
+                />
+              </label>
+              <Slider
+                label="شفافیت ناحیه"
+                value={Math.round((regionStyle?.opacity ?? DEFAULT_REGION_STYLE.opacity) * 100)}
+                min={0}
+                max={100}
+                step={5}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) =>
+                  onPatch({ regionStyle: { ...(regionStyle ?? DEFAULT_REGION_STYLE), opacity: value / 100 } })
+                }
+              />
+              <Slider
+                label="گردی گوشه‌ی ناحیه"
+                value={Math.round(regionStyle?.radius ?? DEFAULT_REGION_STYLE.radius)}
+                min={0}
+                max={60}
+                step={1}
+                format={(value) => `${toFa(Math.round(value))} px`}
+                onChange={(value) =>
+                  onPatch({ regionStyle: { ...(regionStyle ?? DEFAULT_REGION_STYLE), radius: value } })
+                }
+              />
+              <Slider
+                label="نوبت نمایش ناحیه"
+                value={regionStyle?.order ?? 1}
+                min={1}
+                max={4}
+                step={1}
+                format={(value) => `نوبت ${toFa(Math.round(value))}`}
+                onChange={(value) =>
+                  onPatch({ regionStyle: { ...(regionStyle ?? DEFAULT_REGION_STYLE), order: Math.round(value) } })
+                }
+              />
+              <Slider
+                label="جای افقی ناحیه"
+                value={Math.round(regionRect.x * 100)}
+                min={0}
+                max={100}
+                step={1}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) => onPatch({ region: { ...regionRect, x: value / 100 } })}
+              />
+              <Slider
+                label="جای عمودی ناحیه"
+                value={Math.round(regionRect.y * 100)}
+                min={0}
+                max={100}
+                step={1}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) => onPatch({ region: { ...regionRect, y: value / 100 } })}
+              />
+              <Slider
+                label="پهنای ناحیه"
+                value={Math.round(regionRect.w * 100)}
+                min={4}
+                max={100}
+                step={1}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) => onPatch({ region: { ...regionRect, w: value / 100 } })}
+              />
+              <Slider
+                label="ارتفاع ناحیه"
+                value={Math.round(regionRect.h * 100)}
+                min={4}
+                max={100}
+                step={1}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) => onPatch({ region: { ...regionRect, h: value / 100 } })}
+              />
+            </>
+          ) : null}
+        </>
+      ) : null}
     </>
   );
 }

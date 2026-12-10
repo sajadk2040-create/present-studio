@@ -19,6 +19,7 @@ import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
 import { isThemeId } from './themes';
 import { normalizeMarker } from './marker';
+import { normalizeRegion, normalizeRegionStyle } from './region';
 import {
   normalizeCardTour,
   normalizeCardZoom,
@@ -492,6 +493,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                   : 'zoom-in',
               tilt: Number.isFinite(data.tilt) ? Math.min(1, Math.max(-1, data.tilt)) : 0,
               intensity: clamp01(data.intensity, 0.6),
+              region: normalizeRegion(data.region),
+              regionStyle: normalizeRegionStyle(data.regionStyle),
             },
           } as HighlightScene;
         }

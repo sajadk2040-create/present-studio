@@ -48,6 +48,14 @@ import {
   type ThemePalette,
 } from './themes';
 import {
+  normalizeRegion,
+  normalizeRegionStyle,
+  regionDelay,
+  regionOpacity,
+  regionToFrame,
+  type RegionStyle,
+} from './region';
+import {
   markerBand,
   markerFillOpacity,
   markerFills,
@@ -185,7 +193,8 @@ export function getCornerScale(): number {
   return cornerScale;
 }
 
-function rr(
+/** مسیر مستطیل گرد را به مسیر فعلی اضافه می‌کند (بدون شروع مسیر تازه) */
+function rrPath(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -194,7 +203,6 @@ function rr(
   r: number,
 ): void {
   const radius = scaledRadius(r, cornerScale, w, h);
-  ctx.beginPath();
   ctx.moveTo(x + radius, y);
   ctx.lineTo(x + w - radius, y);
   ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
@@ -205,6 +213,18 @@ function rr(
   ctx.lineTo(x, y + radius);
   ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
+}
+
+function rr(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  ctx.beginPath();
+  rrPath(ctx, x, y, w, h, r);
 }
 
 interface TextOptions {
@@ -3178,6 +3198,62 @@ export class StageRenderer {
       shade.addColorStop(1, 'rgba(4,7,12,0.62)');
       ctx.fillStyle = shade;
       ctx.fillRect(-w / 2, -h / 2, w, h);
+
+      // ناحیه‌ی انتخاب‌شده روی تصویر (مستطیلی که کاربر کشیده است)
+      const regionRect = normalizeRegion(scene.highlight.region);
+      const regionStyle =
+        normalizeRegionStyle(scene.highlight.regionStyle) ??
+        (regionRect
+          ? { mode: 'box' as const, color: accent, opacity: 0.9, radius: 14, order: 1 }
+          : null);
+      if (regionRect && regionStyle) {
+        const box = regionToFrame(
+          regionRect,
+          rect,
+          { x: -w / 2, y: -h / 2, w, h },
+          image,
+        );
+        const delay = regionDelay(regionStyle.order);
+        const appear = this.ease(clamp((u - 0.18 - delay) / 0.32));
+        if (appear > 0.001) {
+          const grow = 0.92 + 0.08 * appear;
+          const cx = box.x + box.w / 2;
+          const cy = box.y + box.h / 2;
+          const bx = cx - (box.w * grow) / 2;
+          const by = cy - (box.h * grow) / 2;
+          const bw = box.w * grow;
+          const bh = box.h * grow;
+          const alpha = regionOpacity(regionStyle) * appear;
+          const color = regionStyle.color;
+          ctx.save();
+          if (regionStyle.mode === 'spotlight') {
+            // اطراف ناحیه تیره می‌شود تا نگاه روی همین مستطیل بنشیند
+            // دامنه‌ی تیره با حفره‌ی هم‌شکل خود ناحیه (گوشه‌های گرد، نه مستطیل تیز)
+            ctx.beginPath();
+            ctx.rect(-w / 2, -h / 2, w, h);
+            rrPath(ctx, bx, by, bw, bh, regionStyle.radius);
+            ctx.fillStyle = hexToRgba('#04070c', Math.min(0.86, alpha * 0.86));
+            ctx.fill('evenodd');
+            rr(ctx, bx, by, bw, bh, regionStyle.radius);
+            ctx.strokeStyle = hexToRgba(color, Math.min(1, alpha + 0.15));
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          } else if (regionStyle.mode === 'underline') {
+            const line = Math.max(4, bh * 0.14);
+            rr(ctx, bx, by + bh - line / 2, bw, line, line / 2);
+            ctx.fillStyle = hexToRgba(color, alpha);
+            ctx.fill();
+          } else {
+            rr(ctx, bx, by, bw, bh, regionStyle.radius);
+            ctx.fillStyle = hexToRgba(color, alpha * 0.16);
+            ctx.fill();
+            ctx.strokeStyle = hexToRgba(color, alpha);
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
       ctx.restore();
 
       rr(ctx, x, y, w, h, 24);

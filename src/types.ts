@@ -140,6 +140,19 @@ export interface HighlightSceneData {
   tilt: number;
   /** شدت جلوه‌ها: ۰ تا ۱ */
   intensity: number;
+  /**
+   * ناحیه‌ی انتخاب‌شده روی تصویر (مستطیل نسبی ۰ تا ۱)؛ برای کادرکشی روی
+   * عکس یا صفحه‌ی PDF. خالی/`null` یعنی ناحیه‌ای برجسته نمی‌شود.
+   */
+  region?: { x: number; y: number; w: number; h: number } | null;
+  /** ظاهر ناحیه: کادر رنگی، نورافکن یا زیرخط */
+  regionStyle?: {
+    mode: 'box' | 'spotlight' | 'underline';
+    color: string;
+    opacity: number;
+    radius: number;
+    order: number;
+  } | null;
 }
 
 export interface GallerySceneData {
