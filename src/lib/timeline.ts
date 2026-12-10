@@ -19,6 +19,8 @@ import type {
   Scene,
   SceneSpan,
   StatsScene,
+  TableData,
+  TableScene,
   TitleScene,
   TravelMode,
 } from '../types';
@@ -380,6 +382,27 @@ export const DEFAULT_SCENE_TEMPLATES = {
       },
     };
   },
+  table(): TableScene {
+    return {
+      id: newId('table'),
+      kind: 'table',
+      title: 'جدول داده',
+      subtitle: 'مقایسه‌ی عددی چند مورد',
+      narration: '',
+      duration: 7,
+      autoDuration: false,
+      table: normalizeTable({
+        columns: ['شاخص', 'این فصل', 'فصل قبل'],
+        rows: [
+          ['محموله', '۱۲٬۴۰۰', '۱۰٬۵۰۰'],
+          ['تحویل به‌موقع', '۹۶٪', '۹۳٪'],
+          ['زمان تحویل', '۲٫۳ روز', '۲٫۶ روز'],
+        ],
+        caption: 'منبع: سامانه‌ی عملیات · اعداد گرد شده‌اند',
+        zebra: true,
+      }),
+    };
+  },
   report(): ReportScene {
     const data = normalizeReport(DEFAULT_REPORT);
     return {
@@ -627,6 +650,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             kind: 'trail',
             trail: normalizeTrail((scene as TrailScene).trail),
           } as TrailScene;
+        case 'table':
+          return {
+            ...base,
+            kind: 'table',
+            table: normalizeTable((scene as TableScene).table),
+          } as TableScene;
         case 'social':
           return {
             ...base,
@@ -717,6 +746,41 @@ export function normalizeNotes(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const text = value.replace(/\r\n?/g, '\n').trim();
   return text ? text.slice(0, 2000) : undefined;
+}
+
+/** جدول صحنه: ستون‌ها و ردیف‌ها هم‌اندازه، بدون سلول خالی اضافه، سقف ۶ ستون و ۱۲ ردیف */
+export function normalizeTable(value: unknown): TableData {
+  const input = (value ?? {}) as Partial<TableData>;
+  const clean = (cell: unknown) =>
+    String(cell ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+  const columns = (Array.isArray(input.columns) ? input.columns : [])
+    .map(clean)
+    .slice(0, 6);
+  while (columns.length < 2) columns.push(columns.length ? 'ستون ۲' : 'ستون ۱');
+  const rows = (Array.isArray(input.rows) ? input.rows : [])
+    .filter((row) => Array.isArray(row))
+    .map((row) => {
+      const cells = (row as unknown[]).map(clean).slice(0, columns.length);
+      while (cells.length < columns.length) cells.push('');
+      return cells;
+    })
+    // ردیف کاملاً خالی نگه داشته نمی‌شود
+    .filter((row) => row.some((cell) => cell.length > 0))
+    .slice(0, 12);
+  const emphasize = Number(input.emphasizeRow);
+  const caption = String(input.caption ?? '').trim().slice(0, 120);
+  return {
+    columns,
+    rows,
+    ...(caption ? { caption } : {}),
+    ...(Number.isFinite(emphasize) && emphasize >= 0 && emphasize < rows.length
+      ? { emphasizeRow: Math.floor(emphasize) }
+      : {}),
+    zebra: input.zebra !== false,
+  };
 }
 
 const STORAGE_KEY = 'present-studio:project:v2';

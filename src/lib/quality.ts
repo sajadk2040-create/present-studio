@@ -57,6 +57,9 @@ const LIMITS = {
   offGridTolerance: 0.25,
   /** ضریب تخمین عرض هر حرف نسبت به اندازه‌ی قلم (برای ظرفیت زیرنویس) */
   captionCharWidth: 0.55,
+  tableRows: 8,
+  tableColumns: 4,
+  tableCellChars: 34,
   rateMin: 0.8,
   rateMax: 1.4,
 };
@@ -79,6 +82,9 @@ export function sceneTexts(scene: Scene): string[] {
       break;
     case 'report':
       list.push(...(scene.report.items ?? []).map((item) => item.text));
+      break;
+    case 'table':
+      list.push(...scene.table.columns, ...scene.table.rows.flat());
       break;
     case 'stats':
       list.push(...scene.stats.map((item) => item.label));
@@ -273,6 +279,49 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         if (!count) push('warn', `chart-empty-${index}`, index, where, 'نمودار داده ندارد', 'برای نمودار دست‌کم یک داده لازم است.');
         else if (count > LIMITS.chartItems) {
           push('info', `chart-many-${index}`, index, where, 'نمودار پرتر از حد', `${toFa(count)} داده در نمودار؛ برچسب‌ها در خروجی ریز و روی‌هم می‌شوند.`);
+        }
+        break;
+      }
+      case 'table': {
+        const rows = scene.table.rows.length;
+        const columns = scene.table.columns.length;
+        if (!rows) {
+          push('warn', `table-empty-${index}`, index, where, 'جدول ردیف ندارد', 'بدون ردیف، کارت جدول فقط سرستون را نشان می‌دهد.');
+        } else if (rows > LIMITS.tableRows) {
+          push(
+            'info',
+            `table-many-rows-${index}`,
+            index,
+            where,
+            'ردیف‌های جدول زیادند',
+            `${toFa(rows)} ردیف دارید؛ کارت ${toFa(LIMITS.tableRows)} ردیف نشان می‌دهد و بقیه را می‌شمرد.`,
+          );
+        }
+        if (columns > LIMITS.tableColumns) {
+          push(
+            'info',
+            `table-many-cols-${index}`,
+            index,
+            where,
+            'ستون‌های جدول زیادند',
+            `${toFa(columns)} ستون دارید؛ بیش از ${toFa(LIMITS.tableColumns)} ستون در قاب ۱۶:۹ تنگ می‌شود و ستون‌ها کوتاه‌تر می‌شوند.`,
+          );
+        }
+        const longCell = scene.table.rows.some((row) =>
+          row.some((cell) => cell.trim().length > LIMITS.tableCellChars),
+        );
+        if (longCell) {
+          push(
+            'info',
+            `table-wide-cell-${index}`,
+            index,
+            where,
+            'یک خانه‌ی جدول بلند است',
+            `خانه‌ای بیش از ${toFa(LIMITS.tableCellChars)} حرف دارد و در ستون کوتاه می‌شود.`,
+          );
+        }
+        if (!scene.table.columns.some((column) => column.trim())) {
+          push('info', `table-header-empty-${index}`, index, where, 'سرستون خالی است', 'همه‌ی سرستون‌ها خالی‌اند؛ خواننده نمی‌داند هر ستون چیست.');
         }
         break;
       }

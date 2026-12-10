@@ -286,6 +286,13 @@ export const TargetIcon = (props: IconProps) => (
   </Base>
 );
 
+export const TableIcon = (props: IconProps) => (
+  <Base {...props}>
+    <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+    <path d="M3 9.5h18M3 14.5h18M9.5 9.5v10" />
+  </Base>
+);
+
 export const CoverIcon = (props: IconProps) => (
   <Base {...props}>
     <rect x="3" y="4" width="18" height="16" rx="2.5" />

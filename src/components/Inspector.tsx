@@ -3,6 +3,7 @@ import { MoveIcon, RefreshIcon, StopIcon } from './icons';
 import { normalizeSceneLayout, supportsLayout } from '../lib/layout';
 import { DiacriticBar } from './DiacriticBar';
 import { EmojiBar } from './EmojiBar';
+import { TableEditor } from './TableEditor';
 import { explainHomographs, stripDiacritics } from 'fa-tts';
 import {
   autoDiacriticsEnabled,
@@ -26,6 +27,7 @@ import type {
   Scene,
   SocialScene,
   StatsScene,
+  TableScene,
   TrailScene,
   TitleScene,
   TravelMode,
@@ -708,6 +710,13 @@ export function Inspector({
           onPatch={(trailPatch) =>
             onChange({ ...scene, trail: { ...scene.trail, ...trailPatch } } as TrailScene)
           }
+        />
+      ) : null}
+
+      {scene.kind === 'table' ? (
+        <TableEditor
+          table={(scene as TableScene).table}
+          onChange={(table) => onChange({ ...scene, table } as TableScene)}
         />
       ) : null}
 

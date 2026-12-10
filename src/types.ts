@@ -14,7 +14,8 @@ export type SceneKind =
   | 'quote'
   | 'social'
   | 'trail'
-  | 'report';
+  | 'report'
+  | 'table';
 
 export interface GeoPoint {
   lat: number;
@@ -291,6 +292,25 @@ export interface MapScene extends BaseScene {
   map: MapSceneData;
 }
 
+/** داده‌ی جدول صحنه (از ۱٫۷۱٫۰) */
+export interface TableData {
+  /** سرستون‌ها؛ حداقل ۲ و حداکثر ۶ */
+  columns: string[];
+  /** ردیف‌ها؛ هر ردیف هم‌اندازه‌ی ستون‌ها */
+  rows: string[][];
+  /** یادداشت زیر جدول (منبع، واحد…) */
+  caption?: string;
+  /** شماره‌ی ردیفی که برجسته شود (۰-پایه) */
+  emphasizeRow?: number | null;
+  /** ردیف‌های یک‌درمیان رنگی */
+  zebra?: boolean;
+}
+
+export interface TableScene extends BaseScene {
+  kind: 'table';
+  table: TableData;
+}
+
 export interface BulletsScene extends BaseScene {
   kind: 'bullets';
   bullets: string[];
@@ -388,7 +408,8 @@ export type Scene =
   | QuoteScene
   | SocialScene
   | TrailScene
-  | ReportScene;
+  | ReportScene
+  | TableScene;
 
 export type TtsEngine = 'browser' | 'local' | 'server';
 

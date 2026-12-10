@@ -18,6 +18,7 @@ import type {
   SceneSpan,
   StatItem,
   StatsScene,
+  TableScene,
   TitleScene,
   TravelMode,
 } from '../types';
@@ -172,6 +173,7 @@ import {
   faNumber,
   formatClock,
   mapFacts,
+  normalizeTable,
   parseFaNumber,
   toFa,
 } from './timeline';
@@ -1461,6 +1463,9 @@ export class StageRenderer {
         break;
       case 'report':
         this.drawReportScene(span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'table':
+        this.drawTableScene(span.scene, local, alpha, pal, sceneAccent);
         break;
       default:
         break;
@@ -6029,6 +6034,137 @@ export class StageRenderer {
       rr(ctx, x - lineWidth, cursor + 26, lineWidth, 4, 2);
       ctx.fillStyle = accent;
       ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * صحنه‌ی جدول (از ۱٫۷۱٫۰).
+   *
+   * کارتی با سرستون لهجه‌ای، ردیف‌های یک‌درمیان، ردیف برجسته و یادداشت زیر
+   * جدول. عرض هر ستون از بلندترین محتوای همان ستون می‌آید تا ستون متنی پهن‌تر
+   * از ستون عددی باشد. ردیف‌ها یکی‌یکی می‌آیند تا با ریتم نریشن جور باشند.
+   */
+  private drawTableScene(
+    scene: TableScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const scenePal: Palette = { ...pal, accent };
+    this.drawMapBackdrop(scenePal, 0.1, -240);
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 186 });
+
+    const table = normalizeTable(scene.table);
+    const columns = table.columns;
+    const maxRows = 8;
+    const rows = table.rows.slice(0, maxRows);
+    const hidden = table.rows.length - rows.length;
+    const cardX = 118;
+    const cardW = STAGE_W - cardX * 2;
+    const cardTop = 276;
+    const headerH = 62;
+    const rowH = Math.max(42, Math.min(66, Math.floor(430 / Math.max(1, rows.length + 1))));
+    const cardH = headerH + rows.length * rowH + 26;
+    const padX = 30;
+    const innerW = cardW - padX * 2;
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+
+    rr(ctx, cardX, cardTop, cardW, cardH, 22);
+    ctx.fillStyle = pal.panel;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = pal.dark ? 'rgba(255,255,255,0.08)' : 'rgba(9,18,28,0.1)';
+    ctx.stroke();
+
+    // عرض ستون‌ها: نسبت به بلندترین محتوا، با حداقل ۶ و حداکثر ۲۴ واحد
+    const weights = columns.map((column, index) => {
+      const longest = rows.reduce((max, row) => Math.max(max, (row[index] ?? '').length), 0);
+      return Math.max(6, Math.min(24, Math.max(column.length + 3, longest + 1)));
+    });
+    const weightSum = weights.reduce((sum, weight) => sum + weight, 0) || 1;
+    const widths = weights.map((weight) => (innerW * weight) / weightSum);
+    const widthsSum = widths.reduce((sum, width) => sum + width, 0);
+    widths[widths.length - 1] += innerW - widthsSum;
+
+    const columnX: number[] = [];
+    let cursor = cardX + cardW - padX;
+    widths.forEach((width, index) => {
+      columnX[index] = cursor;
+      cursor -= width;
+    });
+
+    /* سرستون */
+    ctx.save();
+    ctx.textAlign = 'right';
+    columns.forEach((column, index) => {
+      drawText(ctx, column, columnX[index], cardTop + 40, {
+        size: 21,
+        weight: 700,
+        color: accent,
+        align: 'right',
+        maxWidth: widths[index] - 12,
+      });
+    });
+    ctx.restore();
+    ctx.fillStyle = hexToRgba(accent, 0.32);
+    ctx.fillRect(cardX + padX, cardTop + headerH - 12, cardW - padX * 2, 1.5);
+
+    /* ردیف‌ها */
+    const itemStart = Math.max(0, Math.min(3, scene.itemStart ?? 0.3));
+    const stagger = Math.max(0.03, Math.min(0.6, scene.itemStagger ?? 0.16));
+    rows.forEach((row, rowIndex) => {
+      const appear = this.ease((local - itemStart - rowIndex * stagger) / 0.4);
+      if (appear <= 0.001) return;
+      const y = cardTop + headerH + rowIndex * rowH;
+      const emphasize = table.emphasizeRow === rowIndex;
+      if (emphasize) {
+        ctx.fillStyle = hexToRgba(accent, 0.14);
+        ctx.fillRect(cardX + 1, y + 1, cardW - 2, rowH - 2);
+        ctx.fillStyle = accent;
+        ctx.fillRect(cardX + cardW - 4, y + 6, 3, rowH - 12);
+      } else if (table.zebra && rowIndex % 2 === 1) {
+        ctx.fillStyle = pal.dark ? 'rgba(255,255,255,0.028)' : 'rgba(9,18,28,0.035)';
+        ctx.fillRect(cardX + 1, y + 1, cardW - 2, rowH - 2);
+      }
+      if (rowIndex > 0) {
+        ctx.fillStyle = pal.dark ? 'rgba(255,255,255,0.05)' : 'rgba(9,18,28,0.07)';
+        ctx.fillRect(cardX + padX, y, cardW - padX * 2, 1);
+      }
+
+      const baseline = y + rowH / 2 + 8 + (1 - appear) * 10;
+      ctx.save();
+      ctx.globalAlpha = ctx.globalAlpha * appear;
+      row.forEach((cell, colIndex) => {
+        if (!cell) return;
+        drawText(ctx, cell, columnX[colIndex] - 6, baseline, {
+          size: colIndex === 0 ? 23 : 22,
+          weight: colIndex === 0 ? 600 : 500,
+          color: colIndex === 0 ? pal.ink : pal.inkDim,
+          align: 'right',
+          maxWidth: widths[colIndex] - 16,
+        });
+      });
+      ctx.restore();
+    });
+
+    /* یادداشت زیر جدول */
+    const notes: string[] = [];
+    if (table.caption) notes.push(table.caption);
+    if (hidden > 0) notes.push(`و ${toFa(hidden)} ردیف دیگر`);
+    if (notes.length) {
+      drawText(ctx, notes.join(' · '), cardX + cardW, cardTop + cardH + 34, {
+        size: 18,
+        weight: 500,
+        color: pal.inkFaint,
+        align: 'right',
+        maxWidth: cardW,
+      });
     }
 
     ctx.restore();
