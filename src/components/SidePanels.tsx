@@ -540,7 +540,7 @@ export function NarrationPanel({
         label="حالت خواندن"
         hint={
           readingPlan(project.narration).mode.hint +
-          ` · سرعت مؤثر ${toFa(readingPlan(project.narration).rate.toFixed(2))}×`
+          ` · سرعت صدا ${toFa(readingPlan(project.narration).audioRate.toFixed(2))}× · مکث ×${toFa(readingPlan(project.narration).pauseScale.toFixed(2))}`
         }
       >
         <div className="mode-grid" dir="rtl">

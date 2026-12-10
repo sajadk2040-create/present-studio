@@ -75,6 +75,14 @@ export function readingPlan(settings: NarrationSettings) {
     mode,
     emphasis,
     rate,
+    /**
+     * سرعت پخش فایل صوتی (مدل درون‌مرورگر و سرور).
+     *
+     * عمداً ضریب حالت خواندن این‌جا اعمال نمی‌شود: تغییر playbackRate روی صدای
+     * ساخته‌شده بازنمونه‌برداری می‌کند و «نویز/لرزش» شنیدنی می‌سازد. سرعت
+     * حالت‌ها با مکث، نقطه‌گذاری و لحن اعمال می‌شود، نه با پیچاندن فایل صدا.
+     */
+    audioRate: Math.min(2, Math.max(0.5, settings.rate ?? 1)),
     pauseScale,
     // لحن از حالت خواندن می‌آید؛ فقط اگر کاربر دستی انتخاب کرده باشد اولویت دارد
     tone: settings.toneTouched ? (settings.tone ?? mode.tone) : mode.tone,
@@ -591,7 +599,16 @@ export class Narrator {
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         audio.volume = clampNumber(settings.volume, 0, 1, 1);
-        audio.playbackRate = clampNumber(readingPlan(settings).rate, 0.5, 2, 1);
+        audio.playbackRate = clampNumber(readingPlan(settings).audioRate, 0.5, 2, 1);
+        // حفظ گام صدا هنگام تغییر سرعت (در غیر این صورت صدا کشیده/خش‌دار می‌شود)
+        const pitchKeeper = audio as HTMLAudioElement & {
+          preservesPitch?: boolean;
+          mozPreservesPitch?: boolean;
+          webkitPreservesPitch?: boolean;
+        };
+        pitchKeeper.preservesPitch = true;
+        pitchKeeper.mozPreservesPitch = true;
+        pitchKeeper.webkitPreservesPitch = true;
         this.audioUrl = url;
         this.audio = audio;
 
