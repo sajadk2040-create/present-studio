@@ -1,3 +1,5 @@
+import type { AspectId } from './lib/aspect';
+
 export type SceneKind =
   | 'title'
   | 'map'
@@ -463,6 +465,11 @@ export interface Project {
   narration: NarrationSettings;
   /** کتابخانه‌ی تصاویر پروژه (آلبوم و هایلایت) */
   media: MediaItem[];
+  /**
+   * نسبت تصویر خروجی. خالی = ۱۶:۹ (رفتار همه‌ی نسخه‌های قبلی).
+   * در پیش‌نمایش هم همان قاب نشان داده می‌شود.
+   */
+  aspect?: AspectId;
   /**
    * حس حرکت و گوشه‌های گرد کل ارائه.
    * خالی = پیش‌فرض («نرم» و گوشه‌های معمول)؛ پروژه‌های قدیمی هم بدون آن کار می‌کنند.

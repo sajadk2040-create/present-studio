@@ -1,3 +1,5 @@
+import { normalizeAspect } from './aspect';
+
 import type {
   NarrationSettings,
   BulletsScene,
@@ -667,6 +669,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     theme: isThemeId(input.theme) ? input.theme : fallback.theme,
     showProgress: input.showProgress ?? fallback.showProgress,
     watermark: input.watermark ?? fallback.watermark,
+    // نسبت تصویر: مقدار ناشناخته یا پروژه‌ی قدیمی = ۱۶:۹ همان قبلی
+    aspect: normalizeAspect(input.aspect),
     narration: normalizeNarration(input.narration, fallback.narration),
     // حس حرکت و گوشه‌ها: مقدار نامعتبر یا پروژه‌ی قدیمی به پیش‌فرض برمی‌گردد
     motion: normalizeMotion(input.motion),

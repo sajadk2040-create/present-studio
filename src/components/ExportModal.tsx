@@ -15,10 +15,12 @@ import {
   CameraIcon,
   CloseIcon,
   DownloadIcon,
+  CropIcon,
   FileIcon,
   WarningIcon,
 } from './icons';
 import { Select } from './primitives';
+import { ASPECTS, QUALITIES, normalizeAspect, sizeFor, type AspectId } from '../lib/aspect';
 
 interface ExportModalProps {
   open: boolean;
@@ -28,14 +30,15 @@ interface ExportModalProps {
   provinces: ProvinceData | null;
   time: number;
   onToast: (message: string) => void;
+  /** تغییر نسبت تصویر خروجی (در پیش‌نمایش هم اعمال می‌شود) */
+  onAspectChange: (aspect: AspectId) => void;
 }
 
-const RESOLUTIONS = [
-  { label: 'HD — ۱۲۸۰×۷۲۰', value: 1280 },
-  { label: 'Full HD — ۱۹۲۰×۱۰۸۰', value: 1920 },
-  { label: '2K — ۲۵۶۰×۱۴۴۰', value: 2560 },
-  { label: '4K — ۳۸۴۰×۲۱۶۰', value: 3840 },
-];
+/** اندازه‌ی قاب برای هر گزینه، با نسبت فعلی پروژه */
+function qualityLabel(short: number, aspect: AspectId): string {
+  const size = sizeFor(aspect, short);
+  return `${toFa(size.width)}×${toFa(size.height)}`;
+}
 
 /**
  * اندازه‌ی لایه‌ی خواندنی (متن، کارت‌ها، زیرنویس) در خروجی.
@@ -61,8 +64,9 @@ export function ExportModal({
   provinces,
   time,
   onToast,
+  onAspectChange,
 }: ExportModalProps) {
-  const [width, setWidth] = useState(1920);
+  const [shortSide, setShortSide] = useState(1080);
   const [fps, setFps] = useState(30);
   const [uiScaleChoice, setUiScaleChoice] = useState<string>('auto');
   const [recording, setRecording] = useState(false);
@@ -73,7 +77,9 @@ export function ExportModal({
 
   const mime = useMemo(() => pickVideoMime(), []);
   const total = spans.length ? spans[spans.length - 1].end : 0;
-  const outHeight = Math.round((width * 9) / 16);
+  const aspect = normalizeAspect(project.aspect);
+  const output = sizeFor(aspect, shortSide);
+  const outHeight = output.height;
   const uiScale =
     uiScaleChoice === 'auto' ? autoUiScale(outHeight) : Number(uiScaleChoice);
   const sentences = useMemo(
@@ -100,8 +106,8 @@ export function ExportModal({
         project,
         spans,
         provinces,
-        width,
-        height: outHeight,
+        width: output.width,
+        height: output.height,
         fps,
         uiScale,
         cancelled: () => cancelRef.current,
@@ -138,7 +144,15 @@ export function ExportModal({
         project.scenes.filter((scene) => scene.kind === 'map').map((scene) => scene.map),
         6000,
       );
-      const blob = await snapshotFrame(project, spans, provinces, time, 1920, uiScale);
+      const blob = await snapshotFrame(
+        project,
+        spans,
+        provinces,
+        time,
+        1920,
+        uiScale,
+        sizeFor(aspect, 1080),
+      );
       downloadBlob(blob, `${safeName(project.title)}-frame.png`);
       onToast('تصویر صحنه ذخیره شد.');
     } catch {
@@ -187,6 +201,35 @@ export function ExportModal({
         <div className="modal-body">
           <section className="export-section">
             <div className="export-section-head">
+              <CropIcon size={18} />
+              <div>
+                <h3>نسبت تصویر</h3>
+                <p>همین قاب در پیش‌نمایش هم دیده می‌شود؛ ویدیو و تصویر با همین نسبت ساخته می‌شوند.</p>
+              </div>
+            </div>
+            <div className="aspect-row">
+              {ASPECTS.map((item) => {
+                const active = item.id === aspect;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`aspect-card${active ? ' is-active' : ''}`}
+                    onClick={() => onAspectChange(item.id)}
+                    aria-pressed={active}
+                    title={item.note}
+                  >
+                    <span className="aspect-shape" data-aspect={item.id} />
+                    <strong>{item.label}</strong>
+                    <span>{item.note}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="export-section">
+            <div className="export-section-head">
               <CameraIcon size={18} />
               <div>
                 <h3>ویدیو (WebM)</h3>
@@ -200,10 +243,13 @@ export function ExportModal({
             <div className="export-controls">
               <label className="mini-field">
                 <span>کیفیت</span>
-                <Select value={width} onChange={(event) => setWidth(Number(event.target.value))}>
-                  {RESOLUTIONS.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
+                <Select
+                  value={shortSide}
+                  onChange={(event) => setShortSide(Number(event.target.value))}
+                >
+                  {QUALITIES.map((item) => (
+                    <option key={item.short} value={item.short}>
+                      {item.label} — {qualityLabel(item.short, aspect)}
                     </option>
                   ))}
                 </Select>
@@ -277,7 +323,7 @@ export function ExportModal({
             <p className="export-note">
               «اندازه‌ی متن و کارت‌ها» فقط لایه‌ی خواندنی (سرصفحه، کارت‌های توقف،
               کارت اطلاعات مسیر و نوار زیرنویس) را بزرگ‌تر می‌کند و نقشه دست‌نخورده
-              می‌ماند؛ در {toFa(outHeight)}×{toFa(width)} اکنون{' '}
+              می‌ماند؛ در {toFa(output.width)}×{toFa(output.height)} اکنون{' '}
               {toFa(Math.round(uiScale * 100))}٪ اندازه‌ی پیش‌نمایش است.
             </p>
             <p className="export-note">
@@ -301,7 +347,7 @@ export function ExportModal({
               <button type="button" className="export-tile" onClick={captureSnapshot}>
                 <CameraIcon size={20} />
                 <strong>تصویر PNG</strong>
-                <span>فریم جاری با کیفیت ۱۹۲۰×۱۰۸۰</span>
+                <span>فریم جاری — {qualityLabel(1080, aspect)}</span>
               </button>
               <button type="button" className="export-tile" onClick={exportSrt}>
                 <FileIcon size={20} />

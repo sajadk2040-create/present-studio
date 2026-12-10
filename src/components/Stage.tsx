@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { MoveIcon, PlayIcon, WarningIcon } from './icons';
 import { LayoutHandles } from './LayoutHandles';
 import type { LayoutBlock, Offset, SceneLayout } from '../lib/layout';
+import { ASPECTS, aspectDef, type AspectId } from '../lib/aspect';
 
 interface StageProps {
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -11,6 +12,9 @@ interface StageProps {
   atStart: boolean;
   onToggle: () => void;
   present: boolean;
+  /** نسبت تصویر فعلی پروژه */
+  aspect?: AspectId;
+  onAspectChange?: (aspect: AspectId) => void;
   /** صحنه‌ی فعلی چیدمان دستی می‌گیرد؟ */
   canEditLayout?: boolean;
   /** حالت جابه‌جایی روشن است */
@@ -29,6 +33,8 @@ export function Stage({
   atStart,
   onToggle,
   present,
+  aspect = 'wide',
+  onAspectChange,
   canEditLayout = false,
   editingLayout = false,
   layout,
@@ -51,13 +57,21 @@ export function Stage({
     return () => document.removeEventListener('fullscreenchange', onFullscreen);
   }, []);
 
+  const def = aspectDef(aspect);
+
   return (
     <div
-      className={`stage-frame${present ? ' is-present' : ''}`}
+      className={`stage-frame aspect-${def.id}${present ? ' is-present' : ''}`}
       ref={frameRef}
       id="stage-frame"
       onClick={onToggle}
       role="presentation"
+      style={
+        {
+          '--stage-ratio': def.cssRatio,
+          '--stage-scale': String(def.ratio),
+        } as React.CSSProperties
+      }
     >
       <canvas ref={canvasRef as React.RefObject<HTMLCanvasElement>} className="stage-canvas" />
       {loading ? (
@@ -70,6 +84,30 @@ export function Stage({
         <div className="stage-overlay stage-error">
           <WarningIcon size={26} />
           <p>{error}</p>
+        </div>
+      ) : null}
+      {!present && onAspectChange ? (
+        <div
+          className="stage-aspect"
+          onClick={(event) => event.stopPropagation()}
+          role="group"
+          aria-label="نسبت تصویر"
+        >
+          {ASPECTS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={item.id === def.id ? 'is-active' : ''}
+              onClick={(event) => {
+                event.stopPropagation();
+                onAspectChange(item.id);
+              }}
+              title={item.note}
+              aria-pressed={item.id === def.id}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
       ) : null}
       {!present && canEditLayout && onToggleLayoutEdit ? (

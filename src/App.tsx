@@ -33,6 +33,7 @@ import { ExportModal } from './components/ExportModal';
 import { QualityModal } from './components/QualityModal';
 import { auditProject } from './lib/quality';
 import { moveBlock, normalizeSceneLayout, supportsLayout, type LayoutBlock, type Offset } from './lib/layout';
+import { aspectDef, normalizeAspect, type AspectId } from './lib/aspect';
 import { HelpModal } from './components/HelpModal';
 import { PresetGallery } from './components/PresetGallery';
 import { ImportTextModal } from './components/ImportTextModal';
@@ -178,7 +179,9 @@ export default function App() {
     } else if (provinces) {
       rendererRef.current.setProvinces(provinces);
     }
-  }, [provinces]);
+    // نسبت تصویر پروژه باید روی رندرر هم بنشیند (پیش‌فرض رندرر ۱۶:۹ است)
+    rendererRef.current.setAspect(normalizeAspect(project.aspect));
+  }, [provinces, project.aspect]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -288,6 +291,18 @@ export default function App() {
       };
     });
   }, []);
+
+  /* ---------- نسبت تصویر ---------- */
+  const aspect = normalizeAspect(project.aspect);
+
+  const changeAspect = useCallback(
+    (next: AspectId) => {
+      const id = normalizeAspect(next);
+      setProject((current) => ({ ...current, aspect: id }));
+      showToast(`نسبت تصویر: ${aspectDef(id).label}`);
+    },
+    [showToast],
+  );
 
   /* ---------- جابه‌جایی چیدمان روی پیش‌نمایش ---------- */
   const canEditLayout = !!selectedScene && supportsLayout(selectedScene.kind);
@@ -987,6 +1002,8 @@ export default function App() {
             atStart={player.time < 0.05}
             onToggle={togglePlayback}
             present={present}
+            aspect={aspect}
+            onAspectChange={changeAspect}
             canEditLayout={canEditLayout}
             editingLayout={layoutEdit && !player.playing}
             layout={sceneLayout}
@@ -1261,6 +1278,7 @@ export default function App() {
         provinces={provinces}
         time={player.time}
         onToast={showToast}
+        onAspectChange={changeAspect}
       />
       <QualityModal
         open={qualityOpen}

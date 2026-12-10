@@ -97,6 +97,7 @@ import {
   type ReportData,
 } from './report';
 import { normalizeSceneLayout } from './layout';
+import { frameLayout, normalizeAspect, type AspectId } from './aspect';
 import {
   type SocialData,
   SOCIAL_PLATFORM_LABELS,
@@ -987,6 +988,13 @@ export class StageRenderer {
    * چیزی از کادر بیرون نزند.
    */
   private uiScale = 1;
+  /** نسبت تصویر خروجی (۱۶:۹ پیش‌فرض) */
+  private aspect: AspectId = 'wide';
+  /**
+   * اندازه‌ی نوار زیرنویس. در قاب‌های عمودی، زیرنویس روی فضای خالی پایین
+   * قاب می‌نشیند؛ پس درشت‌تر و پهن‌تر می‌شود تا روی گوشی خوانا باشد.
+   */
+  private captionBox = { width: 1160, size: 21, lineHeight: 32, maxLines: 2 };
   /** حس حرکت و گوشه‌های گرد این پروژه (از تنظیمات پروژه) */
   private motion: MotionSettings = normalizeMotion(null);
   /** اگر کل بدنه‌ی صحنه از قبل مقیاس گرفته، لایه‌های تودرتو دوباره مقیاس نگیرند */
@@ -1176,6 +1184,21 @@ export class StageRenderer {
   }
 
   /**
+   * نسبت تصویر خروجی. برای ۹:۱۶ و ۱:۱ محتوا با عرض کامل در وسط قاب می‌نشیند و
+   * پس‌زمینه/نوارها تا لبه‌ها کشیده می‌شوند (قاب تمام‌قد).
+   */
+  setAspect(aspect: AspectId): void {
+    const next = normalizeAspect(aspect);
+    if (next === this.aspect) return;
+    this.aspect = next;
+    this.revision += 1;
+  }
+
+  getAspect(): AspectId {
+    return this.aspect;
+  }
+
+  /**
    * حس حرکت پروژه. همه‌ی انیمیشن‌های صحنه از همین تابع رد می‌شوند تا با یک
    * انتخاب («نرم»، «تند»، «سینمایی»…) کل ارائه یک‌دست حرکت کند.
    */
@@ -1268,19 +1291,24 @@ export class StageRenderer {
   /** رندر کامل صحنه در زمان مشخص (خروجی: بوم 1600×900 منطقی) */
   draw(project: Project, spans: SceneSpan[], time: number): void {
     const ctx = this.ctx;
-    // اگر نسبت بوم ۱۶:۹ نباشد (مثلاً تمام‌صفحه روی نمایشگر ۱۶:۱۰)،
-    // صحنه با حفظ نسبت در مرکز بوم قرار می‌گیرد و کشیده نمی‌شود.
-    const k = Math.min(
-      this.canvas.width / STAGE_W,
-      this.canvas.height / STAGE_H,
-    );
-    const offsetX = (this.canvas.width - STAGE_W * k) / 2;
-    const offsetY = (this.canvas.height - STAGE_H * k) / 2;
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    // قاب: برای ۱۶:۹ همان باند وسط بوم است (رفتار همه‌ی نسخه‌های قبل)؛ برای
+    // ۹:۱۶ و ۱:۱ محتوا با عرض کامل می‌آید و پس‌زمینه/نوارها تا لبه می‌روند.
+    const frame = frameLayout(cw, ch, this.aspect);
+    const k = frame.k;
+    const offsetX = frame.x;
+    const offsetY = frame.y;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#04070c';
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.setTransform(k, 0, 0, k, offsetX, offsetY);
-    ctx.textBaseline = 'alphabetic';
+    ctx.fillRect(0, 0, cw, ch);
+
+    this.captionBox =
+      this.aspect === 'vertical'
+        ? { width: 1400, size: 40, lineHeight: 56, maxLines: 4 }
+        : this.aspect === 'square'
+          ? { width: 1300, size: 30, lineHeight: 42, maxLines: 3 }
+          : { width: 1160, size: 21, lineHeight: 32, maxLines: 2 };
 
     const accent = project.accent || '#38e8c8';
     const pal = buildPalette(project.theme, accent);
@@ -1288,7 +1316,17 @@ export class StageRenderer {
     this.motion = normalizeMotion(project.motion ?? null);
     setCornerScale(this.motion.radius);
 
-    this.drawBackground(pal, project);
+    if (frame.fullBleed) {
+      // پس‌زمینه‌ی تمام‌قد: با نگه‌داشتن نسبت بوم را می‌پوشاند (cover). باند
+      // محتوا پس‌زمینه‌ی جدا نمی‌کشد تا لبه‌ی باند به‌شکل درز دیده نشود.
+      ctx.setTransform(frame.coverK, 0, 0, frame.coverK, frame.coverX, frame.coverY);
+      this.drawBackground(pal, project);
+    } else {
+      ctx.setTransform(k, 0, 0, k, offsetX, offsetY);
+      this.drawBackground(pal, project);
+    }
+    ctx.setTransform(k, 0, 0, k, offsetX, offsetY);
+    ctx.textBaseline = 'alphabetic';
 
     if (!spans.length) return;
 
@@ -1408,17 +1446,32 @@ export class StageRenderer {
     // فوکس: بعد از محتوا و پیش از نوارها، تا فقط صحنه محو شود نه اطلاعات روی آن
     this.drawFocusDim(span.scene, pal, alpha, local, span.duration);
 
-    this.drawChrome(project, spans, index, t, pal, sceneAccent);
+    // نوارهای بالای قاب (برند و شماره‌ی صحنه) — در قاب تمام‌قد به لبه‌ی بالا
+    ctx.setTransform(k, 0, 0, k, offsetX, frame.topY);
+    this.drawChromeTop(project, spans, index, t, pal, sceneAccent);
+
+    // نوارهای پایین قاب (امضای برند، زیرنویس، نوار پیشرفت) — در قاب تمام‌قد
+    // به لبه‌ی پایین می‌چسبند تا مثل ریلز خوانده شوند.
+    ctx.setTransform(k, 0, 0, k, offsetX, frame.bottomY);
+    this.drawChromeBottom(project, pal);
     if (project.narration.captions) {
       this.drawCaptions(project, span.scene, local, pal, sceneAccent);
     }
+
     // صحنه‌ی نقشه: وینیت سبک‌تر، وگرنه نام معابر گوشه‌ها محو می‌شود
     // صحنه‌های نقشه (مسیر/زوم) هیچ وینیتی نمی‌گیرند؛ هر پرده‌ای روی نقشه
     // می‌تواند نام معابر را محو کند.
     if (span.scene.kind !== 'map' && span.scene.kind !== 'focus') {
+      if (frame.fullBleed) {
+        ctx.setTransform(frame.coverK, 0, 0, frame.coverK, frame.coverX, frame.coverY);
+      } else {
+        ctx.setTransform(k, 0, 0, k, offsetX, frame.topY);
+      }
       this.drawVignette(pal);
     }
+
     if (project.showProgress) {
+      ctx.setTransform(k, 0, 0, k, offsetX, frame.bottomY);
       this.drawProgress(spans, index, local, pal, sceneAccent);
     }
   }
@@ -6383,7 +6436,8 @@ export class StageRenderer {
     ctx.restore();
   }
 
-  private drawChrome(
+  /** نوارهای بالای قاب: برند، عنوان پروژه، شماره‌ی صحنه و ساعت */
+  private drawChromeTop(
     project: Project,
     spans: SceneSpan[],
     index: number,
@@ -6429,15 +6483,21 @@ export class StageRenderer {
     ctx.arc(72, 70, 4, 0, Math.PI * 2);
     ctx.fillStyle = accent;
     ctx.fill();
+    ctx.restore();
+  }
 
-    if (project.watermark) {
-      drawText(ctx, 'ساخته‌شده با پریزنتیشن استودیو', 104, STAGE_H - 24, {
-        size: 11,
-        weight: 500,
-        color: pal.inkFaint,
-        align: 'left',
-      });
-    }
+  /** نوار پایین قاب: امضای برند (اگر روشن باشد) */
+  private drawChromeBottom(project: Project, pal: Palette): void {
+    if (!project.watermark) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = 0.92;
+    drawText(ctx, 'ساخته‌شده با پریزنتیشن استودیو', 104, STAGE_H - 24, {
+      size: 11,
+      weight: 500,
+      color: pal.inkFaint,
+      align: 'left',
+    });
     ctx.restore();
   }
 
@@ -6501,12 +6561,10 @@ export class StageRenderer {
     if (appear <= 0.01) return;
 
     const ctx = this.ctx;
-    const width = 1160;
+    const { width, size, lineHeight, maxLines } = this.captionBox;
     const x = (STAGE_W - width) / 2;
-    const size = 21;
-    const lineHeight = 32;
     const lines = layoutRichText(ctx, current, currentWord, width - 92, size, 500);
-    const shown = lines.slice(0, 2);
+    const shown = lines.slice(0, maxLines);
     const height = 34 + shown.length * (lineHeight + 6);
     const bottom = STAGE_H - 116;
 
@@ -6541,7 +6599,7 @@ export class StageRenderer {
       accent: accentText,
       lineHeight,
       sweep: wordProgress,
-      maxLines: 2,
+      maxLines,
     });
     ctx.restore();
   }

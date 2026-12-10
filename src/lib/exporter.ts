@@ -1,6 +1,7 @@
 import { stripDiacritics } from 'fa-tts';
 import type { Project, SceneSpan } from '../types';
 import { STAGE_H, STAGE_W, StageRenderer, type ProvinceData } from './renderer';
+import { normalizeAspect } from './aspect';
 import { spanIndexAt, splitSentences } from './timeline';
 import { synthesize } from './ttsServer';
 import { localTts } from './localTts';
@@ -71,6 +72,7 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
   const canvas = document.createElement('canvas');
   const renderer = new StageRenderer(canvas, provinces);
   renderer.resize(width, height, 1);
+  renderer.setAspect(normalizeAspect(project.aspect));
   renderer.setUiScale(options.uiScale ?? autoUiScale(height));
   // تصاویر کتابخانه پیش از ضبط بارگذاری می‌شوند تا در فریم اول هم دیده شوند
   await renderer.preloadMedia(project);
@@ -261,12 +263,19 @@ export async function snapshotFrame(
   time: number,
   width = 1920,
   uiScale?: number,
+  size?: { width: number; height: number },
 ): Promise<Blob> {
-  const height = Math.round((width * STAGE_H) / STAGE_W);
+  // اندازه‌ی تصویر از نسبت پروژه می‌آید؛ اگر داده نشود، ۱۶:۹ مثل قبل
+  const aspect = normalizeAspect(project.aspect);
+  const target = size ?? {
+    width,
+    height: Math.round((width * STAGE_H) / STAGE_W),
+  };
   const canvas = document.createElement('canvas');
   const renderer = new StageRenderer(canvas, provinces);
-  renderer.resize(width, height, 1);
-  renderer.setUiScale(uiScale ?? autoUiScale(height));
+  renderer.resize(target.width, target.height, 1);
+  renderer.setAspect(aspect);
+  renderer.setUiScale(uiScale ?? autoUiScale(target.height));
   await renderer.preloadMedia(project);
   renderer.draw(project, spans, time);
   return new Promise((resolve, reject) => {
