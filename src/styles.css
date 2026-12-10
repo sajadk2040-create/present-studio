@@ -3067,3 +3067,121 @@ kbd {
     position: static;
   }
 }
+
+/* ---------- حالت‌های خواندن و شیوه‌ی کسره‌ی اضافه ---------- */
+
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mode-chip {
+  padding: 8px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.mode-chip:hover {
+  color: var(--text);
+  border-color: var(--line-strong, var(--line));
+}
+
+.mode-chip.is-active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mode-row-label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.mode-row select {
+  flex: 1;
+  max-width: 60%;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.segmented-item {
+  padding: 7px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.segmented-item.is-active {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* واژه‌های کلیک‌پذیر متن آماده‌شده */
+.word-chip {
+  display: inline;
+  padding: 0 1px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.word-chip:hover,
+.word-chip:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.fix-word-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  background: var(--panel-2);
+}
+
+.fix-word-label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.fix-word-row .input,
+.fix-word-row input {
+  flex: 1;
+  min-width: 120px;
+}

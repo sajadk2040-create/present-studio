@@ -2,7 +2,7 @@ import type { NarrationSettings } from '../types';
 import { estimateSpeechSeconds, splitSentences } from './timeline';
 import { hasSpeechCache, synthesize } from './ttsServer';
 import { localTts } from './localTts';
-import { applyLexiconWords, diacritize, prepareForSpeech } from 'fa-tts';
+import { applyLexiconWords, diacritize, getReadingMode, prepareForSpeech } from 'fa-tts';
 
 export interface NarratorInfo {
   supported: boolean;
@@ -54,18 +54,46 @@ export function autoDiacriticsEnabled(settings: NarrationSettings): boolean {
 }
 
 export function ezafeEnabled(settings: NarrationSettings): boolean {
-  if (settings.ezafe !== undefined) return settings.ezafe;
-  return settings.engine === 'server';
+  return ezafeModeFor(settings) === 'smart';
+}
+
+/** شیوه‌ی مؤثر کسره‌ی اضافه (سازگار با تنظیم‌های قدیمی) */
+export function ezafeModeFor(settings: NarrationSettings): 'smart' | 'lexicon' | 'off' {
+  if (settings.ezafeMode) return settings.ezafeMode;
+  if (settings.ezafe !== undefined) return settings.ezafe ? 'smart' : 'off';
+  return settings.engine === 'server' ? 'smart' : 'off';
+}
+
+/** حالت خواندن مؤثر + تنظیم‌های مشتق‌شده (سرعت، مکث، لحن، تأکید) */
+export function readingPlan(settings: NarrationSettings) {
+  const mode = getReadingMode(settings.readingMode);
+  const emphasis = settings.emphasis ?? mode.emphasis;
+  const emphasisRate = emphasis === 'strong' ? 0.97 : emphasis === 'soft' ? 1.03 : 1;
+  const rate = Math.min(2, Math.max(0.5, (settings.rate ?? 1) * mode.rateScale * emphasisRate));
+  const pauseScale = settings.smartPauses === false ? 0 : mode.pauseScale;
+  return {
+    mode,
+    emphasis,
+    rate,
+    pauseScale,
+    // لحن از حالت خواندن می‌آید؛ فقط اگر کاربر دستی انتخاب کرده باشد اولویت دارد
+    tone: settings.toneTouched ? (settings.tone ?? mode.tone) : mode.tone,
+    sentenceGapMs: mode.sentenceGapMs,
+  };
 }
 
 export function speechText(text: string, settings: NarrationSettings): string {
   // آماده‌سازی کامل: تاریخ/عدد/واحد، لحن، رفع ابهام، اعراب و مکث
   if (settings.speechPrep !== false) {
+    const plan = readingPlan(settings);
     return prepareForSpeech(text, {
       diacritize: autoDiacriticsEnabled(settings),
-      tone: settings.tone ?? 'natural',
+      tone: plan.tone,
       smartPauses: settings.smartPauses !== false,
+      pauseScale: plan.pauseScale,
+      repair: plan.mode.repairSentences,
       ezafe: ezafeEnabled(settings),
+      ezafeMode: ezafeModeFor(settings),
       lexicon: settings.diacriticLexicon,
     });
   }
@@ -284,7 +312,7 @@ export class Narrator {
       this.warning =
         'مرورگر هیچ صدای گفتاری برنگرداند؛ متن با موتور پیش‌فرض خوانده می‌شود. برای تلفظ دقیق فارسی، صدای فارسی نصب/فعال کنید.';
     }
-    utterance.rate = clampNumber(settings.rate, 0.5, 2, 1);
+    utterance.rate = clampNumber(readingPlan(settings).rate, 0.5, 2, 1);
     utterance.pitch = clampNumber(settings.pitch, 0.5, 2, 1);
     utterance.volume = clampNumber(settings.volume, 0, 1, 1);
     return utterance;
@@ -563,7 +591,7 @@ export class Narrator {
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         audio.volume = clampNumber(settings.volume, 0, 1, 1);
-        audio.playbackRate = clampNumber(settings.rate, 0.5, 2, 1);
+        audio.playbackRate = clampNumber(readingPlan(settings).rate, 0.5, 2, 1);
         this.audioUrl = url;
         this.audio = audio;
 

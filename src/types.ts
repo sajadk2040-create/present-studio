@@ -212,6 +212,14 @@ export interface NarrationSettings {
   smartPauses?: boolean;
   /** کسره‌ی اضافه (اِ) پیش از واژه‌ی بعد — اگر صداگذار «ه» می‌خوانَد خاموش کنید */
   ezafe?: boolean;
+  /** شیوه‌ی کسره‌ی اضافه: هوشمند / فقط طبق واژگان / غیرفعال */
+  ezafeMode?: 'smart' | 'lexicon' | 'off';
+  /** حالت خواندن (لحن، سرعت، مکث) */
+  readingMode?: 'anchor' | 'conversation' | 'audiobook' | 'navigation' | 'teaching';
+  /** کاربر لحن را دستی انتخاب کرده؟ (وگرنه لحن از حالت خواندن می‌آید) */
+  toneTouched?: boolean;
+  /** سبک تأکید */
+  emphasis?: 'normal' | 'strong' | 'soft';
   /** کاربر خودش اعراب/اضافه را تنظیم کرده؟ (برای پیش‌فرض‌های وابسته به موتور) */
   diacriticsTouched?: boolean;
 }

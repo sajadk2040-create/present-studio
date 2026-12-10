@@ -21,7 +21,7 @@ import { storedTileStats } from './lib/tileStore';
 import { narrator, type NarratorInfo } from './lib/narration';
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
-import { learnPatterns, migrateLexiconOnce } from './lib/lexicon';
+import { learnPatterns, migrateLexiconOnce, saveGlobalLexicon } from './lib/lexicon';
 import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
@@ -1045,6 +1045,15 @@ export default function App() {
                 project={project}
                 onChange={updateScene}
                 onPreviewNarration={previewNarration}
+                onSavePronunciation={(word, form) => {
+                  const next = {
+                    ...(project.narration.diacriticLexicon ?? {}),
+                    [word]: form,
+                  };
+                  changeNarration({ diacriticLexicon: next });
+                  saveGlobalLexicon(next);
+                  showToast(`تلفظ «${word}» ذخیره شد.`);
+                }}
                 onUpdateMedia={(media: MediaItem[]) => updateProject({ media })}
                 onPick={(mode) => {
                   setPicking({ mode, sceneId: selectedScene.id });

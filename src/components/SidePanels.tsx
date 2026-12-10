@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { NarrationSettings, Project } from '../types';
-import { autoDiacriticsEnabled, ezafeEnabled, speechText, type NarratorInfo } from '../lib/narration';
+import { EMPHASIS_LABELS, DEFAULT_READING_MODE, READING_MODES } from 'fa-tts';
+import {
+  autoDiacriticsEnabled,
+  ezafeEnabled,
+  ezafeModeFor,
+  readingPlan,
+  speechText,
+  type NarratorInfo,
+} from '../lib/narration';
 import { DiacriticBar } from './DiacriticBar';
 import { toFa } from '../lib/timeline';
 import { clearGlobalLexicon, loadGlobalLexicon, saveGlobalLexicon } from '../lib/lexicon';
@@ -528,6 +536,38 @@ export function NarrationPanel({
         </Field>
       </div>
 
+      <Field
+        label="حالت خواندن"
+        hint={
+          readingPlan(project.narration).mode.hint +
+          ` · سرعت مؤثر ${toFa(readingPlan(project.narration).rate.toFixed(2))}×`
+        }
+      >
+        <div className="mode-grid" dir="rtl">
+          {READING_MODES.map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              className={`mode-chip${(project.narration.readingMode ?? DEFAULT_READING_MODE) === mode.id ? ' is-active' : ''}`}
+              title={mode.hint}
+              onClick={() => onChange({ readingMode: mode.id })}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
+        <div className="mode-row">
+          <span className="mode-row-label">سبک تأکید</span>
+          <Select
+            value={project.narration.emphasis ?? readingPlan(project.narration).emphasis}
+            onChange={(event) => onChange({ emphasis: event.target.value as 'normal' | 'strong' | 'soft' })}
+          >
+            <option value="normal">{EMPHASIS_LABELS.normal}</option>
+            <option value="strong">{EMPHASIS_LABELS.strong}</option>
+            <option value="soft">{EMPHASIS_LABELS.soft}</option>
+          </Select>
+        </div>
+      </Field>
       <Slider
         label="سرعت گفتار"
         value={project.narration.rate}
@@ -589,23 +629,42 @@ export function NarrationPanel({
       <Field label="لحن خواندن">
         <Select
           value={project.narration.tone ?? 'natural'}
-          onChange={(event) => onChange({ tone: event.target.value as 'natural' | 'spoken' | 'formal' })}
+          onChange={(event) =>
+            onChange({ tone: event.target.value as 'natural' | 'spoken' | 'formal', toneTouched: true })
+          }
         >
           <option value="natural">طبیعی و روان (پیشنهاد)</option>
           <option value="spoken">گفتاری و صمیمی</option>
           <option value="formal">رسمی و عین متن</option>
         </Select>
       </Field>
-      <Toggle
+      <Field
         label="کسره‌ی اضافه (اِ)"
-        checked={ezafeEnabled(project.narration)}
-        onChange={(ezafe) => onChange({ ezafe })}
         hint={
-          project.narration.engine === 'server'
-            ? 'سرور Chatterbox با متن اعراب‌دار بهتر می‌خوانَد؛ اگر «زمانه» شنیدید خاموش کنید'
-            : 'مدل درون‌مرورگر و صداهای سیستم کسره را «ه» می‌خوانند؛ برای همین پیش‌فرض خاموش است'
+          ezafeModeFor(project.narration) === 'smart'
+            ? 'تشخیص خودکار با قواعد جمله؛ اگر صداگذار «زمانه» می‌خوانَد، حالت «فقط واژگان» یا «غیرفعال» را بزنید'
+            : ezafeModeFor(project.narration) === 'lexicon'
+              ? 'فقط واژه‌هایی که در «واژگان تلفظ» کسره دارند، اضافه می‌گیرند'
+              : 'هیچ کسره‌ی اضافه‌ای اضافه یا نگه داشته نمی‌شود'
         }
-      />
+      >
+        <div className="segmented" role="group" aria-label="شیوه‌ی کسره‌ی اضافه">
+          {([
+            ['smart', 'هوشمند'],
+            ['lexicon', 'فقط واژگان'],
+            ['off', 'غیرفعال'],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`segmented-item${ezafeModeFor(project.narration) === value ? ' is-active' : ''}`}
+              onClick={() => onChange({ ezafeMode: value, ezafe: value === 'smart' })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </Field>
       <Toggle
         label="مکث‌گذاری هوشمند"
         checked={project.narration.smartPauses !== false}

@@ -1,6 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { DiacriticBar } from './DiacriticBar';
-import { autoDiacriticsEnabled, ezafeEnabled, speechText } from '../lib/narration';
+import { stripDiacritics } from 'fa-tts';
+import {
+  autoDiacriticsEnabled,
+  ezafeModeFor,
+  readingPlan,
+  speechText,
+} from '../lib/narration';
 import type {
   BulletsScene,
   ChartScene,
@@ -51,6 +57,8 @@ interface InspectorProps {
   onPreviewNarration: (text: string) => void;
   onUpdateMedia: (items: MediaItem[]) => void;
   onPick: (mode: 'map' | 'focus') => void;
+  /** ذخیره‌ی تلفظ اصلاح‌شده‌ی یک واژه در واژگان (الگوی دائمی) */
+  onSavePronunciation?: (word: string, form: string) => void;
 }
 
 const MODE_OPTIONS: Array<{ value: TravelMode; label: string }> = [
@@ -83,11 +91,14 @@ export function Inspector({
   onPreviewNarration,
   onUpdateMedia,
   onPick,
+  onSavePronunciation,
 }: InspectorProps) {
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
   const speechSeconds = estimateSpeechSeconds(scene.narration, project.narration.rate);
   const narrationRef = useRef<HTMLTextAreaElement | null>(null);
   const [manualTip, setManualTip] = useState('');
+  const [fixWord, setFixWord] = useState('');
+  const [fixForm, setFixForm] = useState('');
   const [showPrepared, setShowPrepared] = useState(true);
   const [copied, setCopied] = useState(false);
 
@@ -244,7 +255,7 @@ export function Inspector({
         onChange={(narration) => patch({ narration })}
         inputRef={narrationRef}
         lexicon={project.narration.diacriticLexicon}
-        ezafe={ezafeEnabled(project.narration)}
+        ezafe={ezafeModeFor(project.narration) === 'smart'}
         onTip={setManualTip}
       />
       <div className="hint-row">
@@ -268,13 +279,71 @@ export function Inspector({
           {showPrepared ? (
             <>
               <div className="prepared-meta">
-                اضافه: {ezafeEnabled(project.narration) ? 'روشن' : 'خاموش'} · لحن:{' '}
-                {TONE_LABEL[project.narration.tone ?? 'natural']} · اعراب:{' '}
+                حالت: {readingPlan(project.narration).mode.label} · اضافه:{' '}
+                {ezafeModeFor(project.narration) === 'smart'
+                  ? 'هوشمند'
+                  : ezafeModeFor(project.narration) === 'lexicon'
+                    ? 'فقط واژگان'
+                    : 'خاموش'}{' '}
+                · لحن: {TONE_LABEL[readingPlan(project.narration).tone]} · اعراب:{' '}
                 {autoDiacriticsEnabled(project.narration) ? 'روشن' : 'خاموش'}
               </div>
               <div className="prepared-text" dir="rtl">
-                {prepared}
+                {prepared.split(/(\s+)/).map((piece, index) =>
+                  /^\s+$/.test(piece) || !piece ? (
+                    <span key={index}>{piece}</span>
+                  ) : (
+                    <button
+                      key={index}
+                      type="button"
+                      className="word-chip"
+                      title="کلیک کنید تا تلفظ درست این واژه را ثبت کنید"
+                      onClick={() => {
+                        const bare = stripDiacritics(piece).replace(/[،.!؟:؛…«»()]/g, '');
+                        setFixWord(bare);
+                        setFixForm(piece);
+                        setManualTip('تلفظ درست را بنویسید و «ذخیره تلفظ» را بزنید.');
+                      }}
+                    >
+                      {piece}
+                    </button>
+                  ),
+                )}
               </div>
+              {fixWord ? (
+                <div className="fix-word-row" dir="rtl">
+                  <span className="fix-word-label">تلفظ «{fixWord}»</span>
+                  <TextInput
+                    value={fixForm}
+                    dir="rtl"
+                    onChange={(event) => setFixForm(event.target.value)}
+                    placeholder="مثال: پُر تَر دُد"
+                  />
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    disabled={!fixForm.trim()}
+                    onClick={() => {
+                      onSavePronunciation?.(fixWord, fixForm.trim());
+                      setManualTip(`تلفظ «${fixWord}» ذخیره شد؛ در همه‌ی صحنه‌ها اعمال می‌شود.`);
+                      setFixWord('');
+                      setFixForm('');
+                    }}
+                  >
+                    ذخیره تلفظ
+                  </button>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      setFixWord('');
+                      setFixForm('');
+                    }}
+                  >
+                    انصراف
+                  </button>
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="link-btn"

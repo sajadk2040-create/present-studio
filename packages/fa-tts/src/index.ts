@@ -20,12 +20,23 @@ import {
 } from './webspeech';
 
 export { PIPER_VOICES } from './piper';
+export {
+  READING_MODES,
+  DEFAULT_READING_MODE,
+  EMPHASIS_LABELS,
+  getReadingMode,
+  type ReadingMode,
+  type ReadingModeId,
+  type EmphasisStyle,
+} from './modes';
+export { repairSentences } from './sentences';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
 export {
   BUILTIN_RESPELLINGS,
   effectivePronunciationMap,
   addPauseMarks,
   applyLexiconWords,
+  applyLexiconForms,
   applyTone,
   dayToOrdinal,
   expandAbbreviations,

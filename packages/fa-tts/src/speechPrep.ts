@@ -19,6 +19,7 @@
  */
 
 import { diacritize, hasDiacritics, stripDiacritics } from './diacritics';
+import { repairSentences } from './sentences';
 import { digitsToLatin, digitsToWords, normalizePersianText, numberToPersianWords } from './text';
 
 /* ------------------------------------------------------------------ *
@@ -593,6 +594,35 @@ export function effectivePronunciationMap(
 }
 
 /**
+ * شکل واژگان کاربر را روی متنی که اعراب گرفته هم اعمال می‌کند.
+ *
+ * در متن اعراب‌دار، حروف واژه با حرکت جدا شده‌اند («کِریدور») و جایگزینی
+ * ساده‌ی «کریدور» نمی‌گیرد؛ این‌جا بین حروف اجازه‌ی حرکت می‌دهیم.
+ */
+export function applyLexiconForms(input: string, map?: Record<string, string>): string {
+  if (!map) return input;
+  let text = input;
+  for (const [word, form] of Object.entries(map)) {
+    const key = stripDiacritics(word).trim();
+    const value = form.trim();
+    if (!key || !value) continue;
+    if (!/[\u0621-\u06FF]/.test(key)) continue;
+    // واژه‌های چندبخشی (هجابندی) جداگانه و ساده جایگزین می‌شوند
+    if (/\s/.test(key)) continue;
+    const body = key
+      .split('')
+      .map((char) => (char === '\u200c' ? `${char}?` : escapeRegExp(char)))
+      .join('[\u064B-\u0652\u200c]*');
+    const pattern = new RegExp(
+      `(?<![\\u0621-\\u06FF\\u200c])${body}[\\u064B-\\u0652]*(?![\\u0621-\\u06FF\\u200c])`,
+      'gu',
+    );
+    text = text.replace(pattern, value);
+  }
+  return text;
+}
+
+/**
  * «واژگان تلفظ» می‌تواند شکل آوایی هم باشد، نه فقط اعراب:
  *   پرترددترین = پر تردد ترین
  *   اکسپورت = اِکسپورت
@@ -649,10 +679,10 @@ const STRONG_CONJUNCTIONS = new Set([
 const WEAK_CONJUNCTIONS = new Set(['و', 'که', 'تا']);
 
 /** جمله‌های بلند را در محل «نفس‌گیری» به بخش‌های کوتاه‌تر می‌شکند. */
-function insertClausePauses(sentence: string): string {
+function insertClausePauses(sentence: string, minWords = 24): string {
   const words = sentence.split(/\s+/).filter(Boolean);
-  if (words.length < 24) return sentence;
-  const breaks = words.length > 46 ? 2 : 1;
+  if (words.length < minWords) return sentence;
+  const breaks = words.length > Math.round(minWords * 1.9) ? 2 : 1;
   let result = words.slice();
   for (let step = 0; step < breaks; step += 1) {
     const midpoint = Math.floor(result.length / (breaks + 1)) * (step + 1);
@@ -687,11 +717,19 @@ function insertClausePauses(sentence: string): string {
 export interface PauseOptions {
   /** مکث‌گذاری هوشمند در جمله‌های بلند (پیش‌فرض روشن) */
   smart?: boolean;
+  /**
+   * شدت مکث: ۱ عادی، بیشتر از ۱ جمله‌های کوتاه‌تر هم مکث می‌گیرند
+   * (مثل کتاب‌خوانی آرام)، کمتر از ۱ فقط جمله‌های بسیار بلند.
+   */
+  scale?: number;
 }
 
 /** نشانه‌گذاری را برای خواندن طبیعی مرتب می‌کند (بدون تغییر معنا). */
 export function addPauseMarks(input: string, options: PauseOptions = {}): string {
   const smart = options.smart ?? true;
+  const scale = Math.max(0.25, options.scale ?? 1);
+  // آستانه‌ی واژه برای مکث‌بندی وسط جمله: مکث بیشتر = آستانه‌ی کمتر
+  const minWords = Math.round(24 / scale);
   let text = input
     .replace(/[•▪◦●◆■□○►]/g, ' ')
     .replace(/[|\\^~`_#*]+/g, ' ')
@@ -726,7 +764,7 @@ export function addPauseMarks(input: string, options: PauseOptions = {}): string
       .map((sentence) => {
       const trailing = sentence.match(/[.!؟…]+\s*$/)?.[0] ?? '';
       const body = trailing ? sentence.slice(0, -trailing.length) : sentence;
-        return insertClausePauses(body.trim()) + trailing;
+        return insertClausePauses(body.trim(), minWords) + trailing;
       })
       .join('')
       .replace(/\s{2,}/g, ' ')
@@ -762,6 +800,17 @@ export function expandAbbreviations(input: string): string {
 export interface SpeechPrepOptions {
   /** کسره‌ی اضافه (اِ) پیش از واژه‌ی بعد — اگر صداگذار «ه» بخواند خاموش کنید */
   ezafe?: boolean;
+  /**
+   * شیوه‌ی کسره‌ی اضافه:
+   *  - `smart`  : تشخیص خودکار با قواعد (پیش‌فرض)
+   *  - `lexicon`: فقط جایی که «واژگان تلفظ» کسره دارد
+   *  - `off`    : هیچ کسره‌ی اضافه‌ای (حتی اعراب دستی)
+   */
+  ezafeMode?: 'smart' | 'lexicon' | 'off';
+  /** اصلاح ساختار جمله (نقطه‌گذاری و شکستن جمله‌های دنباله‌دار) */
+  repair?: boolean;
+  /** شدت مکث‌گذاری: ۰ خاموش، ۱ عادی، بیشتر از ۱ مکث بیشتر (جمله‌های کوتاه‌تر هم مکث می‌گیرند) */
+  pauseScale?: number;
   /** اعراب‌گذاری خودکار پیش از خواندن (پیش‌فرض روشن) */
   diacritize?: boolean;
   /** لحن خواندن */
@@ -794,6 +843,9 @@ export interface SpeechPrepReport {
 export function prepareForSpeech(input: string, options: SpeechPrepOptions = {}): string {
   const {
     ezafe = true,
+    ezafeMode,
+    repair,
+    pauseScale,
     diacritize: withDiacritics = true,
     tone = 'natural',
     numbers = true,
@@ -808,8 +860,13 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   let text = normalizePersianText(input, { numbersToWords: false });
   text = restoreHalfSpaces(text);
 
-  // ۰) اگر «کسره‌ی اضافه» خاموش است، اعراب اضافه‌ی متن هم برداشته شود
-  if (!ezafe) text = stripEzafe(text);
+  // ۰) اصلاح ساختار جمله (فقط نقطه‌گذاری؛ واژه‌ای تغییر نمی‌کند)
+  if (repair) text = repairSentences(text);
+
+  // ۰.۲) شیوه‌ی کسره‌ی اضافه
+  const ezafeModeResolved = ezafeMode ?? (ezafe ? 'smart' : 'off');
+  const ezafeOn = ezafeModeResolved === 'smart';
+  if (ezafeModeResolved !== 'smart') text = stripEzafe(text);
 
   // ۰.۵) نقشه‌ی تلفظ: شکل آوایی واژه‌های سخت (پیش از همه‌چیز)
   text = applyPronunciationMap(text, effectivePronunciationMap(lexicon));
@@ -832,7 +889,7 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   if (homographs) text = resolveHomographs(text);
 
   // ۷) اعراب‌گذاری هدفمند (اعراب دستی کاربر حفظ می‌شود)
-  if (withDiacritics) text = diacritize(text, { extra: lexicon, ezafe });
+  if (withDiacritics) text = diacritize(text, { extra: lexicon, ezafe: ezafeOn });
   // اگر اعراب خودکار خاموش است، اصلاح‌های کاربر (واژگان) باز هم اعمال شوند
   else if (lexicon) text = applyLexiconWords(text, lexicon);
 
@@ -850,8 +907,13 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
     );
   }
 
-  // ۹) مکث‌گذاری گفتاری
-  text = addPauseMarks(text, { smart: smartPauses });
+  // ۸.۷) شکل‌های واژگان کاربر، حتی اگر متن اعراب گرفته باشد
+  if (lexicon) text = applyLexiconForms(text, lexicon);
+
+  // ۹) مکث‌گذاری گفتاری (شدت مکث با حالت خواندن تعیین می‌شود)
+  if (!smartPauses) text = addPauseMarks(text, { smart: false });
+  else if (pauseScale === 0) text = addPauseMarks(text, { smart: false });
+  else text = addPauseMarks(text, { smart: true, scale: pauseScale ?? 1 });
 
   return text;
 }
