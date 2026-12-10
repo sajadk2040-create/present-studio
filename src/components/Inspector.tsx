@@ -21,6 +21,7 @@ import type {
   Project,
   QuoteScene,
   Scene,
+  SocialScene,
   StatsScene,
   TitleScene,
   TravelMode,
@@ -44,6 +45,15 @@ import {
   normalizeMarker,
   type MarkerStyle,
 } from '../lib/marker';
+import {
+  SOCIAL_LAYOUTS,
+  SOCIAL_LAYOUT_LABELS,
+  SOCIAL_PLATFORMS,
+  SOCIAL_PLATFORM_LABELS,
+  normalizeSocial,
+  parseHashtags,
+  type SocialPlatform,
+} from '../lib/social';
 import {
   CHART_KINDS,
   CHART_KIND_LABELS,
@@ -595,6 +605,17 @@ export function Inspector({
         <StatsFields
           scene={scene}
           onChange={(stats) => onChange({ ...scene, stats } as StatsScene)}
+        />
+      ) : null}
+
+      {scene.kind === 'social' ? (
+        <SocialFields
+          scene={scene}
+          project={project}
+          onUpdateMedia={onUpdateMedia}
+          onPatch={(patch) =>
+            onChange({ ...scene, social: { ...scene.social, ...patch } } as SocialScene)
+          }
         />
       ) : null}
 
@@ -2207,6 +2228,141 @@ function GalleryFields({
         onChange={(beat) => onPatch({ beat })}
         hint="با ریتم نریشن هماهنگ کنید"
       />
+    </>
+  );
+}
+
+/* ---------------- کارت شبکه‌ی اجتماعی ---------------- */
+
+function SocialFields({
+  scene,
+  project,
+  onPatch,
+  onUpdateMedia,
+}: {
+  scene: SocialScene;
+  project: Project;
+  onPatch: (patch: Partial<SocialScene['social']>) => void;
+  onUpdateMedia: (media: MediaItem[]) => void;
+}) {
+  const { busy, upload } = useUpload(project, onUpdateMedia);
+  const data = normalizeSocial(scene.social);
+  const media = project.media ?? [];
+  return (
+    <>
+      <Field label="چیدمان" hint="پست مربعی، استوری قائم یا کارت نقل‌قول">
+        <Segmented
+          options={SOCIAL_LAYOUTS.map((value) => ({
+            value,
+            label: SOCIAL_LAYOUT_LABELS[value],
+          }))}
+          value={data.layout}
+          onChange={(layout) => onPatch({ layout })}
+        />
+      </Field>
+      <div className="field-grid">
+        <Field label="شبکه">
+          <Select
+            value={data.platform}
+            onChange={(event) => onPatch({ platform: event.target.value as SocialPlatform })}
+          >
+            {SOCIAL_PLATFORMS.map((platform) => (
+              <option key={platform} value={platform}>
+                {SOCIAL_PLATFORM_LABELS[platform]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="نام حساب">
+          <TextInput
+            value={data.author}
+            onChange={(event) => onPatch({ author: event.target.value })}
+          />
+        </Field>
+      </div>
+      <div className="field-grid">
+        <Field label="هندل" hint="با یا بدون @">
+          <TextInput
+            value={data.handle}
+            onChange={(event) => onPatch({ handle: event.target.value })}
+          />
+        </Field>
+        <Field label="تیک تأیید">
+          <Toggle
+            label=""
+            checked={data.verified}
+            onChange={(verified) => onPatch({ verified })}
+          />
+        </Field>
+      </div>
+
+      <Field label="کپشن" hint="هشتگ‌ها داخل متن هم با رنگ لهجه نوشته می‌شوند">
+        <TextArea
+          rows={3}
+          value={data.caption}
+          onChange={(event) => onPatch({ caption: event.target.value })}
+        />
+      </Field>
+      <Field label="هشتگ‌ها" hint="با فاصله یا ویرگول جدا کنید؛ # خودکار اضافه می‌شود">
+        <TextInput
+          value={data.hashtags.join(' ')}
+          onChange={(event) => onPatch({ hashtags: parseHashtags(event.target.value) })}
+          placeholder="#لجستیک #ایران"
+        />
+      </Field>
+
+      <div className="field-grid">
+        <Field label="تصویر پست">
+          <Select
+            value={data.imageId ?? ''}
+            onChange={(event) => onPatch({ imageId: event.target.value || null })}
+          >
+            <option value="">بدون تصویر</option>
+            {media.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="آواتار">
+          <Select
+            value={data.avatarId ?? ''}
+            onChange={(event) => onPatch({ avatarId: event.target.value || null })}
+          >
+            <option value="">حرف اول نام</option>
+            {media.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <div className="media-actions">
+        <UploadButton busy={busy} onFiles={upload} label="افزودن تصویر" />
+      </div>
+
+      <div className="field-grid">
+        <Field label="لایک">
+          <TextInput
+            value={data.likes}
+            onChange={(event) => onPatch({ likes: event.target.value })}
+          />
+        </Field>
+        <Field label="کامنت">
+          <TextInput
+            value={data.comments}
+            onChange={(event) => onPatch({ comments: event.target.value })}
+          />
+        </Field>
+        <Field label="بازنشر">
+          <TextInput
+            value={data.shares}
+            onChange={(event) => onPatch({ shares: event.target.value })}
+          />
+        </Field>
+      </div>
     </>
   );
 }

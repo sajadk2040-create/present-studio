@@ -9,6 +9,7 @@ import type {
   MediaItem,
   Project,
   QuoteScene,
+  SocialScene,
   Scene,
   SceneSpan,
   StatsScene,
@@ -21,6 +22,7 @@ import { isThemeId } from './themes';
 import { normalizeMarker } from './marker';
 import { normalizeTypeStyle } from './typography';
 import { normalizeChartKind, normalizeTrend } from './infographic';
+import { DEFAULT_SOCIAL, normalizeSocial } from './social';
 import { normalizeRegion, normalizeRegionStyle } from './region';
 import {
   normalizeCardTour,
@@ -340,6 +342,18 @@ export const DEFAULT_SCENE_TEMPLATES = {
       author: 'نام گوینده',
     };
   },
+  social(): SocialScene {
+    return {
+      id: newId('social'),
+      kind: 'social',
+      title: 'کارت شبکه‌ی اجتماعی',
+      subtitle: '',
+      narration: '',
+      duration: 8,
+      autoDuration: false,
+      social: { ...DEFAULT_SOCIAL, hashtags: [...DEFAULT_SOCIAL.hashtags] },
+    };
+  },
 };
 
 export function duplicateScene(scene: Scene): Scene {
@@ -557,6 +571,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               ? (scene as BulletsScene).bullets
               : [],
           } as BulletsScene;
+        case 'social':
+          return {
+            ...base,
+            kind: 'social',
+            social: normalizeSocial((scene as SocialScene).social),
+          } as SocialScene;
         case 'stats':
           return {
             ...base,

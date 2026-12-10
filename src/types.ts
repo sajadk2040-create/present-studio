@@ -7,7 +7,8 @@ export type SceneKind =
   | 'chart'
   | 'bullets'
   | 'stats'
-  | 'quote';
+  | 'quote'
+  | 'social';
 
 export interface GeoPoint {
   lat: number;
@@ -307,6 +308,25 @@ export interface QuoteScene extends BaseScene {
   author: string;
 }
 
+/** کارت شبکه‌ی اجتماعی: پست، استوری یا کارت نقل‌قول (از ۱٫۶۰٫۰) */
+export interface SocialScene extends BaseScene {
+  kind: 'social';
+  social: {
+    layout: 'post' | 'story' | 'card';
+    platform: 'instagram' | 'x' | 'linkedin' | 'telegram';
+    author: string;
+    handle: string;
+    avatarId: string | null;
+    imageId: string | null;
+    caption: string;
+    hashtags: string[];
+    likes: string;
+    comments: string;
+    shares: string;
+    verified: boolean;
+  };
+}
+
 export type Scene =
   | TitleScene
   | MapScene
@@ -316,7 +336,8 @@ export type Scene =
   | ChartScene
   | BulletsScene
   | StatsScene
-  | QuoteScene;
+  | QuoteScene
+  | SocialScene;
 
 export type TtsEngine = 'browser' | 'local' | 'server';
 

@@ -12,6 +12,7 @@ import type {
   Project,
   QuoteScene,
   Scene,
+  SocialScene,
   SceneSpan,
   StatItem,
   StatsScene,
@@ -67,7 +68,15 @@ import {
   sharePercentages,
 } from './infographic';
 import {
+  type SocialData,
+  SOCIAL_PLATFORM_LABELS,
+  avatarInitial,
+  normalizeSocial,
+  splitCaption,
+} from './social';
+import {
   type TypeStyle,
+  backOut,
   guideProgress,
   normalizeTypeStyle,
   unitAlpha,
@@ -1341,6 +1350,9 @@ export class StageRenderer {
         break;
       case 'quote':
         this.drawQuoteScene(span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'social':
+        this.drawSocialScene(project, span.scene, local, alpha, pal, sceneAccent);
         break;
       default:
         break;
@@ -3905,6 +3917,522 @@ export class StageRenderer {
       }
     });
     ctx.restore();
+    ctx.restore();
+  }
+
+  /* ---------------- کارت شبکه‌ی اجتماعی (از ۱٫۶۰٫۰) ---------------- */
+
+  /** آواتار گرد: تصویر اگر هست، وگرنه حرف اول نام روی گرادیان لهجه */
+  private drawSocialAvatar(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    radius: number,
+    image: HTMLImageElement | null,
+    author: string,
+    accent: string,
+    ring = true,
+  ): void {
+    ctx.save();
+    if (ring) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 3, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba(accent, 0.75);
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.save();
+    ctx.clip();
+    if (image) {
+      const rect = coverRect(image, radius * 2, radius * 2, 1.04, 0, 0);
+      ctx.drawImage(
+        image,
+        rect.sx,
+        rect.sy,
+        rect.sw,
+        rect.sh,
+        cx - radius,
+        cy - radius,
+        radius * 2,
+        radius * 2,
+      );
+    } else {
+      const grad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+      grad.addColorStop(0, hexToRgba(accent, 0.9));
+      grad.addColorStop(1, hexToRgba('#4aa8ff', 0.85));
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+    }
+    ctx.restore();
+    if (!image) {
+      drawText(ctx, avatarInitial(author), cx, cy + radius * 0.34, {
+        size: radius * 1.05,
+        weight: 800,
+        color: '#04070c',
+        align: 'center',
+      });
+    }
+    ctx.restore();
+  }
+
+  /** تیک آبی حساب تأییدشده */
+  private drawVerifiedBadge(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    size: number,
+    accent: string,
+  ): void {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, size / 2, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.strokeStyle = '#04070c';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - size * 0.2, cy);
+    ctx.lineTo(cx - size * 0.03, cy + size * 0.17);
+    ctx.lineTo(cx + size * 0.22, cy - size * 0.17);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * سرِ کارت: آواتار سمت راست و نام/هندل سمت چپش (جهت راست‌به‌چپ).
+   * `right` لبه‌ی راست کارت و `top` بالای ردیف است.
+   */
+  private drawSocialHeader(
+    ctx: CanvasRenderingContext2D,
+    data: SocialData,
+    avatar: HTMLImageElement | null,
+    right: number,
+    top: number,
+    radius: number,
+    accent: string,
+    pal: Palette,
+    opacity: number,
+    light = false,
+  ): void {
+    ctx.save();
+    ctx.globalAlpha *= opacity;
+    this.drawSocialAvatar(ctx, right - radius, top + radius, radius, avatar, data.author, accent);
+    const textRight = right - radius * 2 - 16;
+    const nameSize = radius * 0.68;
+    ctx.font = font(nameSize, 700);
+    const nameWidth = Math.min(320, ctx.measureText(data.author).width);
+    drawText(ctx, data.author, textRight, top + radius * 0.82, {
+      size: nameSize,
+      weight: 700,
+      color: light ? '#f4f8ff' : pal.ink,
+      maxWidth: 320,
+    });
+    if (data.verified) {
+      this.drawVerifiedBadge(ctx, textRight - nameWidth - 12, top + radius * 0.62, 15, accent);
+    }
+    drawText(ctx, data.handle, textRight, top + radius * 1.62, {
+      size: radius * 0.5,
+      weight: 500,
+      color: light ? 'rgba(244,248,255,0.72)' : pal.inkFaint,
+      maxWidth: 320,
+    });
+    ctx.restore();
+  }
+
+  /** کپشن با هشتگ‌های رنگی: واژه‌به‌واژه چیده و از راست پر می‌شود */
+  private drawSocialCaption(
+    ctx: CanvasRenderingContext2D,
+    caption: string,
+    hashtags: string[],
+    right: number,
+    top: number,
+    options: {
+      size: number;
+      weight: number;
+      color: string;
+      tagColor: string;
+      maxWidth: number;
+      lineHeight: number;
+      maxLines: number;
+      progress: number;
+    },
+  ): number {
+    const runs = splitCaption(caption, hashtags);
+    ctx.save();
+    ctx.font = font(options.size, options.weight);
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'right';
+    const space = ctx.measureText(' ').width;
+    type Token = { text: string; tag: boolean; width: number };
+    const tokens: Token[] = [];
+    runs.forEach((run) => {
+      run.text.split(/(\s+)/).forEach((chunk) => {
+        if (!chunk) return;
+        if (/^\s+$/.test(chunk)) {
+          if (tokens.length) tokens[tokens.length - 1].width += space;
+          else tokens.push({ text: '', tag: false, width: space });
+          return;
+        }
+        tokens.push({ text: chunk, tag: run.tag, width: ctx.measureText(chunk).width });
+      });
+    });
+    const lines: Token[][] = [];
+    let line: Token[] = [];
+    let width = 0;
+    tokens.forEach((token) => {
+      const next = width + token.width;
+      if (line.length && next > options.maxWidth) {
+        lines.push(line);
+        line = [token];
+        width = token.width;
+      } else {
+        line.push(token);
+        width = next;
+      }
+    });
+    if (line.length) lines.push(line);
+    const shown = lines.slice(0, options.maxLines);
+    const total = shown.reduce((sum, item) => sum + item.length, 0);
+    const reveal = clamp(options.progress) * total;
+    let drawn = 0;
+    shown.forEach((items, lineIndex) => {
+      const baseline = top + lineIndex * options.lineHeight;
+      let cursor = right;
+      items.forEach((token) => {
+        drawn += 1;
+        if (drawn <= reveal + 0.001 && token.text) {
+          ctx.fillStyle = token.tag ? options.tagColor : options.color;
+          ctx.fillText(token.text, cursor, baseline);
+        }
+        cursor -= token.width;
+      });
+    });
+    ctx.restore();
+    return shown.length;
+  }
+
+  /** ردیف تعامل: قلب، کامنت و بازنشر با شمارنده‌ی فارسی */
+  private drawSocialEngagement(
+    ctx: CanvasRenderingContext2D,
+    data: SocialData,
+    right: number,
+    y: number,
+    pal: Palette,
+    opacity: number,
+    beat: number,
+  ): void {
+    ctx.save();
+    ctx.globalAlpha *= opacity;
+    ctx.font = font(16, 700);
+    const items: Array<{ icon: (cx: number, cy: number, size: number) => void; value: string }> = [
+      {
+        icon: (cx, cy, size) => {
+          ctx.beginPath();
+          ctx.moveTo(cx, cy + size * 0.36);
+          ctx.bezierCurveTo(
+            cx - size * 0.62,
+            cy - size * 0.05,
+            cx - size * 0.34,
+            cy - size * 0.55,
+            cx,
+            cy - size * 0.2,
+          );
+          ctx.bezierCurveTo(
+            cx + size * 0.34,
+            cy - size * 0.55,
+            cx + size * 0.62,
+            cy - size * 0.05,
+            cx,
+            cy + size * 0.36,
+          );
+          ctx.fillStyle = hexToRgba('#ff5d8f', 0.92);
+          ctx.fill();
+        },
+        value: data.likes,
+      },
+      {
+        icon: (cx, cy, size) => {
+          ctx.beginPath();
+          ctx.arc(cx, cy - size * 0.08, size * 0.4, Math.PI * 0.12, Math.PI * 1.88);
+          ctx.strokeStyle = hexToRgba(pal.ink, 0.72);
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(cx - size * 0.4, cy + size * 0.06);
+          ctx.lineTo(cx - size * 0.5, cy + size * 0.42);
+          ctx.lineTo(cx - size * 0.12, cy + size * 0.3);
+          ctx.closePath();
+          ctx.fillStyle = hexToRgba(pal.ink, 0.72);
+          ctx.fill();
+        },
+        value: data.comments,
+      },
+      {
+        icon: (cx, cy, size) => {
+          ctx.strokeStyle = hexToRgba(pal.ink, 0.58);
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cx - size * 0.5, cy - size * 0.26);
+          ctx.lineTo(cx + size * 0.44, cy - size * 0.26);
+          ctx.moveTo(cx + size * 0.16, cy - size * 0.52);
+          ctx.lineTo(cx + size * 0.46, cy - size * 0.26);
+          ctx.lineTo(cx + size * 0.16, cy);
+          ctx.moveTo(cx - size * 0.5, cy + size * 0.3);
+          ctx.lineTo(cx + size * 0.44, cy + size * 0.3);
+          ctx.stroke();
+        },
+        value: data.shares,
+      },
+    ];
+    let cursor = right;
+    items.forEach((item, index) => {
+      const pulse = index === 0 ? 1 + Math.sin(beat * 6) * 0.07 : 1;
+      const iconCx = cursor - 11;
+      ctx.save();
+      ctx.translate(iconCx, y);
+      ctx.scale(pulse, pulse);
+      ctx.translate(-iconCx, -y);
+      item.icon(iconCx, y, 22);
+      ctx.restore();
+      const valueWidth = ctx.measureText(item.value).width;
+      drawText(ctx, item.value, cursor - 30, y + 6, {
+        size: 16,
+        weight: 700,
+        color: pal.inkDim,
+      });
+      cursor -= 30 + valueWidth + 34;
+    });
+    ctx.restore();
+  }
+
+  /** هشتگ‌ها به‌شکل چیپ‌های کوچک، یکی‌یکی می‌آیند */
+  private drawSocialTags(
+    ctx: CanvasRenderingContext2D,
+    hashtags: string[],
+    right: number,
+    y: number,
+    accent: string,
+    progress: number,
+  ): void {
+    if (!hashtags.length) return;
+    ctx.save();
+    ctx.font = font(15, 600);
+    let cursor = right;
+    hashtags.slice(0, 6).forEach((tag, index) => {
+      const appear = clamp((progress - 0.35 - index * 0.09) / 0.35);
+      const width = ctx.measureText(tag).width + 22;
+      if (cursor - width < 40) return;
+      if (appear > 0.001) {
+        ctx.save();
+        ctx.globalAlpha *= appear;
+        rr(ctx, cursor - width, y, width, 28, 14);
+        ctx.fillStyle = hexToRgba(accent, 0.16);
+        ctx.fill();
+        drawText(ctx, tag, cursor - 11, y + 19, {
+          size: 15,
+          weight: 600,
+          color: accent,
+        });
+        ctx.restore();
+      }
+      cursor -= width + 8;
+    });
+    ctx.restore();
+  }
+
+  private drawSocialScene(
+    project: Project,
+    scene: SocialScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const scenePal: Palette = { ...pal, accent };
+    this.drawMapBackdrop(scenePal, 0.12, -250);
+    const data = normalizeSocial(scene.social);
+    const image = this.mediaImage(project, data.imageId);
+    const avatar = this.mediaImage(project, data.avatarId);
+    const enter = backOut(clamp(local / 0.55), 0.4);
+    const enterAlpha = clamp(enter * 1.5);
+    const u = clamp(local / Math.max(scene.duration, 0.01));
+
+    ctx.save();
+    ctx.globalAlpha *= alpha * enterAlpha;
+
+    const story = data.layout === 'story';
+    const cardLayout = data.layout === 'card';
+    const cardW = story ? 404 : cardLayout ? 900 : 700;
+    const cardH = story ? 660 : cardLayout ? 470 : 640;
+    const cardX = (STAGE_W - cardW) / 2;
+    const cardY = (STAGE_H - cardH) / 2 + 4;
+    const scale = 0.93 + 0.07 * enter;
+    this.scaleAbout(cardX + cardW / 2, cardY + cardH / 2, scale);
+
+    // بدنه‌ی کارت با سایه‌ی نرم
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 60;
+    ctx.shadowOffsetY = 24;
+    rr(ctx, cardX, cardY, cardW, cardH, story ? 34 : 28);
+    ctx.fillStyle = cardLayout ? hexToRgba('#0b1524', 0.88) : pal.panel;
+    ctx.fill();
+    ctx.restore();
+    rr(ctx, cardX, cardY, cardW, cardH, story ? 34 : 28);
+    ctx.strokeStyle = hexToRgba(accent, 0.22);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const pad = story ? 20 : 24;
+    const innerRight = cardX + cardW - pad;
+
+    // نشان شبکه‌ی اجتماعی، گوشه‌ی پایین چپ کارت
+    ctx.save();
+    ctx.font = font(13, 600);
+    const platformLabel = SOCIAL_PLATFORM_LABELS[data.platform];
+    const badgeW = ctx.measureText(platformLabel).width + 26;
+    rr(ctx, cardX + pad, cardY + cardH - 56, badgeW, 26, 13);
+    ctx.fillStyle = hexToRgba(accent, 0.14);
+    ctx.fill();
+    drawText(ctx, platformLabel, cardX + pad + badgeW - 13, cardY + cardH - 38, {
+      size: 13,
+      weight: 600,
+      color: accent,
+    });
+    ctx.restore();
+
+    if (cardLayout) {
+      const headerTop = cardY + 26;
+      this.drawSocialHeader(ctx, data, avatar, innerRight, headerTop, 26, accent, pal, enterAlpha);
+      const captionTop = headerTop + 120;
+      const lines = this.drawSocialCaption(ctx, data.caption, data.hashtags, innerRight, captionTop, {
+        size: 33,
+        weight: 700,
+        color: pal.ink,
+        tagColor: accent,
+        maxWidth: cardW - pad * 2,
+        lineHeight: 52,
+        maxLines: 4,
+        progress: clamp((local - 0.25) / 2.4),
+      });
+      this.drawSocialTags(ctx, data.hashtags, innerRight, captionTop + lines * 52 + 4, accent, local);
+      this.drawSocialEngagement(ctx, data, innerRight, cardY + cardH - 42, pal, enterAlpha, local);
+    } else if (story) {
+      const imageH = cardH * 0.6;
+      const imgX = cardX + 10;
+      const imgY = cardY + 10;
+      const imgW = cardW - 20;
+      ctx.save();
+      rr(ctx, imgX, imgY, imgW, imageH, 26);
+      ctx.clip();
+      if (image) {
+        const zoom = 1 + 0.06 * u;
+        const rect = coverRect(image, imgW, imageH, zoom, -0.2 + u * 0.4, 0);
+        ctx.drawImage(image, rect.sx, rect.sy, rect.sw, rect.sh, imgX, imgY, imgW, imageH);
+      } else {
+        const grad = ctx.createLinearGradient(imgX, imgY, imgX + imgW, imgY + imageH);
+        grad.addColorStop(0, hexToRgba(accent, 0.5));
+        grad.addColorStop(1, hexToRgba('#4aa8ff', 0.35));
+        ctx.fillStyle = grad;
+        ctx.fillRect(imgX, imgY, imgW, imageH);
+      }
+      const veil = ctx.createLinearGradient(0, imgY + imageH * 0.5, 0, imgY + imageH);
+      veil.addColorStop(0, 'rgba(4,7,12,0)');
+      veil.addColorStop(1, 'rgba(4,7,12,0.85)');
+      ctx.fillStyle = veil;
+      ctx.fillRect(imgX, imgY, imgW, imageH);
+      ctx.restore();
+
+      this.drawSocialHeader(
+        ctx,
+        data,
+        avatar,
+        imgX + imgW - 14,
+        imgY + 18,
+        20,
+        accent,
+        pal,
+        enterAlpha,
+        true,
+      );
+
+      const captionTop = imgY + imageH + 40;
+      const lines = this.drawSocialCaption(ctx, data.caption, data.hashtags, innerRight, captionTop, {
+        size: 18,
+        weight: 600,
+        color: pal.ink,
+        tagColor: accent,
+        maxWidth: cardW - pad * 2,
+        lineHeight: 31,
+        maxLines: 3,
+        progress: clamp((local - 0.3) / 1.6),
+      });
+      this.drawSocialTags(
+        ctx,
+        data.hashtags,
+        innerRight,
+        captionTop + lines * 31 + 6,
+        accent,
+        local,
+      );
+      this.drawSocialEngagement(ctx, data, innerRight, cardY + cardH - 34, pal, enterAlpha, local);
+    } else {
+      const headerTop = cardY + 22;
+      this.drawSocialHeader(ctx, data, avatar, innerRight, headerTop, 28, accent, pal, enterAlpha);
+      const imgY = headerTop + 78;
+      const imgX = cardX + pad;
+      const imgW = cardW - pad * 2;
+      const imgH = image ? 300 : 170;
+      ctx.save();
+      rr(ctx, imgX, imgY, imgW, imgH, 20);
+      ctx.clip();
+      if (image) {
+        const zoom = 1 + 0.07 * u;
+        const rect = coverRect(image, imgW, imgH, zoom, -0.3 + u * 0.6, 0);
+        ctx.drawImage(image, rect.sx, rect.sy, rect.sw, rect.sh, imgX, imgY, imgW, imgH);
+      } else {
+        const grad = ctx.createLinearGradient(imgX, imgY, imgX + imgW, imgY + imgH);
+        grad.addColorStop(0, hexToRgba(accent, 0.42));
+        grad.addColorStop(1, hexToRgba('#4aa8ff', 0.3));
+        ctx.fillStyle = grad;
+        ctx.fillRect(imgX, imgY, imgW, imgH);
+        drawText(ctx, 'تصویری برای این پست انتخاب نشده', imgX + imgW / 2, imgY + imgH / 2 + 6, {
+          size: 17,
+          weight: 600,
+          color: 'rgba(244,248,255,0.72)',
+          align: 'center',
+        });
+      }
+      ctx.restore();
+
+      const captionTop = imgY + imgH + 40;
+      const lines = this.drawSocialCaption(ctx, data.caption, data.hashtags, innerRight, captionTop, {
+        size: 20,
+        weight: 600,
+        color: pal.ink,
+        tagColor: accent,
+        maxWidth: cardW - pad * 2,
+        lineHeight: 33,
+        maxLines: 3,
+        progress: clamp((local - 0.3) / 1.7),
+      });
+      this.drawSocialTags(
+        ctx,
+        data.hashtags,
+        innerRight,
+        captionTop + lines * 33 + 10,
+        accent,
+        local,
+      );
+      this.drawSocialEngagement(ctx, data, innerRight, cardY + cardH - 38, pal, enterAlpha, local);
+    }
+
     ctx.restore();
   }
 

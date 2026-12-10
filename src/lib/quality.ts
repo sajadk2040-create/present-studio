@@ -58,6 +58,9 @@ export function sceneTexts(scene: Scene): string[] {
     case 'quote':
       list.push(scene.quote);
       break;
+    case 'social':
+      list.push(scene.social.caption, ...(scene.social.hashtags ?? []));
+      break;
     case 'stats':
       list.push(...scene.stats.map((item) => item.label));
       break;

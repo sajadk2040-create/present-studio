@@ -20,6 +20,7 @@ const ADD_KINDS: SceneKind[] = [
   'bullets',
   'stats',
   'quote',
+  'social',
 ];
 
 interface SceneListProps {

@@ -292,6 +292,34 @@ export const MinusIcon = (props: IconProps) => (
   </Base>
 );
 
+export const ShareIcon = (props: IconProps) => (
+  <Base {...props}>
+    <circle cx="18" cy="5" r="3" />
+    <circle cx="6" cy="12" r="3" />
+    <circle cx="18" cy="19" r="3" />
+    <path d="M8.6 10.6 15.4 6.9M8.6 13.4l6.8 3.7" />
+  </Base>
+);
+
+export const HeartIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 4.6-7 9-7 9Z" />
+  </Base>
+);
+
+export const CommentIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="M20 12a7 7 0 0 1-7 7H8l-4 3v-6.4A7 7 0 0 1 11 5h2a7 7 0 0 1 7 7Z" />
+  </Base>
+);
+
+export const VerifiedIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="m12 3 2.4 1.8 3-.2 1 2.8 2.4 1.7-1 2.8 1 2.8-2.4 1.7-1 2.8-3-.2L12 21l-2.4-1.8-3 .2-1-2.8L3.2 15l1-2.8-1-2.8L5.6 7.6l1-2.8 3 .2Z" />
+    <path d="m9 12 2 2 4-4" />
+  </Base>
+);
+
 export const ImageIcon = (props: IconProps) => (
   <Base {...props}>
     <rect x="3" y="4.5" width="18" height="15" rx="3" />
