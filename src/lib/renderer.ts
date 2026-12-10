@@ -12,6 +12,7 @@ import type {
   Project,
   QuoteScene,
   Scene,
+  ReportScene,
   SocialScene,
   TrailScene,
   SceneSpan,
@@ -78,6 +79,23 @@ import {
   stationProgress,
   trailProgress,
 } from './trail';
+import {
+  JALALI_MONTHS,
+  JALALI_WEEKDAYS,
+  betweenJDate,
+  formatJDate,
+  formatJDateLong,
+  jdateToDay,
+  monthGrid,
+  nextMonth,
+  normalizeReport,
+  rangeDays,
+  reportProgress,
+  sameJDate,
+  scheduleItem,
+  todayJalali,
+  type ReportData,
+} from './report';
 import {
   type SocialData,
   SOCIAL_PLATFORM_LABELS,
@@ -1367,6 +1385,9 @@ export class StageRenderer {
         break;
       case 'trail':
         this.drawTrailScene(project, span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'report':
+        this.drawReportScene(span.scene, local, alpha, pal, sceneAccent);
         break;
       default:
         break;
@@ -4191,6 +4212,567 @@ export class StageRenderer {
     }
 
     ctx.restore();
+  }
+
+  /* ---------------- کارها و تقویم: عناصر گزارشی (از ۱٫۶۲٫۰) ---------------- */
+
+  private drawReportScene(
+    scene: ReportScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const data = normalizeReport(scene.report);
+    const scenePal: Palette = { ...pal, accent };
+    this.drawMapBackdrop(scenePal, 0.1, -320);
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 150, maxWidth: 860 });
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    if (data.mode === 'done' || data.mode === 'todo') {
+      this.drawReportChecklist(data, data.mode, local, scene.duration, scenePal, accent);
+    } else if (data.mode === 'gantt') {
+      this.drawReportGantt(data, local, scene.duration, scenePal, accent);
+    } else {
+      this.drawReportCalendar(data, local, scene.duration, scenePal, accent);
+    }
+    ctx.restore();
+  }
+
+  /** تقویم شمسی با بازه‌ی انتخاب‌شده: روزها یکی‌یکی روشن می‌شوند */
+  private drawReportCalendar(
+    data: ReportData,
+    local: number,
+    duration: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const startMonth = { y: data.start.y, m: data.start.m };
+    const endMonth = { y: data.end.y, m: data.end.m };
+    const twoUp = startMonth.y !== endMonth.y || startMonth.m !== endMonth.m;
+    const panels = twoUp ? [startMonth, endMonth] : [startMonth];
+    const width = 470;
+    const height = 436;
+    const gap = 38;
+    const totalW = panels.length * width + (panels.length - 1) * gap;
+    const left = (STAGE_W - totalW) / 2;
+    const top = 272;
+    const pad = 22;
+    const colW = (width - pad * 2) / 7;
+    const rowH = 46;
+    const enter = this.ease(clamp(local / 0.45));
+    const startDay = jdateToDay(data.start);
+    const endDay = jdateToDay(data.end);
+    const span = Math.max(1, endDay - startDay);
+    const sweep = clamp((local - 0.55) / Math.max(1.2, duration * 0.4));
+    const today = todayJalali();
+
+    ctx.save();
+    ctx.globalAlpha *= enter;
+
+    panels.forEach((panel, panelIndex) => {
+      const px = left + panelIndex * (width + gap);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.42)';
+      ctx.shadowBlur = 40;
+      ctx.shadowOffsetY = 16;
+      rr(ctx, px, top, width, height, 24);
+      ctx.fillStyle = pal.panel;
+      ctx.fill();
+      ctx.restore();
+      rr(ctx, px, top, width, height, 24);
+      ctx.strokeStyle = hexToRgba(accent, 0.18);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const nameW = drawText(ctx, JALALI_MONTHS[panel.m - 1], px + width - pad, top + 44, {
+        size: 22,
+        weight: 700,
+        color: pal.ink,
+      });
+      drawText(ctx, toFa(panel.y), px + width - pad - nameW - 10, top + 44, {
+        size: 15.5,
+        weight: 600,
+        color: hexToRgba(pal.ink, 0.5),
+      });
+
+      JALALI_WEEKDAYS.forEach((label, index) => {
+        drawText(ctx, label, px + width - pad - colW * index - colW / 2, top + 76, {
+          size: 13,
+          weight: 600,
+          color: hexToRgba(pal.ink, 0.42),
+          align: 'center',
+        });
+      });
+
+      const gridTop = top + 96;
+      monthGrid(panel.y, panel.m).forEach((cell, index) => {
+        if (!cell) return;
+        const col = index % 7;
+        const row = Math.floor(index / 7);
+        const cx = px + width - pad - colW * col - colW / 2;
+        const cy = gridTop + row * rowH + rowH / 2;
+        const inRange = betweenJDate(cell, data.start, data.end);
+        const offset = jdateToDay(cell) - startDay;
+        const reached = inRange && sweep >= offset / span;
+        const isStart = sameJDate(cell, data.start);
+        const isEnd = sameJDate(cell, data.end);
+        const isToday = sameJDate(cell, today);
+
+        if (reached && !isStart && !isEnd) {
+          ctx.save();
+          ctx.fillStyle = hexToRgba(accent, 0.18);
+          rr(ctx, cx - colW / 2 + 4, cy - rowH / 2 + 3, colW - 8, rowH - 6, 10);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (isToday) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, 16.5, 0, Math.PI * 2);
+          ctx.strokeStyle = hexToRgba(pal.ink, 0.3);
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+        if ((isStart || isEnd) && reached) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+        }
+        ctx.save();
+        ctx.globalAlpha *= inRange ? 1 : 0.82;
+        drawText(ctx, toFa(cell.d), cx, cy + 5, {
+          size: 15.5,
+          weight: isStart || isEnd ? 700 : 500,
+          color:
+            (isStart || isEnd) && reached
+              ? '#04120f'
+              : hexToRgba(pal.ink, reached ? 0.95 : 0.6),
+          align: 'center',
+        });
+        ctx.restore();
+      });
+
+      // پانوشت کارت: سر و ته بازه
+      const note =
+        panelIndex === 0 ? `از ${formatJDateLong(data.start)}` : `تا ${formatJDateLong(data.end)}`;
+      drawText(ctx, note, px + width - pad, top + height - 22, {
+        size: 13,
+        weight: 600,
+        color: hexToRgba(accent, 0.8),
+      });
+    });
+
+    // خلاصه‌ی بازه زیر تقویم
+    const summary = `${formatJDate(data.start)} تا ${formatJDate(data.end)} · ${toFa(
+      rangeDays(data.start, data.end),
+    )} روز`;
+    ctx.font = font(15, 600);
+    const pillW = ctx.measureText(summary).width + 44;
+    const pillX = (STAGE_W - pillW) / 2;
+    const pillY = top + height + 26;
+    drawPill(ctx, pillX, pillY, pillW, 42, hexToRgba(accent, 0.12), hexToRgba(accent, 0.3), 21);
+    drawText(ctx, summary, STAGE_W / 2, pillY + 27, {
+      size: 15,
+      weight: 600,
+      color: accent,
+      align: 'center',
+    });
+
+    ctx.restore();
+  }
+
+  /** فهرست کارها: انجام‌شده با تیک و خط‌خوردگی، باقی‌مانده با نبض */
+  private drawReportChecklist(
+    data: ReportData,
+    mode: 'done' | 'todo',
+    local: number,
+    duration: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const isDone = mode === 'done';
+    const items = data.items.filter((item) => (isDone ? item.done : !item.done));
+    const progress = reportProgress(data);
+    const cardW = 1000;
+    const cardX = (STAGE_W - cardW) / 2;
+    const headY = 236;
+    const rowH = 66;
+    const rowGap = 12;
+    const rows = items.slice(0, 6);
+    const rowsTop = headY + 100;
+    const step = Math.min(0.17, (Math.max(1, duration) * 0.42) / Math.max(1, rows.length + 1));
+
+    // نشان وضعیت (راست) و درصد (چپ)
+    const chipLabel = isDone
+      ? `${toFa(progress.done)} از ${toFa(progress.total)} کار انجام شد`
+      : `${toFa(progress.total - progress.done)} کار باقی مانده`;
+    ctx.font = font(14.5, 600);
+    const chipW = ctx.measureText(chipLabel).width + 40;
+    drawPill(
+      ctx,
+      cardX + cardW - chipW,
+      headY,
+      chipW,
+      40,
+      hexToRgba(accent, 0.12),
+      hexToRgba(accent, 0.34),
+      20,
+    );
+    drawText(ctx, chipLabel, cardX + cardW - 20, headY + 26, {
+      size: 14.5,
+      weight: 600,
+      color: accent,
+    });
+    if (data.showPercent) {
+      const percentText = `${toFa(progress.percent)}٪`;
+      const percentW = drawText(ctx, percentText, cardX + 92, headY + 34, {
+        size: 28,
+        weight: 800,
+        color: pal.ink,
+      });
+      drawText(ctx, 'پیشرفت', cardX + 92 - percentW - 8, headY + 34, {
+        size: 12.5,
+        weight: 600,
+        color: hexToRgba(pal.ink, 0.45),
+      });
+    }
+
+    // نوار پیشرفت (از راست پر می‌شود)
+    const barY = headY + 58;
+    rr(ctx, cardX, barY, cardW, 7, 4);
+    ctx.fillStyle = hexToRgba(pal.ink, 0.1);
+    ctx.fill();
+    const fill = this.ease(clamp((local - 0.2) / 0.7)) * (progress.percent / 100);
+    if (fill > 0.002) {
+      rr(ctx, cardX + cardW * (1 - fill), barY, cardW * fill, 7, 4);
+      ctx.fillStyle = accent;
+      ctx.fill();
+    }
+
+    if (!rows.length) {
+      const message = isDone ? 'هنوز کاری انجام نشده است' : 'همه‌ی کارها انجام شده است';
+      drawText(ctx, message, STAGE_W / 2, rowsTop + 96, {
+        size: 22,
+        weight: 600,
+        color: hexToRgba(pal.ink, 0.45),
+        align: 'center',
+      });
+    }
+
+    rows.forEach((item, index) => {
+      const at = 0.3 + index * step;
+      const appear = this.ease(clamp((local - at) / 0.3));
+      if (appear <= 0.002) return;
+      const y = rowsTop + index * (rowH + rowGap);
+      const slide = (1 - appear) * 16;
+      ctx.save();
+      ctx.globalAlpha *= appear;
+
+      rr(ctx, cardX, y + slide, cardW, rowH, 18);
+      ctx.fillStyle = isDone ? hexToRgba(accent, 0.08) : pal.panel;
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(accent, isDone ? 0.24 : 0.12);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      const cy = y + slide + rowH / 2;
+      const circleX = cardX + cardW - 44;
+      const tick = isDone ? this.ease(clamp((local - at - 0.22) / 0.3)) : 0;
+
+      ctx.beginPath();
+      ctx.arc(circleX, cy, 15, 0, Math.PI * 2);
+      if (isDone) {
+        ctx.fillStyle = hexToRgba(accent, 0.2 + 0.8 * tick);
+        ctx.strokeStyle = accent;
+      } else {
+        ctx.fillStyle = 'rgba(0,0,0,0)';
+        ctx.strokeStyle = hexToRgba(pal.ink, 0.26);
+      }
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      if (isDone && tick > 0.01) {
+        ctx.save();
+        ctx.strokeStyle = '#04120f';
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        const a = { x: circleX - 6, y: cy + 0.5 };
+        const b = { x: circleX - 1.4, y: cy + 5 };
+        const c = { x: circleX + 6.5, y: cy - 5.5 };
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        const first = clamp(tick / 0.45);
+        ctx.lineTo(a.x + (b.x - a.x) * first, a.y + (b.y - a.y) * first);
+        if (tick > 0.45) {
+          const second = clamp((tick - 0.45) / 0.55);
+          ctx.lineTo(b.x + (c.x - b.x) * second, b.y + (c.y - b.y) * second);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (!isDone) {
+        const pulse = (Math.sin(local * 2.4 + index) + 1) / 2;
+        ctx.beginPath();
+        ctx.arc(circleX, cy, 15 + 4.5 * pulse, 0, Math.PI * 2);
+        ctx.strokeStyle = hexToRgba(accent, 0.2 * (1 - pulse));
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+
+      const textRight = circleX - 36;
+      const textWidth = drawText(ctx, item.text, textRight, cy + 7, {
+        size: 19,
+        weight: 600,
+        color: isDone ? hexToRgba(pal.ink, 0.78) : pal.ink,
+        maxWidth: cardW - 340,
+      });
+      if (isDone) {
+        const strike = this.ease(clamp((local - at - 0.45) / 0.4));
+        if (strike > 0.01) {
+          ctx.save();
+          ctx.strokeStyle = hexToRgba(pal.ink, 0.4);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(textRight, cy + 1);
+          ctx.lineTo(textRight - textWidth * strike, cy + 1);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      const owner = item.owner.trim();
+      if (owner) {
+        ctx.font = font(12.5, 600);
+        const ownerW = ctx.measureText(owner).width + 26;
+        drawPill(
+          ctx,
+          cardX + 24,
+          cy - 15,
+          ownerW,
+          30,
+          hexToRgba(pal.ink, 0.05),
+          hexToRgba(accent, 0.22),
+          15,
+        );
+        drawText(ctx, owner, cardX + 24 + ownerW / 2, cy + 5, {
+          size: 12.5,
+          weight: 600,
+          color: hexToRgba(pal.ink, 0.7),
+          align: 'center',
+        });
+      }
+      ctx.restore();
+    });
+
+    const overflow = items.length - rows.length;
+    if (overflow > 0) {
+      drawText(ctx, `${toFa(overflow)} کار دیگر`, cardX + 8, rowsTop + rows.length * (rowH + rowGap) + 6, {
+        size: 13,
+        weight: 600,
+        color: hexToRgba(pal.ink, 0.45),
+      });
+    }
+  }
+
+  /** زمان‌بندی مرحله‌ای: هر کار یک سهم از بازه، از راست به چپ */
+  private drawReportGantt(
+    data: ReportData,
+    local: number,
+    duration: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const progress = reportProgress(data);
+    const cardX = 210;
+    const cardW = 1180;
+    const top = 244;
+    const labelW = 250;
+    const barsLeft = cardX + 46;
+    const barsRight = cardX + cardW - labelW - 30;
+    const barsW = Math.max(120, barsRight - barsLeft);
+    const startDay = jdateToDay(data.start);
+    const endDay = jdateToDay(data.end);
+    const span = Math.max(1, endDay - startDay + 1);
+    const rows = data.items.slice(0, 6);
+    const rowH = 56;
+    const rowGap = 12;
+    const axisY = top + 62;
+    const rowsTop = axisY + 26;
+    const cardH = rowsTop - top + rows.length * (rowH + rowGap) + 40;
+
+    rr(ctx, cardX, top, cardW, cardH, 26);
+    ctx.fillStyle = pal.panel;
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(accent, 0.16);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    /** نسبت ۰ = ابتدای بازه در سمت راست، ۱ = انتهای بازه در سمت چپ */
+    const xAt = (ratio: number) => barsRight - barsW * ratio;
+
+    // تیک ماه‌ها
+    let cursor = { y: data.start.y, m: data.start.m };
+    for (let guard = 0; guard < 14; guard += 1) {
+      const monthStart = jdateToDay({ y: cursor.y, m: cursor.m, d: 1 });
+      if (monthStart > endDay) break;
+      if (monthStart >= startDay) {
+        const x = xAt((monthStart - startDay) / span);
+        ctx.beginPath();
+        ctx.moveTo(x, axisY);
+        ctx.lineTo(x, rowsTop + rows.length * (rowH + rowGap) - rowGap);
+        ctx.strokeStyle = hexToRgba(pal.ink, 0.07);
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        const label = `${JALALI_MONTHS[cursor.m - 1]}${cursor.m === 1 ? ` ${toFa(cursor.y)}` : ''}`;
+        drawText(ctx, label, clamp(x, barsLeft + 30, barsRight - 30), top + 34, {
+          size: 12.5,
+          weight: 600,
+          color: hexToRgba(pal.ink, 0.5),
+          align: 'center',
+        });
+      }
+      const next = nextMonth(cursor.y, cursor.m);
+      cursor = { y: next.y, m: next.m };
+    }
+
+    // خط امروز
+    const today = todayJalali();
+    const todayDay = jdateToDay(today);
+    if (todayDay >= startDay && todayDay <= endDay) {
+      const x = xAt((todayDay - startDay) / span);
+      ctx.save();
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      ctx.moveTo(x, axisY - 6);
+      ctx.lineTo(x, rowsTop + rows.length * (rowH + rowGap) - rowGap);
+      ctx.strokeStyle = hexToRgba(accent, 0.55);
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+      const chip = 'امروز';
+      ctx.font = font(11.5, 600);
+      const chipW = ctx.measureText(chip).width + 22;
+      const chipX = clamp(x - chipW / 2, cardX + 8, cardX + cardW - chipW - 8);
+      drawPill(ctx, chipX, top - 34, chipW, 24, hexToRgba(accent, 0.16), hexToRgba(accent, 0.4), 12);
+      drawText(ctx, chip, chipX + chipW / 2, top - 17, {
+        size: 11.5,
+        weight: 600,
+        color: accent,
+        align: 'center',
+      });
+    }
+
+    rows.forEach((item, index) => {
+      const slot = scheduleItem(data, index);
+      const rowY = rowsTop + index * (rowH + rowGap);
+      const at = 0.3 + index * 0.11;
+      const appear = this.ease(clamp((local - at) / 0.34));
+      const grow = this.ease(clamp((local - at - 0.06) / Math.min(0.9, Math.max(0.45, duration * 0.28))));
+      ctx.save();
+      ctx.globalAlpha *= appear;
+
+      // برچسب کار
+      drawText(ctx, item.text, cardX + cardW - 30, rowY + 22, {
+        size: 16.5,
+        weight: 600,
+        color: item.done ? hexToRgba(pal.ink, 0.86) : pal.ink,
+        maxWidth: labelW - 12,
+      });
+      const owner = item.owner.trim();
+      drawText(
+        ctx,
+        owner || `${formatJDate(slot.from)} – ${formatJDate(slot.to)}`,
+        cardX + cardW - 30,
+        rowY + 43,
+        {
+          size: 11.5,
+          weight: 500,
+          color: hexToRgba(pal.ink, 0.42),
+          maxWidth: labelW - 12,
+        },
+      );
+
+      // میله
+      const fullW = Math.max(6, barsW * slot.widthRatio);
+      const rightEdge = xAt(slot.startRatio);
+      const width = fullW * grow;
+      if (width > 1) {
+        const barH = 26;
+        const barY = rowY + rowH / 2 - barH / 2 - 2;
+        const barX = rightEdge - width;
+        if (item.done) {
+          const grad = ctx.createLinearGradient(barX, 0, barX + width, 0);
+          grad.addColorStop(0, hexToRgba(accent, 0.65));
+          grad.addColorStop(1, accent);
+          rr(ctx, barX, barY, width, barH, 13);
+          ctx.fillStyle = grad;
+          ctx.fill();
+        } else {
+          rr(ctx, barX, barY, width, barH, 13);
+          ctx.fillStyle = hexToRgba(accent, 0.12);
+          ctx.fill();
+          ctx.save();
+          ctx.setLineDash([5, 4]);
+          ctx.strokeStyle = hexToRgba(accent, 0.5);
+          ctx.lineWidth = 1.3;
+          rr(ctx, barX + 0.5, barY + 0.5, Math.max(2, width - 1), barH - 1, 13);
+          ctx.stroke();
+          ctx.restore();
+        }
+        // نقطه‌ی سرِ میله
+        if (grow > 0.02) {
+          ctx.beginPath();
+          ctx.arc(rightEdge, barY + barH / 2, 4, 0, Math.PI * 2);
+          ctx.fillStyle = item.done ? '#04120f' : accent;
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    });
+
+    // نوار پیشرفت و درصد
+    const barY = rowsTop + rows.length * (rowH + rowGap) + 4;
+    rr(ctx, barsLeft, barY, barsW, 6, 3);
+    ctx.fillStyle = hexToRgba(pal.ink, 0.16);
+    ctx.fill();
+    const fill = this.ease(clamp((local - 0.2) / 0.7)) * (progress.percent / 100);
+    if (fill > 0.002) {
+      rr(ctx, barsRight - barsW * fill, barY, barsW * fill, 6, 3);
+      ctx.fillStyle = accent;
+      ctx.fill();
+    }
+    if (data.showPercent) {
+      drawText(ctx, `${toFa(progress.percent)}٪ پیشرفت`, cardX + 24, barY + 24, {
+        size: 12.5,
+        weight: 600,
+        color: hexToRgba(pal.ink, 0.5),
+        align: 'left',
+      });
+      drawText(
+        ctx,
+        `${toFa(progress.done)} از ${toFa(progress.total)} کار`,
+        cardX + cardW - 24,
+        barY + 24,
+        { size: 12.5, weight: 600, color: hexToRgba(pal.ink, 0.5) },
+      );
+    }
+
+    const overflow = data.items.length - rows.length;
+    if (overflow > 0) {
+      drawText(ctx, `${toFa(overflow)} کار دیگر`, cardX + 24, top + 34, {
+        size: 12.5,
+        weight: 600,
+        color: hexToRgba(pal.ink, 0.45),
+      });
+    }
   }
 
   /* ---------------- کارت شبکه‌ی اجتماعی (از ۱٫۶۰٫۰) ---------------- */

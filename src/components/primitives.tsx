@@ -10,6 +10,7 @@ import type { SceneKind } from '../types';
 import {
   CameraIcon,
   ChartIcon,
+  CheckListIcon,
   ListIcon,
   ShareIcon,
   MapIcon,
@@ -182,6 +183,8 @@ export function KindIcon({ kind, size = 16 }: { kind: SceneKind; size?: number }
       return <ShareIcon size={size} />;
     case 'trail':
       return <SparkIcon size={size} />;
+    case 'report':
+      return <CheckListIcon size={size} />;
     default:
       return <TypeIcon size={size} />;
   }
@@ -199,6 +202,7 @@ export const KIND_LABEL: Record<SceneKind, string> = {
   quote: 'نقل‌قول',
   social: 'سوشال',
   trail: 'لاین‌گرافی',
+  report: 'کارها و تقویم',
 };
 
 export function IconButton({

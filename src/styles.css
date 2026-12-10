@@ -3988,3 +3988,204 @@ kbd {
   gap: 10px;
   flex-wrap: wrap;
 }
+
+/* ---------------- کارها و تقویم: انتخاب‌گر بازه و فهرست کار (از ۱٫۶۲٫۰) ---------------- */
+
+.jrange {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.jrange-fields {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jrange-field {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: transparent;
+  text-align: right;
+  transition: all 0.15s ease;
+}
+
+.jrange-field:hover {
+  border-color: var(--border-strong);
+}
+
+.jrange-field.is-active {
+  border-color: rgba(56, 232, 200, 0.55);
+  background: rgba(56, 232, 200, 0.08);
+}
+
+.jrange-field-label {
+  font-size: 10px;
+  color: var(--faint);
+}
+
+.jrange-field-value {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.jrange-dash {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.jrange-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.jrange-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.jrange-nav {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.jrange-nav:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.jrange-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.jrange-weekday {
+  text-align: center;
+  font-size: 10px;
+  color: var(--faint);
+}
+
+.jrange-day {
+  height: 27px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  transition: background 0.12s ease;
+}
+
+.jrange-day:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.jrange-day.is-empty {
+  pointer-events: none;
+}
+
+.jrange-day.is-in-range {
+  background: rgba(56, 232, 200, 0.14);
+}
+
+.jrange-day.is-in-range:hover {
+  background: rgba(56, 232, 200, 0.24);
+}
+
+.jrange-day.is-edge {
+  background: var(--accent);
+  color: #04120f;
+  font-weight: 700;
+}
+
+.jrange-day.is-today {
+  box-shadow: inset 0 0 0 1px rgba(148, 196, 255, 0.38);
+}
+
+.jrange-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+.jrange-summary {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.report-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.report-check {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: #04120f;
+}
+
+.report-check.is-done {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.report-row-fields {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+
+.report-row-fields > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.report-row-fields > input:last-child {
+  flex: 0 0 76px;
+}
+
+.report-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.report-actions .soft-btn {
+  padding: 7px 6px;
+  font-size: 11px;
+}

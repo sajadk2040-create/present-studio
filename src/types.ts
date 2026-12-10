@@ -9,7 +9,8 @@ export type SceneKind =
   | 'stats'
   | 'quote'
   | 'social'
-  | 'trail';
+  | 'trail'
+  | 'report';
 
 export interface GeoPoint {
   lat: number;
@@ -327,6 +328,18 @@ export interface TrailScene extends BaseScene {
   };
 }
 
+/** کارت گزارش تصویری: بازه‌ی زمانی شمسی، کارهای انجام‌شده و باقی‌مانده (از ۱٫۶۲٫۰) */
+export interface ReportScene extends BaseScene {
+  kind: 'report';
+  report: {
+    mode: 'range' | 'done' | 'todo' | 'gantt';
+    start: { y: number; m: number; d: number };
+    end: { y: number; m: number; d: number };
+    items: Array<{ text: string; done: boolean; owner: string }>;
+    showPercent: boolean;
+  };
+}
+
 /** کارت شبکه‌ی اجتماعی: پست، استوری یا کارت نقل‌قول (از ۱٫۶۰٫۰) */
 export interface SocialScene extends BaseScene {
   kind: 'social';
@@ -357,7 +370,8 @@ export type Scene =
   | StatsScene
   | QuoteScene
   | SocialScene
-  | TrailScene;
+  | TrailScene
+  | ReportScene;
 
 export type TtsEngine = 'browser' | 'local' | 'server';
 

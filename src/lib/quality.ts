@@ -1,6 +1,7 @@
 import { locatePhrase } from './renderer';
 import { buildPalette, contrastRatio } from './themes';
 import { estimateSpeechSeconds } from './timeline';
+import { formatJDate, rangeDays } from './report';
 import type { MapScene, Project, Scene, SceneSpan } from '../types';
 
 /**
@@ -63,6 +64,9 @@ export function sceneTexts(scene: Scene): string[] {
       break;
     case 'trail':
       list.push(...(scene.trail.labels ?? []));
+      break;
+    case 'report':
+      list.push(...(scene.report.items ?? []).map((item) => item.text));
       break;
     case 'stats':
       list.push(...scene.stats.map((item) => item.label));
@@ -209,6 +213,38 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
       }
       case 'quote': {
         if (!scene.quote.trim()) push('warn', `quote-empty-${index}`, index, where, 'نقل‌قول خالی است', 'متن نقل‌قول خالی است.');
+        break;
+      }
+      case 'report': {
+        const report = scene.report;
+        const items = report.items ?? [];
+        const done = items.filter((item) => item.done).length;
+        if (!items.length) {
+          push('warn', `report-empty-${index}`, index, where, 'کارها خالی‌اند', 'هیچ کاری برای نمایش ثبت نشده؛ کارت گزارش بدون ردیف می‌ماند.');
+        } else if (items.length > 8) {
+          push('info', `report-many-${index}`, index, where, 'کارها زیادند', `${items.length} کار ثبت شده؛ کارت حداکثر ۶ ردیف نشان می‌دهد و بقیه شمرده می‌شوند.`);
+        }
+        items.forEach((item, itemIndex) => {
+          if (!item.text.trim()) {
+            push('warn', `report-item-empty-${index}-${itemIndex}`, index, where, 'کار بی‌متن است', `ردیف ${itemIndex + 1} متن ندارد.`);
+          } else if (item.text.trim().length > 60) {
+            push('info', `report-item-long-${index}-${itemIndex}`, index, where, 'متن کار بلند است', `ردیف ${itemIndex + 1} بیش از ۶۰ حرف دارد و در کارت کوتاه می‌شود.`);
+          }
+        });
+        if (report.mode === 'done' && done === 0) {
+          push('info', `report-none-done-${index}`, index, where, 'کاری تیک نخورده', 'کارت «انجام‌شده‌ها» خالی می‌ماند؛ دست‌کم یک کار را تیک بزنید.');
+        }
+        if (report.mode === 'todo' && items.length === done) {
+          push('info', `report-all-done-${index}`, index, where, 'همه‌ی کارها انجام شده', 'کارت «باقی‌مانده‌ها» فقط پیام پایان را نشان می‌دهد.');
+        }
+        if (report.mode !== 'done' && report.mode !== 'todo') {
+          const days = rangeDays(report.start, report.end);
+          if (days <= 1) {
+            push('info', `report-single-day-${index}`, index, where, 'بازه یک‌روزه است', 'تقویم و زمان‌بندی فقط یک روز را نشان می‌دهند؛ بازه‌ی بزرگ‌تر انتخاب کنید.');
+          } else if (days > 92) {
+            push('info', `report-range-long-${index}`, index, where, 'بازه بلند است', `بازه ${formatJDate(report.start)} تا ${formatJDate(report.end)} است؛ تقویم فقط ماه شروع و پایان را رسم می‌کند.`);
+          }
+        }
         break;
       }
       case 'trail': {

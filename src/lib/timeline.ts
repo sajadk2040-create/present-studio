@@ -9,6 +9,7 @@ import type {
   MediaItem,
   Project,
   QuoteScene,
+  ReportScene,
   SocialScene,
   TrailScene,
   Scene,
@@ -25,6 +26,7 @@ import { normalizeTypeStyle } from './typography';
 import { normalizeChartKind, normalizeTrend } from './infographic';
 import { DEFAULT_SOCIAL, normalizeSocial } from './social';
 import { DEFAULT_TRAIL, normalizeTrail } from './trail';
+import { DEFAULT_REPORT, normalizeReport } from './report';
 import { normalizeRegion, normalizeRegionStyle } from './region';
 import {
   normalizeCardTour,
@@ -373,6 +375,24 @@ export const DEFAULT_SCENE_TEMPLATES = {
       },
     };
   },
+  report(): ReportScene {
+    const data = normalizeReport(DEFAULT_REPORT);
+    return {
+      id: newId('report'),
+      kind: 'report',
+      title: 'کارهای گزارش',
+      subtitle: 'بازه‌ی زمانی و پیشرفت کارها',
+      narration: '',
+      duration: 7,
+      autoDuration: false,
+      report: {
+        ...data,
+        start: { ...data.start },
+        end: { ...data.end },
+        items: data.items.map((item) => ({ ...item })),
+      },
+    };
+  },
 };
 
 export function duplicateScene(scene: Scene): Scene {
@@ -602,6 +622,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             kind: 'social',
             social: normalizeSocial((scene as SocialScene).social),
           } as SocialScene;
+        case 'report':
+          return {
+            ...base,
+            kind: 'report',
+            report: normalizeReport((scene as ReportScene).report),
+          } as ReportScene;
         case 'stats':
           return {
             ...base,

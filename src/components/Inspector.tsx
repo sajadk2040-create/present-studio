@@ -20,6 +20,7 @@ import type {
   MediaItem,
   Project,
   QuoteScene,
+  ReportScene,
   Scene,
   SocialScene,
   StatsScene,
@@ -63,6 +64,27 @@ import {
   type TrailData,
   type TrailMode,
 } from '../lib/trail';
+import {
+  JALALI_MONTHS,
+  JALALI_WEEKDAYS,
+  JALALI_WEEKDAYS_LONG,
+  REPORT_MODE_HINTS,
+  betweenJDate,
+  compareJDate,
+  formatJDate,
+  jalaliWeekday,
+  monthGrid,
+  nextMonth,
+  normalizeReport,
+  prevMonth,
+  rangeDays,
+  reportProgress,
+  sameJDate,
+  todayJalali,
+  type JDate,
+  type ReportData,
+  type ReportMode,
+} from '../lib/report';
 import {
   CHART_KINDS,
   CHART_KIND_LABELS,
@@ -113,7 +135,7 @@ import {
   KindIcon,
   KIND_LABEL,
 } from './primitives';
-import { DownIcon, PlusIcon, SwapIcon, TrashIcon, UpIcon, VolumeIcon } from './icons';
+import { CheckIcon, DownIcon, PlusIcon, SwapIcon, TrashIcon, UpIcon, VolumeIcon } from './icons';
 
 /** پیش‌نمایش زنده‌ی هایلایت: کدام بخش‌های متن صحنه با عبارت فعلی رنگ می‌گیرند */
 export function HighlightPreview({ scene, color }: { scene: Scene; color: string }) {
@@ -636,6 +658,15 @@ export function Inspector({
           onUpdateMedia={onUpdateMedia}
           onPatch={(trailPatch) =>
             onChange({ ...scene, trail: { ...scene.trail, ...trailPatch } } as TrailScene)
+          }
+        />
+      ) : null}
+
+      {scene.kind === 'report' ? (
+        <ReportFields
+          scene={scene}
+          onPatch={(reportPatch) =>
+            onChange({ ...scene, report: { ...scene.report, ...reportPatch } } as ReportScene)
           }
         />
       ) : null}
@@ -2867,6 +2898,282 @@ function TrailFields({
         {multi
           ? 'چیدمان مالتی‌اسکرین خودکار است؛ ترتیب قاب‌ها همان ترتیب انتخاب تصویرهاست (راست به چپ).'
           : `خط در ${toFa(Math.max(1, Math.round(scene.duration * 0.72)))} ثانیه از صحنه کشیده می‌شود و ${toFa(activeBeats)} ضرب روی آن پالس می‌زند.`}
+      </p>
+    </>
+  );
+}
+/* ---------------- کارها و تقویم ---------------- */
+
+const REPORT_MODE_OPTIONS: Array<{ value: ReportMode; label: string }> = [
+  { value: 'range', label: 'بازه' },
+  { value: 'done', label: 'انجام‌شده' },
+  { value: 'todo', label: 'باقی‌مانده' },
+  { value: 'gantt', label: 'زمان‌بندی' },
+];
+
+/**
+ * انتخاب‌گر بازه با تقویم شمسی: یک ماه در هر نما، کلیک روی روز «از» و «تا» را
+ * ست می‌کند و بازه بین‌شان رنگی می‌شود. بعد از انتخاب «از»، ورودی خودکار روی
+ * «تا» می‌رود تا با دو کلیک بازه کامل شود.
+ */
+function JalaliRangePicker({
+  start,
+  end,
+  onChange,
+}: {
+  start: JDate;
+  end: JDate;
+  onChange: (range: { start: JDate; end: JDate }) => void;
+}) {
+  const [view, setView] = useState({ y: start.y, m: start.m });
+  const [active, setActive] = useState<'start' | 'end'>('start');
+  const today = useMemo(() => todayJalali(), []);
+
+  const pick = (day: JDate) => {
+    if (active === 'start') {
+      const nextStart = day;
+      const nextEnd = compareJDate(day, end) > 0 ? day : end;
+      onChange({ start: nextStart, end: nextEnd });
+      setActive('end');
+      return;
+    }
+    const nextEnd = day;
+    const nextStart = compareJDate(day, start) < 0 ? day : start;
+    onChange({ start: nextStart, end: nextEnd });
+    setActive('start');
+  };
+
+  const step = (delta: 1 | -1) => {
+    const next = delta === 1 ? nextMonth(view.y, view.m) : prevMonth(view.y, view.m);
+    setView({ y: next.y, m: next.m });
+  };
+
+  return (
+    <div className="jrange">
+      <div className="jrange-fields">
+        <button
+          type="button"
+          className={`jrange-field${active === 'start' ? ' is-active' : ''}`}
+          onClick={() => setActive('start')}
+        >
+          <span className="jrange-field-label">از</span>
+          <span className="jrange-field-value">{formatJDate(start)}</span>
+        </button>
+        <span className="jrange-dash">—</span>
+        <button
+          type="button"
+          className={`jrange-field${active === 'end' ? ' is-active' : ''}`}
+          onClick={() => setActive('end')}
+        >
+          <span className="jrange-field-label">تا</span>
+          <span className="jrange-field-value">{formatJDate(end)}</span>
+        </button>
+      </div>
+      <div className="jrange-head">
+        <button type="button" className="jrange-nav" onClick={() => step(-1)} aria-label="ماه قبل">
+          ›
+        </button>
+        <span className="jrange-title">{`${JALALI_MONTHS[view.m - 1]} ${toFa(view.y)}`}</span>
+        <button type="button" className="jrange-nav" onClick={() => step(1)} aria-label="ماه بعد">
+          ‹
+        </button>
+      </div>
+      <div className="jrange-grid">
+        {JALALI_WEEKDAYS.map((label) => (
+          <span className="jrange-weekday" key={label}>
+            {label}
+          </span>
+        ))}
+        {monthGrid(view.y, view.m).map((cell, index) => {
+          if (!cell) return <span className="jrange-day is-empty" key={`empty-${index}`} />;
+          const isStart = sameJDate(cell, start);
+          const isEnd = sameJDate(cell, end);
+          const inRange = betweenJDate(cell, start, end);
+          const classes = [
+            'jrange-day',
+            inRange ? 'is-in-range' : '',
+            isStart || isEnd ? 'is-edge' : '',
+            isStart ? 'is-start' : '',
+            sameJDate(cell, today) ? 'is-today' : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return (
+            <button type="button" className={classes} key={`${cell.y}-${cell.m}-${cell.d}`} onClick={() => pick(cell)}>
+              {toFa(cell.d)}
+            </button>
+          );
+        })}
+      </div>
+      <div className="jrange-foot">
+        <span>
+          {toFa(rangeDays(start, end))} روز — {JALALI_WEEKDAYS_LONG[jalaliWeekday(start)]} تا{' '}
+          {JALALI_WEEKDAYS_LONG[jalaliWeekday(end)]}
+        </span>
+        <button
+          type="button"
+          className="link-btn"
+          onClick={() => {
+            const day = todayJalali();
+            onChange({ start: day, end: day });
+            setView({ y: day.y, m: day.m });
+          }}
+        >
+          امروز
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ReportFields({
+  scene,
+  onPatch,
+}: {
+  scene: ReportScene;
+  onPatch: (patch: Partial<ReportData>) => void;
+}) {
+  const data = normalizeReport(scene.report);
+  const progress = reportProgress(data);
+  const needsCalendar = data.mode === 'range' || data.mode === 'gantt';
+
+  return (
+    <>
+      <Field label="نوع کارت" hint={REPORT_MODE_HINTS[data.mode]}>
+        <Segmented
+          options={REPORT_MODE_OPTIONS}
+          value={data.mode}
+          onChange={(mode) => onPatch({ mode })}
+        />
+      </Field>
+
+      {needsCalendar ? (
+        <JalaliRangePicker
+          start={data.start}
+          end={data.end}
+          onChange={({ start, end }) => onPatch({ start, end })}
+        />
+      ) : (
+        <p className="jrange-summary">
+          بازه‌ی گزارش: <strong>{formatJDate(data.start)}</strong> تا <strong>{formatJDate(data.end)}</strong>
+          {' — '}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => onPatch({ mode: 'range' })}
+          >
+            ویرایش بازه
+          </button>
+        </p>
+      )}
+
+      <Toggle
+        label="نمایش درصد و نوار پیشرفت"
+        checked={data.showPercent}
+        onChange={(showPercent) => onPatch({ showPercent })}
+      />
+
+      <div className="list-editor">
+        <span className="field-label">
+          کارها
+          <span className="field-hint">
+            {toFa(progress.done)} از {toFa(progress.total)} انجام شد ({toFa(progress.percent)}٪)
+          </span>
+        </span>
+        {data.items.map((item, index) => (
+          <div className="report-row" key={index}>
+            <button
+              type="button"
+              className={`report-check${item.done ? ' is-done' : ''}`}
+              onClick={() =>
+                onPatch({
+                  items: data.items.map((entry, cursor) =>
+                    cursor === index ? { ...entry, done: !entry.done } : entry,
+                  ),
+                })
+              }
+              title={item.done ? 'برگرداندن به کارهای باقی‌مانده' : 'علامت‌زدن به‌عنوان انجام‌شده'}
+            >
+              {item.done ? <CheckIcon size={13} /> : null}
+            </button>
+            <div className="report-row-fields">
+              <TextInput
+                value={item.text}
+                placeholder="متن کار"
+                onChange={(event) =>
+                  onPatch({
+                    items: data.items.map((entry, cursor) =>
+                      cursor === index ? { ...entry, text: event.target.value } : entry,
+                    ),
+                  })
+                }
+              />
+              <TextInput
+                value={item.owner}
+                placeholder="مسئول"
+                onChange={(event) =>
+                  onPatch({
+                    items: data.items.map((entry, cursor) =>
+                      cursor === index ? { ...entry, owner: event.target.value } : entry,
+                    ),
+                  })
+                }
+              />
+            </div>
+            <button
+              type="button"
+              className="icon-btn icon-btn-danger"
+              title="حذف کار"
+              onClick={() =>
+                onPatch({ items: data.items.filter((_, cursor) => cursor !== index) })
+              }
+            >
+              <TrashIcon size={14} />
+            </button>
+          </div>
+        ))}
+        <div className="report-actions">
+          <button
+            type="button"
+            className="soft-btn"
+            onClick={() =>
+              onPatch({
+                items: [
+                  ...data.items,
+                  { text: `کار ${toFa(data.items.length + 1)}`, done: false, owner: '' },
+                ].slice(0, 8),
+              })
+            }
+          >
+            <PlusIcon size={14} /> افزودن کار
+          </button>
+          <button
+            type="button"
+            className="soft-btn"
+            onClick={() =>
+              onPatch({ items: data.items.map((entry) => ({ ...entry, done: true })) })
+            }
+          >
+            <CheckIcon size={14} /> همه انجام شد
+          </button>
+          <button
+            type="button"
+            className="soft-btn"
+            onClick={() =>
+              onPatch({ items: data.items.map((entry) => ({ ...entry, done: false })) })
+            }
+          >
+            همه باقی‌مانده
+          </button>
+        </div>
+      </div>
+
+      <p className="trail-hint">
+        {data.mode === 'gantt'
+          ? 'زمان‌بندی خودکار است: هر کار به ترتیب فهرست یک سهم از بازه می‌گیرد؛ انجام‌شده‌ها پر و باقی‌مانده‌ها خط‌چین رسم می‌شوند.'
+          : data.mode === 'range'
+            ? 'روزهای بازه یکی‌یکی روشن می‌شوند؛ روز جاری با حلقه و سر و ته بازه با دایره‌ی توپر مشخص است.'
+            : 'ردیف‌ها با فاصله‌ی مساوی وارد می‌شوند؛ تیک، خط‌خوردگی و شمارنده هم‌گام با ریتم صحنه‌اند.'}
       </p>
     </>
   );

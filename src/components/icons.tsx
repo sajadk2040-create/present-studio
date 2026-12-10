@@ -286,6 +286,23 @@ export const TargetIcon = (props: IconProps) => (
   </Base>
 );
 
+export const CalendarIcon = (props: IconProps) => (
+  <Base {...props}>
+    <rect x="3.5" y="5" width="17" height="16" rx="3" />
+    <path d="M3.5 10h17" />
+    <path d="M8 3v4M16 3v4" />
+    <path d="M7.5 14h3M13.5 14h3M7.5 17.5h3" />
+  </Base>
+);
+
+export const CheckListIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="m3.5 7 2 2 3.5-3.5" />
+    <path d="m3.5 15.5 2 2L9 14" />
+    <path d="M12.5 7.5H21M12.5 16H21" />
+  </Base>
+);
+
 export const MinusIcon = (props: IconProps) => (
   <Base {...props}>
     <path d="M6 12h12" />
