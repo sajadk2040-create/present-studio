@@ -445,6 +445,71 @@ const spatialBoard = (): Scene[] => {
   return [scene];
 };
 
+/** تایپوگرافی عنوان + جمله‌ی پایانی (از ۱٫۷۷٫۰) */
+const typeStory = (): Scene[] => {
+  const title = make<TitleScene>('title', {
+    title: 'هر محموله، یک وعده',
+    subtitle: 'سه سال، سه برابر ظرفیت',
+    kicker: 'گزارش سالانه',
+    narration: 'هر محموله یک وعده است؛ سه سال است که ظرفیت را سه برابر کرده‌ایم.',
+    duration: 7,
+    typeStyle: { reveal: 'words', spring: 1.25, stagger: 0.14, guide: 'underline' },
+  });
+  const quote = make<QuoteScene>('quote', {
+    title: 'جمع‌بندی',
+    quote: 'سرعت واقعی، نه در جاده، در تصمیم‌های بین راه سنجیده می‌شود.',
+    author: 'مدیر عملیات',
+    narration: 'سرعت واقعی در تصمیم‌های بین راه سنجیده می‌شود.',
+    duration: 6,
+    typeStyle: { reveal: 'lines', spring: 1.1, stagger: 0.18, guide: 'none' },
+  });
+  return [title, quote];
+};
+
+/** اسلایدشوی سینمایی چهار صحنه‌ای (از ۱٫۷۷٫۰) */
+const cinemaReel = (): Scene[] => {
+  const opener = make<TitleScene>('title', {
+    title: 'یک سال در چهار دقیقه',
+    subtitle: 'آنچه در ۱۴۰۳ ساختیم',
+    kicker: 'مرور سال',
+    narration: 'یک سال کاری را در چهار صحنه مرور می‌کنیم.',
+    duration: 6,
+  });
+  const numbers = make<StatsScene>('stats', {
+    title: 'سال در سه عدد',
+    subtitle: 'رشد نسبت به سال قبل',
+    narration: 'سه عدد، کل سال را خلاصه می‌کند.',
+    duration: 8,
+    stats: [
+      { label: 'محموله', value: '۱۴۸٬۰۰۰', hint: '۳۲٪ رشد' },
+      { label: 'مسیر فعال', value: '۳۸', hint: 'شهر' },
+      { label: 'به‌موقع', value: '۹۶٪', hint: 'تحویل' },
+    ],
+  });
+  const word = make<HighlightScene>('highlight', {
+    title: 'آنچه یاد گرفتیم',
+    highlight: {
+      text: 'هر مسیر تازه، یک قرارداد تازه با مشتری است؛ نه فقط یک خط روی نقشه.',
+      phrase: 'قرارداد تازه با مشتری',
+      mediaId: null,
+      motion: 'zoom-in',
+      tilt: 0.2,
+      intensity: 0.75,
+    },
+    narration: 'هر مسیر تازه یک قرارداد تازه با مشتری است.',
+    duration: 8,
+  });
+  const close = make<QuoteScene>('quote', {
+    title: 'ادامه دارد',
+    quote: 'سال بعد، همین شبکه، دو برابر.',
+    author: 'تیم عملیات',
+    narration: 'سال بعد، همین شبکه، دو برابر.',
+    duration: 5,
+    typeStyle: { reveal: 'lines', spring: 1.15, stagger: 0.16, guide: 'none' },
+  });
+  return [opener, numbers, word, close];
+};
+
 export const PRESETS: Preset[] = [
   {
     id: 'spatial-board',
@@ -454,6 +519,24 @@ export const PRESETS: Preset[] = [
     kind: 'spatial',
     count: 1,
     build: spatialBoard,
+  },
+  {
+    id: 'type-story',
+    name: 'تایپوگرافی و جمله',
+    description: 'عنوان کلمه‌به‌کلمه با خط زیر، بعد یک جمله‌ی پایانی خط‌به‌خط',
+    category: 'training',
+    kind: 'title',
+    count: 2,
+    build: typeStory,
+  },
+  {
+    id: 'cinema-reel',
+    name: 'اسلایدشوی سینمایی',
+    description: 'چهار صحنه پشت سر هم: افتتاحیه، سه عدد، جمله‌ی کلیدی و پایان',
+    category: 'report',
+    kind: 'title',
+    count: 4,
+    build: cinemaReel,
   },
   {
     id: 'newspaper-page',

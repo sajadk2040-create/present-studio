@@ -874,6 +874,116 @@ function drawPill(
   ctx.restore();
 }
 
+/**
+ * کارت شیشه‌ای تازه‌ی نمودارها (از ۱٫۷۷٫۰): سایه‌ی نرم دو‌لایه، بدنه‌ی
+ * گرادیانی، خط موی بالای کارت با رنگ لهجه و شبکه‌ی نقطه‌ای بسیار کم‌رنگ.
+ * عمداً شبیه کارت‌های تختِ بقیه‌ی اپ‌ها نیست: کارت یک «تخته‌ی شیشه‌ای» است که
+ * روی زمینِ صحنه شنا می‌کند.
+ */
+function drawGlassPanel(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  pal: Palette,
+  accent: string,
+  radius = 28,
+): void {
+  // سایه‌ی محیطی نرم
+  ctx.save();
+  ctx.shadowColor = 'rgba(2,6,12,0.55)';
+  ctx.shadowBlur = 64;
+  ctx.shadowOffsetY = 24;
+  rr(ctx, x, y, width, height, radius);
+  ctx.fillStyle = pal.panel;
+  ctx.fill();
+  ctx.restore();
+
+  // هاله‌ی لهجه‌ای پشت کارت
+  ctx.save();
+  ctx.shadowColor = hexToRgba(accent, 0.28);
+  ctx.shadowBlur = 38;
+  ctx.shadowOffsetY = 6;
+  rr(ctx, x, y, width, height, radius);
+  ctx.fillStyle = pal.panel;
+  ctx.fill();
+  ctx.restore();
+
+  // بدنه‌ی گرادیانی
+  const body = ctx.createLinearGradient(x, y, x, y + height);
+  body.addColorStop(0, hexToRgba(pal.ink, 0.05));
+  body.addColorStop(0.45, 'rgba(0,0,0,0)');
+  body.addColorStop(1, 'rgba(0,0,0,0.16)');
+  rr(ctx, x, y, width, height, radius);
+  ctx.fillStyle = body;
+  ctx.fill();
+
+  // شبکه‌ی نقطه‌ای کم‌رنگ، فقط داخل کارت
+  ctx.save();
+  rr(ctx, x, y, width, height, radius);
+  ctx.clip();
+  ctx.fillStyle = hexToRgba(pal.ink, 0.05);
+  const step = 34;
+  for (let dotX = x + step; dotX < x + width; dotX += step) {
+    for (let dotY = y + step; dotY < y + height; dotY += step) {
+      ctx.beginPath();
+      ctx.arc(dotX, dotY, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // خط موی بالای کارت با رنگ لهجه
+  const sheen = ctx.createLinearGradient(x, y, x + width, y);
+  sheen.addColorStop(0, hexToRgba(accent, 0));
+  sheen.addColorStop(0.35, hexToRgba(accent, 0.5));
+  sheen.addColorStop(1, hexToRgba(accent, 0));
+  rr(ctx, x + 18, y + 0.5, width - 36, 1.6, 0.8);
+  ctx.fillStyle = sheen;
+  ctx.fill();
+
+  // قاب نازک
+  rr(ctx, x, y, width, height, radius);
+  ctx.strokeStyle = hexToRgba(pal.ink, 0.1);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+/** قرص کوچک عدد/برچسب: پس‌زمینه‌ی گرد + متن، برای جایگزینی متنِ لخت */
+function drawValueChip(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  pal: Palette,
+  accent: string,
+  options: { align?: 'left' | 'right' | 'center'; size?: number; strong?: boolean } = {},
+): number {
+  const size = options.size ?? 14;
+  ctx.save();
+  ctx.font = `700 ${size}px Vazirmatn, system-ui, sans-serif`;
+  const width = Math.min(190, ctx.measureText(text).width + size * 1.5);
+  const height = size * 2;
+  const align = options.align ?? 'right';
+  const left = align === 'right' ? x - width : align === 'center' ? x - width / 2 : x;
+  rr(ctx, left, y - height + size * 0.75, width, height, height / 2);
+  ctx.fillStyle = options.strong ? hexToRgba(accent, 0.16) : hexToRgba(pal.ink, 0.07);
+  ctx.fill();
+  ctx.strokeStyle = options.strong ? hexToRgba(accent, 0.4) : hexToRgba(pal.ink, 0.08);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  drawText(ctx, text, left + width / 2, y + size * 0.2, {
+    size,
+    weight: 700,
+    color: options.strong ? accent : pal.ink,
+    align: 'center',
+    maxWidth: width - 8,
+  });
+  ctx.restore();
+  return width;
+}
+
 function rectsOverlap(a: Rect, b: Rect, gap = 8): boolean {
   return !(
     a.x + a.w + gap < b.x ||
@@ -4042,7 +4152,7 @@ export class StageRenderer {
     );
     ctx.save();
     ctx.globalAlpha *= alpha;
-    drawPill(ctx, panelX, panelY, panelW, panelH, pal.panel, pal.border, 24);
+    drawGlassPanel(ctx, panelX, panelY, panelW, panelH, pal, accent, 30);
     ctx.restore();
 
     const inner = {
@@ -4066,61 +4176,88 @@ export class StageRenderer {
       ctx.save();
       ctx.globalAlpha *= alpha;
 
-      // ریل پس‌زمینه
+      // ریل پس‌زمینه با هاله‌ی نرم لهجه
+      ctx.save();
+      ctx.shadowColor = hexToRgba(accent, 0.45);
+      ctx.shadowBlur = 46;
       ctx.beginPath();
       ctx.arc(cx, cy, radius - ring / 2, 0, Math.PI * 2);
-      ctx.strokeStyle = hexToRgba(pal.ink, 0.08);
+      ctx.strokeStyle = hexToRgba(pal.ink, 0.05);
       ctx.lineWidth = ring;
       ctx.stroke();
+      ctx.restore();
 
+      const gap = 0.02;
       items.forEach((item, i) => {
         const share = totalValue ? values[i] / totalValue : 1 / Math.max(items.length, 1);
         const sweep = share * Math.PI * 2 * this.ease(clamp((u - i * 0.05) / 0.5));
+        if (sweep <= 0.004) return;
+        const from = start + gap;
+        const to = start + Math.max(gap + 0.004, sweep - gap);
+        // قطعه‌های بلند سرِ گرد می‌گیرند؛ قطعه‌های ریز صاف می‌مانند تا روی هم نیفتند
+        ctx.save();
+        ctx.shadowColor = hexToRgba(colorAt(i), 0.4);
+        ctx.shadowBlur = 22;
         ctx.beginPath();
-        ctx.arc(cx, cy, radius - ring / 2, start + 0.012, start + Math.max(0.012, sweep - 0.012));
+        ctx.arc(cx, cy, radius - ring / 2, from, to);
         ctx.strokeStyle = colorAt(i);
         ctx.lineWidth = ring;
-        ctx.lineCap = 'butt';
+        ctx.lineCap = sweep > 0.22 ? 'round' : 'butt';
         ctx.stroke();
+        ctx.restore();
         start += sweep;
       });
 
-      drawText(
-        ctx,
-        `${faNumber(Math.round(rhythm ? countUp(totalValue, u, 0.1, 0.7) : totalValue))}${unit ? ` ${unit}` : ''}`,
-        cx,
-        cy + 4,
-        { size: 32, weight: 800, color: pal.ink, align: 'center' },
-      );
-      drawText(ctx, 'مجموع', cx, cy + 30, {
-        size: 12.5,
+      // قرص مرکزی: عدد مجموع داخل یک کارت کوچک گرد، نه متن لخت
+      const totalText = `${faNumber(Math.round(rhythm ? countUp(totalValue, u, 0.1, 0.7) : totalValue))}${unit ? ` ${unit}` : ''}`;
+      ctx.save();
+      ctx.font = '800 30px Vazirmatn, system-ui, sans-serif';
+      const chipW = Math.min(radius * 1.25, ctx.measureText(totalText).width + 56);
+      const chipH = 84;
+      rr(ctx, cx - chipW / 2, cy - chipH / 2 - 2, chipW, chipH, 24);
+      ctx.fillStyle = hexToRgba(pal.ink, 0.05);
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(accent, 0.3);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+      drawText(ctx, totalText, cx, cy + 4, { size: 30, weight: 800, color: pal.ink, align: 'center' });
+      drawText(ctx, 'مجموع', cx, cy + 28, {
+        size: 12,
         weight: 500,
         color: pal.inkFaint,
         align: 'center',
       });
 
-      // راهنمای رنگ‌ها در سمت چپ
-      const legendW = Math.min(360, inner.w * 0.36);
+      // راهنمای رنگ‌ها: هر ردیف یک چیپ گرد با نقطه‌ی رنگی و قرص عدد
+      const legendW = Math.min(390, inner.w * 0.38);
       const legendX = inner.x + 10;
-      const rowH = Math.min(48, inner.h / Math.max(items.length, 1));
+      const rowH = Math.min(56, inner.h / Math.max(items.length, 1));
       const legendTop = cy - (rowH * items.length) / 2;
       items.forEach((item, i) => {
         const y = legendTop + i * rowH;
-        rr(ctx, legendX + legendW - 14, y + 2, 14, 14, 5);
+        const chipTop = y + 2;
+        rr(ctx, legendX, chipTop, legendW, rowH - 8, 14);
+        ctx.fillStyle = i === 0 ? hexToRgba(accent, 0.08) : hexToRgba(pal.ink, 0.035);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(legendX + legendW - 18, chipTop + (rowH - 8) / 2, 5.5, 0, Math.PI * 2);
         ctx.fillStyle = colorAt(i);
         ctx.fill();
-        drawText(ctx, item.label, legendX + legendW - 28, y + 15, {
-          size: 16,
+        drawText(ctx, item.label, legendX + legendW - 34, chipTop + (rowH - 8) / 2 + 5, {
+          size: 15.5,
           weight: 600,
           color: pal.ink,
-          maxWidth: 150,
+          maxWidth: 200,
         });
-        drawText(
+        drawValueChip(
           ctx,
           `${faNumber(Math.round(shownValue(i)))}${unit}`,
-          legendX + legendW - 208,
-          y + 15,
-          { size: 15, weight: 700, color: pal.inkDim, align: 'right' },
+          legendX + 86,
+          chipTop + (rowH - 8) / 2 + 7,
+          pal,
+          accent,
+          { align: 'center', size: 13.5 },
         );
       });
       ctx.restore();
@@ -4183,9 +4320,18 @@ export class StageRenderer {
       ctx.shadowBlur = 0;
 
       points.slice(0, count).forEach((point, i) => {
+        // نقطه‌ی درخشان: هاله‌ی نرم + هسته‌ی روشن
+        ctx.save();
+        ctx.shadowColor = hexToRgba(accent, 0.7);
+        ctx.shadowBlur = 18;
         ctx.beginPath();
-        ctx.arc(point.x, point.y, 5.5, 0, Math.PI * 2);
+        ctx.arc(point.x, point.y, 7, 0, Math.PI * 2);
         ctx.fillStyle = accent;
+        ctx.fill();
+        ctx.restore();
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(pal.ink, 0.95);
         ctx.fill();
         drawText(ctx, items[i]?.label ?? '', point.x, inner.y + usableH + 30, {
           size: 14,
@@ -4194,14 +4340,23 @@ export class StageRenderer {
           align: 'center',
         });
         if (scene.chart.showValues) {
-          drawText(ctx, `${faNumber(Math.round(shownValue(i)))}${unit}`, point.x, point.y - 18, {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, 15, 0, Math.PI * 2);
+          ctx.fillStyle = hexToRgba(pal.ink, 0.04);
+          ctx.fill();
+          ctx.strokeStyle = hexToRgba(accent, 0.3);
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.restore();
+          drawText(ctx, `${faNumber(Math.round(shownValue(i)))}${unit}`, point.x, point.y - 26, {
             size: 13,
             weight: 700,
-            color: pal.ink,
+            color: accent,
             align: 'center',
           });
           if (rhythm && items[i]?.trend) {
-            this.drawTrendMark(ctx, items[i].trend!, point.x + 36, point.y - 22, 16, pal, accent);
+            this.drawTrendMark(ctx, items[i].trend!, point.x + 36, point.y - 30, 16, pal, accent);
           }
         }
       });
@@ -4237,43 +4392,67 @@ export class StageRenderer {
     // ستونی/میله‌ای افقی (راست‌چین)
     const rowH = Math.min(74, inner.h / Math.max(items.length, 1));
     const labelWidth = 170;
-    const barMax = inner.w - labelWidth - 170;
+    const barMax = inner.w - labelWidth - 130;
     ctx.save();
     ctx.globalAlpha *= alpha;
     items.forEach((item, i) => {
       const y = inner.y + i * rowH + rowH * 0.16;
-      const barH = rowH * 0.44;
+      const barH = rowH * 0.42;
       const value = rhythm ? countUp(values[i] ?? 0, u, 0.06 + i * 0.07, 0.5) : values[i] ?? 0;
       const grow = this.ease(clamp((u - 0.06 - i * 0.07) / 0.45));
       const width = (value / maxValue) * barMax * grow;
       const right = inner.x + inner.w - 10;
-      drawText(ctx, item.label, right, y + barH * 0.78, {
+      const isTop = value >= maxValue - 0.001 && width > 1;
+      drawText(ctx, item.label, right, y + barH * 0.8, {
         size: 17,
         weight: 600,
         color: pal.ink,
         maxWidth: labelWidth,
       });
       const barRight = right - labelWidth;
-      rr(ctx, barRight - barMax, y, barMax, barH, barH / 2);
-      ctx.fillStyle = hexToRgba(pal.ink, 0.08);
+      // ریل: کمی بلندتر از میله تا میله داخلش «شنا» کند
+      const railH = barH + 10;
+      const railY = y - 5;
+      rr(ctx, barRight - barMax - 4, railY, barMax + 8, railH, railH / 2);
+      ctx.fillStyle = hexToRgba(pal.ink, 0.085);
       ctx.fill();
+      rr(ctx, barRight - barMax - 4, railY, barMax + 8, railH, railH / 2);
+      ctx.strokeStyle = hexToRgba(pal.ink, 0.09);
+      ctx.lineWidth = 1;
+      ctx.stroke();
       if (width > 1) {
+        ctx.save();
+        // سایه‌ی نرم زیر میله + درخشش لهجه
+        ctx.shadowColor = hexToRgba(accent, isTop ? 0.55 : 0.3);
+        ctx.shadowBlur = isTop ? 26 : 14;
+        ctx.shadowOffsetY = isTop ? 8 : 4;
         const grad = ctx.createLinearGradient(barRight, 0, barRight - width, 0);
-        grad.addColorStop(0, accent);
-        grad.addColorStop(1, hexToRgba(accent, 0.45));
+        grad.addColorStop(0, hexToRgba(accent, 0.95));
+        grad.addColorStop(1, hexToRgba(accent, 0.42));
         rr(ctx, barRight - width, y, width, barH, barH / 2);
         ctx.fillStyle = grad;
         ctx.fill();
+        ctx.restore();
+        // درخشش بالای میله
+        ctx.save();
+        rr(ctx, barRight - width + barH * 0.2, y + 3, Math.max(4, width - barH * 0.4), barH * 0.32, barH * 0.16);
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.fill();
+        ctx.restore();
       }
       if (scene.chart.showValues) {
-        drawText(ctx, `${faNumber(Math.round(value))}${unit}`, inner.x + 6, y + barH * 0.78, {
-          size: 15,
-          weight: 700,
-          color: pal.inkDim,
-          align: 'left',
-        });
+        // قرص عدد دقیقاً سرِ میله می‌نشیند، نه در ستونی دور از آن
+        drawValueChip(
+          ctx,
+          `${faNumber(Math.round(value))}${unit}`,
+          Math.max(inner.x + 2, barRight - width - 12),
+          y + barH * 0.82,
+          pal,
+          accent,
+          { align: 'right', size: 14, strong: isTop },
+        );
         if (rhythm && item.trend) {
-          this.drawTrendMark(ctx, item.trend, inner.x + 104, y + barH * 0.5, 18, pal, accent);
+          this.drawTrendMark(ctx, item.trend, inner.x + 118, y + barH * 0.45, 18, pal, accent);
         }
       }
     });
