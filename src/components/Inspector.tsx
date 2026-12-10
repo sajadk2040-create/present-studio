@@ -27,12 +27,13 @@ import type {
 } from '../types';
 import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
+import { DEFAULT_FOCUS, normalizeFocus } from '../lib/motion';
 import { locatePhrase, splitHighlight } from '../lib/renderer';
 import { useRouteSnapshot } from '../hooks/useRouteSnapshot';
 import { MAP_PRESETS, activeMapPreset } from '../lib/mapPresets';
 import { routing, routeProviderLabel } from '../lib/routing';
 import { CityPicker } from './CityPicker';
-import { ImageIcon, TargetIcon } from './icons';
+import { ImageIcon, SparkIcon, TargetIcon } from './icons';
 import {
   autoDuration,
   estimateSpeechSeconds,
@@ -192,6 +193,9 @@ export function Inspector({
     [scene.narration],
   );
 
+  /** تنظیم فوکس با مقادیر معتبر (برای کشیدن اسلایدرها) */
+  const focus = normalizeFocus(scene.spotlight) ?? DEFAULT_FOCUS;
+
   /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود */
   const prepared = useMemo(
     () => (scene.narration.trim() ? speechText(scene.narration, project.narration) : ''),
@@ -224,6 +228,69 @@ export function Inspector({
           placeholder="توضیح کوتاه"
         />
       </Field>
+
+      <div className="divider" />
+      <div className="panel-title small">
+        <SparkIcon size={15} /> حرکت سینمایی
+      </div>
+      {scene.kind !== 'map' ? (
+        <Slider
+          label="اسکرول سینمایی"
+          value={Math.round((scene.scroll ?? 0) * 100)}
+          min={0}
+          max={100}
+          step={5}
+          format={(value) => `${toFa(Math.round(value))}٪`}
+          hint="محتوا در طول صحنه آرام به بالا می‌رود و کمی بزرگ می‌شود"
+          onChange={(value) => patch({ scroll: value / 100 })}
+        />
+      ) : null}
+      <Toggle
+        label="فوکس (محو کردن اطراف)"
+        checked={Boolean(scene.spotlight)}
+        onChange={(on) => patch({ spotlight: on ? { ...DEFAULT_FOCUS } : null })}
+      />
+      {scene.spotlight ? (
+        <>
+          <Slider
+            label="جای افقی فوکس"
+            value={Math.round(focus.x * 100)}
+            min={0}
+            max={100}
+            step={1}
+            format={(value) => `${toFa(Math.round(value))}٪`}
+            onChange={(value) => patch({ spotlight: { ...focus, x: value / 100 } })}
+          />
+          <Slider
+            label="جای عمودی فوکس"
+            value={Math.round(focus.y * 100)}
+            min={0}
+            max={100}
+            step={1}
+            format={(value) => `${toFa(Math.round(value))}٪`}
+            onChange={(value) => patch({ spotlight: { ...focus, y: value / 100 } })}
+          />
+          <Slider
+            label="شعاع ناحیه‌ی روشن"
+            value={Math.round(focus.radius * 100)}
+            min={8}
+            max={70}
+            step={1}
+            format={(value) => `${toFa(Math.round(value))}٪`}
+            onChange={(value) => patch({ spotlight: { ...focus, radius: value / 100 } })}
+          />
+          <Slider
+            label="شدت محو شدن اطراف"
+            value={Math.round(focus.strength * 100)}
+            min={0}
+            max={100}
+            step={5}
+            format={(value) => `${toFa(Math.round(value))}٪`}
+            onChange={(value) => patch({ spotlight: { ...focus, strength: value / 100 } })}
+          />
+        </>
+      ) : null}
+      <div className="divider" />
 
       <Field
         label="افکت متن صحنه"

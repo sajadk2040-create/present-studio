@@ -47,7 +47,15 @@ import {
   readableOn,
   type ThemePalette,
 } from './themes';
-import { ease, normalizeMotion, scaledRadius, type MotionSettings } from './motion';
+import {
+  cinematicDrift,
+  ease,
+  normalizeFocus,
+  normalizeMotion,
+  normalizeScroll,
+  scaledRadius,
+  type MotionSettings,
+} from './motion';
 
 import {
   activeSourceAttribution,
@@ -1116,7 +1124,19 @@ export class StageRenderer {
     const alpha = Math.min(fadeIn, fadeOut);
     const sceneAccent = span.scene.accent || accent;
 
+    // اسکرول سینمایی: محتوا آرام به بالا می‌رود و کمی بزرگ می‌شود
+    const scroll = span.scene.kind === 'map' ? 0 : normalizeScroll(span.scene.scroll);
+    const drift =
+      scroll > 0
+        ? cinematicDrift(scroll, this.ease(span.duration > 0 ? local / span.duration : 0))
+        : { dy: 0, scale: 1 };
+
     ctx.save();
+    if (drift.dy !== 0 || drift.scale !== 1) {
+      ctx.translate(STAGE_W / 2, STAGE_H / 2);
+      ctx.scale(drift.scale, drift.scale);
+      ctx.translate(-STAGE_W / 2, -STAGE_H / 2 + drift.dy);
+    }
     /**
      * صحنه‌های متنی (عنوان و فهرست) بدنه‌ی خودشان هم بزرگ‌تر می‌شوند؛ چون متن
      * این صحنه‌ها به لبه‌ی راست چسبیده و پایینشان از نوار زیرنویس فاصله دارد.
@@ -1175,6 +1195,9 @@ export class StageRenderer {
     }
     if (scaleBody) this.uiScaleDepth -= 1;
     ctx.restore();
+
+    // فوکس: بعد از محتوا و پیش از نوارها، تا فقط صحنه محو شود نه اطلاعات روی آن
+    this.drawFocusDim(span.scene, pal, alpha, local, span.duration);
 
     this.drawChrome(project, spans, index, t, pal, sceneAccent);
     if (project.narration.captions) {
@@ -4022,6 +4045,42 @@ export class StageRenderer {
         maxWidth: 800,
       });
     }
+    ctx.restore();
+  }
+
+  /**
+   * فوکس سینمایی: یک ناحیه‌ی بیضی‌شکل روشن می‌ماند و بقیه‌ی صحنه با گرادیان نرم
+   * محو می‌شود تا خطوط/نمودار مدنظر بهتر دیده شود. شدت و شعاع از خود صحنه می‌آید.
+   */
+  private drawFocusDim(
+    scene: Scene,
+    pal: Palette,
+    alpha: number,
+    local: number,
+    duration: number,
+  ): void {
+    const focus = normalizeFocus(scene.spotlight);
+    if (!focus || focus.strength <= 0.001) return;
+    // ورود نرم: فوکس با شروع صحنه کم‌کم پر می‌شود
+    const appear = this.ease(clamp(local / 0.6)) * this.ease(clamp((duration - local) / 0.4));
+    if (appear <= 0.01) return;
+    const ctx = this.ctx;
+    const cx = focus.x * STAGE_W;
+    const cy = focus.y * STAGE_H;
+    const inner = Math.max(40, focus.radius * Math.min(STAGE_W, STAGE_H));
+    // حلقه‌ی بیرونی نزدیک‌تر تا محو شدن زودتر به شدت کامل برسد
+    const outer = Math.max(inner + 260, Math.hypot(STAGE_W, STAGE_H) * 0.55);
+    // روی تم تیره، محو شدن باید به نزدیک سیاه برود وگرنه دیده نمی‌شود
+    const dimColor = pal.dark ? '#02050a' : '#0b1118';
+    const strength = focus.strength * appear * alpha;
+    const gradient = ctx.createRadialGradient(cx, cy, inner, cx, cy, outer);
+    gradient.addColorStop(0, hexToRgba(dimColor, 0));
+    gradient.addColorStop(0.3, hexToRgba(dimColor, strength * 0.35));
+    gradient.addColorStop(0.62, hexToRgba(dimColor, strength * 0.85));
+    gradient.addColorStop(1, hexToRgba(dimColor, strength));
+    ctx.save();
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     ctx.restore();
   }
 

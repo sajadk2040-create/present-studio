@@ -89,3 +89,52 @@ export function scaledRadius(base: number, radius: number, width: number, height
   const value = base * (Number.isFinite(radius) ? radius : 1);
   return Math.max(0, Math.min(value, width / 2, height / 2));
 }
+
+/* ------------------------------ فوکس و اسکرول ------------------------------ */
+
+/** ناحیه‌ی روشن (فوکس)؛ همه‌ی اعداد نسبت به اندازه‌ی صحنه‌اند (۰ تا ۱) */
+export interface SceneFocus {
+  x: number;
+  y: number;
+  /** شعاع ناحیه‌ی روشن */
+  radius: number;
+  /** شدت محو شدن اطراف */
+  strength: number;
+}
+
+export const DEFAULT_FOCUS: SceneFocus = { x: 0.5, y: 0.46, radius: 0.3, strength: 0.62 };
+
+export function normalizeFocus(value?: Partial<SceneFocus> | null): SceneFocus | null {
+  if (!value) return null;
+  const num = (input: unknown, fallback: number, min: number, max: number): number => {
+    const parsed = Number(input);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(max, Math.max(min, parsed));
+  };
+  return {
+    x: num(value.x, DEFAULT_FOCUS.x, 0, 1),
+    y: num(value.y, DEFAULT_FOCUS.y, 0, 1),
+    radius: num(value.radius, DEFAULT_FOCUS.radius, 0.05, 1),
+    strength: num(value.strength, DEFAULT_FOCUS.strength, 0, 1),
+  };
+}
+
+/** شدت اسکرول سینمایی؛ ۰ یعنی محتوا ثابت می‌ماند */
+export function normalizeScroll(value?: number | null): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.min(1, Math.max(0, parsed));
+}
+
+/**
+ * جابه‌جایی آرام محتوای صحنه در طول زمان (اسکرول سینمایی).
+ * `progress` باید از ۰ تا ۱ و از قبل با منحنی حرکت نرم شده باشد.
+ */
+export function cinematicDrift(intensity: number, progress: number): { dy: number; scale: number } {
+  const amount = normalizeScroll(intensity);
+  const p = clamp01(progress);
+  return {
+    dy: -amount * 46 * p,
+    scale: 1 + amount * 0.032 * p,
+  };
+}

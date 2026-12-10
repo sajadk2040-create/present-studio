@@ -185,6 +185,18 @@ export interface BaseScene {
   /** ثانیه */
   duration: number;
   autoDuration: boolean;
+  /**
+   * شدت اسکرول سینمایی محتوا در طول صحنه (۰ تا ۱).
+   * ۰ = ثابت، ۱ = بیشترین جابه‌جایی آرام به بالا و کمی بزرگ‌نمایی.
+   */
+  scroll?: number;
+  /** فوکس (نورافکن): یک ناحیه روشن می‌ماند و بقیه‌ی صحنه نرم محو می‌شود */
+  spotlight?: {
+    x: number;
+    y: number;
+    radius: number;
+    strength: number;
+  } | null;
   accent?: string;
   /** افکت نمایش متن صحنه (سرفصل و موردها) */
   textEffect?: 'none' | 'typewriter';
