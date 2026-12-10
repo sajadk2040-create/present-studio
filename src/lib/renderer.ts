@@ -1422,6 +1422,7 @@ export class StageRenderer {
     pal: Palette,
     alpha: number,
     showFull: boolean,
+    style: { line?: 'glow' | 'solid' | 'dashed'; width?: number; arrow?: boolean } = {},
   ): void {
     const ctx = this.ctx;
     const scale = cameraScale(camera, STAGE_W, STAGE_H);
@@ -1466,27 +1467,63 @@ export class StageRenderer {
         ctx.stroke();
       }
 
-      // هاله‌ی نرم زیر خط
-      ctx.strokeStyle = hexToRgba(pal.accent, 0.28);
-      ctx.lineWidth = 9;
-      ctx.shadowColor = hexToRgba(pal.accent, 0.55);
-      ctx.shadowBlur = 22;
-      ctx.stroke();
-      ctx.shadowBlur = 0;
+      const lineStyle = style.line ?? 'glow';
+      const widthScale = Math.min(2, Math.max(0.6, style.width ?? 1));
+
+      if (lineStyle === 'glow') {
+        // هاله‌ی نرم زیر خط
+        ctx.strokeStyle = hexToRgba(pal.accent, 0.28);
+        ctx.lineWidth = 9 * widthScale;
+        ctx.shadowColor = hexToRgba(pal.accent, 0.55);
+        ctx.shadowBlur = 22 * widthScale;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
 
       const start = toScreen(traveled[0]);
       const end = toScreen(traveled[traveled.length - 1]);
-      const grad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
-      // روی نقشه‌ی روشن خط پررنگ‌تر و تیره‌تر می‌شود تا در حرکت گم نشود
-      grad.addColorStop(0, hexToRgba(pal.accent, this.mapIsLight ? 0.7 : 0.35));
-      grad.addColorStop(1, pal.accent);
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = this.mapIsLight ? 4.6 : 3.6;
-      ctx.stroke();
+      if (lineStyle === 'dashed') ctx.setLineDash([14 * widthScale, 10 * widthScale]);
+      if (lineStyle === 'solid') {
+        ctx.strokeStyle = pal.accent;
+        ctx.lineWidth = (this.mapIsLight ? 4.6 : 3.6) * widthScale;
+        ctx.stroke();
+      } else {
+        const grad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
+        // روی نقشه‌ی روشن خط پررنگ‌تر و تیره‌تر می‌شود تا در حرکت گم نشود
+        grad.addColorStop(0, hexToRgba(pal.accent, this.mapIsLight ? 0.7 : 0.35));
+        grad.addColorStop(1, pal.accent);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = (this.mapIsLight ? 4.6 : 3.6) * widthScale;
+        ctx.stroke();
+        if (lineStyle === 'dashed') ctx.setLineDash([]);
+      }
 
-      ctx.strokeStyle = this.mapIsLight ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = this.mapIsLight ? 1.4 : 1;
-      ctx.stroke();
+      if (lineStyle !== 'solid') {
+        ctx.strokeStyle = this.mapIsLight ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = (this.mapIsLight ? 1.4 : 1) * widthScale;
+        ctx.stroke();
+      }
+
+      // پیکان جهت حرکت، روی نوک خط طی‌شده
+      if (style.arrow && traveled.length > 1) {
+        const tail = toScreen(traveled[traveled.length - 2]);
+        const angle = Math.atan2(end.y - tail.y, end.x - tail.x);
+        const size = 15 * widthScale;
+        ctx.save();
+        ctx.setLineDash([]);
+        // کمی عقب‌تر از نشانگر تا زیر آن پنهان نشود
+        const back = 16 * widthScale;
+        ctx.translate(end.x - Math.cos(angle) * back, end.y - Math.sin(angle) * back);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(size, 0);
+        ctx.lineTo(-size * 0.6, size * 0.55);
+        ctx.lineTo(-size * 0.6, -size * 0.55);
+        ctx.closePath();
+        ctx.fillStyle = pal.accent;
+        ctx.fill();
+        ctx.restore();
+      }
     }
     ctx.restore();
   }
@@ -2161,7 +2198,11 @@ export class StageRenderer {
         [fromPoint, toPoint],
       );
     }
-    this.drawRoute(route, camera, progress, scenePal, alpha, scene.map.showFullRoute);
+    this.drawRoute(route, camera, progress, scenePal, alpha, scene.map.showFullRoute, {
+      line: scene.map.routeLine,
+      width: scene.map.routeWidth,
+      arrow: scene.map.routeArrow,
+    });
     const reserved: Rect[] = [
       { x: STAGE_W - 530, y: 236, w: 430, h: 232 },
       { x: 200, y: STAGE_H - 220, w: 1200, h: 200 },

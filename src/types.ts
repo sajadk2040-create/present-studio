@@ -66,6 +66,12 @@ export interface MapSceneData {
   shot?: 'aerial' | 'ahead' | 'behind' | 'side';
   /** شدت جابه‌جایی دوربین در نمای ahead/behind/side (۰ تا ۱) */
   shotStrength?: number;
+  /** سبک خط مسیر: درخشان (پیش‌فرض)، ساده یا خط‌چین */
+  routeLine?: 'glow' | 'solid' | 'dashed';
+  /** ضخیم‌تر شدن خط مسیر (۰٫۶ تا ۲) */
+  routeWidth?: number;
+  /** پیکان جهت حرکت در نوک خط طی‌شده */
+  routeArrow?: boolean;
   /** نقاط توقف و توضیح روی مسیر */
   callouts?: MapCallout[];
 }

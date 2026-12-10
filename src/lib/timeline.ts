@@ -426,6 +426,14 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                 ? Math.min(1, Math.max(0, Number(map.shotStrength)))
                 : 0.5,
               callouts: Array.isArray(map.callouts) ? map.callouts : [],
+              routeLine:
+                map.routeLine === 'solid' || map.routeLine === 'dashed'
+                  ? map.routeLine
+                  : 'glow',
+              routeWidth: Number.isFinite(map.routeWidth)
+                ? Math.min(2, Math.max(0.6, Number(map.routeWidth)))
+                : 1,
+              routeArrow: Boolean(map.routeArrow),
             },
           } as MapScene;
         }

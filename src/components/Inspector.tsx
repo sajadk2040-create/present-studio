@@ -126,6 +126,12 @@ const FOLLOW_OPTIONS: Array<{ value: 'overview' | 'route' | 'marker'; label: str
   { value: 'marker', label: 'نزدیک نشانگر' },
 ];
 
+const ROUTE_LINE_OPTIONS: Array<{ value: 'glow' | 'solid' | 'dashed'; label: string }> = [
+  { value: 'glow', label: 'درخشان' },
+  { value: 'solid', label: 'ساده' },
+  { value: 'dashed', label: 'خط‌چین' },
+];
+
 const BASEMAP_OPTIONS: Array<{ value: 'vector' | 'tiles'; label: string }> = [
   { value: 'vector', label: 'برداری' },
   { value: 'tiles', label: 'کاشی' },
@@ -814,6 +820,31 @@ function MapFields({
           onChange={(shotStrength) => onPatch({ shotStrength })}
         />
       ) : null}
+
+      <Field label="سبک خط مسیر" hint="درخشان: هاله‌ی نرم؛ ساده: خط یک‌دست؛ خط‌چین: مسیر پیش‌رو">
+        <Segmented
+          options={ROUTE_LINE_OPTIONS}
+          value={scene.map.routeLine ?? 'glow'}
+          onChange={(routeLine) =>
+            onPatch({ routeLine: routeLine as 'glow' | 'solid' | 'dashed' })
+          }
+        />
+      </Field>
+      <Slider
+        label="ضخامت خط مسیر"
+        value={scene.map.routeWidth ?? 1}
+        min={0.6}
+        max={2}
+        step={0.1}
+        format={(value) => `${toFa(value.toFixed(1))}×`}
+        onChange={(routeWidth) => onPatch({ routeWidth })}
+      />
+      <Toggle
+        label="پیکان جهت حرکت"
+        checked={Boolean(scene.map.routeArrow)}
+        onChange={(routeArrow) => onPatch({ routeArrow })}
+        hint="روی نوک خط طی‌شده، جهت پیشروی را نشان می‌دهد"
+      />
 
       <Field
         label="توقف‌های مسیر و توضیح"
