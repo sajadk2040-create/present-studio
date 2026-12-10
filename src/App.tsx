@@ -406,13 +406,14 @@ export default function App() {
 
   /** صحنه‌های آماده از متن/ورد: بعد از صحنه‌ی انتخاب‌شده اضافه می‌شوند */
   const importScenes = useCallback(
-    (scenes: Scene[]) => {
+    (scenes: Scene[], media: MediaItem[] = []) => {
       if (!scenes.length) return;
       setProject((current) => {
         const index = current.scenes.findIndex((scene) => scene.id === selectedId);
         const list = [...current.scenes];
         list.splice(index + 1, 0, ...scenes);
-        return normalizeProject({ ...current, scenes: list }, current);
+        const library = media.length ? [...current.media, ...media] : current.media;
+        return normalizeProject({ ...current, scenes: list, media: library }, current);
       });
       setSelectedId(scenes[0].id);
       setTab('scenes');

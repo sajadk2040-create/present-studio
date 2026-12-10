@@ -1,13 +1,18 @@
-import { useCallback, useMemo, useState } from 'react';
-import type { Scene } from '../types';
-import { toFa } from '../lib/timeline';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { MediaItem, Scene } from '../types';
+import { DEFAULT_SCENE_TEMPLATES, toFa } from '../lib/timeline';
+import { newMediaId } from '../lib/media';
+import { readPdfPages } from '../lib/pdfImport';
 import {
   IMPORT_MODE_LABELS,
   buildScenesFromPages,
   countWords,
+  looksLikeHeading,
   pagePreview,
   parseDocx,
   parsePlainText,
+  splitSentences,
+  tidyText,
   withFreshIds,
   type ImportMode,
   type TextPage,
@@ -17,8 +22,8 @@ import { CloseIcon, FileIcon, SparkIcon } from './icons';
 interface ImportTextModalProps {
   open: boolean;
   onClose: () => void;
-  /** صحنه‌های آماده‌شده به برنامه اضافه می‌شوند */
-  onImport: (scenes: Scene[]) => void;
+  /** صحنه‌های آماده‌شده (و تصویرهای PDF) به برنامه اضافه می‌شوند */
+  onImport: (scenes: Scene[], media: MediaItem[]) => void;
 }
 
 const MAX_STATS = 4;
@@ -49,6 +54,9 @@ export function ImportTextModal({ open, onClose, onImport }: ImportTextModalProp
   const [fileName, setFileName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [withPageImages, setWithPageImages] = useState(true);
+  /** بایت‌های PDF برای ساخت تصویر صفحه‌ها هنگام افزودن */
+  const pdfBytes = useRef<Uint8Array | null>(null);
 
   const reset = useCallback(() => {
     setDraft('');
@@ -57,6 +65,8 @@ export function ImportTextModal({ open, onClose, onImport }: ImportTextModalProp
     setMode('auto');
     setFileName('');
     setError('');
+    setWithPageImages(true);
+    pdfBytes.current = null;
   }, []);
 
   const applyPages = useCallback((next: TextPage[], source: string) => {
@@ -76,7 +86,41 @@ export function ImportTextModal({ open, onClose, onImport }: ImportTextModalProp
         setError('');
         return;
       }
+      pdfBytes.current = null;
       applyPages(parsePlainText(value), '');
+    },
+    [applyPages],
+  );
+
+  const handlePdf = useCallback(
+    async (file: File) => {
+      const buffer = new Uint8Array(await file.arrayBuffer());
+      const result = await readPdfPages(buffer, { images: false });
+      const mapped: TextPage[] = result.map((page) => {
+        const raw = tidyText(page.text);
+        const [firstLine = '', ...rest] = raw.split('\n');
+        // خط اول کوتاه و بی‌نقطه، تیتر صفحه حساب می‌شود
+        const heading = looksLikeHeading(firstLine) ? firstLine.trim() : '';
+        const body = heading ? rest.join('\n').trim() : raw;
+        return {
+          id: `page-${page.index}`,
+          index: page.index,
+          heading,
+          text: body,
+          words: countWords(`${heading} ${body}`),
+        };
+      });
+      pdfBytes.current = buffer;
+      if (!mapped.some((page) => page.text.trim())) {
+        setPages([]);
+        setSelected(new Set());
+        setFileName(file.name);
+        setError(
+          'متنی در این PDF پیدا نشد؛ احتمالاً اسکن‌شده است. تصویر صفحه‌ها را می‌توانید همین‌جا اضافه کنید یا PDF را با متن دوباره بسازید.',
+        );
+        return;
+      }
+      applyPages(mapped, file.name);
     },
     [applyPages],
   );
@@ -88,12 +132,17 @@ export function ImportTextModal({ open, onClose, onImport }: ImportTextModalProp
       try {
         const lower = file.name.toLowerCase();
         if (lower.endsWith('.docx')) {
+          pdfBytes.current = null;
           const buffer = new Uint8Array(await file.arrayBuffer());
           applyPages(parseDocx(buffer), file.name);
         } else if (lower.endsWith('.doc')) {
+          pdfBytes.current = null;
           setError('فایل‌های قدیمی word (.doc) پشتیبانی نمی‌شوند؛ در ورد «Save As» و فرمت docx را انتخاب کنید.');
           setPages([]);
+        } else if (lower.endsWith('.pdf')) {
+          await handlePdf(file);
         } else {
+          pdfBytes.current = null;
           const text = await file.text();
           applyPages(parsePlainText(text), file.name);
         }
@@ -104,7 +153,7 @@ export function ImportTextModal({ open, onClose, onImport }: ImportTextModalProp
         setBusy(false);
       }
     },
-    [applyPages],
+    [applyPages, handlePdf],
   );
 
   const pasteFromClipboard = useCallback(async () => {
@@ -137,6 +186,64 @@ export function ImportTextModal({ open, onClose, onImport }: ImportTextModalProp
   );
   const words = useMemo(() => chosenPages.reduce((sum, page) => sum + page.words, 0), [chosenPages]);
 
+  /**
+   * افزودن نهایی. اگر PDF با تصویر خواسته شده باشد، اول تصویر صفحه‌ها ساخته
+   * می‌شود و هر صفحه یک صحنه‌ی هایلایت هم می‌گیرد تا گزارش «تصویری» بماند.
+   */
+  const confirmImport = useCallback(async () => {
+    if (!scenes.length) return;
+    let pageImages: Record<number, string> = {};
+    if (pdfBytes.current && withPageImages && chosenPages.length) {
+      setBusy(true);
+      try {
+        const maxIndex = Math.max(...chosenPages.map((page) => page.index));
+        const rendered = await readPdfPages(pdfBytes.current, { images: true, maxPages: maxIndex });
+        pageImages = rendered.reduce<Record<number, string>>((acc, page) => {
+          if (page.image) acc[page.index] = page.image;
+          return acc;
+        }, {});
+      } catch {
+        setError('ساخت تصویر صفحه‌های PDF ناموفق بود؛ صحنه‌های متنی اضافه می‌شوند.');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    const media: MediaItem[] = [];
+    const out: Scene[] = [];
+    for (const page of chosenPages) {
+      out.push(...buildScenesFromPages([page], { mode, maxStats: MAX_STATS }));
+      const image = pageImages[page.index];
+      if (!image) continue;
+      const template = DEFAULT_SCENE_TEMPLATES.highlight();
+      const item: MediaItem = {
+        id: newMediaId(),
+        name: page.heading || `صفحه‌ی ${toFa(page.index)}`,
+        src: image,
+      };
+      media.push(item);
+      const firstSentence = splitSentences(page.text)[0] ?? page.heading;
+      out.push({
+        ...template,
+        title: page.heading || `صفحه‌ی ${toFa(page.index)}`,
+        subtitle: '',
+        highlight: {
+          ...template.highlight,
+          text: firstSentence.slice(0, 220),
+          phrase: '',
+          mediaId: item.id,
+          motion: 'zoom-in',
+          tilt: 0.12,
+          intensity: 0.6,
+        },
+      } as Scene);
+    }
+
+    onImport(withFreshIds(out), media);
+    reset();
+    onClose();
+  }, [chosenPages, mode, onClose, onImport, reset, scenes.length, withPageImages]);
+
   if (!open) return null;
 
   return (
@@ -154,8 +261,8 @@ export function ImportTextModal({ open, onClose, onImport }: ImportTextModalProp
               <SparkIcon size={16} /> افزودن از متن
             </h2>
             <p>
-              متن را از هر جا کپی و این‌جا بچسبانید، یا فایل txt / md / docx را باز کنید؛ برنامه
-              خودش صحنه‌های عنوان، فهرست، شاخص و نقل‌قول را می‌سازد.
+              متن را از هر جا کپی و این‌جا بچسبانید، یا فایل txt / md / docx / pdf را باز کنید؛
+              برنامه خودش صحنه‌های عنوان، فهرست، شاخص و نقل‌قول را می‌سازد.
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="بستن">
@@ -169,10 +276,10 @@ export function ImportTextModal({ open, onClose, onImport }: ImportTextModalProp
               چسباندن از کلیپ‌بورد
             </button>
             <label className="soft-btn import-file">
-              <FileIcon size={14} /> انتخاب فایل متن یا ورد
+              <FileIcon size={14} /> انتخاب فایل متن، ورد یا PDF
               <input
                 type="file"
-                accept=".txt,.md,.markdown,.docx,text/plain,text/markdown"
+                accept=".txt,.md,.markdown,.doc,.docx,.pdf,text/plain,text/markdown,application/pdf"
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = '';
@@ -212,6 +319,16 @@ export function ImportTextModal({ open, onClose, onImport }: ImportTextModalProp
                   >
                     {allSelected ? 'هیچ‌کدام' : 'همه'}
                   </button>
+                  {pdfBytes.current ? (
+                    <label className="import-toggle">
+                      <input
+                        type="checkbox"
+                        checked={withPageImages}
+                        onChange={(event) => setWithPageImages(event.target.checked)}
+                      />
+                      تصویر صفحه‌ها هم اضافه شود
+                    </label>
+                  ) : null}
                   <select
                     className="import-select"
                     value={mode}
@@ -263,14 +380,10 @@ export function ImportTextModal({ open, onClose, onImport }: ImportTextModalProp
             <button
               type="button"
               className="primary-btn"
-              disabled={!scenes.length}
-              onClick={() => {
-                onImport(scenes);
-                reset();
-                onClose();
-              }}
+              disabled={!scenes.length || busy}
+              onClick={() => void confirmImport()}
             >
-              افزودن {toFa(scenes.length)} صحنه
+              {busy ? 'در حال آماده‌سازی…' : `افزودن ${toFa(scenes.length)} صحنه`}
             </button>
           </div>
         </footer>

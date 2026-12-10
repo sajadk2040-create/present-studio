@@ -3861,3 +3861,16 @@ kbd {
   width: 100%;
   justify-content: center;
 }
+
+.import-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.import-toggle input {
+  accent-color: var(--accent);
+}
