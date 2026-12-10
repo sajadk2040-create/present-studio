@@ -16,6 +16,7 @@ import {
   CloseIcon,
   DownloadIcon,
   CropIcon,
+  CoverIcon,
   FileIcon,
   WarningIcon,
 } from './icons';
@@ -32,6 +33,8 @@ interface ExportModalProps {
   onToast: (message: string) => void;
   /** تغییر نسبت تصویر خروجی (در پیش‌نمایش هم اعمال می‌شود) */
   onAspectChange: (aspect: AspectId) => void;
+  /** باز کردن سازنده‌ی کاور */
+  onOpenCover: () => void;
 }
 
 /** اندازه‌ی قاب برای هر گزینه، با نسبت فعلی پروژه */
@@ -65,6 +68,7 @@ export function ExportModal({
   time,
   onToast,
   onAspectChange,
+  onOpenCover,
 }: ExportModalProps) {
   const [shortSide, setShortSide] = useState(1080);
   const [fps, setFps] = useState(30);
@@ -348,6 +352,11 @@ export function ExportModal({
                 <CameraIcon size={20} />
                 <strong>تصویر PNG</strong>
                 <span>فریم جاری — {qualityLabel(1080, aspect)}</span>
+              </button>
+              <button type="button" className="export-tile" onClick={onOpenCover}>
+                <CoverIcon size={20} />
+                <strong>کاور</strong>
+                <span>تصویر شاخص با عنوان و تاریخ</span>
               </button>
               <button type="button" className="export-tile" onClick={exportSrt}>
                 <FileIcon size={20} />

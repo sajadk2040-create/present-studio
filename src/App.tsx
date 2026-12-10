@@ -33,6 +33,7 @@ import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { ExportModal } from './components/ExportModal';
 import { QualityModal } from './components/QualityModal';
 import { PresenterPanel } from './components/PresenterPanel';
+import { CoverModal } from './components/CoverModal';
 import { presenterState, upcomingScenes } from './lib/presenter';
 import { auditProject, qualityToText } from './lib/quality';
 import { moveBlock, normalizeSceneLayout, supportsLayout, type LayoutBlock, type Offset } from './lib/layout';
@@ -96,6 +97,7 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
+  const [coverOpen, setCoverOpen] = useState(false);
   /** حالت تمرین: خاموش، داخل برنامه، یا در پنجره‌ی دوم */
   const [presenter, setPresenter] = useState<'off' | 'inline' | 'window'>('off');
   const [presenterWin, setPresenterWin] = useState<Window | null>(null);
@@ -1400,6 +1402,15 @@ export default function App() {
         </div>
       ) : null}
 
+      <CoverModal
+        open={coverOpen}
+        onClose={() => setCoverOpen(false)}
+        project={project}
+        spans={spans}
+        provinces={provinces}
+        time={player.time}
+        onToast={showToast}
+      />
       <ExportModal
         open={exportOpen}
         onClose={() => setExportOpen(false)}
@@ -1409,6 +1420,7 @@ export default function App() {
         time={player.time}
         onToast={showToast}
         onAspectChange={changeAspect}
+        onOpenCover={() => setCoverOpen(true)}
       />
       {presenter === 'inline' ? (
         <PresenterPanel

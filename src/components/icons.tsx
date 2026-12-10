@@ -286,6 +286,14 @@ export const TargetIcon = (props: IconProps) => (
   </Base>
 );
 
+export const CoverIcon = (props: IconProps) => (
+  <Base {...props}>
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <path d="M3 15.5 8 11l4 3.5L15.5 11 21 15.5" />
+    <circle cx="9" cy="8.5" r="1.3" />
+  </Base>
+);
+
 export const MetronomeIcon = (props: IconProps) => (
   <Base {...props}>
     <path d="M9 3h6l4 18H5L9 3Z" />

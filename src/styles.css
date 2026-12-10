@@ -5560,3 +5560,146 @@ kbd {
   font-size: 12.5px;
   line-height: 1.95;
 }
+
+/* ---------------- کاور و تصویر شاخص (از ۱٫۷۰٫۰) ---------------- */
+
+.seg {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.seg-btn {
+  padding: 5px 11px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.seg-btn:hover {
+  color: var(--text);
+}
+
+.seg-btn.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cover-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.cover-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: rgba(6, 12, 19, 0.55);
+}
+
+.cover-frame {
+  width: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #04080e;
+  border: 1px solid var(--border-strong);
+}
+
+.cover-frame canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.cover-frame-wide {
+  aspect-ratio: 16 / 9;
+}
+
+.cover-frame-square {
+  aspect-ratio: 1 / 1;
+  max-width: 420px;
+}
+
+.cover-frame-vertical {
+  aspect-ratio: 9 / 16;
+  max-width: 260px;
+}
+
+.cover-meta {
+  margin: 0;
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.cover-error {
+  margin: 0;
+  font-size: 11px;
+  color: #ff8f8f;
+}
+
+.cover-download {
+  justify-content: center;
+  width: 100%;
+}
+
+.cover-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.cover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cover-row-label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.cover-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cover-text-preview {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px dashed var(--border-strong);
+  font-size: 11px;
+  line-height: 1.9;
+  color: var(--faint);
+}
+
+.cover-text-preview strong {
+  color: var(--text);
+}
+
+@media (max-width: 900px) {
+  .cover-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

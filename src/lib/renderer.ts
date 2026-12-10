@@ -246,7 +246,7 @@ export function fallbackRouteFor(
  * ایموجی خودش جایگزین می‌کند، ولی نام‌بردن صریح باعث می‌شود در خروجی و
  * محیط‌های بدون قلم پیش‌فرض هم همان شکل درست انتخاب شود.
  */
-const FONT_FAMILY =
+export const FONT_FAMILY =
   'Vazirmatn, "Vazirmatn FD", "Segoe UI", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Noto Emoji", sans-serif';
 
 

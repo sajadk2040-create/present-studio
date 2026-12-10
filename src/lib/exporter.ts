@@ -1,7 +1,9 @@
 import { stripDiacritics } from 'fa-tts';
 import type { Project, SceneSpan } from '../types';
 import { STAGE_H, STAGE_W, StageRenderer, type ProvinceData } from './renderer';
-import { normalizeAspect } from './aspect';
+import { normalizeAspect, sizeFor } from './aspect';
+import { drawCover } from './coverRenderer';
+import { clampCoverTime, coverFrameProject, type CoverStyle } from './cover';
 import { spanIndexAt, splitSentences } from './timeline';
 import { synthesize } from './ttsServer';
 import { localTts } from './localTts';
@@ -316,4 +318,63 @@ export function buildSrt(spans: SceneSpan[]): string {
     }
   }
   return cues.join('\n');
+}
+
+
+/* ---------------- کاور / تصویر شاخص (از ۱٫۷۰٫۰) ---------------- */
+
+/** اندازه‌ی قاب کاور؛ ۱۰۸۰ در ضلع کوچک */
+export function coverSize(style: CoverStyle): { width: number; height: number } {
+  return sizeFor(normalizeAspect(style.aspect), 1080);
+}
+
+/**
+ * یک فریم واقعی از صحنه را در بوم داده‌شده می‌کشد و بعد پرده و متن کاور را
+ * رویش می‌گذارد. همان بوم در مودال پیش‌نمایش هم استفاده می‌شود.
+ */
+export async function drawCoverInto(
+  canvas: HTMLCanvasElement,
+  project: Project,
+  spans: SceneSpan[],
+  provinces: ProvinceData | null,
+  style: CoverStyle,
+  now: Date = new Date(),
+): Promise<void> {
+  const target = coverSize(style);
+  canvas.width = target.width;
+  canvas.height = target.height;
+  const renderer = new StageRenderer(canvas, provinces);
+  renderer.resize(target.width, target.height, 1);
+  renderer.setAspect(normalizeAspect(style.aspect));
+  renderer.setUiScale(autoUiScale(target.height));
+  // فریم کاور بدون زیرنویس/واترمارک/نوار پیشرفت گرفته می‌شود
+  const frameProject = coverFrameProject(project);
+  await renderer.preloadMedia(frameProject);
+  const total = spans.length ? spans[spans.length - 1].end : 0;
+  renderer.draw(frameProject, spans, clampCoverTime(style.time, total));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  drawCover(ctx, project, style, target, now);
+}
+
+/** ساخت تصویر کاور به‌صورت Blob برای دانلود */
+export async function renderCover(
+  project: Project,
+  spans: SceneSpan[],
+  provinces: ProvinceData | null,
+  style: CoverStyle,
+  now: Date = new Date(),
+): Promise<Blob> {
+  const canvas = document.createElement('canvas');
+  await drawCoverInto(canvas, project, spans, provinces, style, now);
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('ساخت کاور ناموفق بود'));
+      },
+      style.format === 'jpeg' ? 'image/jpeg' : 'image/png',
+      0.94,
+    );
+  });
 }
