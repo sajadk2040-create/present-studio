@@ -676,6 +676,8 @@ function buildProvinces(geojson: GeoJSONLike): ProvinceData {
 export class StageRenderer {
   /** آیا نقشه‌ی خیابانی فعلی روشن است؟ (برای انتخاب رنگ متن روی نقشه) */
   private mapIsLight = false;
+  /** زمان محلی صحنه‌ی در حال رسم (برای افکت متن) */
+  private localTime = 0;
   /** چند فریم پشت‌سرهم هیچ کاشی‌ای نرسیده (برای کنار گذاشتن منبع خطادار) */
   private emptyTileFrames = 0;
   /** اگر کاشی‌های این زوم نیامدند، یک پله پایین‌تر درخواست می‌شود */
@@ -936,6 +938,7 @@ export class StageRenderer {
     }
     const span = spans[index];
     const local = clamp(t - span.start, 0, span.duration);
+    this.localTime = local;
     const fadeIn = smoothstep(local / 0.32);
     const fadeOut = smoothstep((span.duration - local) / 0.3);
     const alpha = Math.min(fadeIn, fadeOut);
@@ -1564,6 +1567,56 @@ export class StageRenderer {
     void box;
   }
 
+  /**
+   * متن با هایلایت: عبارت مشخص با رنگ تأکید و یک خط زیرِ پرشونده هم‌زمان با
+   * گزارش برجسته می‌شود. اگر متن از عرض مجاز بزرگ‌تر باشد، برای پرهیز از
+   * ناهم‌ترازی، هایلایت انجام نمی‌شود و متن عادی می‌ماند.
+   */
+  private drawTextHighlighted(
+    value: string,
+    x: number,
+    y: number,
+    options: TextOptions,
+    phrase: string | undefined,
+    accent: string,
+    sweep: number,
+  ): void {
+    const ctx = this.ctx;
+    const marker = (phrase ?? '').trim();
+    const index = marker ? value.indexOf(marker) : -1;
+    if (index < 0) {
+      drawText(ctx, value, x, y, options);
+      return;
+    }
+    const size = options.size ?? 24;
+    const weight = options.weight ?? 400;
+    const align = options.align ?? 'right';
+    ctx.save();
+    ctx.font = font(size, weight);
+    ctx.direction = 'rtl';
+    const total = ctx.measureText(value).width;
+    const maxWidth = options.maxWidth ?? 0;
+    if (maxWidth && total > maxWidth) {
+      ctx.restore();
+      drawText(ctx, value, x, y, options);
+      return;
+    }
+    const beforeW = ctx.measureText(value.slice(0, index)).width;
+    const phraseW = ctx.measureText(marker).width;
+    ctx.restore();
+
+    // متن بدنه
+    drawText(ctx, value, x, y, options);
+    // عبارت: همان فونت، رنگ تأکید
+    const phraseRight = align === 'right' ? x - beforeW : x + total / 2 - beforeW;
+    drawText(ctx, marker, phraseRight, y, { ...options, color: accent });
+    ctx.save();
+    ctx.fillStyle = hexToRgba(accent, 0.55);
+    const filled = Math.max(0, Math.min(1, sweep)) * phraseW;
+    ctx.fillRect(phraseRight - filled, y + Math.max(3, size * 0.16), filled, 2);
+    ctx.restore();
+  }
+
   private drawSceneHeading(
     scene: Scene,
     pal: Palette,
@@ -1587,23 +1640,55 @@ export class StageRenderer {
     ctx.fill();
 
     const lightMap = this.mapIsLight;
-    drawText(ctx, scene.title, x, y, {
-      size: 44,
-      weight: 800,
-      color: lightMap ? '#0b1220' : pal.ink,
-      align: textAlign,
-      maxWidth,
-      shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.75)' : undefined,
-    });
-    if (scene.subtitle) {
-      drawText(ctx, scene.subtitle, x, y + 38, {
-        size: 21,
-        weight: 400,
-        color: lightMap ? 'rgba(11,18,32,0.78)' : pal.inkDim,
+    // افکت ماشین‌تحریر: سرفصل و زیرعنوان در ابتدای صحنه حرف‌به‌حرف می‌آیند
+    const typeIn =
+      scene.textEffect === 'typewriter'
+        ? clamp((this.localTime - 0.12) / 0.85)
+        : 1;
+    const shownTitle =
+      typeIn < 1 ? scene.title.slice(0, Math.max(1, Math.round(scene.title.length * typeIn))) : scene.title;
+    const subTypeIn =
+      scene.textEffect === 'typewriter' ? clamp((this.localTime - 0.3) / 0.8) : 1;
+    const shownSubtitle =
+      subTypeIn < 1 && scene.subtitle
+        ? scene.subtitle.slice(0, Math.max(1, Math.round(scene.subtitle.length * subTypeIn)))
+        : scene.subtitle;
+    // هایلایت هم‌زمان: خط زیرِ عبارت با گذشت زمان پر می‌شود
+    const sweep = clamp((this.localTime - 0.2) / 1.6);
+    const highlight = scene.highlightPhrase;
+    this.drawTextHighlighted(
+      shownTitle,
+      x,
+      y,
+      {
+        size: 44,
+        weight: 800,
+        color: lightMap ? '#0b1220' : pal.ink,
         align: textAlign,
         maxWidth,
-        shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.8)' : undefined,
-      });
+        shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.75)' : undefined,
+      },
+      typeIn >= 1 ? highlight : undefined,
+      pal.accent,
+      sweep,
+    );
+    if (scene.subtitle) {
+      this.drawTextHighlighted(
+        shownSubtitle,
+        x,
+        y + 38,
+        {
+          size: 21,
+          weight: 400,
+          color: lightMap ? 'rgba(11,18,32,0.78)' : pal.inkDim,
+          align: textAlign,
+          maxWidth,
+          shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.8)' : undefined,
+        },
+        subTypeIn >= 1 ? highlight : undefined,
+        pal.accent,
+        sweep,
+      );
     }
     ctx.restore();
   }
@@ -3180,9 +3265,18 @@ export class StageRenderer {
     ctx.globalAlpha *= alpha;
     const startY = 300;
     const rowGap = 96;
+    // زمان‌بندی موردها قابل تنظیم است: تأخیر شروع و فاصله‌ی بین‌شان
+    const itemStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.45));
+    const stagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.32));
+    const phrase = scene.highlightPhrase?.trim() ?? '';
     scene.bullets.forEach((bullet, index) => {
-      const appear = smoothstep((local - 0.45 - index * 0.32) / 0.5);
+      const from = itemStart + index * stagger;
+      const appear = smoothstep((local - from) / 0.5);
       if (appear <= 0.001) return;
+      const typeIn = scene.textEffect === 'typewriter' ? clamp((local - from) / 0.7) : 1;
+      const shown =
+        typeIn < 1 ? bullet.slice(0, Math.max(1, Math.round(bullet.length * typeIn))) : bullet;
+      const emphasized = Boolean(phrase) && bullet.includes(phrase);
       const y = startY + index * rowGap;
       const slide = (1 - appear) * 26;
 
@@ -3202,13 +3296,36 @@ export class StageRenderer {
         color: accent,
         align: 'center',
       });
-      drawParagraph(ctx, bullet, STAGE_W - 198, y + 4 - slide, 940, {
-        size: 28,
-        weight: 500,
-        color: pal.ink,
-        lineHeight: 42,
-        maxLines: 2,
-      });
+      // اگر در یک خط جا شود، هایلایت عبارت هم ممکن است (رنگ + خط پرشونده)
+      ctx.save();
+      ctx.font = font(28, emphasized ? 700 : 500);
+      ctx.direction = 'rtl';
+      const singleLine = ctx.measureText(shown).width <= 940;
+      ctx.restore();
+      if (singleLine && phrase && shown.includes(phrase)) {
+        this.drawTextHighlighted(
+          shown,
+          STAGE_W - 198,
+          y + 28 - slide,
+          {
+            size: 28,
+            weight: 500,
+            color: pal.ink,
+            align: 'right',
+          },
+          phrase,
+          accent,
+          clamp((local - from - 0.2) / 1.2),
+        );
+      } else {
+        drawParagraph(ctx, shown, STAGE_W - 198, y + 4 - slide, 940, {
+          size: 28,
+          weight: emphasized ? 700 : 500,
+          color: emphasized ? accent : pal.ink,
+          lineHeight: 42,
+          maxLines: 2,
+        });
+      }
       ctx.beginPath();
       ctx.moveTo(STAGE_W - 140, y + 58 - slide);
       ctx.lineTo(STAGE_W - 130, y + 58 - slide);
@@ -3398,8 +3515,10 @@ export class StageRenderer {
 
     ctx.save();
     ctx.globalAlpha *= alpha;
+    const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
+    const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     scene.stats.forEach((stat, index) => {
-      const appear = smoothstep((local - 0.4 - index * 0.18) / 0.55);
+      const appear = smoothstep((local - statStart - index * statStagger) / 0.55);
       // در چیدمان راست‌به‌چپ، نخستین شاخص در سمت راست قرار می‌گیرد
       const x = startX + (columns - 1 - index) * (cardW + gap);
       const lift = (1 - appear) * 24;

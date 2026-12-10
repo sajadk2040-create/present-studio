@@ -169,6 +169,14 @@ export interface BaseScene {
   duration: number;
   autoDuration: boolean;
   accent?: string;
+  /** افکت نمایش متن صحنه (سرفصل و موردها) */
+  textEffect?: 'none' | 'typewriter';
+  /** عبارتی که هم‌زمان با گزارش هایلایت می‌شود */
+  highlightPhrase?: string;
+  /** فاصله‌ی زمانی ظاهر شدن موردهای فهرست/شاخص‌ها (ثانیه) */
+  itemStagger?: number;
+  /** انتظار پیش از ظاهر شدن نخستین مورد (ثانیه) */
+  itemStart?: number;
 }
 
 export interface TitleScene extends BaseScene {

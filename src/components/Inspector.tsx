@@ -50,7 +50,7 @@ import {
   KindIcon,
   KIND_LABEL,
 } from './primitives';
-import { PlusIcon, SwapIcon, TrashIcon, VolumeIcon } from './icons';
+import { DownIcon, PlusIcon, SwapIcon, TrashIcon, UpIcon, VolumeIcon } from './icons';
 
 interface InspectorProps {
   scene: Scene;
@@ -170,6 +170,54 @@ export function Inspector({
           placeholder="توضیح کوتاه"
         />
       </Field>
+
+      <Field
+        label="افکت متن صحنه"
+        hint="ماشین‌تحریر: سرفصل و موردها حرف‌به‌حرف ظاهر می‌شوند"
+      >
+        <Select
+          value={scene.textEffect ?? 'none'}
+          onChange={(event) =>
+            patch({ textEffect: event.target.value as 'none' | 'typewriter' })
+          }
+        >
+          <option value="none">بدون افکت</option>
+          <option value="typewriter">ماشین‌تحریر</option>
+        </Select>
+      </Field>
+      <Field
+        label="عبارت هایلایت"
+        hint="عبارتی از عنوان/زیرعنوان/موردها که هم‌زمان با گزارش رنگ می‌گیرد"
+      >
+        <TextInput
+          value={scene.highlightPhrase ?? ''}
+          onChange={(event) => patch({ highlightPhrase: event.target.value })}
+          placeholder="مثلاً «بازرسی محموله»"
+        />
+      </Field>
+
+      {scene.kind === 'bullets' || scene.kind === 'stats' ? (
+        <>
+          <Slider
+            label="انتظار پیش از نخستین مورد"
+            value={scene.itemStart ?? (scene.kind === 'stats' ? 0.4 : 0.45)}
+            min={0}
+            max={3}
+            step={0.05}
+            format={(value) => `${toFa(value.toFixed(2))} ثانیه`}
+            onChange={(itemStart) => patch({ itemStart })}
+          />
+          <Slider
+            label="فاصله‌ی موردها"
+            value={scene.itemStagger ?? (scene.kind === 'stats' ? 0.18 : 0.32)}
+            min={0.05}
+            max={1.5}
+            step={0.05}
+            format={(value) => `${toFa(value.toFixed(2))} ثانیه`}
+            onChange={(itemStagger) => patch({ itemStagger })}
+          />
+        </>
+      ) : null}
 
       {scene.kind === 'title' ? (
         <Field label="پیش‌عنوان" hint="متن کوچک بالای عنوان">
@@ -938,6 +986,24 @@ function BulletsFields({
           />
           <button
             type="button"
+            className="icon-btn"
+            disabled={index === 0}
+            onClick={() => onChange(moveItem(scene.bullets, index, index - 1))}
+            title="یک پله بالاتر"
+          >
+            <UpIcon size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            disabled={index === scene.bullets.length - 1}
+            onClick={() => onChange(moveItem(scene.bullets, index, index + 1))}
+            title="یک پله پایین‌تر"
+          >
+            <DownIcon size={14} />
+          </button>
+          <button
+            type="button"
             className="icon-btn icon-btn-danger"
             onClick={() => onChange(scene.bullets.filter((_, i) => i !== index))}
             title="حذف"
@@ -1021,6 +1087,24 @@ function StatsFields({
             />
             <button
               type="button"
+              className="icon-btn"
+              disabled={index === 0}
+              onClick={() => onChange(moveItem(scene.stats, index, index - 1))}
+              title="یک پله بالاتر"
+            >
+              <UpIcon size={14} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={index === scene.stats.length - 1}
+              onClick={() => onChange(moveItem(scene.stats, index, index + 1))}
+              title="یک پله پایین‌تر"
+            >
+              <DownIcon size={14} />
+            </button>
+            <button
+              type="button"
               className="icon-btn icon-btn-danger"
               onClick={() => onChange(scene.stats.filter((_, i) => i !== index))}
               title="حذف"
@@ -1044,6 +1128,15 @@ function StatsFields({
       </button>
     </div>
   );
+}
+
+/** جابه‌جایی یک مورد در فهرست (ترتیب نمایش روی اسلاید) */
+function moveItem<T>(list: T[], from: number, to: number): T[] {
+  if (to < 0 || to >= list.length || from === to) return list;
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
 }
 
 /* ---------------- کتابخانه‌ی تصاویر ---------------- */

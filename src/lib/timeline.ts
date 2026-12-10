@@ -379,6 +379,14 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         duration: Number(scene.duration) > 0 ? Number(scene.duration) : 5,
         autoDuration: Boolean(scene.autoDuration),
         accent: scene.accent,
+        textEffect: scene.textEffect === 'typewriter' ? 'typewriter' : 'none',
+        highlightPhrase: scene.highlightPhrase ?? '',
+        itemStagger: Number.isFinite(scene.itemStagger)
+          ? Math.min(2, Math.max(0.05, Number(scene.itemStagger)))
+          : undefined,
+        itemStart: Number.isFinite(scene.itemStart)
+          ? Math.min(4, Math.max(0, Number(scene.itemStart)))
+          : undefined,
       };
       switch (kind) {
         case 'map': {
