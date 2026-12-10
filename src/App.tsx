@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { NarrationSettings, Project, Scene, SceneKind } from './types';
 import { createDemoProject } from './data/demo';
 import {
@@ -31,6 +32,8 @@ import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { ExportModal } from './components/ExportModal';
 import { QualityModal } from './components/QualityModal';
+import { PresenterPanel } from './components/PresenterPanel';
+import { presenterState, upcomingScenes } from './lib/presenter';
 import { auditProject, qualityToText } from './lib/quality';
 import { moveBlock, normalizeSceneLayout, supportsLayout, type LayoutBlock, type Offset } from './lib/layout';
 import { aspectDef, normalizeAspect, type AspectId } from './lib/aspect';
@@ -93,6 +96,9 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
+  /** حالت تمرین: خاموش، داخل برنامه، یا در پنجره‌ی دوم */
+  const [presenter, setPresenter] = useState<'off' | 'inline' | 'window'>('off');
+  const [presenterWin, setPresenterWin] = useState<Window | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -330,6 +336,63 @@ export default function App() {
     }));
     showToast(`${toFa(changed)} صحنه روی ضرب میزان‌ها نشست.`);
   }, [beats, project, showToast]);
+
+  /* ---------- حالت تمرین (پرزنتر) ---------- */
+  const presenterInfo = useMemo(
+    () => (presenter === 'off' ? null : presenterState(project, spans, player.time)),
+    [presenter, project, spans, player.time],
+  );
+  const presenterUpcoming = useMemo(
+    () => (presenter === 'off' ? [] : upcomingScenes(spans, player.time, 3)),
+    [presenter, spans, player.time],
+  );
+
+  const closePresenter = useCallback(() => {
+    setPresenter('off');
+    setPresenterWin(null);
+  }, []);
+
+  const openPresenter = useCallback(() => {
+    player.pause();
+    setPresenter('inline');
+  }, [player]);
+
+  /** پنجره‌ی دوم: همین پنل را با همان استایل‌ها در پنجره‌ی جدا باز می‌کند */
+  const openSecondScreen = useCallback(() => {
+    let win: Window | null = null;
+    try {
+      win = window.open('', 'present-studio-presenter', 'width=560,height=860');
+    } catch {
+      win = null;
+    }
+    if (!win) {
+      showToast('مرورگر پنجره‌ی دوم را باز نکرد؛ پنل همین‌جا می‌ماند.');
+      return;
+    }
+    win.document.title = `${project.title || 'ارائه'} — حالت تمرین`;
+    win.document.documentElement.lang = 'fa';
+    win.document.documentElement.dir = 'rtl';
+    // استایل‌های همین برنامه (فایل یا استایل درون‌خطی dev) کپی می‌شوند
+    for (const node of Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))) {
+      win.document.head.appendChild(node.cloneNode(true));
+    }
+    win.document.body.className = 'presenter-window';
+    win.addEventListener('beforeunload', () => {
+      setPresenter((mode) => (mode === 'window' ? 'inline' : mode));
+      setPresenterWin(null);
+    });
+    setPresenterWin(win);
+    setPresenter('window');
+  }, [project.title, showToast]);
+
+  const savePresenterNotes = useCallback(
+    (notes: string) => {
+      const state = presenterState(project, spans, player.time);
+      if (!state) return;
+      updateScene({ ...state.scene, notes });
+    },
+    [player.time, project, spans, updateScene],
+  );
 
   /* ---------- زیرنویس رنگی و ایموجی ---------- */
   const changeCaption = useCallback((patch: Partial<CaptionStyle>) => {
@@ -840,6 +903,13 @@ export default function App() {
         case 'Escape':
           setExportOpen(false);
           setHelpOpen(false);
+          setPresenter('off');
+          setPresenterWin(null);
+          break;
+        case 'p':
+        case 'P':
+          event.preventDefault();
+          setPresenter((mode) => (mode === 'off' ? 'inline' : 'off'));
           break;
         default:
           break;
@@ -1012,6 +1082,15 @@ export default function App() {
                 ? ` (${toFa(quality.errors + quality.warnings)})`
                 : ''}
             </span>
+          </button>
+          <button
+            type="button"
+            className={`icon-text-btn${presenter !== 'off' ? ' is-active' : ''}`}
+            onClick={() => (presenter === 'off' ? openPresenter() : closePresenter())}
+            title="شمارنده‌ی صحنه، زمان باقی‌مانده و یادداشت گوینده — روی همین صفحه یا صفحه‌ی دوم"
+          >
+            <MicIcon size={16} />
+            <span>تمرین</span>
           </button>
           <button type="button" className="icon-text-btn" onClick={() => setHelpOpen(true)}>
             <HelpIcon size={16} />
@@ -1331,6 +1410,45 @@ export default function App() {
         onToast={showToast}
         onAspectChange={changeAspect}
       />
+      {presenter === 'inline' ? (
+        <PresenterPanel
+          projectTitle={project.title || 'ارائه‌ی بدون عنوان'}
+          state={presenterInfo}
+          playing={player.playing}
+          upcoming={presenterUpcoming}
+          onToggle={() => player.toggle()}
+          onRewind={() => player.seek(player.time - 2)}
+          onNext={() => player.next()}
+          onGo={(index) => player.seekScene(index)}
+          onNotesChange={savePresenterNotes}
+          onClose={closePresenter}
+          onSecondScreen={openSecondScreen}
+        />
+      ) : null}
+      {presenter === 'window' && presenterWin
+        ? createPortal(
+            <PresenterPanel
+              secondScreen
+              projectTitle={project.title || 'ارائه‌ی بدون عنوان'}
+              state={presenterInfo}
+              playing={player.playing}
+              upcoming={presenterUpcoming}
+              onToggle={() => player.toggle()}
+              onRewind={() => player.seek(player.time - 2)}
+              onNext={() => player.next()}
+              onGo={(index) => player.seekScene(index)}
+              onNotesChange={savePresenterNotes}
+              onClose={closePresenter}
+              onInline={() => {
+                presenterWin.close();
+                setPresenterWin(null);
+                setPresenter('inline');
+              }}
+            />,
+            presenterWin.document.body,
+          )
+        : null}
+
       <QualityModal
         open={qualityOpen}
         onClose={() => setQualityOpen(false)}

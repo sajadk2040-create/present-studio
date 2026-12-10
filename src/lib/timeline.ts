@@ -446,6 +446,9 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         title: scene.title ?? '',
         subtitle: scene.subtitle ?? '',
         narration: scene.narration ?? '',
+        // یادداشت گوینده: فقط وقتی چیزی نوشته شده باشد ذخیره می‌شود تا
+        // پروژه‌ی قدیمی بایت‌به‌بایت همان JSON قبلی را بدهد
+        notes: normalizeNotes(scene.notes),
         duration: Number(scene.duration) > 0 ? Number(scene.duration) : 5,
         autoDuration: Boolean(scene.autoDuration),
         accent: scene.accent,
@@ -707,6 +710,13 @@ function normalizeNarration(
     delete merged.ezafe;
   }
   return merged;
+}
+
+/** یادداشت گوینده: فاصله‌های اضافه حذف، سقف ۲۰۰۰ نویسه، خالی = undefined */
+export function normalizeNotes(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.replace(/\r\n?/g, '\n').trim();
+  return text ? text.slice(0, 2000) : undefined;
 }
 
 const STORAGE_KEY = 'present-studio:project:v2';

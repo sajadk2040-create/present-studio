@@ -813,6 +813,20 @@ export function Inspector({
           {manualTip}
         </div>
       ) : null}
+      <div className="notes-field">
+        <div className="notes-field-head">
+          <span>یادداشت گوینده</span>
+          <span className="notes-field-hint">فقط در حالت تمرین دیده می‌شود · {toFa((scene.notes ?? '').length)} نویسه</span>
+        </div>
+        <TextArea
+          className="notes-input"
+          rows={3}
+          dir="rtl"
+          value={scene.notes ?? ''}
+          placeholder="برای خودتان: روی چه چیزی تأکید کنید، چه عددی را بگویید، کجا مکث کنید…"
+          onChange={(event) => patch({ notes: event.target.value })}
+        />
+      </div>
       {prepared && prepared !== scene.narration ? (
         <div className="prepared-box">
           <button

@@ -211,6 +211,11 @@ export interface BaseScene {
   title: string;
   subtitle: string;
   narration: string;
+  /**
+   * یادداشت گوینده برای حالت تمرین (از ۱٫۶۹٫۰). فقط روی صفحه‌ی تمرین دیده
+   * می‌شود و هیچ اثری در خروجی ویدیو ندارد؛ خالی = ذخیره نمی‌شود.
+   */
+  notes?: string;
   /** ثانیه */
   duration: number;
   autoDuration: boolean;
