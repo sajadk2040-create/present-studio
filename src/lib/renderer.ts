@@ -422,6 +422,29 @@ export function locatePhrase(
   return { start, end };
 }
 
+/**
+ * تقسیم متن به بخش‌های هایلایت/عادی؛ برای پیش‌نمایش در پنل و هر جایی که
+ * نیاز به نمایش «کدام بخش رنگ می‌گیرد» هست.
+ */
+export function splitHighlight(
+  value: string,
+  phrase: string,
+): Array<{ text: string; hl: boolean }> {
+  const parts: Array<{ text: string; hl: boolean }> = [];
+  let rest = String(value ?? '');
+  let guard = 0;
+  while (rest && guard < 50) {
+    guard += 1;
+    const spot = locatePhrase(rest, phrase);
+    if (!spot) break;
+    if (spot.start > 0) parts.push({ text: rest.slice(0, spot.start), hl: false });
+    parts.push({ text: rest.slice(spot.start, spot.end), hl: true });
+    rest = rest.slice(spot.end);
+  }
+  if (rest) parts.push({ text: rest, hl: false });
+  return parts.length ? parts : [{ text: String(value ?? ''), hl: false }];
+}
+
 /** چیدمان واژه‌به‌واژه با پشتیبانی از هایلایت عبارت */
 interface RichToken {
   text: string;
@@ -3872,13 +3895,34 @@ export class StageRenderer {
 
     let acc = 0;
     let current = sentences[0];
+    let charsBefore = 0;
     for (const sentence of sentences) {
-      acc += sentence.length;
-      if (target <= acc) {
+      if (target <= acc + sentence.length) {
+        charsBefore = acc;
         current = sentence;
         break;
       }
+      acc += sentence.length;
       current = sentence;
+      charsBefore = acc;
+    }
+    // کلمه‌ی در حال خوانده‌شدن (تخمینی، بر پایه‌ی سهم حروف از جمله)
+    const spokenChars = (current ? clamp((target - charsBefore) / Math.max(1, current.length)) : 0) *
+      Math.max(0, current.length);
+    let currentWord = '';
+    let wordProgress = 0;
+    if (project.narration.captionHighlight !== false) {
+      const words = current.split(/\s+/).filter(Boolean);
+      let from = 0;
+      for (const word of words) {
+        const to = from + word.length;
+        if (spokenChars <= to || word === words[words.length - 1]) {
+          currentWord = word;
+          wordProgress = clamp((spokenChars - from) / Math.max(1, word.length));
+          break;
+        }
+        from = to + 1;
+      }
     }
 
     const appear = smoothstep((local - 0.5) / 0.4) * smoothstep((scene.duration - local) / 0.4);
@@ -3887,9 +3931,11 @@ export class StageRenderer {
     const ctx = this.ctx;
     const width = 1160;
     const x = (STAGE_W - width) / 2;
-    const lines = wrapText(ctx, current, width - 92, 25, 500);
+    const size = 21;
+    const lineHeight = 32;
+    const lines = layoutRichText(ctx, current, currentWord, width - 92, size, 500);
     const shown = lines.slice(0, 2);
-    const height = 34 + shown.length * 38;
+    const height = 34 + shown.length * (lineHeight + 6);
     const bottom = STAGE_H - 116;
 
     ctx.save();
@@ -3908,19 +3954,17 @@ export class StageRenderer {
     rr(ctx, x + width - 6, bottom - height + 16, 3, height - 32, 2);
     ctx.fill();
 
-    let cursor = bottom - height + 22;
-    for (const line of shown) {
-      drawText(ctx, line, x + width - 40, cursor, {
-        size: 21,
-        weight: 500,
-        color: pal.ink,
-        align: 'right',
-        baseline: 'top',
-      });
-      cursor += 32;
-    }
+    const cursor = bottom - height + 22;
+    drawRichParagraph(ctx, shown, x + width - 40, cursor, {
+      size,
+      weight: 500,
+      color: pal.ink,
+      accent,
+      lineHeight,
+      sweep: wordProgress,
+      maxLines: 2,
+    });
     ctx.restore();
-    void project;
   }
 
   private drawProgress(

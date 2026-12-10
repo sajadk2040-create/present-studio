@@ -614,6 +614,14 @@ export function NarrationPanel({
         checked={project.narration.captions}
         onChange={(captions) => onChange({ captions })}
       />
+      {project.narration.captions ? (
+        <Toggle
+          label="هایلایت کلمه‌ی در حال خوانده‌شدن"
+          checked={project.narration.captionHighlight !== false}
+          onChange={(captionHighlight) => onChange({ captionHighlight })}
+          hint="کلمه‌ای که همین حالا خوانده می‌شود در زیرنویس رنگ می‌گیرد و خطش پر می‌شود"
+        />
+      ) : null}
       <Toggle
         label="اعراب‌گذاری خودکار پیش از خواندن"
         checked={autoDiacriticsEnabled(project.narration)}

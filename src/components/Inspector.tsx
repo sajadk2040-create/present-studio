@@ -27,6 +27,7 @@ import type {
 } from '../types';
 import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
+import { locatePhrase, splitHighlight } from '../lib/renderer';
 import { useRouteSnapshot } from '../hooks/useRouteSnapshot';
 import { routing, routeProviderLabel } from '../lib/routing';
 import { CityPicker } from './CityPicker';
@@ -51,6 +52,52 @@ import {
   KIND_LABEL,
 } from './primitives';
 import { DownIcon, PlusIcon, SwapIcon, TrashIcon, UpIcon, VolumeIcon } from './icons';
+
+/** پیش‌نمایش زنده‌ی هایلایت: کدام بخش‌های متن صحنه با عبارت فعلی رنگ می‌گیرند */
+export function HighlightPreview({ scene, color }: { scene: Scene; color: string }) {
+  const phrase = (scene.highlightPhrase ?? '').trim();
+  if (!phrase) return null;
+  const entries: Array<{ label: string; value: string }> = [
+    { label: 'عنوان', value: scene.title ?? '' },
+    { label: 'زیرعنوان', value: scene.subtitle ?? '' },
+  ];
+  if (scene.kind === 'bullets') {
+    scene.bullets.forEach((bullet, index) =>
+      entries.push({ label: `مورد ${toFa(index + 1)}`, value: bullet }),
+    );
+  }
+  if (scene.kind === 'quote') entries.push({ label: 'نقل‌قول', value: scene.quote ?? '' });
+  if (scene.kind === 'map') {
+    (scene.map.callouts ?? []).forEach((callout, index) =>
+      entries.push({ label: `کارت ${toFa(index + 1)}`, value: callout.text ?? '' }),
+    );
+  }
+  const hits = entries.filter((entry) => entry.value && locatePhrase(entry.value, phrase));
+  return (
+    <div className="hl-preview" style={{ ['--hl-color' as any]: color }}>
+      {hits.length ? (
+        hits.slice(0, 6).map((entry, index) => (
+          <p className="hl-preview-line" key={`${entry.label}-${index}`}>
+            <span className="hl-preview-label">{entry.label}</span>
+            <span className="hl-preview-text">
+              {splitHighlight(entry.value, phrase).map((part, partIndex) =>
+                part.hl ? (
+                  <mark key={partIndex}>{part.text}</mark>
+                ) : (
+                  <span key={partIndex}>{part.text}</span>
+                ),
+              )}
+            </span>
+          </p>
+        ))
+      ) : (
+        <p className="hl-preview-warn">
+          این عبارت در هیچ‌کدام از متن‌های این صحنه پیدا نشد؛ چیزی هایلایت نمی‌شود.
+        </p>
+      )}
+    </div>
+  );
+}
 
 interface InspectorProps {
   scene: Scene;
@@ -196,14 +243,17 @@ export function Inspector({
         />
       </Field>
       {scene.highlightPhrase?.trim() ? (
-        <label className="callout-color">
-          رنگ هایلایت
-          <input
-            type="color"
-            value={scene.highlightColor ?? project.accent}
-            onChange={(event) => patch({ highlightColor: event.target.value })}
-          />
-        </label>
+        <>
+          <label className="callout-color">
+            رنگ هایلایت
+            <input
+              type="color"
+              value={scene.highlightColor ?? project.accent}
+              onChange={(event) => patch({ highlightColor: event.target.value })}
+            />
+          </label>
+          <HighlightPreview scene={scene} color={scene.highlightColor ?? project.accent} />
+        </>
       ) : null}
 
       {scene.kind === 'bullets' || scene.kind === 'stats' ? (

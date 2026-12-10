@@ -257,6 +257,8 @@ export interface NarrationSettings {
   pitch: number;
   volume: number;
   captions: boolean;
+  /** هایلایت کلمه‌ی در حال خوانده‌شدن داخل زیرنویس (پیش‌فرض روشن) */
+  captionHighlight?: boolean;
   /** اعراب‌گذاری خودکار متن پیش از ساخت صدا (پیش‌فرض روشن) */
   diacritize?: boolean;
   /** واژگان سفارشی: نگاشت واژه → شکل اعراب‌دار (برای اصلاح تلفظ) */
