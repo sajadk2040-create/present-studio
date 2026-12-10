@@ -220,6 +220,14 @@ export interface BaseScene {
    * (`project.motion.cardZoom`) استفاده می‌شود؛ ۰ یعنی بدون زوم.
    */
   cardZoom?: number;
+  /**
+   * چیدمان دستی (از ۱٫۶۴٫۰): جابه‌جایی سرصفحه و بدنه با درگ روی پیش‌نمایش.
+   * واحد: پیکسل صحنه‌ی ۱۶۰۰×۹۰۰؛ خالی = چیدمان پیش‌فرض همان نوع صحنه.
+   */
+  layout?: {
+    heading: { x: number; y: number };
+    body: { x: number; y: number };
+  } | null;
   /** پک هایلایت: نشانگر رنگی پشت عبارت هایلایت‌شده */
   marker?: {
     style: 'band' | 'box' | 'underline' | 'outline' | 'brush';

@@ -27,6 +27,7 @@ import { normalizeChartKind, normalizeTrend } from './infographic';
 import { DEFAULT_SOCIAL, normalizeSocial } from './social';
 import { DEFAULT_TRAIL, normalizeTrail } from './trail';
 import { DEFAULT_REPORT, normalizeReport } from './report';
+import { hasLayout, normalizeSceneLayout } from './layout';
 import { normalizeRegion, normalizeRegionStyle } from './region';
 import {
   normalizeCardTour,
@@ -463,6 +464,9 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         cardTour: normalizeCardTour(scene.cardTour),
         marker: normalizeMarker(scene.marker),
         typeStyle: normalizeTypeStyle(scene.typeStyle),
+        layout: hasLayout(normalizeSceneLayout(scene.layout, kind))
+          ? normalizeSceneLayout(scene.layout, kind)
+          : undefined,
       };
       switch (kind) {
         case 'map': {

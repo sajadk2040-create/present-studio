@@ -32,6 +32,7 @@ import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { ExportModal } from './components/ExportModal';
 import { QualityModal } from './components/QualityModal';
 import { auditProject } from './lib/quality';
+import { moveBlock, normalizeSceneLayout, supportsLayout, type LayoutBlock, type Offset } from './lib/layout';
 import { HelpModal } from './components/HelpModal';
 import { PresetGallery } from './components/PresetGallery';
 import { ImportTextModal } from './components/ImportTextModal';
@@ -92,6 +93,7 @@ export default function App() {
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [info, setInfo] = useState<NarratorInfo>(narrator.getInfo());
   const [picking, setPicking] = useState<null | { mode: 'map' | 'focus'; sceneId: string }>(null);
+  const [layoutEdit, setLayoutEdit] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<StageRenderer | null>(null);
@@ -286,6 +288,44 @@ export default function App() {
       };
     });
   }, []);
+
+  /* ---------- جابه‌جایی چیدمان روی پیش‌نمایش ---------- */
+  const canEditLayout = !!selectedScene && supportsLayout(selectedScene.kind);
+  const sceneLayout = useMemo(
+    () => normalizeSceneLayout(selectedScene?.layout, selectedScene?.kind ?? 'title'),
+    [selectedScene?.layout, selectedScene?.kind],
+  );
+
+  const moveLayoutBlock = useCallback(
+    (block: LayoutBlock, offset: Offset) => {
+      const scene = selectedScene;
+      if (!scene || !supportsLayout(scene.kind)) return;
+      const base = normalizeSceneLayout(scene.layout, scene.kind);
+      updateScene({ ...scene, layout: moveBlock(base, block, offset, scene.kind) });
+    },
+    [selectedScene, updateScene],
+  );
+
+  const resetLayout = useCallback(() => {
+    const scene = selectedScene;
+    if (!scene) return;
+    updateScene({ ...scene, layout: null });
+  }, [selectedScene, updateScene]);
+
+  const toggleLayoutEdit = useCallback(() => {
+    const next = !layoutEdit;
+    setLayoutEdit(next);
+    if (next) {
+      player.pause();
+      setPresent(false);
+      // پیش‌نمایش را روی همان صحنه‌ای که انتخاب شده می‌آوریم تا درگ روی صحنه‌ی درست باشد
+      player.seekScene(selectedIndex);
+    }
+  }, [layoutEdit, player, selectedIndex]);
+
+  useEffect(() => {
+    if (!canEditLayout || present) setLayoutEdit(false);
+  }, [canEditLayout, present]);
 
   /* ---------- انتخاب نقطه روی نقشه ---------- */
   const pickingScene = picking
@@ -947,6 +987,12 @@ export default function App() {
             atStart={player.time < 0.05}
             onToggle={togglePlayback}
             present={present}
+            canEditLayout={canEditLayout}
+            editingLayout={layoutEdit && !player.playing}
+            layout={sceneLayout}
+            onToggleLayoutEdit={toggleLayoutEdit}
+            onMoveLayoutBlock={moveLayoutBlock}
+            onResetLayout={resetLayout}
           />
           <Transport
             project={project}

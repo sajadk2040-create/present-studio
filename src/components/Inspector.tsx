@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { StopIcon } from './icons';
+import { MoveIcon, RefreshIcon, StopIcon } from './icons';
+import { normalizeSceneLayout, supportsLayout } from '../lib/layout';
 import { DiacriticBar } from './DiacriticBar';
 import { explainHomographs, stripDiacritics } from 'fa-tts';
 import {
@@ -196,6 +197,12 @@ interface InspectorProps {
   narration?: { speaking: boolean; paused: boolean };
   /** توقف خواندن جاری */
   onStopNarration?: () => void;
+  /** بازگشت چیدمان صحنه به حالت پیش‌فرض */
+  onResetLayout?: () => void;
+  /** روشن/خاموش کردن حالت جابه‌جایی روی پیش‌نمایش */
+  onEditLayout?: () => void;
+  /** حالت جابه‌جایی روشن است */
+  layoutEditing?: boolean;
 }
 
 const MODE_OPTIONS: Array<{ value: TravelMode; label: string }> = [
@@ -255,6 +262,9 @@ export function Inspector({
   onSavePronunciation,
   narration,
   onStopNarration,
+  onResetLayout,
+  onEditLayout,
+  layoutEditing = false,
 }: InspectorProps) {
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
   const speechSeconds = estimateSpeechSeconds(scene.narration, project.narration.rate);
@@ -316,6 +326,44 @@ export function Inspector({
           placeholder="توضیح کوتاه"
         />
       </Field>
+
+      {supportsLayout(scene.kind) ? (
+        <>
+          <div className="divider" />
+          <div className="panel-title small">
+            <MoveIcon size={15} /> جای عنوان و محتوا
+          </div>
+          <div className="layout-row">
+            <button
+              type="button"
+              className={`layout-edit-btn${layoutEditing ? ' is-active' : ''}`}
+              onClick={onEditLayout}
+            >
+              <MoveIcon size={14} />
+              {layoutEditing ? 'در حال جابه‌جایی…' : 'جابه‌جایی روی پیش‌نمایش'}
+            </button>
+            {(() => {
+              const layout = normalizeSceneLayout(scene.layout, scene.kind);
+              const moved = Boolean(layout.heading.x || layout.heading.y || layout.body.x || layout.body.y);
+              return (
+                <button
+                  type="button"
+                  className="layout-reset-btn"
+                  onClick={onResetLayout}
+                  disabled={!moved}
+                  title={moved ? 'بازگشت به چیدمان پیش‌فرض' : 'چیدمان پیش‌فرض است'}
+                >
+                  <RefreshIcon size={13} /> بازنشانی
+                </button>
+              );
+            })()}
+          </div>
+          <p className="field-hint">
+            یا دستگیره‌های روی پیش‌نمایش را بکشید. جابه‌جایی فقط برای همین صحنه ذخیره می‌شود و در
+            همه‌ی خروجی‌ها (۱۶:۹، ۹:۱۶ و ۱:۱) همان نسبت می‌ماند.
+          </p>
+        </>
+      ) : null}
 
       <div className="divider" />
       <div className="panel-title small">

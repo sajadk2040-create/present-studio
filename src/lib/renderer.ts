@@ -96,6 +96,7 @@ import {
   todayJalali,
   type ReportData,
 } from './report';
+import { normalizeSceneLayout } from './layout';
 import {
   type SocialData,
   SOCIAL_PLATFORM_LABELS,
@@ -1344,6 +1345,14 @@ export class StageRenderer {
       ctx.scale(this.uiScale, this.uiScale);
       ctx.translate(-px, -py);
     }
+    // چیدمان دستی: بدنه‌ی محتوا (همه‌ی رسم صحنه) جابه‌جا می‌شود؛ سرصفحه
+    // بعدتر با اختلاف خودش برمی‌گردد تا هر بلوک مستقل بماند.
+    const layout = normalizeSceneLayout(span.scene.layout, span.scene.kind);
+    const bodyShift = Boolean(layout.body.x || layout.body.y);
+    if (bodyShift) {
+      ctx.save();
+      ctx.translate(layout.body.x, layout.body.y);
+    }
     switch (span.scene.kind) {
       case 'map':
         this.drawMapScene(
@@ -1392,6 +1401,7 @@ export class StageRenderer {
       default:
         break;
     }
+    if (bodyShift) ctx.restore();
     if (scaleBody) this.uiScaleDepth -= 1;
     ctx.restore();
 
@@ -2093,8 +2103,18 @@ export class StageRenderer {
   ): void {
     const x = options.x ?? STAGE_W - 104;
     const y = options.y ?? 150;
+    // سرصفحه هم جابه‌جایی مستقل خودش را دارد؛ بدنه‌ی صحنه از قبل جابه‌جا شده
+    const layout = normalizeSceneLayout(scene.layout, scene.kind);
+    const dx = layout.heading.x - layout.body.x;
+    const dy = layout.heading.y - layout.body.y;
+    const shift = Boolean(dx || dy);
+    if (shift) {
+      this.ctx.save();
+      this.ctx.translate(dx, dy);
+    }
     // برای خروجی‌های بزرگ، سرصفحه از گوشه‌ی بالا-راست خودش بزرگ‌تر می‌شود
     this.withUiScale(x, y - 56, () => this.drawSceneHeadingBlock(scene, pal, alpha, options));
+    if (shift) this.ctx.restore();
   }
 
   private drawSceneHeadingBlock(

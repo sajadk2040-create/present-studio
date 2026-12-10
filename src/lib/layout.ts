@@ -1,0 +1,93 @@
+/**
+ * چیدمان دستی صحنه (از ۱٫۶۴٫۰).
+ *
+ * سرصفحه (عنوان و زیرعنوان) و بدنه‌ی محتوا می‌توانند با درگ روی پیش‌نمایش
+ * جابه‌جا شوند. جابه‌جایی با واحد پیکسلِ صحنه‌ی ۱۶۰۰×۹۰۰ ذخیره می‌شود تا در
+ * خروجی ۴K، ۹:۱۶ و ۱:۱ هم همان نسبت را بدهد. صحنه‌های نقشه و زوم محله
+ * دوربین‌محور هستند و جابه‌جایی دستی نمی‌گیرند.
+ */
+
+import type { SceneKind } from '../types';
+
+export interface Offset {
+  x: number;
+  y: number;
+}
+
+export interface SceneLayout {
+  heading: Offset;
+  body: Offset;
+}
+
+export type LayoutBlock = 'heading' | 'body';
+
+/** صحنه‌های دوربین‌محور که چیدمان دستی ندارند */
+const LOCKED_KINDS: SceneKind[] = ['map', 'focus'];
+
+export function supportsLayout(kind: SceneKind): boolean {
+  return !LOCKED_KINDS.includes(kind);
+}
+
+export interface LayoutRange {
+  min: number;
+  max: number;
+}
+
+/**
+ * بازه‌ی جابه‌جایی هر بلوک در پیکسل صحنه.
+ *
+ * سرصفحه در فارسی از گوشه‌ی بالا-راست شروع می‌شود؛ پس اجازه داریم آن را تا
+ * وسط صحنه به چپ ببریم ولی فقط کمی به راست (وگرنه از کادر بیرون می‌افتد).
+ */
+export const LAYOUT_LIMITS: Record<LayoutBlock, { x: LayoutRange; y: LayoutRange }> = {
+  heading: { x: { min: -700, max: 40 }, y: { min: -120, max: 320 } },
+  body: { x: { min: -260, max: 260 }, y: { min: -220, max: 180 } },
+};
+
+export const NO_LAYOUT: SceneLayout = { heading: { x: 0, y: 0 }, body: { x: 0, y: 0 } };
+
+const axis = (value: unknown, range: LayoutRange): number => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.round(Math.min(range.max, Math.max(range.min, parsed)));
+};
+
+export function normalizeSceneLayout(
+  value?: Partial<SceneLayout> | null,
+  kind?: SceneKind,
+): SceneLayout {
+  if (kind && !supportsLayout(kind)) return { heading: { x: 0, y: 0 }, body: { x: 0, y: 0 } };
+  return {
+    heading: {
+      x: axis(value?.heading?.x, LAYOUT_LIMITS.heading.x),
+      y: axis(value?.heading?.y, LAYOUT_LIMITS.heading.y),
+    },
+    body: {
+      x: axis(value?.body?.x, LAYOUT_LIMITS.body.x),
+      y: axis(value?.body?.y, LAYOUT_LIMITS.body.y),
+    },
+  };
+}
+
+export function hasLayout(layout?: SceneLayout | null): boolean {
+  if (!layout) return false;
+  return (
+    layout.heading.x !== 0 ||
+    layout.heading.y !== 0 ||
+    layout.body.x !== 0 ||
+    layout.body.y !== 0
+  );
+}
+
+/** چیدمان تازه با جابه‌جایی یک بلوک (مبدأ = چیدمان لحظه‌ی شروع درگ) */
+export function moveBlock(
+  base: SceneLayout,
+  block: LayoutBlock,
+  offset: Offset,
+  kind?: SceneKind,
+): SceneLayout {
+  return normalizeSceneLayout(
+    { ...base, [block]: { x: offset.x, y: offset.y } },
+    kind,
+  );
+}

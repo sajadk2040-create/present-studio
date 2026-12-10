@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { PlayIcon, WarningIcon } from './icons';
+import { MoveIcon, PlayIcon, WarningIcon } from './icons';
+import { LayoutHandles } from './LayoutHandles';
+import type { LayoutBlock, Offset, SceneLayout } from '../lib/layout';
 
 interface StageProps {
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -9,6 +11,14 @@ interface StageProps {
   atStart: boolean;
   onToggle: () => void;
   present: boolean;
+  /** صحنه‌ی فعلی چیدمان دستی می‌گیرد؟ */
+  canEditLayout?: boolean;
+  /** حالت جابه‌جایی روشن است */
+  editingLayout?: boolean;
+  layout?: SceneLayout;
+  onToggleLayoutEdit?: () => void;
+  onMoveLayoutBlock?: (block: LayoutBlock, offset: Offset) => void;
+  onResetLayout?: () => void;
 }
 
 export function Stage({
@@ -19,6 +29,12 @@ export function Stage({
   atStart,
   onToggle,
   present,
+  canEditLayout = false,
+  editingLayout = false,
+  layout,
+  onToggleLayoutEdit,
+  onMoveLayoutBlock,
+  onResetLayout,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
 
@@ -56,7 +72,28 @@ export function Stage({
           <p>{error}</p>
         </div>
       ) : null}
-      {!loading && !error && !playing && atStart ? (
+      {!present && canEditLayout && onToggleLayoutEdit ? (
+        <button
+          type="button"
+          className={`stage-layout-btn${editingLayout ? ' is-active' : ''}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleLayoutEdit();
+          }}
+        >
+          <MoveIcon size={14} />
+          {editingLayout ? 'پایان جابه‌جایی' : 'جابه‌جایی چیدمان'}
+        </button>
+      ) : null}
+      {editingLayout && canEditLayout && layout && onMoveLayoutBlock && onResetLayout ? (
+        <LayoutHandles
+          layout={layout}
+          onChange={onMoveLayoutBlock}
+          onReset={onResetLayout}
+          onClose={() => onToggleLayoutEdit?.()}
+        />
+      ) : null}
+      {!loading && !error && !playing && atStart && !editingLayout ? (
         <div className="stage-hint">
           <span className="stage-hint-play">
             <PlayIcon size={22} />
