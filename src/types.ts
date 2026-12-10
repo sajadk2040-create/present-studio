@@ -164,10 +164,15 @@ export interface GallerySceneData {
 }
 
 export interface ChartSceneData {
-  chartType: 'bar' | 'line' | 'donut';
+  chartType: 'bar' | 'line' | 'donut' | 'pie' | 'share' | 'people' | 'route';
   unit: string;
   items: StatItem[];
   showValues: boolean;
+  /**
+   * پک اینفوگرافیک ریتمیک (از ۱٫۵۹٫۰): اعداد صعودی شمرده می‌شوند و کنارشان
+   * فلش روند می‌آید. خالی/`false` یعنی همان نمودار ثابت قبلی.
+   */
+  rhythm?: boolean | null;
 }
 
 export type GlyphName =
@@ -187,6 +192,10 @@ export interface StatItem {
   value: string;
   hint?: string;
   icon?: GlyphName;
+  /** روند این عدد نسبت به دوره‌ی قبل (فلش سبز/سرخ کنار عدد) */
+  trend?: 'up' | 'down' | 'flat' | null;
+  /** عدد تغییر، مثلاً «۱۲٪» یا «۲٫۴ روز» */
+  delta?: string;
 }
 
 export interface BaseScene {

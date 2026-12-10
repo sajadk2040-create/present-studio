@@ -45,6 +45,14 @@ import {
   type MarkerStyle,
 } from '../lib/marker';
 import {
+  CHART_KINDS,
+  CHART_KIND_LABELS,
+  TRENDS,
+  TREND_LABELS,
+  type ChartKind,
+  type Trend,
+} from '../lib/infographic';
+import {
   DEFAULT_TYPE_STYLE,
   TYPE_GUIDES,
   TYPE_GUIDE_LABELS,
@@ -2205,11 +2213,7 @@ function GalleryFields({
 
 /* ---------------- نمودار ---------------- */
 
-const CHART_TYPES: Array<{ value: ChartScene['chart']['chartType']; label: string }> = [
-  { value: 'bar', label: 'میله‌ای' },
-  { value: 'line', label: 'خطی' },
-  { value: 'donut', label: 'دونات' },
-];
+
 
 function ChartFields({
   scene,
@@ -2220,13 +2224,23 @@ function ChartFields({
 }) {
   return (
     <>
-      <Field label="نوع نمودار">
-        <Segmented
-          options={CHART_TYPES}
+      <Field label="نوع نمودار" hint="پای، سهمی، people و route برای گزارش‌های تصویری">
+        <Select
           value={scene.chart.chartType}
-          onChange={(chartType) => onPatch({ chartType })}
-        />
+          onChange={(event) => onPatch({ chartType: event.target.value as ChartKind })}
+        >
+          {CHART_KINDS.map((kind) => (
+            <option key={kind} value={kind}>
+              {CHART_KIND_LABELS[kind]}
+            </option>
+          ))}
+        </Select>
       </Field>
+      <Toggle
+        label="ریتم: عدد صعودی و فلش روند"
+        checked={scene.chart.rhythm === true}
+        onChange={(rhythm) => onPatch({ rhythm })}
+      />
       <div className="field-grid">
         <Field label="یکا">
           <TextInput
@@ -2269,6 +2283,39 @@ function ChartFields({
                   }}
                 />
               </Field>
+              <Field label="روند">
+                <Select
+                  value={item.trend ?? ''}
+                  onChange={(event) => {
+                    const next = [...scene.chart.items];
+                    next[index] = {
+                      ...item,
+                      trend: (event.target.value || null) as Trend | null,
+                    };
+                    onPatch({ items: next });
+                  }}
+                >
+                  <option value="">بدون روند</option>
+                  {TRENDS.map((trend) => (
+                    <option key={trend} value={trend}>
+                      {TREND_LABELS[trend]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {item.trend ? (
+                <Field label="عدد تغییر">
+                  <TextInput
+                    value={item.delta ?? ''}
+                    placeholder="مثلاً ۱۲٪"
+                    onChange={(event) => {
+                      const next = [...scene.chart.items];
+                      next[index] = { ...item, delta: event.target.value };
+                      onPatch({ items: next });
+                    }}
+                  />
+                </Field>
+              ) : null}
             </div>
             <div className="stat-row-bottom">
               <span className="field-hint">عدد شناسایی‌شده: {faNumber(parseFaNumber(item.value))}</span>

@@ -20,6 +20,7 @@ import { haversineKm } from './geo';
 import { isThemeId } from './themes';
 import { normalizeMarker } from './marker';
 import { normalizeTypeStyle } from './typography';
+import { normalizeChartKind, normalizeTrend } from './infographic';
 import { normalizeRegion, normalizeRegionStyle } from './region';
 import {
   normalizeCardTour,
@@ -532,15 +533,17 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             kind: 'chart',
             chart: {
               ...data,
-              chartType:
-                data.chartType === 'line' || data.chartType === 'donut' ? data.chartType : 'bar',
+              chartType: normalizeChartKind(data.chartType),
               unit: data.unit ?? '',
               showValues: data.showValues !== false,
+              rhythm: data.rhythm === true,
               items: Array.isArray(data.items)
                 ? data.items.map((item) => ({
                     label: String(item?.label ?? ''),
                     value: String(item?.value ?? '۰'),
                     hint: item?.hint,
+                    trend: normalizeTrend(item?.trend),
+                    delta: typeof item?.delta === 'string' ? item.delta : undefined,
                   }))
                 : [],
             },

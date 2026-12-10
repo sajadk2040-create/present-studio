@@ -13,6 +13,7 @@ import type {
   QuoteScene,
   Scene,
   SceneSpan,
+  StatItem,
   StatsScene,
   TitleScene,
   TravelMode,
@@ -55,6 +56,16 @@ import {
   regionToFrame,
   type RegionStyle,
 } from './region';
+import {
+  countUp,
+  harmonicColor,
+  normalizeChartKind,
+  peopleDots,
+  percentLabel,
+  routeProgress,
+  routeStops,
+  sharePercentages,
+} from './infographic';
 import {
   type TypeStyle,
   guideProgress,
@@ -3639,6 +3650,11 @@ export class StageRenderer {
     const totalValue = values.reduce((sum, value) => sum + value, 0);
     const u = clamp(local / Math.max(scene.duration, 0.01));
     const unit = scene.chart.unit ?? '';
+    const kind = normalizeChartKind(scene.chart.chartType);
+    // پک اینفوگرافیک ریتمیک: عدد نمایشی از صفر شمرده می‌شود؛ بدون تنظیم، همان عدد ثابت
+    const rhythm = scene.chart.rhythm === true;
+    const shownValue = (index: number) =>
+      rhythm ? countUp(values[index] ?? 0, u, 0.1 + index * 0.06, 0.6) : values[index] ?? 0;
 
     const panelX = 96;
     const panelY = 226;
@@ -3663,9 +3679,11 @@ export class StageRenderer {
       h: panelH - 68,
     };
 
-    if (scene.chart.chartType === 'donut') {
+    if (kind === 'donut') {
       const palette = ['#38e8c8', '#4aa8ff', '#a78bfa', '#ff9f43', '#ff5d8f', '#c9f24d'];
-      const colorAt = (i: number) => (i === 0 ? accent : palette[i % palette.length]);
+      // با ریتم روشن، دونات هم پالت هامونی می‌گیرد؛ وگرنه همان پالت قبلی
+      const colorAt = (i: number) =>
+        rhythm ? harmonicColor(i, accent) : i === 0 ? accent : palette[i % palette.length];
       const cx = inner.x + inner.w * 0.68;
       const cy = inner.y + inner.h / 2;
       const radius = Math.min(inner.h * 0.4, inner.w * 0.2);
@@ -3696,7 +3714,7 @@ export class StageRenderer {
 
       drawText(
         ctx,
-        `${faNumber(Math.round(totalValue))}${unit ? ` ${unit}` : ''}`,
+        `${faNumber(Math.round(rhythm ? countUp(totalValue, u, 0.1, 0.7) : totalValue))}${unit ? ` ${unit}` : ''}`,
         cx,
         cy + 4,
         { size: 32, weight: 800, color: pal.ink, align: 'center' },
@@ -3726,7 +3744,7 @@ export class StageRenderer {
         });
         drawText(
           ctx,
-          `${faNumber(Math.round(values[i]))}${unit}`,
+          `${faNumber(Math.round(shownValue(i)))}${unit}`,
           legendX + legendW - 208,
           y + 15,
           { size: 15, weight: 700, color: pal.inkDim, align: 'right' },
@@ -3737,7 +3755,7 @@ export class StageRenderer {
       return;
     }
 
-    if (scene.chart.chartType === 'line') {
+    if (kind === 'line') {
       const chartW = inner.w;
       const chartH = inner.h;
       const padLeft = 90;
@@ -3803,15 +3821,42 @@ export class StageRenderer {
           align: 'center',
         });
         if (scene.chart.showValues) {
-          drawText(ctx, `${faNumber(Math.round(values[i]))}${unit}`, point.x, point.y - 18, {
+          drawText(ctx, `${faNumber(Math.round(shownValue(i)))}${unit}`, point.x, point.y - 18, {
             size: 13,
             weight: 700,
             color: pal.ink,
             align: 'center',
           });
+          if (rhythm && items[i]?.trend) {
+            this.drawTrendMark(ctx, items[i].trend!, point.x + 36, point.y - 22, 16, pal, accent);
+          }
         }
       });
       ctx.restore();
+      ctx.restore();
+      return;
+    }
+
+    if (kind === 'pie') {
+      this.drawPieChart(items, values, inner, pal, accent, alpha, u, unit);
+      ctx.restore();
+      return;
+    }
+
+    if (kind === 'share') {
+      this.drawShareChart(items, values, inner, pal, accent, alpha, u, unit);
+      ctx.restore();
+      return;
+    }
+
+    if (kind === 'people') {
+      this.drawPeopleChart(items, values, maxValue, inner, pal, accent, alpha, u, unit);
+      ctx.restore();
+      return;
+    }
+
+    if (kind === 'route') {
+      this.drawRouteChart(items, values, inner, pal, accent, alpha, u, unit);
       ctx.restore();
       return;
     }
@@ -3825,7 +3870,7 @@ export class StageRenderer {
     items.forEach((item, i) => {
       const y = inner.y + i * rowH + rowH * 0.16;
       const barH = rowH * 0.44;
-      const value = values[i] ?? 0;
+      const value = rhythm ? countUp(values[i] ?? 0, u, 0.06 + i * 0.07, 0.5) : values[i] ?? 0;
       const grow = this.ease(clamp((u - 0.06 - i * 0.07) / 0.45));
       const width = (value / maxValue) * barMax * grow;
       const right = inner.x + inner.w - 10;
@@ -3854,9 +3899,406 @@ export class StageRenderer {
           color: pal.inkDim,
           align: 'left',
         });
+        if (rhythm && item.trend) {
+          this.drawTrendMark(ctx, item.trend, inner.x + 104, y + barH * 0.5, 18, pal, accent);
+        }
       }
     });
     ctx.restore();
+    ctx.restore();
+  }
+
+  /* ---------------- اینفوگرافیک‌های ریتمیک (از ۱٫۵۹٫۰) ---------------- */
+
+  /** فلش کوچک روند (صعودی/نزولی/ثابت) کنار عدد */
+  private drawTrendMark(
+    ctx: CanvasRenderingContext2D,
+    trend: 'up' | 'down' | 'flat',
+    x: number,
+    y: number,
+    size: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const color =
+      trend === 'up' ? '#4ade80' : trend === 'down' ? '#f87171' : hexToRgba(pal.ink, 0.5);
+    ctx.save();
+    ctx.fillStyle = hexToRgba(color, 0.16);
+    rr(ctx, x - size / 2, y - size / 2, size, size, size * 0.32);
+    ctx.fill();
+    ctx.beginPath();
+    if (trend === 'flat') {
+      const w = size * 0.44;
+      rr(ctx, x - w / 2, y - 1.1, w, 2.2, 1.1);
+      ctx.fillStyle = color;
+      ctx.fill();
+    } else {
+      const h = size * 0.4;
+      const dir = trend === 'up' ? -1 : 1;
+      ctx.moveTo(x, y + (dir * h) / 2);
+      ctx.lineTo(x - h * 0.66, y - (dir * h) / 2);
+      ctx.lineTo(x + h * 0.66, y - (dir * h) / 2);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    ctx.restore();
+    void accent;
+  }
+
+  /** آدمک ساده برای اینفوگرافیک people (سر + شانه)، بدون وابستگی به ایموجی */
+  private drawPersonGlyph(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    size: number,
+    fill: string,
+  ): void {
+    ctx.save();
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(cx, cy - size * 0.2, size * 0.19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy + size * 0.34, size * 0.34, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** پای: سهم‌های رنگی با گوشه‌ی نرم و راهنمای هامونی */
+  private drawPieChart(
+    items: StatItem[],
+    values: number[],
+    inner: { x: number; y: number; w: number; h: number },
+    pal: Palette,
+    accent: string,
+    alpha: number,
+    u: number,
+    unit: string,
+  ): void {
+    const ctx = this.ctx;
+    const total = values.reduce((sum, value) => sum + value, 0);
+    const percentages = sharePercentages(values);
+    const cx = inner.x + inner.w * 0.66;
+    const cy = inner.y + inner.h / 2;
+    const radius = Math.min(inner.h * 0.42, inner.w * 0.21);
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    // سایه‌ی نرم پشت دایره
+    ctx.beginPath();
+    ctx.arc(cx, cy + 6, radius, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba('#04070c', 0.28);
+    ctx.filter = 'blur(14px)';
+    ctx.fill();
+    ctx.filter = 'none';
+
+    let start = -Math.PI / 2;
+    items.forEach((item, index) => {
+      const share = total > 0 ? values[index] / total : 1 / Math.max(1, items.length);
+      const grow = this.ease(clamp((u - 0.08 - index * 0.06) / 0.45));
+      const sweep = share * Math.PI * 2 * grow;
+      if (sweep > 0.0005) {
+        const gap = 0.014;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, start + gap, start + Math.max(gap + 0.002, sweep - gap));
+        ctx.closePath();
+        ctx.fillStyle = harmonicColor(index, accent);
+        ctx.fill();
+      }
+      start += sweep;
+    });
+
+
+    const legendW = Math.min(340, inner.w * 0.34);
+    const legendX = inner.x + 12;
+    // جمع کل بالای راهنما (پای حفره ندارد، پس عدد در مرکز دایره خوانا نمی‌ماند)
+    drawText(
+      ctx,
+      `مجموع ${faNumber(Math.round(countUp(total, u, 0.1, 0.7)))}${unit ? ` ${unit}` : ''}`,
+      legendX + legendW - 16,
+      inner.y + 12,
+      { size: 15, weight: 700, color: pal.inkDim, maxWidth: legendW },
+    );
+    const rowH = Math.min(52, inner.h / Math.max(items.length, 1));
+    const legendTop = cy - (rowH * items.length) / 2;
+    items.forEach((item, index) => {
+      const y = legendTop + index * rowH;
+      rr(ctx, legendX + legendW - 16, y + 4, 16, 16, 6);
+      ctx.fillStyle = harmonicColor(index, accent);
+      ctx.fill();
+      drawText(ctx, item.label, legendX + legendW - 30, y + 18, {
+        size: 16,
+        weight: 600,
+        color: pal.ink,
+        maxWidth: 170,
+      });
+      drawText(ctx, percentLabel(percentages[index] ?? 0), legendX + 4, y + 18, {
+        size: 15,
+        weight: 700,
+        color: pal.inkDim,
+        align: 'left',
+      });
+      drawText(ctx, `${faNumber(Math.round(countUp(values[index] ?? 0, u, 0.12 + index * 0.05, 0.5)))}${unit}`, legendX + 62, y + 18, {
+        size: 14,
+        weight: 600,
+        color: pal.inkFaint,
+        align: 'left',
+      });
+      if (item.trend) {
+        this.drawTrendMark(ctx, item.trend, legendX + 150, y + 13, 18, pal, accent);
+      }
+    });
+    ctx.restore();
+  }
+
+  /** سهمی/درصدی: یک نوار انباره‌ی گرد + ردیف درصدها */
+  private drawShareChart(
+    items: StatItem[],
+    values: number[],
+    inner: { x: number; y: number; w: number; h: number },
+    pal: Palette,
+    accent: string,
+    alpha: number,
+    u: number,
+    unit: string,
+  ): void {
+    const ctx = this.ctx;
+    const percentages = sharePercentages(values);
+    const barH = 54;
+    const barY = inner.y + 10;
+    const barW = inner.w - 8;
+    const right = inner.x + inner.w;
+    const fill = this.ease(clamp((u - 0.08) / 0.6));
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    rr(ctx, right - barW, barY, barW, barH, barH / 2);
+    ctx.fillStyle = hexToRgba(pal.ink, 0.07);
+    ctx.fill();
+
+    // از راست به چپ (جهت خواندن) پر می‌شود
+    let cursor = right;
+    const gap = 4;
+    let consumed = 0;
+    items.forEach((item, index) => {
+      const share = percentages[index] ?? 0;
+      const full = (share / 100) * barW;
+      const visible = Math.max(0, Math.min(full, barW * fill - consumed));
+      consumed += full;
+      if (visible > 1.5) {
+        const w = Math.max(6, visible - gap);
+        rr(ctx, cursor - w, barY, w, barH, Math.min(barH / 2, w / 2));
+        ctx.fillStyle = harmonicColor(index, accent);
+        ctx.fill();
+        cursor -= visible;
+      }
+    });
+
+    const rowTop = barY + barH + 34;
+    const rowH = Math.min(64, (inner.y + inner.h - rowTop) / Math.max(items.length, 1));
+    items.slice(0, 6).forEach((item, index) => {
+      const y = rowTop + index * rowH;
+      const appear = this.ease(clamp((u - 0.18 - index * 0.05) / 0.4));
+      if (appear <= 0.001) return;
+      ctx.save();
+      ctx.globalAlpha *= appear;
+      rr(ctx, right - 18, y + 2, 18, 18, 6);
+      ctx.fillStyle = harmonicColor(index, accent);
+      ctx.fill();
+      drawText(ctx, item.label, right - 32, y + 17, {
+        size: 18,
+        weight: 600,
+        color: pal.ink,
+        maxWidth: 320,
+      });
+      drawText(ctx, percentLabel(percentages[index] ?? 0), inner.x + inner.w * 0.34, y + 17, {
+        size: 18,
+        weight: 800,
+        color: harmonicColor(index, accent),
+        align: 'left',
+      });
+      drawText(ctx, `${faNumber(Math.round(countUp(values[index] ?? 0, u, 0.2 + index * 0.04, 0.5)))}${unit}`, inner.x + 8, y + 17, {
+        size: 15,
+        weight: 600,
+        color: pal.inkFaint,
+        align: 'left',
+      });
+      if (item.trend) {
+        this.drawTrendMark(ctx, item.trend, inner.x + 96, y + 11, 18, pal, accent);
+      }
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
+  /** people: هر مورد یک ردیف آدمک؛ سهم پر شده با رنگ هامونی */
+  private drawPeopleChart(
+    items: StatItem[],
+    values: number[],
+    maxValue: number,
+    inner: { x: number; y: number; w: number; h: number },
+    pal: Palette,
+    accent: string,
+    alpha: number,
+    u: number,
+    unit: string,
+  ): void {
+    const ctx = this.ctx;
+    const rows = items.slice(0, 5);
+    const dots = 10;
+    const rowH = Math.min(96, inner.h / Math.max(rows.length, 1));
+    const right = inner.x + inner.w;
+    const dotArea = inner.w - 260;
+    const dotGap = dotArea / dots;
+    const dotSize = Math.min(34, dotGap * 0.9);
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    rows.forEach((item, rowIndex) => {
+      const cy = inner.y + rowIndex * rowH + rowH / 2;
+      const appear = this.ease(clamp((u - 0.1 - rowIndex * 0.08) / 0.45));
+      if (appear <= 0.001) return;
+      ctx.save();
+      ctx.globalAlpha *= appear;
+      const { filled } = peopleDots(values[rowIndex] ?? 0, dots, {
+        perDot: maxValue / dots,
+        progress: this.ease(clamp((u - 0.14 - rowIndex * 0.08) / 0.6)),
+      });
+      for (let dot = 0; dot < dots; dot += 1) {
+        const cx = right - dot * dotGap - dotGap / 2;
+        this.drawPersonGlyph(
+          ctx,
+          cx,
+          cy,
+          dotSize,
+          dot < filled ? harmonicColor(rowIndex, accent) : hexToRgba(pal.ink, 0.12),
+        );
+      }
+      drawText(ctx, `${faNumber(Math.round(countUp(values[rowIndex] ?? 0, u, 0.18 + rowIndex * 0.06, 0.5)))}${unit}`, inner.x + 8, cy + 8, {
+        size: 24,
+        weight: 800,
+        color: harmonicColor(rowIndex, accent),
+        align: 'left',
+      });
+      drawText(ctx, item.label, inner.x + 118, cy + 7, {
+        size: 17,
+        weight: 600,
+        color: pal.ink,
+        maxWidth: 120,
+        align: 'left',
+      });
+      if (item.trend) {
+        this.drawTrendMark(ctx, item.trend, inner.x + 258, cy - 2, 20, pal, accent);
+      }
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
+  /** route: مسیر افقی با ایستگاه‌ها، نقطه‌ی متحرک و قله‌ی پایانی */
+  private drawRouteChart(
+    items: StatItem[],
+    values: number[],
+    inner: { x: number; y: number; w: number; h: number },
+    pal: Palette,
+    accent: string,
+    alpha: number,
+    u: number,
+    unit: string,
+  ): void {
+    const ctx = this.ctx;
+    const stops = Math.min(6, Math.max(2, items.length));
+    const right = inner.x + inner.w - 40;
+    const trackW = inner.w - 80;
+    const trackY = inner.y + inner.h * 0.46;
+    const positions = routeStops(stops, right, trackW);
+    const progress = routeProgress(u, 0.1, 0.72);
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    // ریل
+    ctx.beginPath();
+    ctx.moveTo(right, trackY);
+    ctx.lineTo(right - trackW, trackY);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = hexToRgba(pal.ink, 0.09);
+    ctx.stroke();
+
+    // بخش طی‌شده با گرادیان هامونی
+    const grad = ctx.createLinearGradient(right, 0, right - trackW, 0);
+    grad.addColorStop(0, accent);
+    grad.addColorStop(1, harmonicColor(2, accent));
+    ctx.beginPath();
+    ctx.moveTo(right, trackY);
+    ctx.lineTo(right - trackW * progress, trackY);
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = grad;
+    ctx.shadowColor = hexToRgba(accent, 0.5);
+    ctx.shadowBlur = 18;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    items.slice(0, stops).forEach((item, index) => {
+      const cx = positions[index];
+      const reached = progress >= (stops > 1 ? index / (stops - 1) : 0) - 0.001;
+      const appear = this.ease(clamp((u - 0.1 - index * 0.07) / 0.4));
+      ctx.save();
+      ctx.globalAlpha *= appear;
+      ctx.beginPath();
+      ctx.arc(cx, trackY, reached ? 13 : 10, 0, Math.PI * 2);
+      ctx.fillStyle = reached ? harmonicColor(index, accent) : pal.panelStrong;
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = reached ? hexToRgba('#04070c', 0.35) : hexToRgba(pal.ink, 0.2);
+      ctx.stroke();
+
+      const above = index % 2 === 0;
+      const labelY = above ? trackY - 44 : trackY + 62;
+      drawText(ctx, item.label, cx, labelY, {
+        size: 16,
+        weight: 600,
+        color: pal.ink,
+        align: 'center',
+        maxWidth: Math.max(120, trackW / stops - 16),
+      });
+      drawText(
+        ctx,
+        `${faNumber(Math.round(countUp(values[index] ?? 0, u, 0.16 + index * 0.05, 0.5)))}${unit}`,
+        cx,
+        above ? labelY - 24 : labelY + 24,
+        {
+          size: 15,
+          weight: 800,
+          color: reached ? harmonicColor(index, accent) : pal.inkFaint,
+          align: 'center',
+        },
+      );
+      ctx.restore();
+    });
+
+    // نقطه‌ی متحرک روی مسیر
+    const dotX = right - trackW * progress;
+    ctx.beginPath();
+    ctx.arc(dotX, trackY, 9, 0, Math.PI * 2);
+    ctx.fillStyle = pal.ink;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(dotX, trackY, 15, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(accent, 0.28);
+    ctx.fill();
+
+    // فلش روند در انتهای مسیر (سمت چپ)
+    ctx.beginPath();
+    ctx.moveTo(inner.x + 6, trackY);
+    ctx.lineTo(inner.x + 26, trackY - 12);
+    ctx.lineTo(inner.x + 26, trackY + 12);
+    ctx.closePath();
+    ctx.fillStyle = hexToRgba(accent, 0.9);
+    ctx.fill();
     ctx.restore();
   }
 
