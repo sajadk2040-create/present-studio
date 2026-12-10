@@ -185,3 +185,93 @@ export function cardZoomScale(amount: number, enter: number, exit = 0): number {
   const scale = growIn * shrinkOut;
   return Math.max(0.55, Math.min(1.25, scale));
 }
+
+/* --------------------------- دوربین روی کارت‌ها --------------------------- */
+
+/**
+ * حرکت دوربین روی کارت‌ها: روی هر کارت زوم می‌کند، عقب می‌آید و بعد سراغ
+ * کارت بعدی می‌رود. شدت زوم و مدت توقف روی هر کارت قابل تنظیم است.
+ */
+export interface CardTourSettings {
+  /** بزرگ‌نمایی روی کارت؛ ۱ یعنی بدون زوم */
+  zoom: number;
+  /** چند ثانیه روی هر کارت بماند */
+  hold: number;
+}
+
+export const DEFAULT_CARD_TOUR: CardTourSettings = { zoom: 1.45, hold: 0.6 };
+export const CARD_TOUR_ZOOM_MIN = 1.05;
+export const CARD_TOUR_ZOOM_MAX = 2.2;
+export const CARD_TOUR_HOLD_MIN = 0.15;
+export const CARD_TOUR_HOLD_MAX = 3;
+
+export function normalizeCardTour(
+  value?: Partial<CardTourSettings> | null,
+): CardTourSettings | null {
+  if (!value) return null;
+  const zoom = Number(value.zoom);
+  const hold = Number(value.hold);
+  return {
+    zoom: Number.isFinite(zoom)
+      ? Math.min(CARD_TOUR_ZOOM_MAX, Math.max(CARD_TOUR_ZOOM_MIN, zoom))
+      : DEFAULT_CARD_TOUR.zoom,
+    hold: Number.isFinite(hold)
+      ? Math.min(CARD_TOUR_HOLD_MAX, Math.max(CARD_TOUR_HOLD_MIN, hold))
+      : DEFAULT_CARD_TOUR.hold,
+  };
+}
+
+/** نرم‌سازی داخلی؛ خروجی همیشه بین ۰ و ۱ است */
+const smooth = (t: number): number => {
+  const p = clamp01(t);
+  return p * p * (3 - 2 * p);
+};
+
+export interface TourCamera {
+  /** نقطه‌ی روی صحنه که به مرکز کادر می‌آید */
+  x: number;
+  y: number;
+  /** بزرگ‌نمایی دوربین؛ ۱ یعنی نمای کامل */
+  scale: number;
+  /** شماره‌ی کارتی که دوربین رویش است (۰-پایه) */
+  index: number;
+}
+
+/**
+ * موقعیت دوربین در لحظه‌ی `local` از صحنه.
+ *
+ * زمان صحنه بین کارت‌ها مساوی تقسیم می‌شود؛ در هر سهم، دوربین اول روی کارت
+ * زوم می‌کند، کمی می‌ماند و بعد کامل عقب می‌آید تا کارت بعدی دیده شود.
+ * با `null` برمی‌گردد اگر تنظیمی نباشد یا کارتی وجود نداشته باشد.
+ */
+export function cardTourCamera(
+  anchors: Array<{ x: number; y: number }>,
+  local: number,
+  duration: number,
+  tour?: Partial<CardTourSettings> | null,
+): TourCamera | null {
+  const settings = normalizeCardTour(tour ?? null);
+  if (!settings || !anchors.length || !(duration > 0)) return null;
+  const slot = duration / anchors.length;
+  const clamped = Math.min(Math.max(0, local), duration - 0.0001);
+  const index = Math.min(anchors.length - 1, Math.max(0, Math.floor(clamped / slot)));
+  const anchor = anchors[index];
+  const inside = clamped - index * slot;
+  // ورود و خروج نرم؛ اگر سهم کوتاه باشد جمع‌وجور می‌شوند تا همیشه توقف بماند
+  const inTime = Math.min(0.45, slot * 0.3);
+  const outTime = Math.min(0.4, slot * 0.26);
+  const hold = Math.min(settings.hold, Math.max(0.1, slot - inTime - outTime));
+  const holdStart = (slot - hold) / 2;
+  const holdEnd = holdStart + hold;
+
+  let scale: number;
+  if (inside < holdStart) {
+    scale = 1 + (settings.zoom - 1) * smooth(inside / Math.max(0.0001, holdStart));
+  } else if (inside > holdEnd) {
+    const rest = slot - holdEnd;
+    scale = settings.zoom - (settings.zoom - 1) * smooth((inside - holdEnd) / Math.max(0.0001, rest));
+  } else {
+    scale = settings.zoom;
+  }
+  return { x: anchor.x, y: anchor.y, scale: Math.max(1, scale), index };
+}

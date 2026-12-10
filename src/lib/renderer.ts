@@ -48,6 +48,7 @@ import {
   type ThemePalette,
 } from './themes';
 import {
+  cardTourCamera,
   cardZoomScale,
   cinematicDrift,
   ease,
@@ -3964,6 +3965,26 @@ export class StageRenderer {
 
     ctx.save();
     ctx.globalAlpha *= alpha;
+    // دوربین روی کارت‌ها: روی هر کارت زوم می‌کند، عقب می‌آید و به بعدی می‌رود
+    const anchors = scene.stats.slice(0, columns).map((_, index) => ({
+      x: startX + (columns - 1 - index) * (cardW + gap) + cardW / 2,
+      y: y + cardH / 2,
+    }));
+    // دوربین بعد از جاافتادن کارت‌ها راه می‌افتد تا با ورودشان قاطی نشود
+    const statStartEarly = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
+    const statStaggerEarly = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
+    const tourDelay = Math.min(2.2, statStartEarly + statStaggerEarly * (anchors.length - 1) + 0.45);
+    const camera = cardTourCamera(
+      anchors,
+      local - tourDelay,
+      Math.max(0.6, scene.duration - tourDelay),
+      scene.cardTour ?? null,
+    );
+    if (camera && camera.scale > 1.0005) {
+      ctx.translate(STAGE_W / 2, STAGE_H / 2);
+      ctx.scale(camera.scale, camera.scale);
+      ctx.translate(-camera.x, -camera.y);
+    }
     const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
     const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     scene.stats.forEach((stat, index) => {

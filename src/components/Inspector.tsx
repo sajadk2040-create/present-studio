@@ -27,7 +27,13 @@ import type {
 } from '../types';
 import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
-import { DEFAULT_FOCUS, normalizeFocus, normalizeMotion } from '../lib/motion';
+import {
+  DEFAULT_CARD_TOUR,
+  DEFAULT_FOCUS,
+  normalizeCardTour,
+  normalizeFocus,
+  normalizeMotion,
+} from '../lib/motion';
 import { locatePhrase, splitHighlight } from '../lib/renderer';
 import { useRouteSnapshot } from '../hooks/useRouteSnapshot';
 import { MAP_PRESETS, activeMapPreset } from '../lib/mapPresets';
@@ -197,6 +203,8 @@ export function Inspector({
   const focus = normalizeFocus(scene.spotlight) ?? DEFAULT_FOCUS;
   /** حس حرکت پروژه؛ پیش‌فرض زوم کارت‌ها از این‌جا می‌آید */
   const motion = normalizeMotion(project.motion ?? null);
+  /** دوربین روی کارت‌ها (فقط صحنه‌هایی که کارت دارند) */
+  const tour = normalizeCardTour(scene.cardTour);
 
   /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود */
   const prepared = useMemo(
@@ -259,6 +267,40 @@ export function Inspector({
         )}٪)`}
         onChange={(value) => patch({ cardZoom: value / 100 })}
       />
+      {scene.kind === 'stats' ? (
+        <>
+          <Toggle
+            label="دوربین روی کارت‌ها"
+            checked={Boolean(scene.cardTour)}
+            onChange={(on) => patch({ cardTour: on ? { ...DEFAULT_CARD_TOUR } : null })}
+          />
+          {scene.cardTour && tour ? (
+            <>
+              <Slider
+                label="بزرگ‌نمایی دوربین"
+                value={Math.round(tour.zoom * 100)}
+                min={105}
+                max={220}
+                step={5}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                hint="روی هر کارت زوم می‌کند، عقب می‌آید و سراغ کارت بعدی می‌رود"
+                onChange={(value) =>
+                  patch({ cardTour: { ...tour, zoom: value / 100 } })
+                }
+              />
+              <Slider
+                label="توقف روی هر کارت"
+                value={Math.round(tour.hold * 10) / 10}
+                min={0.2}
+                max={2.5}
+                step={0.1}
+                format={(value) => `${toFa(value.toFixed(1)).replace('.', '٫')} ثانیه`}
+                onChange={(value) => patch({ cardTour: { ...tour, hold: value } })}
+              />
+            </>
+          ) : null}
+        </>
+      ) : null}
       <Toggle
         label="فوکس (محو کردن اطراف)"
         checked={Boolean(scene.spotlight)}

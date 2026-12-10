@@ -18,7 +18,13 @@ import type {
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
 import { isThemeId } from './themes';
-import { normalizeCardZoom, normalizeFocus, normalizeMotion, normalizeScroll } from './motion';
+import {
+  normalizeCardTour,
+  normalizeCardZoom,
+  normalizeFocus,
+  normalizeMotion,
+  normalizeScroll,
+} from './motion';
 
 const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
 
@@ -397,6 +403,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
           typeof scene.cardZoom === 'number' && Number.isFinite(scene.cardZoom)
             ? normalizeCardZoom(scene.cardZoom)
             : undefined,
+        cardTour: normalizeCardTour(scene.cardTour),
       };
       switch (kind) {
         case 'map': {
