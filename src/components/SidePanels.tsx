@@ -973,6 +973,26 @@ export function ProjectPanel({
         hint="کارت‌های آمار، نمودار، آلبوم و تصویر هایلایت هنگام ورود باز می‌شوند و در پایان صحنه جمع می‌شوند؛ ۰٪ = بدون زوم"
         onChange={(value) => setMotion({ cardZoom: value / 100 })}
       />
+      <Slider
+        label="دالی زوم (دوربین سینمایی)"
+        value={Math.round((motion.dolly ?? 0) * 100)}
+        min={0}
+        max={100}
+        step={5}
+        format={(value) => (value ? `${toFa(Math.round(value))}٪` : 'خاموش')}
+        hint="در طول هر صحنه محتوا جلو می‌آید و پس‌زمینه عقب می‌رود؛ حس چرخش دوربین (ورتigo). ۰٪ = خاموش و خروجی مثل قبل"
+        onChange={(value) => setMotion({ dolly: value / 100 })}
+      />
+      <Slider
+        label="پارالاکس زوم"
+        value={Math.round((motion.parallax ?? 0) * 100)}
+        min={0}
+        max={100}
+        step={5}
+        format={(value) => (value ? `${toFa(Math.round(value))}٪` : 'خاموش')}
+        hint="پس‌زمینه سریع‌تر از محتوا بزرگ می‌شود و کمی پایین می‌آید تا عمق صحنه حس شود. ۰٪ = خاموش"
+        onChange={(value) => setMotion({ parallax: value / 100 })}
+      />
 
       <div className="divider" />
       <div className="panel-title small">

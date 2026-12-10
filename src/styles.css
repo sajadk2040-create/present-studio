@@ -6025,3 +6025,55 @@ textarea:focus-visible,
   flex-wrap: wrap;
   gap: 4px 12px;
 }
+
+/* --------------- پریست‌های شبکه‌های اجتماعی (از ۱٫۷۴٫۰) --------------- */
+
+.social-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 7px;
+}
+
+.social-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    transform 0.16s var(--ease-ui),
+    border-color 0.16s var(--ease-ui),
+    background-color 0.16s var(--ease-ui);
+}
+
+.social-preset:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 232, 200, 0.45);
+  background: rgba(56, 232, 200, 0.07);
+}
+
+.social-preset.is-active {
+  border-color: var(--accent);
+  background: rgba(56, 232, 200, 0.12);
+}
+
+.social-preset-name {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.social-preset-size {
+  font-size: 10.5px;
+  color: var(--faint);
+  letter-spacing: 0.02em;
+}
+
+.social-preset.is-active .social-preset-size {
+  color: var(--accent);
+}
+

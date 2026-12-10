@@ -147,6 +147,7 @@ import {
   cardTourCamera,
   cardZoomScale,
   cinematicDrift,
+  depthMotion,
   ease,
   effectiveCardZoom,
   normalizeFocus,
@@ -1074,6 +1075,9 @@ export class StageRenderer {
    * قبل است.
    */
   private hoverPoint: { x: number; y: number } | null = null;
+  /** زمان داخل صحنه برای حس عمق (دالی/پارالاکس) و طول همان صحنه */
+  private depthClock = 0;
+  private depthSpan = 1;
   /**
    * اندازه‌ی نوار زیرنویس. در قاب‌های عمودی، زیرنویس روی فضای خالی پایین
    * قاب می‌نشیند؛ پس درشت‌تر و پهن‌تر می‌شود تا روی گوشی خوانا باشد.
@@ -1426,31 +1430,8 @@ export class StageRenderer {
     ctx.fillStyle = '#04070c';
     ctx.fillRect(0, 0, cw, ch);
 
-    this.captionBox =
-      this.aspect === 'vertical'
-        ? { width: 1400, size: 40, lineHeight: 56, maxLines: 4 }
-        : this.aspect === 'square'
-          ? { width: 1300, size: 30, lineHeight: 42, maxLines: 3 }
-          : { width: 1160, size: 21, lineHeight: 32, maxLines: 2 };
-
-    const accent = project.accent || '#38e8c8';
-    const pal = buildPalette(project.theme, accent);
-    // حس حرکت و گردی گوشه‌ها یک‌بار برای کل این فریم ست می‌شود
-    this.motion = normalizeMotion(project.motion ?? null);
-    setCornerScale(this.motion.radius);
-
-    if (frame.fullBleed) {
-      // پس‌زمینه‌ی تمام‌قد: با نگه‌داشتن نسبت بوم را می‌پوشاند (cover). باند
-      // محتوا پس‌زمینه‌ی جدا نمی‌کشد تا لبه‌ی باند به‌شکل درز دیده نشود.
-      ctx.setTransform(frame.coverK, 0, 0, frame.coverK, frame.coverX, frame.coverY);
-      this.drawBackground(pal, project);
-    } else {
-      ctx.setTransform(k, 0, 0, k, offsetX, offsetY);
-      this.drawBackground(pal, project);
-    }
-    ctx.setTransform(k, 0, 0, k, offsetX, offsetY);
-    ctx.textBaseline = 'alphabetic';
-
+    // صحنه و زمان محلی پیش از هر رنگی حساب می‌شود؛ هم پس‌زمینه (دالی/پارالاکس)
+    // و هم محتوا به همین زمان نیاز دارند.
     if (!spans.length) return;
 
     const total = spans[spans.length - 1].end;
@@ -1465,9 +1446,59 @@ export class StageRenderer {
     const span = spans[index];
     const local = clamp(t - span.start, 0, span.duration);
     this.localTime = local;
+    this.depthClock = local;
+    this.depthSpan = Math.max(0.8, span.duration);
     this.speechSeconds = span.scene.narration.trim()
       ? estimateSpeechSeconds(span.scene.narration, project.narration.rate)
       : 0;
+
+    this.captionBox =
+      this.aspect === 'vertical'
+        ? { width: 1400, size: 40, lineHeight: 56, maxLines: 4 }
+        : this.aspect === 'square'
+          ? { width: 1300, size: 30, lineHeight: 42, maxLines: 3 }
+          : { width: 1160, size: 21, lineHeight: 32, maxLines: 2 };
+
+    const accent = project.accent || '#38e8c8';
+    const pal = buildPalette(project.theme, accent);
+    // حس حرکت و گردی گوشه‌ها یک‌بار برای کل این فریم ست می‌شود
+    this.motion = normalizeMotion(project.motion ?? null);
+    setCornerScale(this.motion.radius);
+
+    /*
+     * دالی زوم و پارالاکس زوم (از ۱٫۷۴٫۰): اول وضعیت عمق را حساب می‌کنیم،
+     * چون پس‌زمینه و محتوا دو ترانسفورم متفاوت می‌گیرند. با شدت ۰ هر دو
+     * ضریب ۱ می‌شوند و دقیقاً همان تصویر نسخه‌های قبل می‌ماند.
+     */
+    const depthCue = this.ease(
+      Math.min(
+        1,
+        Math.max(0, this.depthClock / Math.max(0.8, this.depthSpan)),
+      ),
+    );
+    const depth = depthMotion(this.motion, Math.max(0, Math.min(1, depthCue)));
+    const bgDepth = (transform: () => void) => {
+      ctx.save();
+      transform();
+      if (depth.background !== 1 || depth.backgroundY !== 0) {
+        ctx.translate(STAGE_W / 2, STAGE_H / 2);
+        ctx.scale(depth.background, depth.background);
+        ctx.translate(-STAGE_W / 2, -STAGE_H / 2 + depth.backgroundY);
+      }
+      this.drawBackground(pal, project);
+      ctx.restore();
+    };
+
+    if (frame.fullBleed) {
+      // پس‌زمینه‌ی تمام‌قد: با نگه‌داشتن نسبت بوم را می‌پوشاند (cover). باند
+      // محتوا پس‌زمینه‌ی جدا نمی‌کشد تا لبه‌ی باند به‌شکل درز دیده نشود.
+      bgDepth(() => ctx.setTransform(frame.coverK, 0, 0, frame.coverK, frame.coverX, frame.coverY));
+    } else {
+      bgDepth(() => ctx.setTransform(k, 0, 0, k, offsetX, offsetY));
+    }
+    ctx.setTransform(k, 0, 0, k, offsetX, offsetY);
+    ctx.textBaseline = 'alphabetic';
+
     const fadeIn = this.ease(local / 0.32);
     const fadeOut = this.ease((span.duration - local) / 0.3);
     const alpha = Math.min(fadeIn, fadeOut);
@@ -1484,9 +1515,10 @@ export class StageRenderer {
         : { dy: 0, scale: 1 };
 
     ctx.save();
-    if (drift.dy !== 0 || drift.scale !== 1) {
+    const contentScale = drift.scale * depth.content;
+    if (drift.dy !== 0 || contentScale !== 1) {
       ctx.translate(STAGE_W / 2, STAGE_H / 2);
-      ctx.scale(drift.scale, drift.scale);
+      ctx.scale(contentScale, contentScale);
       ctx.translate(-STAGE_W / 2, -STAGE_H / 2 + drift.dy);
     }
     /**

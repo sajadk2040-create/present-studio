@@ -60,6 +60,16 @@ export interface MotionSettings {
   /** حس حرکت کل ارائه */
   easing: EasingName;
   /**
+   * دالی زوم (از ۱٫۷۴٫۰): در طول هر صحنه، محتوا بزرگ می‌شود و پس‌زمینه
+   * کوچک می‌شود — همان حس چرخش دوربین («ورتigo») در سینما. ۰ = خاموش.
+   */
+  dolly?: number;
+  /**
+   * پارالاکس زوم (از ۱٫۷۴٫۰): پس‌زمینه سریع‌تر و بیشتر از محتوا جابه‌جا و
+   * بزرگ می‌شود تا عمق صحنه حس شود. ۰ = خاموش.
+   */
+  parallax?: number;
+  /**
    * ضریب گوشه‌های گرد (۰ تا ۲).
    * ۰ = گوشه‌ی تیز، ۱ = اندازه‌ی پیش‌فرض، ۲ = خیلی گرد.
    */
@@ -71,7 +81,18 @@ export interface MotionSettings {
   cardZoom: number;
 }
 
-export const DEFAULT_MOTION: MotionSettings = { easing: 'smooth', radius: 1, cardZoom: 0 };
+export const DEFAULT_MOTION: MotionSettings = {
+  easing: 'smooth',
+  radius: 1,
+  cardZoom: 0,
+  dolly: 0,
+  parallax: 0,
+};
+
+export const DOLLY_MAX = 1;
+export const PARALLAX_MAX = 1;
+export const DEPTH_MIN = 0;
+export const DEPTH_MAX = 1;
 
 export const CARD_ZOOM_MIN = 0;
 export const CARD_ZOOM_MAX = 1.5;
@@ -87,7 +108,53 @@ export function normalizeMotion(value?: Partial<MotionSettings> | null): MotionS
   const raw = Number(value?.radius);
   const radius = Number.isFinite(raw) ? Math.min(RADIUS_MAX, Math.max(RADIUS_MIN, raw)) : DEFAULT_MOTION.radius;
   const cardZoom = normalizeCardZoom(value?.cardZoom);
-  return { easing, radius, cardZoom };
+  return {
+    easing,
+    radius,
+    cardZoom,
+    dolly: normalizeDepth(value?.dolly),
+    parallax: normalizeDepth(value?.parallax),
+  };
+}
+
+/** شدت دالی/پارالاکس را در بازه‌ی ۰ تا ۱ نگه می‌دارد */
+export function normalizeDepth(value?: number | null): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.min(DEPTH_MAX, Math.max(DEPTH_MIN, parsed));
+}
+
+export interface DepthMotion {
+  /** ضریب بزرگ‌نمایی محتوا */
+  content: number;
+  /** ضریب بزرگ‌نمایی پس‌زمینه */
+  background: number;
+  /** جابه‌جایی عمودی پس‌زمینه (پیکسل صحنه) */
+  backgroundY: number;
+}
+
+/**
+ * دالی زوم و پارالاکس زوم را به یک ترانسفورم حساب‌شده تبدیل می‌کند.
+ *
+ * - دالی: محتوا به جلو می‌آید و پس‌زمینه عقب می‌رود (قاب باریک‌تر می‌شود).
+ * - پارالاکس: پس‌زمینه سریع‌تر بزرگ می‌شود و کمی پایین می‌آید تا لایه‌ی
+ *   دورتر حس شود.
+ * `cue` پیشرفت صحنه (۰ تا ۱، از قبل نرم‌شده) است. با شدت ۰ خروجی خنثی
+ * (۱، ۱، ۰) است تا خروجی پروژه‌های قدیمی بیت‌به‌بیت همان بماند.
+ */
+export function depthMotion(
+  settings: Pick<MotionSettings, 'dolly' | 'parallax'> | null | undefined,
+  cue: number,
+): DepthMotion {
+  const p = clamp01(cue);
+  const dolly = normalizeDepth(settings?.dolly) * p;
+  const parallax = normalizeDepth(settings?.parallax) * p;
+  if (dolly === 0 && parallax === 0) return { content: 1, background: 1, backgroundY: 0 };
+  return {
+    content: (1 + dolly * 0.18) * (1 + parallax * 0.05),
+    background: (1 - dolly * 0.12) * (1 + parallax * 0.3),
+    backgroundY: parallax * 26,
+  };
 }
 
 /**

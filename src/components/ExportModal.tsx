@@ -18,10 +18,17 @@ import {
   CropIcon,
   CoverIcon,
   FileIcon,
+  ShareIcon,
   WarningIcon,
 } from './icons';
 import { Select } from './primitives';
 import { ASPECTS, QUALITIES, normalizeAspect, sizeFor, type AspectId } from '../lib/aspect';
+import {
+  SOCIAL_EXPORTS,
+  matchSocialPreset,
+  socialAdvice,
+  socialSizeLabel,
+} from '../lib/socialExport';
 
 interface ExportModalProps {
   open: boolean;
@@ -203,6 +210,49 @@ export function ExportModal({
         </header>
 
         <div className="modal-body">
+          <section className="export-section">
+            <div className="export-section-head">
+              <ShareIcon size={18} />
+              <div>
+                <h3>پریست شبکه‌های اجتماعی</h3>
+                <p>
+                  یک کلیک: نسبت تصویر و اندازه‌ی خروجی همان مقصد ست می‌شود؛ یادداشت هر
+                  شبکه محدودیت واقعی همان‌جا را می‌گوید.
+                </p>
+              </div>
+            </div>
+            <div className="social-presets">
+              {SOCIAL_EXPORTS.map((preset) => {
+                const active = matchSocialPreset(aspect, shortSide)?.id === preset.id;
+                const sizeLabel = socialSizeLabel(preset)
+                  .split('×')
+                  .map((part) => toFa(part))
+                  .join('×');
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`social-preset${active ? ' is-active' : ''}`}
+                    onClick={() => {
+                      onAspectChange(preset.aspect);
+                      setShortSide(preset.short);
+                      onToast(`${preset.name} — ${sizeLabel}`);
+                    }}
+                    aria-pressed={active}
+                    title={socialAdvice(preset, total)}
+                  >
+                    <span className="social-preset-name">{preset.name}</span>
+                    <span className="social-preset-size">{sizeLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="export-note">
+              سقف معمول مدت ویدیو در این مقصدها رعایت نشود، پلتفرم خودش آن را می‌برد یا
+              کوتاه می‌کند؛ پیش از خروجی، مدت ارائه را با همین پریست بسنجید.
+            </p>
+          </section>
+
           <section className="export-section">
             <div className="export-section-head">
               <CropIcon size={18} />
