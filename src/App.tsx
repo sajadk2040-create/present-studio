@@ -33,6 +33,7 @@ import { ExportModal } from './components/ExportModal';
 import { QualityModal } from './components/QualityModal';
 import { auditProject } from './lib/quality';
 import { HelpModal } from './components/HelpModal';
+import { ImportTextModal } from './components/ImportTextModal';
 import { StreetPicker, type PickedPoint } from './components/StreetPicker';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CITIES, CITY_MAP } from './data/cities';
@@ -82,6 +83,7 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [provinces, setProvinces] = useState<ProvinceData | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
@@ -398,6 +400,23 @@ export default function App() {
       setSelectedId(template.id);
       setTab('scene');
       showToast(`صحنه‌ی «${KIND_LABEL[kind]}» افزوده شد.`);
+    },
+    [selectedId, showToast],
+  );
+
+  /** صحنه‌های آماده از متن/ورد: بعد از صحنه‌ی انتخاب‌شده اضافه می‌شوند */
+  const importScenes = useCallback(
+    (scenes: Scene[]) => {
+      if (!scenes.length) return;
+      setProject((current) => {
+        const index = current.scenes.findIndex((scene) => scene.id === selectedId);
+        const list = [...current.scenes];
+        list.splice(index + 1, 0, ...scenes);
+        return normalizeProject({ ...current, scenes: list }, current);
+      });
+      setSelectedId(scenes[0].id);
+      setTab('scenes');
+      showToast(`${toFa(scenes.length)} صحنه از متن افزوده شد.`);
     },
     [selectedId, showToast],
   );
@@ -1092,6 +1111,7 @@ export default function App() {
                 onSelect={selectScene}
                 onOpen={openSceneSettings}
                 onAdd={addScene}
+                onImportText={() => setImportOpen(true)}
                 onDelete={deleteScene}
                 onDuplicate={duplicateSceneById}
                 onMove={moveScene}
@@ -1202,6 +1222,11 @@ export default function App() {
         }}
       />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <ImportTextModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImport={importScenes}
+      />
       <ErrorBoundary
         title="نقشه‌ی انتخاب نقطه باز نشد"
         onReset={() => setPicking(null)}

@@ -3702,3 +3702,162 @@ kbd {
   line-height: 1.7;
   opacity: 0.7;
 }
+
+/* ---------------- افزودن از متن (پیست / ورد) ---------------- */
+.import-source-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.import-file {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.import-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.import-file-name {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.import-textarea {
+  width: 100%;
+  min-height: 128px;
+  resize: vertical;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #0a111a;
+  color: var(--ink);
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.95;
+}
+
+.import-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.import-error {
+  margin: 0;
+  font-size: 11.5px;
+  color: #ff9a9a;
+}
+
+.import-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+.import-toolbar-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.import-select {
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #0a111a;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11px;
+  padding: 5px 8px;
+}
+
+.import-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-inline-end: 4px;
+}
+
+.import-page {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  cursor: pointer;
+}
+
+.import-page.is-off {
+  opacity: 0.5;
+}
+
+.import-page input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.import-page-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.import-page-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.import-page-head strong {
+  font-size: 12px;
+}
+
+.import-badge {
+  font-size: 10px;
+  border-radius: 6px;
+  padding: 1px 6px;
+  background: rgba(56, 232, 200, 0.14);
+  color: #7ff0dd;
+}
+
+.import-words {
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+.import-page-body p {
+  margin: 0;
+  font-size: 11px;
+  color: var(--faint);
+  line-height: 1.85;
+}
+
+.import-foot {
+  align-items: center;
+  gap: 12px;
+}
+
+.import-foot-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.add-row .import-chip {
+  margin-top: 7px;
+  width: 100%;
+  justify-content: center;
+}

@@ -3,6 +3,7 @@ import { toFa } from '../lib/timeline';
 import {
   CopyIcon,
   DownIcon,
+  FileIcon,
   PlusIcon,
   TrashIcon,
   UpIcon,
@@ -28,6 +29,8 @@ interface SceneListProps {
   onSelect: (index: number) => void;
   onOpen: (index: number) => void;
   onAdd: (kind: SceneKind) => void;
+  /** ورود متن/ورد/پیست به‌جای افزودن صحنه‌ی خالی */
+  onImportText?: () => void;
   onDelete: (id: string) => void;
   onDuplicate: (id: string) => void;
   onMove: (id: string, direction: -1 | 1) => void;
@@ -40,6 +43,7 @@ export function SceneList({
   onSelect,
   onOpen,
   onAdd,
+  onImportText,
   onDelete,
   onDuplicate,
   onMove,
@@ -63,6 +67,11 @@ export function SceneList({
             </button>
           ))}
         </div>
+        {onImportText ? (
+          <button type="button" className="chip-btn import-chip" onClick={onImportText}>
+            <FileIcon size={13} /> از متن / ورد
+          </button>
+        ) : null}
       </div>
 
       <ul className="scene-list">
