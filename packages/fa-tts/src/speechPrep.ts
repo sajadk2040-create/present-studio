@@ -718,7 +718,11 @@ export function applyLexiconForms(input: string, map?: Record<string, string>): 
       `(?<![\\u0621-\\u06FF\\u200c])${body}[\\u064B-\\u0652]*(?![\\u0621-\\u06FF\\u200c])`,
       'gu',
     );
-    text = text.replace(pattern, value);
+    // اعراب دستی خود کاربر همیشه مقدم است: اگر همان‌جا حرکت دارد و شکلش با
+    // واژگان یکی نیست («شبکه» که کاربر خودش اعراب داده)، دست نمی‌زنیم
+    text = text.replace(pattern, (match: string) =>
+      hasDiacritics(match) && match !== value ? match : value,
+    );
   }
   return text;
 }
@@ -965,9 +969,11 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   if (repair) text = repairSentences(text);
 
   // ۰.۲) شیوه‌ی کسره‌ی اضافه
-  const ezafeModeResolved = ezafeMode ?? (ezafe ? 'smart' : 'off');
+  const ezafeModeResolved = ezafeMode ?? (ezafe ? 'smart' : 'lexicon');
   const ezafeOn = ezafeModeResolved === 'smart';
-  if (ezafeModeResolved !== 'smart') text = stripEzafe(text);
+  // «غیرفعال» = پاک‌کردن همه‌ی کسره‌های اضافه (حتی دستی).
+  // «فقط واژگان» = اعراب دستی کاربر دست‌نخورده می‌ماند؛ فقط خودکار اضافه نمی‌کنیم.
+  if (ezafeModeResolved === 'off') text = stripEzafe(text);
 
   // ۰.۵) نقشه‌ی تلفظ: شکل آوایی واژه‌های سخت (پیش از همه‌چیز)
   text = applyPronunciationMap(text, effectivePronunciationMap(lexicon));
@@ -995,7 +1001,8 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   else if (lexicon) text = applyLexiconWords(text, lexicon);
 
   // ۷.۹) بار دیگر: اعراب‌گذاری ممکن است کسره‌ی اضافه گذاشته باشد
-  if (!ezafe) text = stripEzafe(text);
+  // (فقط در حالت «غیرفعال»؛ وگرنه اعراب دستی کاربر پاک می‌شد)
+  if (ezafeModeResolved === 'off') text = stripEzafe(text);
 
   // ۸) حذف اعرابی که موتور گفتار را خراب می‌کند (تشدید/تنوین)
   text = stripUnsafeMarks(text);

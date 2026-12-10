@@ -57,11 +57,17 @@ export function ezafeEnabled(settings: NarrationSettings): boolean {
   return ezafeModeFor(settings) === 'smart';
 }
 
-/** شیوه‌ی مؤثر کسره‌ی اضافه (سازگار با تنظیم‌های قدیمی) */
+/**
+ * شیوه‌ی مؤثر کسره‌ی اضافه (سازگار با تنظیم‌های قدیمی)
+ *
+ * پیش‌فرض موتورهای eSpeak-based «فقط واژگان» است: خودکار کسره اضافه نمی‌شود
+ * (تا «زمان تحویل» → «زمانه» نشود) ولی اعراب دستی خود کاربر که خودش در متن
+ * گذاشته — و درست هم هست — پاک نمی‌شود.
+ */
 export function ezafeModeFor(settings: NarrationSettings): 'smart' | 'lexicon' | 'off' {
   if (settings.ezafeMode) return settings.ezafeMode;
   if (settings.ezafe !== undefined) return settings.ezafe ? 'smart' : 'off';
-  return settings.engine === 'server' ? 'smart' : 'off';
+  return settings.engine === 'server' ? 'smart' : 'lexicon';
 }
 
 /** حالت خواندن مؤثر + تنظیم‌های مشتق‌شده (سرعت، مکث، لحن، تأکید) */

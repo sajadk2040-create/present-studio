@@ -28,6 +28,9 @@ export function extractPatterns(text: string): Lexicon {
     if (!/^[\u0621-\u06CC\u200c]+$/.test(bare)) continue;
     // کسره‌ی اضافه‌ی پایان واژه جزو «تلفظ» نیست؛ وقت لازم خودکار اضافه می‌شود
     const form = token.replace(/[\u0650\u0654]+$/u, '');
+    // اگر شکل واژه دقیقاً همان خروجی «اعراب‌گذاری خودکار» است، الگو نیست؛
+    // ذخیره‌اش می‌کرد که بعداً روی تلفظ دستی و پیش‌فرض سوار شود و خرابش کند
+    if (form === diacritize(bare)) continue;
     if (!form || form === bare) continue;
     out[bare] = form;
   }
@@ -88,7 +91,7 @@ export function pruneAutoPatterns(lexicon: Lexicon): { lexicon: Lexicon; removed
 
 /** یک‌بار پس از به‌روزرسانی، الگوهای خودکارِ قدیمی را پاک می‌کند */
 export function migrateLexiconOnce(): { removed: number } {
-  const FLAG = 'present-studio:lexicon:migrated:v1';
+  const FLAG = 'present-studio:lexicon:migrated:v2';
   try {
     if (localStorage.getItem(FLAG)) return { removed: 0 };
     const { lexicon, removed } = pruneAutoPatterns(loadGlobalLexicon());
