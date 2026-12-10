@@ -462,6 +462,87 @@ function coverRect(
   return { sx, sy, sw: w, sh: h };
 }
 
+/**
+ * رسم پاراگرافِ واژه‌به‌واژه با هایلایت عبارت: کلمات عادی با رنگ متن و کلمات
+ * عبارت با رنگ تأکید، به‌همراه خط زیرِ پرشونده که با پیشرفت گزارش پر می‌شود.
+ * چیدمان راست‌به‌چپ است و از لبه‌ی راست شروع می‌شود.
+ */
+function drawRichParagraph(
+  ctx: CanvasRenderingContext2D,
+  lines: RichLine[],
+  x: number,
+  y: number,
+  options: {
+    size: number;
+    weight?: number;
+    color: string;
+    accent: string;
+    lineHeight: number;
+    /** نسبت پر شدن خط زیرِ عبارت در هر خط (۰ تا ۱) */
+    sweep?: number;
+    maxLines?: number;
+    alpha?: number;
+  },
+): number {
+  const size = options.size;
+  const weight = options.weight ?? 500;
+  const lineHeight = options.lineHeight;
+  const color = options.color;
+  const accent = options.accent;
+  const sweep = clamp(options.sweep ?? 1);
+  const alpha = options.alpha ?? 1;
+  if (!lines.length) return 0;
+  const visible = options.maxLines ? lines.slice(0, options.maxLines) : lines;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.font = font(size, weight);
+  const spaceWidth = ctx.measureText(' ').width;
+  let cursorY = y;
+  visible.forEach((line, index) => {
+    let cursor = x;
+    let hlRight = x;
+    let hlLeft = x;
+    let hasHl = false;
+    for (const token of line.tokens) {
+      const tokenRight = cursor;
+      const tokenLeft = cursor - token.w;
+      if (token.hl) {
+        if (!hasHl) hlRight = tokenRight;
+        hlLeft = tokenLeft;
+        hasHl = true;
+      }
+      drawText(ctx, token.text, tokenRight, cursorY, {
+        size,
+        weight: token.hl ? Math.min(900, Number(weight) + 200) : weight,
+        color: token.hl ? accent : color,
+        align: 'right',
+        baseline: 'top',
+        rtl: true,
+      });
+      cursor = tokenLeft - spaceWidth;
+    }
+    if (hasHl) {
+      const width = Math.max(0, hlRight - hlLeft);
+      ctx.fillStyle = hexToRgba(accent, 0.55);
+      ctx.fillRect(hlLeft, cursorY + size * 1.12, width * sweep, 2);
+    }
+    // سه‌نقطه برای خط‌های بریده‌شده
+    if (options.maxLines && index === visible.length - 1 && lines.length > visible.length) {
+      drawText(ctx, '…', cursor - spaceWidth, cursorY, {
+        size,
+        weight,
+        color,
+        align: 'right',
+        baseline: 'top',
+        rtl: true,
+      });
+    }
+    cursorY += lineHeight;
+  });
+  ctx.restore();
+  return cursorY - y;
+}
+
 function drawPill(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -3309,27 +3390,18 @@ export class StageRenderer {
         color: accent,
         align: 'center',
       });
-      // اگر در یک خط جا شود، هایلایت عبارت هم ممکن است (رنگ + خط پرشونده)
-      ctx.save();
-      ctx.font = font(28, emphasized ? 700 : 500);
-      ctx.direction = 'rtl';
-      const singleLine = ctx.measureText(shown).width <= 940;
-      ctx.restore();
-      if (singleLine && phrase && shown.includes(phrase)) {
-        this.drawTextHighlighted(
-          shown,
-          STAGE_W - 198,
-          y + 28 - slide,
-          {
-            size: 28,
-            weight: 500,
-            color: pal.ink,
-            align: 'right',
-          },
-          phrase,
-          highlightColor,
-          clamp((local - from - 0.2) / speechSpan),
-        );
+      // هایلایت واژه‌به‌واژه، حتی اگر مورد به دو خط بشکند
+      if (phrase && shown.includes(phrase)) {
+        const richLines = layoutRichText(ctx, shown, phrase, 940, 28, 500);
+        drawRichParagraph(ctx, richLines, STAGE_W - 198, y + 4 - slide, {
+          size: 28,
+          weight: 500,
+          color: pal.ink,
+          accent: highlightColor,
+          lineHeight: 42,
+          sweep: clamp((local - from - 0.2) / speechSpan),
+          maxLines: 2,
+        });
       } else {
         drawParagraph(ctx, shown, STAGE_W - 198, y + 4 - slide, 940, {
           size: 28,
@@ -3615,11 +3687,23 @@ export class StageRenderer {
     });
 
     const quote = scene.quote || scene.title;
-    const lineCount = drawParagraph(ctx, quote, x, y, 1220, {
+    // هایلایت عبارت در نقل‌قول هم مثل بقیه‌ی صحنه‌ها، واژه‌به‌واژه و هم‌گام با گزارش
+    const quoteLines = layoutRichText(
+      ctx,
+      quote,
+      scene.highlightPhrase ?? '',
+      1220,
+      50,
+      700,
+    );
+    const speechSpan = this.speechSeconds > 0 ? Math.max(1, this.speechSeconds) : 3;
+    const lineCount = drawRichParagraph(ctx, quoteLines, x, y, {
       size: 50,
       weight: 700,
       color: pal.ink,
+      accent: scene.highlightColor?.trim() || accent,
       lineHeight: 82,
+      sweep: clamp((local - 0.25) / speechSpan),
       maxLines: 4,
     });
     const lineHeight = Math.max(0, lineCount);
