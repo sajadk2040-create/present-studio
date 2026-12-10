@@ -35,8 +35,21 @@ export interface RecordOptions {
   width: number;
   height: number;
   fps?: number;
+  /**
+   * بزرگ‌نمایی لایه‌ی خواندنی (متن، کارت‌ها، زیرنویس) نسبت به پیش‌نمایش.
+   * اگر داده نشود، برای خروجی‌های بزرگ‌تر از Full HD خودکار ۱٫۰۷ می‌شود.
+   */
+  uiScale?: number;
   onProgress?: (ratio: number, seconds: number) => void;
   cancelled: () => boolean;
+}
+
+/** مقیاس پیشنهادی لایه‌ی خواندنی برای یک ارتفاع خروجی */
+export function autoUiScale(height: number): number {
+  if (!Number.isFinite(height)) return 1;
+  if (height >= 2000) return 1.1;
+  if (height >= 1400) return 1.07;
+  return 1;
 }
 
 /**
@@ -58,6 +71,7 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
   const canvas = document.createElement('canvas');
   const renderer = new StageRenderer(canvas, provinces);
   renderer.resize(width, height, 1);
+  renderer.setUiScale(options.uiScale ?? autoUiScale(height));
   // تصاویر کتابخانه پیش از ضبط بارگذاری می‌شوند تا در فریم اول هم دیده شوند
   await renderer.preloadMedia(project);
   renderer.draw(project, spans, 0);
@@ -246,11 +260,13 @@ export async function snapshotFrame(
   provinces: ProvinceData | null,
   time: number,
   width = 1920,
+  uiScale?: number,
 ): Promise<Blob> {
   const height = Math.round((width * STAGE_H) / STAGE_W);
   const canvas = document.createElement('canvas');
   const renderer = new StageRenderer(canvas, provinces);
   renderer.resize(width, height, 1);
+  renderer.setUiScale(uiScale ?? autoUiScale(height));
   await renderer.preloadMedia(project);
   renderer.draw(project, spans, time);
   return new Promise((resolve, reject) => {

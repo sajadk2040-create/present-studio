@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { Project, SceneSpan } from '../types';
 import type { ProvinceData } from '../lib/renderer';
 import {
+  autoUiScale,
   buildSrt,
   downloadBlob,
   pickVideoMime,
@@ -33,6 +34,19 @@ const RESOLUTIONS = [
   { label: 'HD — ۱۲۸۰×۷۲۰', value: 1280 },
   { label: 'Full HD — ۱۹۲۰×۱۰۸۰', value: 1920 },
   { label: '2K — ۲۵۶۰×۱۴۴۰', value: 2560 },
+  { label: '4K — ۳۸۴۰×۲۱۶۰', value: 3840 },
+];
+
+/**
+ * اندازه‌ی لایه‌ی خواندنی (متن، کارت‌ها، زیرنویس) در خروجی.
+ * `auto` برای خروجی‌های بالاتر از Full HD کمی درشت‌تر می‌کند تا روی
+ * تلویزیون/نمایشگر بزرگ خوانا بماند. `1` یعنی هم‌اندازه‌ی پیش‌نمایش.
+ */
+const UI_SCALES = [
+  { label: 'خودکار (پیشنهاد)', value: 'auto' },
+  { label: 'هم‌اندازه‌ی پیش‌نمایش', value: '1' },
+  { label: 'کمی درشت‌تر (+۷٪)', value: '1.07' },
+  { label: 'درشت‌تر (+۱۲٪)', value: '1.12' },
 ];
 
 function safeName(title: string): string {
@@ -50,6 +64,7 @@ export function ExportModal({
 }: ExportModalProps) {
   const [width, setWidth] = useState(1920);
   const [fps, setFps] = useState(30);
+  const [uiScaleChoice, setUiScaleChoice] = useState<string>('auto');
   const [recording, setRecording] = useState(false);
   const [progress, setProgress] = useState(0);
   const [elapsed, setElapsed] = useState(0);
@@ -58,6 +73,9 @@ export function ExportModal({
 
   const mime = useMemo(() => pickVideoMime(), []);
   const total = spans.length ? spans[spans.length - 1].end : 0;
+  const outHeight = Math.round((width * 9) / 16);
+  const uiScale =
+    uiScaleChoice === 'auto' ? autoUiScale(outHeight) : Number(uiScaleChoice);
   const sentences = useMemo(
     () => spans.reduce((sum, span) => sum + splitSentences(span.scene.narration).length, 0),
     [spans],
@@ -83,8 +101,9 @@ export function ExportModal({
         spans,
         provinces,
         width,
-        height: Math.round((width * 9) / 16),
+        height: outHeight,
         fps,
+        uiScale,
         cancelled: () => cancelRef.current,
         onProgress: (ratio, seconds) => {
           setProgress(ratio);
@@ -119,7 +138,7 @@ export function ExportModal({
         project.scenes.filter((scene) => scene.kind === 'map').map((scene) => scene.map),
         6000,
       );
-      const blob = await snapshotFrame(project, spans, provinces, time, 1920);
+      const blob = await snapshotFrame(project, spans, provinces, time, 1920, uiScale);
       downloadBlob(blob, `${safeName(project.title)}-frame.png`);
       onToast('تصویر صحنه ذخیره شد.');
     } catch {
@@ -190,6 +209,19 @@ export function ExportModal({
                 </Select>
               </label>
               <label className="mini-field">
+                <span>اندازه‌ی متن و کارت‌ها</span>
+                <Select
+                  value={uiScaleChoice}
+                  onChange={(event) => setUiScaleChoice(event.target.value)}
+                >
+                  {UI_SCALES.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              <label className="mini-field">
                 <span>نرخ فریم</span>
                 <Select value={fps} onChange={(event) => setFps(Number(event.target.value))}>
                   <option value={24}>۲۴ fps</option>
@@ -242,6 +274,12 @@ export function ExportModal({
               </p>
             ) : null}
 
+            <p className="export-note">
+              «اندازه‌ی متن و کارت‌ها» فقط لایه‌ی خواندنی (سرصفحه، کارت‌های توقف،
+              کارت اطلاعات مسیر و نوار زیرنویس) را بزرگ‌تر می‌کند و نقشه دست‌نخورده
+              می‌ماند؛ در {toFa(outHeight)}×{toFa(width)} اکنون{' '}
+              {toFa(Math.round(uiScale * 100))}٪ اندازه‌ی پیش‌نمایش است.
+            </p>
             <p className="export-note">
               {project.narration.engine === 'local' && project.narration.enabled
                 ? 'نریشن با مدل عصبیِ درون مرورگر ساخته و روی ویدیو میکس می‌شود؛ نه سروری لازم است نه اینترنتی. ساخت قطعه‌ها چند ثانیه طول می‌کشد.'

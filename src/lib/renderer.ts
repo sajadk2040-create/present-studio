@@ -768,6 +768,15 @@ export class StageRenderer {
    * استفاده می‌کند تا کلمه‌ی روشن دقیقاً همان کلمه‌ای باشد که شنیده می‌شود.
    */
   private speechRatio: number | null = null;
+  /**
+   * بزرگ‌نمایی لایه‌ی خواندنی (متن‌ها، کارت‌ها و نوار زیرنویس) برای خروجی‌های
+   * بزرگ مثل ۴K: عدد ۱ یعنی هم‌اندازه‌ی پیش‌نمایش. فقط همین لایه‌ها بزرگ
+   * می‌شوند، نه نقشه؛ هر بلوک از گوشه‌ی خودش (نه از مرکز صفحه) رشد می‌کند تا
+   * چیزی از کادر بیرون نزند.
+   */
+  private uiScale = 1;
+  /** اگر کل بدنه‌ی صحنه از قبل مقیاس گرفته، لایه‌های تودرتو دوباره مقیاس نگیرند */
+  private uiScaleDepth = 0;
   /** چند فریم پشت‌سرهم هیچ کاشی‌ای نرسیده (برای کنار گذاشتن منبع خطادار) */
   private emptyTileFrames = 0;
   /** اگر کاشی‌های این زوم نیامدند، یک پله پایین‌تر درخواست می‌شود */
@@ -940,6 +949,36 @@ export class StageRenderer {
     this.speechRatio = ratio === null || !Number.isFinite(ratio) ? null : clamp(ratio);
   }
 
+  /**
+   * بزرگ‌نمایی لایه‌ی خواندنی برای خروجی‌های ۲K/۴K.
+   * مقدار بین ۱ تا ۱٫۲۵ پذیرفته می‌شود؛ ۱ یعنی هیچ تغییری (پیش‌فرض پخش).
+   */
+  setUiScale(scale: number): void {
+    this.uiScale = Number.isFinite(scale) ? Math.min(1.25, Math.max(1, scale)) : 1;
+  }
+
+  getUiScale(): number {
+    return this.uiScale;
+  }
+
+  /** اجرای یک بلوک رسم با بزرگ‌نمایی لایه‌ی خواندنی، حول نقطه‌ی لنگر */
+  private withUiScale(pivotX: number, pivotY: number, draw: () => void): void {
+    const scale = this.uiScale;
+    if (scale === 1 || this.uiScaleDepth > 0) {
+      draw();
+      return;
+    }
+    const ctx = this.ctx;
+    this.uiScaleDepth += 1;
+    ctx.save();
+    ctx.translate(pivotX, pivotY);
+    ctx.scale(scale, scale);
+    ctx.translate(-pivotX, -pivotY);
+    draw();
+    ctx.restore();
+    this.uiScaleDepth -= 1;
+  }
+
   /** باطل‌کردن کش تصویر (مثلاً وقتی هندسه‌ی مسیر تازه رسیده است) */
   invalidate(): void {
     this.revision += 1;
@@ -1049,6 +1088,23 @@ export class StageRenderer {
     const sceneAccent = span.scene.accent || accent;
 
     ctx.save();
+    /**
+     * صحنه‌های متنی (عنوان و فهرست) بدنه‌ی خودشان هم بزرگ‌تر می‌شوند؛ چون متن
+     * این صحنه‌ها به لبه‌ی راست چسبیده و پایینشان از نوار زیرنویس فاصله دارد.
+     * صحنه‌ی نقشه (نقشه نباید بزرگ شود) و نقل‌قول (متن بلند و نزدیک زیرنویس)
+     * از این قاعده بیرون‌اند.
+     */
+    const scaleBody =
+      this.uiScale > 1 &&
+      (span.scene.kind === 'title' || span.scene.kind === 'bullets');
+    if (scaleBody) {
+      const px = STAGE_W - 104;
+      const py = 200;
+      this.uiScaleDepth += 1;
+      ctx.translate(px, py);
+      ctx.scale(this.uiScale, this.uiScale);
+      ctx.translate(-px, -py);
+    }
     switch (span.scene.kind) {
       case 'map':
         this.drawMapScene(
@@ -1088,6 +1144,7 @@ export class StageRenderer {
       default:
         break;
     }
+    if (scaleBody) this.uiScaleDepth -= 1;
     ctx.restore();
 
     this.drawChrome(project, spans, index, t, pal, sceneAccent);
@@ -1765,6 +1822,18 @@ export class StageRenderer {
     alpha: number,
     options: { align?: 'right' | 'center'; x?: number; y?: number; maxWidth?: number } = {},
   ): void {
+    const x = options.x ?? STAGE_W - 104;
+    const y = options.y ?? 150;
+    // برای خروجی‌های بزرگ، سرصفحه از گوشه‌ی بالا-راست خودش بزرگ‌تر می‌شود
+    this.withUiScale(x, y - 56, () => this.drawSceneHeadingBlock(scene, pal, alpha, options));
+  }
+
+  private drawSceneHeadingBlock(
+    scene: Scene,
+    pal: Palette,
+    alpha: number,
+    options: { align?: 'right' | 'center'; x?: number; y?: number; maxWidth?: number } = {},
+  ): void {
     const ctx = this.ctx;
     const align = options.align ?? 'right';
     const x = options.x ?? STAGE_W - 104;
@@ -2025,10 +2094,13 @@ export class StageRenderer {
       ctx.fill();
 
       // بدنه‌ی کارت
+      // لنگر بزرگ‌نمایی: گوشه‌ی بالا-راست کارت؛ این‌طور کارت به چپ و پایین
+      // رشد می‌کند و نقطه‌ی اتصال خط راهنما جابه‌جا نمی‌شود.
+      const cardScale = scale * this.uiScale;
       ctx.save();
-      ctx.translate(cx + cardW / 2, cy + cardH / 2);
-      ctx.scale(scale, scale);
-      ctx.translate(-(cx + cardW / 2), -(cy + cardH / 2));
+      ctx.translate(cx + cardW, cy);
+      ctx.scale(cardScale, cardScale);
+      ctx.translate(-(cx + cardW), -cy);
       // سایه‌ی نرم زیر کارت تا روی زمینه‌ی روشن هم از نقشه جدا دیده شود
       ctx.save();
       ctx.shadowColor = pal.shadow;
@@ -2317,6 +2389,10 @@ export class StageRenderer {
     const panelH = 212;
     ctx.save();
     ctx.globalAlpha *= alpha;
+    // کارت اطلاعات مسیر هم از گوشه‌ی بالا-راست خودش بزرگ می‌شود
+    ctx.translate(panelX + panelW, panelY);
+    ctx.scale(this.uiScale, this.uiScale);
+    ctx.translate(-(panelX + panelW), -panelY);
     ctx.shadowColor = pal.shadow;
     ctx.shadowBlur = 26;
     ctx.shadowOffsetY = 10;
@@ -4049,6 +4125,10 @@ export class StageRenderer {
 
     ctx.save();
     ctx.globalAlpha *= appear;
+    // نوار زیرنویس از پایینِ خودش بزرگ‌تر می‌شود تا از کادر بیرون نزند
+    ctx.translate(STAGE_W / 2, bottom);
+    ctx.scale(this.uiScale, this.uiScale);
+    ctx.translate(-STAGE_W / 2, -bottom);
     drawPill(
       ctx,
       x,
