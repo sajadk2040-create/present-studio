@@ -9,12 +9,14 @@
 
 import { DEFAULT_SCENE_TEMPLATES, newId } from './timeline';
 import { dayToJdate, jdateToDay, todayJalali } from './report';
+import { defaultNewspaper } from './newspaper';
 import type {
   BulletsScene,
   ChartScene,
   FocusScene,
   HighlightScene,
   MapScene,
+  NewspaperScene,
   QuoteScene,
   ReportScene,
   Scene,
@@ -393,7 +395,38 @@ const instagram = (): Scene[] => [
   }),
 ];
 
+/** صفحه‌ی روزنامه با دوربین سینمایی (از ۱٫۷۳٫۰) */
+const newspaperPage = (): Scene[] => {
+  const base = defaultNewspaper();
+  const scene = make<NewspaperScene>('newspaper', {
+    title: 'کریدور شرق رکورد زد',
+    subtitle: 'گزارش ویژه از حمل‌ونقل جاده‌ای',
+    narration: 'در هفته‌ی نخست آذر، حجم محموله‌ی کریدور شرق بیست‌ویک درصد رشد کرد.',
+    duration: 18,
+    newspaper: {
+      ...base,
+      kicker: 'پرونده‌ی ویژه',
+      dateline: 'آذر ۱۴۰۴ · شماره ۲۱۴',
+      caption: 'پایانه‌ی بندرعباس؛ صبح روز نخست آذر.',
+      chartTitle: 'حجم محموله به تفکیک مبادی',
+      shots: base.shots.map((shot, index) =>
+        index === 1 ? { ...shot, highlight: 'کمتر از دو روز' } : { ...shot },
+      ),
+    },
+  });
+  return [scene];
+};
+
 export const PRESETS: Preset[] = [
+  {
+    id: 'newspaper-page',
+    name: 'صفحه‌ی روزنامه',
+    description: 'تیتر، لید، تصویر، نمودار، شاخص و جدول با دوربین سینمایی روی هر بخش',
+    category: 'report',
+    kind: 'newspaper',
+    count: 1,
+    build: newspaperPage,
+  },
   {
     id: 'weekly-report',
     name: 'گزارش هفتگی',

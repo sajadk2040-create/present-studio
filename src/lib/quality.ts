@@ -86,6 +86,10 @@ export function sceneTexts(scene: Scene): string[] {
     case 'table':
       list.push(...scene.table.columns, ...scene.table.rows.flat());
       break;
+    case 'newspaper':
+      list.push(scene.newspaper.lead, ...scene.newspaper.chart.map((point) => point.label));
+      list.push(...scene.newspaper.table.columns, ...scene.newspaper.table.rows.flat());
+      break;
     case 'stats':
       list.push(...scene.stats.map((item) => item.label));
       break;
@@ -322,6 +326,63 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         }
         if (!scene.table.columns.some((column) => column.trim())) {
           push('info', `table-header-empty-${index}`, index, where, 'سرستون خالی است', 'همه‌ی سرستون‌ها خالی‌اند؛ خواننده نمی‌داند هر ستون چیست.');
+        }
+        break;
+      }
+      case 'newspaper': {
+        const data = scene.newspaper;
+        if (!data.lead.trim()) {
+          push('warn', `newspaper-lead-${index}`, index, where, 'لید روزنامه خالی است', 'بدون متن لید، ستون راست صفحه نیمه‌خالی می‌ماند.');
+        } else if (data.lead.length > 220) {
+          push('info', `newspaper-lead-long-${index}`, index, where, 'لید بلند است', 'لید بیش از ۲۲۰ حرف است؛ در صفحه فقط چهار خط جا می‌شود.');
+        }
+        if (data.chart.length < 2) {
+          push('warn', `newspaper-chart-${index}`, index, where, 'نمودار صفحه داده ندارد', 'نمودار روزنامه دست‌کم دو میله لازم دارد.');
+        }
+        if (!data.stats.length) {
+          push('info', `newspaper-stats-${index}`, index, where, 'شاخص صفحه خالی است', 'نواحی شاخص خالی می‌مانند؛ یک یا دو عدد اضافه کنید.');
+        }
+        if (data.shots.length > 4) {
+          push(
+            'info',
+            `newspaper-shots-many-${index}`,
+            index,
+            where,
+            'نماهای دوربین زیادند',
+            `${toFa(data.shots.length)} نما برای یک صحنه‌ی کوتاه؛ هر نما فرصت خواندن را کوتاه‌تر می‌کند.`,
+          );
+        }
+        const emptyRegion = data.shots.find((shot) => {
+          if (shot.region === 'image') return !data.imageId;
+          if (shot.region === 'lead') return !data.lead.trim();
+          if (shot.region === 'chart') return data.chart.length < 2;
+          if (shot.region === 'stats') return !data.stats.length;
+          if (shot.region === 'table') return !data.table.rows.length;
+          return false;
+        });
+        if (emptyRegion) {
+          push(
+            'warn',
+            `newspaper-shot-empty-${index}`,
+            index,
+            where,
+            'نمای دوربین روی ناحیه‌ی خالی',
+            'یکی از نماها به ناحیه‌ای زوم می‌کند که محتوا ندارد؛ آن ناحیه را پر کنید یا نما را بردارید.',
+          );
+        }
+        const leadShot = data.shots.find((shot) => shot.region === 'lead' && shot.highlight?.trim());
+        if (leadShot && !data.lead.includes(leadShot.highlight!.trim())) {
+          push(
+            'info',
+            `newspaper-highlight-${index}`,
+            index,
+            where,
+            'عبارت هایلایت در لید نیست',
+            'عبارت هایلایت نمای لید در متن لید پیدا نشد؛ چیزی روشن نمی‌شود.',
+          );
+        }
+        if (data.table.columns.length > 3) {
+          push('info', `newspaper-table-cols-${index}`, index, where, 'جدول صفحه پرستون است', 'جدول روزنامه سه ستون نشان می‌دهد؛ ستون‌های بیشتر کوتاه می‌شوند.');
         }
         break;
       }

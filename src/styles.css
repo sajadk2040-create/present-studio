@@ -5937,3 +5937,91 @@ textarea:focus-visible,
     transform: none;
   }
 }
+
+/* ---------------- صحنه‌ی روزنامه (از ۱٫۷۳٫۰) ---------------- */
+
+.news-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.022);
+}
+
+.news-editor-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.news-editor-head span:last-child {
+  font-weight: 500;
+  color: var(--faint);
+}
+
+.news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.news-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.8fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.news-row-stats {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr) minmax(0, 0.7fr);
+}
+
+.news-shot {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  transition: border-color 0.16s var(--ease-ui), background-color 0.16s var(--ease-ui);
+}
+
+.news-shot:hover {
+  border-color: rgba(56, 232, 200, 0.35);
+  background: rgba(56, 232, 200, 0.05);
+}
+
+.news-shot-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+.news-shot-head strong {
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.news-shot-head > span {
+  flex: 1;
+}
+
+.news-shot-actions {
+  display: flex;
+  gap: 3px;
+}
+
+.news-shot-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}

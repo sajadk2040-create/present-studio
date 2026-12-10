@@ -4,6 +4,7 @@ import { normalizeSceneLayout, supportsLayout } from '../lib/layout';
 import { DiacriticBar } from './DiacriticBar';
 import { EmojiBar } from './EmojiBar';
 import { TableEditor } from './TableEditor';
+import { NewspaperEditor } from './NewspaperEditor';
 import { explainHomographs, stripDiacritics } from 'fa-tts';
 import {
   autoDiacriticsEnabled,
@@ -28,6 +29,7 @@ import type {
   SocialScene,
   StatsScene,
   TableScene,
+  NewspaperScene,
   TrailScene,
   TitleScene,
   TravelMode,
@@ -717,6 +719,15 @@ export function Inspector({
         <TableEditor
           table={(scene as TableScene).table}
           onChange={(table) => onChange({ ...scene, table } as TableScene)}
+        />
+      ) : null}
+
+      {scene.kind === 'newspaper' ? (
+        <NewspaperEditor
+          data={(scene as NewspaperScene).newspaper}
+          media={project.media ?? []}
+          duration={scene.duration}
+          onChange={(newspaper) => onChange({ ...scene, newspaper } as NewspaperScene)}
         />
       ) : null}
 

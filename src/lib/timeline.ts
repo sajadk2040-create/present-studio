@@ -21,6 +21,7 @@ import type {
   StatsScene,
   TableData,
   TableScene,
+  NewspaperScene,
   TitleScene,
   TravelMode,
 } from '../types';
@@ -28,6 +29,7 @@ import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
 import { isThemeId } from './themes';
 import { normalizeMarker } from './marker';
+import { defaultNewspaper, DEFAULT_NEWSPAPER_SHOTS, normalizeNewspaper } from './newspaper';
 import { normalizeTypeStyle } from './typography';
 import { normalizeChartKind, normalizeTrend } from './infographic';
 import { DEFAULT_SOCIAL, normalizeSocial } from './social';
@@ -309,6 +311,21 @@ export const DEFAULT_SCENE_TEMPLATES = {
           { label: 'هوا', value: '۹' },
           { label: 'دریا', value: '۶' },
         ],
+      },
+    };
+  },
+  newspaper(): NewspaperScene {
+    return {
+      id: newId('newspaper'),
+      kind: 'newspaper',
+      title: 'کریدور شرق رکورد زد',
+      subtitle: 'گزارش ویژه از حمل‌ونقل جاده‌ای آذر',
+      narration: '',
+      duration: 16,
+      autoDuration: false,
+      newspaper: {
+        ...defaultNewspaper(),
+        shots: DEFAULT_NEWSPAPER_SHOTS.map((shot) => ({ ...shot })),
       },
     };
   },
@@ -656,6 +673,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             kind: 'table',
             table: normalizeTable((scene as TableScene).table),
           } as TableScene;
+        case 'newspaper':
+          return {
+            ...base,
+            kind: 'newspaper',
+            newspaper: normalizeNewspaper((scene as NewspaperScene).newspaper),
+          } as NewspaperScene;
         case 'social':
           return {
             ...base,

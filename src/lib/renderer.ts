@@ -19,6 +19,7 @@ import type {
   StatItem,
   StatsScene,
   TableScene,
+  NewspaperScene,
   TitleScene,
   TravelMode,
 } from '../types';
@@ -136,6 +137,12 @@ import {
   normalizeMarker,
   type MarkerSettings,
 } from './marker';
+import {
+  NEWSPAPER_REGION_RECTS,
+  newspaperPhases,
+  newspaperView,
+  normalizeNewspaper,
+} from './newspaper';
 import {
   cardTourCamera,
   cardZoomScale,
@@ -1554,6 +1561,9 @@ export class StageRenderer {
         break;
       case 'table':
         this.drawTableScene(span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'newspaper':
+        this.drawNewspaperScene(project, span.scene, local, alpha, pal, sceneAccent);
         break;
       default:
         break;
@@ -6274,6 +6284,371 @@ export class StageRenderer {
     }
 
     ctx.restore();
+  }
+
+  /**
+   * صحنه‌ی روزنامه با دوربین سینمایی (از ۱٫۷۳٫۰).
+   *
+   * یک صفحه‌ی روزنامه‌ای با نواحی ثابت (سرصفحه، لید، تصویر، نمودار، شاخص‌ها،
+   * جدول) و مجموعه‌ای «نما» که دوربین روی هر ناحیه زوم می‌کند، می‌ماند و
+   * برمی‌گردد. هایلایت/شمارنده/رشد نمودار/باز شدن جدول داخل همان نما اجرا
+   * می‌شوند و همه از داده‌ی قابل‌ویرایش صحنه می‌آیند.
+   */
+  private drawNewspaperScene(
+    project: Project,
+    scene: NewspaperScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const data = normalizeNewspaper(scene.newspaper);
+    const scenePal: Palette = { ...pal, accent };
+    this.drawMapBackdrop(scenePal, 0.1, -240);
+
+    const phases = newspaperPhases(data.shots, scene.duration).phases;
+    const view = newspaperView(phases, local);
+    const activeShot = view.index >= 0 ? phases[view.index]?.shot ?? null : null;
+    const holdEase = this.ease(view.hold);
+    const intro = (delay: number) => this.ease((local - 0.12 - delay) / 0.5);
+
+    const page = { x: 96, y: 168, w: 1408, h: 668 };
+    const leftX = 118;
+    const leftW = 642;
+    const rightX = 1482;
+    const rightW = 690;
+    const columnRule = 776;
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+
+    // دوربین: زوم روی ناحیه‌ی نمای فعال، با برگشت نرم به صفحه‌ی کامل
+    if (view.scale > 1.0005) {
+      ctx.translate(STAGE_W / 2, 470);
+      ctx.scale(view.scale, view.scale);
+      ctx.translate(-view.fx, -view.fy);
+    }
+
+    /* کاغذ */
+    rr(ctx, page.x, page.y, page.w, page.h, 20);
+    ctx.fillStyle = pal.dark ? 'rgba(9,16,24,0.94)' : 'rgba(255,253,247,0.97)';
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(pal.ink, 0.1);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.save();
+    rr(ctx, page.x, page.y, page.w, page.h, 20);
+    ctx.clip();
+
+    /* --- سرصفحه --- */
+    const masthead = intro(0);
+    ctx.globalAlpha = alpha * masthead;
+    drawText(ctx, data.kicker, rightX, 214, {
+      size: 20,
+      weight: 700,
+      color: accent,
+      align: 'right',
+      maxWidth: 420,
+    });
+    if (data.dateline) {
+      drawText(ctx, data.dateline, leftX, 214, {
+        size: 14.5,
+        weight: 500,
+        color: pal.inkFaint,
+        align: 'left',
+        maxWidth: 300,
+      });
+    }
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = hexToRgba(pal.ink, 0.22);
+    ctx.fillRect(leftX, 226, rightX - leftX, 2);
+    ctx.fillStyle = hexToRgba(pal.ink, 0.1);
+    ctx.fillRect(leftX, 231, rightX - leftX, 1);
+
+    /* --- تیتر و زیرتیتر --- */
+    const titleP = intro(0.12);
+    ctx.globalAlpha = alpha * titleP;
+    const titleH = drawParagraph(ctx, scene.title, rightX, 254, rightW, {
+      size: 46,
+      weight: 800,
+      color: pal.ink,
+      lineHeight: 54,
+      maxLines: 2,
+      align: 'right',
+    });
+    if (scene.subtitle) {
+      drawParagraph(ctx, scene.subtitle, rightX, 254 + titleH + 8, rightW, {
+        size: 19,
+        weight: 500,
+        color: pal.inkDim,
+        lineHeight: 28,
+        maxLines: 1,
+        align: 'right',
+      });
+    }
+    ctx.globalAlpha = alpha;
+
+    /* --- لید --- */
+    const leadP = intro(0.2);
+    ctx.globalAlpha = alpha * leadP;
+    const leadRect = NEWSPAPER_REGION_RECTS.lead;
+    const phrase = activeShot?.region === 'lead' ? activeShot.highlight?.trim() ?? '' : '';
+    if (phrase && locatePhrase(data.lead, phrase)) {
+      const lines = layoutRichText(ctx, data.lead, phrase, rightW, 20.5, 500);
+      // اگر کاربر نشانگر انتخاب نکرده، همان نوار ماژیکی روزنامه رسم می‌شود
+      const leadMarker = normalizeMarker(scene.marker) ?? {
+        style: 'band' as const,
+        color: accent,
+        opacity: 0.3,
+        radius: 8,
+        thickness: 1,
+        order: 1,
+      };
+      drawRichParagraph(ctx, lines, rightX, leadRect.y + 4, {
+        size: 20.5,
+        weight: 500,
+        color: pal.ink,
+        accent,
+        lineHeight: 33,
+        maxLines: 4,
+        sweep: holdEase,
+        marker: leadMarker,
+        markerReveal: holdEase,
+      });
+    } else if (data.lead) {
+      drawParagraph(ctx, data.lead, rightX, leadRect.y + 4, rightW, {
+        size: 20.5,
+        weight: 500,
+        color: pal.inkDim,
+        lineHeight: 33,
+        maxLines: 4,
+        align: 'right',
+      });
+    }
+    ctx.globalAlpha = alpha;
+
+    /* --- تصویر --- */
+    const imgRect = NEWSPAPER_REGION_RECTS.image;
+    const imgP = intro(0.3);
+    const image = this.mediaImage(project, data.imageId);
+    ctx.globalAlpha = alpha * imgP;
+    ctx.save();
+    rr(ctx, imgRect.x, imgRect.y, imgRect.w, imgRect.h, 16);
+    ctx.clip();
+    if (image) {
+      const src = coverRect(image, imgRect.w, imgRect.h, 1.04, 0, 0);
+      ctx.drawImage(image, src.sx, src.sy, src.sw, src.sh, imgRect.x, imgRect.y, imgRect.w, imgRect.h);
+      const shade = ctx.createLinearGradient(0, imgRect.y + imgRect.h * 0.55, 0, imgRect.y + imgRect.h);
+      shade.addColorStop(0, 'rgba(4,7,12,0)');
+      shade.addColorStop(1, 'rgba(4,7,12,0.78)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(imgRect.x, imgRect.y, imgRect.w, imgRect.h);
+    } else {
+      const grad = ctx.createLinearGradient(imgRect.x, imgRect.y, imgRect.x + imgRect.w, imgRect.y + imgRect.h);
+      grad.addColorStop(0, hexToRgba(accent, 0.26));
+      grad.addColorStop(1, hexToRgba(accent, 0.04));
+      ctx.fillStyle = grad;
+      ctx.fillRect(imgRect.x, imgRect.y, imgRect.w, imgRect.h);
+      drawText(ctx, 'تصویر صفحه', imgRect.x + imgRect.w / 2, imgRect.y + imgRect.h / 2 - 6, {
+        size: 20,
+        weight: 700,
+        color: hexToRgba(pal.ink, 0.4),
+        align: 'center',
+      });
+      drawText(ctx, 'از کتابخانه انتخاب کنید', imgRect.x + imgRect.w / 2, imgRect.y + imgRect.h / 2 + 24, {
+        size: 14,
+        weight: 500,
+        color: hexToRgba(pal.ink, 0.26),
+        align: 'center',
+      });
+    }
+    ctx.restore();
+    rr(ctx, imgRect.x, imgRect.y, imgRect.w, imgRect.h, 16);
+    ctx.strokeStyle = hexToRgba(pal.ink, 0.14);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    if (data.caption) {
+      drawText(ctx, data.caption, imgRect.x + imgRect.w - 18, imgRect.y + imgRect.h - 16, {
+        size: 15,
+        weight: 500,
+        color: 'rgba(255,255,255,0.9)',
+        maxWidth: imgRect.w - 40,
+      });
+    }
+    ctx.globalAlpha = alpha;
+
+    /* --- نمودار صفحه --- */
+    const chartRect = NEWSPAPER_REGION_RECTS.chart;
+    const chartP = intro(0.24);
+    if (chartP > 0.001) {
+      ctx.globalAlpha = alpha * chartP;
+      rr(ctx, chartRect.x, chartRect.y, chartRect.w, chartRect.h, 16);
+      ctx.fillStyle = pal.dark ? 'rgba(255,255,255,0.035)' : 'rgba(9,18,28,0.04)';
+      ctx.fill();
+      ctx.strokeStyle = hexToRgba(pal.ink, 0.09);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      if (data.chartTitle) {
+        drawText(ctx, data.chartTitle, chartRect.x + chartRect.w - 22, chartRect.y + 34, {
+          size: 18,
+          weight: 700,
+          color: pal.inkDim,
+          maxWidth: chartRect.w - 44,
+        });
+      }
+      const growBoost = activeShot?.grow ? holdEase : 0;
+      const baseGrow = 0.35 + 0.65 * intro(0.3);
+      const barProgress = Math.max(baseGrow, growBoost);
+      const maxValue = Math.max(1, ...data.chart.map((point) => point.value));
+      const rows = data.chart.length;
+      const top = chartRect.y + 54;
+      const rowH = Math.min(46, (chartRect.h - 64) / Math.max(1, rows));
+      const labelRight = chartRect.x + chartRect.w - 22;
+      const barLeft = chartRect.x + 56;
+      const barRight = labelRight - 152;
+      const trackW = Math.max(40, barRight - barLeft);
+      data.chart.forEach((point, index) => {
+        const rowY = top + index * rowH;
+        drawText(ctx, point.label, labelRight, rowY + rowH * 0.62, {
+          size: 15.5,
+          weight: 600,
+          color: pal.ink,
+          maxWidth: 148,
+        });
+        // شیار
+        rr(ctx, barLeft, rowY + rowH * 0.3, trackW, 10, 5);
+        ctx.fillStyle = hexToRgba(pal.ink, 0.08);
+        ctx.fill();
+        // میله از راست به چپ (RTL)
+        const ratio = Math.max(0, Math.min(1, point.value / maxValue)) * barProgress;
+        const width = Math.max(0, trackW * ratio);
+        if (width > 0.5) {
+          rr(ctx, barRight - width, rowY + rowH * 0.3, width, 10, 5);
+          ctx.fillStyle = hexToRgba(accent, 0.32 + 0.5 * barProgress);
+          ctx.fill();
+        }
+        // عدد در نوک میله می‌ایستد تا در زوم هم دیده شود
+        const tip = barRight - trackW * Math.max(0, Math.min(1, point.value / maxValue));
+        drawText(ctx, toFa(point.value), tip - 10, rowY + rowH * 0.64, {
+          size: 14.5,
+          weight: 700,
+          color: pal.inkFaint,
+          align: 'right',
+        });
+      });
+      ctx.globalAlpha = alpha;
+    }
+
+    /* --- شاخص‌ها --- */
+    const statsRect = NEWSPAPER_REGION_RECTS.stats;
+    const statsP = intro(0.27);
+    if (statsP > 0.001 && data.stats.length) {
+      ctx.globalAlpha = alpha * statsP;
+      const countProgress = activeShot?.count ? Math.max(0.05, holdEase) : 1;
+      const cellW = statsRect.w / data.stats.length;
+      data.stats.forEach((stat, index) => {
+        const cellRight = statsRect.x + statsRect.w - index * cellW;
+        if (index > 0) {
+          ctx.fillStyle = hexToRgba(pal.ink, 0.09);
+          ctx.fillRect(cellRight + 8, statsRect.y + 10, 1, statsRect.h - 20);
+        }
+        drawText(ctx, stat.label, cellRight - 18, statsRect.y + 30, {
+          size: 14.5,
+          weight: 600,
+          color: pal.inkDim,
+          maxWidth: cellW - 36,
+        });
+        const target = parseFaNumber(stat.value);
+        const shown = animateStatValue(stat.value, target, Math.max(statsP, countProgress));
+        drawText(ctx, shown, cellRight - 18, statsRect.y + 84, {
+          size: 38,
+          weight: 800,
+          color: pal.ink,
+          maxWidth: cellW - 36,
+        });
+        if (stat.hint) {
+          drawText(ctx, stat.hint, cellRight - 18, statsRect.y + 112, {
+            size: 13.5,
+            weight: 600,
+            color: accent,
+            maxWidth: cellW - 36,
+          });
+        }
+      });
+      ctx.globalAlpha = alpha;
+    }
+
+    /* --- جدول صفحه --- */
+    const tableRect = NEWSPAPER_REGION_RECTS.table;
+    const tableP = intro(0.3);
+    if (tableP > 0.001) {
+      ctx.globalAlpha = alpha * tableP;
+      const table = data.table;
+      const columns = table.columns.slice(0, 3);
+      const rows = table.rows.slice(0, 4);
+      const weights = [46, 27, 27];
+      const totalWeight = weights.slice(0, columns.length).reduce((sum, w) => sum + w, 0) || 1;
+      const widths = weights.slice(0, columns.length).map((w) => (tableRect.w * w) / totalWeight);
+      const colRight: number[] = [];
+      let cursor = tableRect.x + tableRect.w;
+      widths.forEach((width, index) => {
+        colRight[index] = cursor;
+        cursor -= width;
+      });
+      drawText(ctx, table.caption || 'جدول صفحه', tableRect.x + tableRect.w, tableRect.y + 20, {
+        size: 15,
+        weight: 700,
+        color: pal.inkDim,
+        maxWidth: tableRect.w,
+      });
+      const headerY = tableRect.y + 52;
+      columns.forEach((column, index) => {
+        drawText(ctx, column, colRight[index] - 14, headerY, {
+          size: 15.5,
+          weight: 700,
+          color: accent,
+          maxWidth: widths[index] - 20,
+        });
+      });
+      ctx.fillStyle = hexToRgba(accent, 0.3);
+      ctx.fillRect(tableRect.x, headerY + 10, tableRect.w, 1.4);
+      const rowH = Math.min(34, (tableRect.h - 74) / Math.max(1, rows.length));
+      const revealProgress = activeShot?.reveal ? holdEase : 1;
+      rows.forEach((row, rowIndex) => {
+        const rowAppear = activeShot?.reveal
+          ? this.ease((revealProgress - rowIndex * 0.16) / 0.3)
+          : 1;
+        if (rowAppear <= 0.01) return;
+        const y = headerY + 16 + rowIndex * rowH;
+        ctx.save();
+        ctx.globalAlpha = ctx.globalAlpha * rowAppear;
+        columns.forEach((_, index) => {
+          const cell = row[index] ?? '';
+          if (!cell) return;
+          drawText(ctx, cell, colRight[index] - 14, y + rowH * 0.66, {
+            size: 15,
+            weight: index === 0 ? 600 : 500,
+            color: index === 0 ? pal.ink : pal.inkDim,
+            maxWidth: widths[index] - 20,
+          });
+        });
+        ctx.restore();
+        if (rowIndex < rows.length - 1) {
+          ctx.fillStyle = hexToRgba(pal.ink, 0.07);
+          ctx.fillRect(tableRect.x, y + rowH * 0.94, tableRect.w, 1);
+        }
+      });
+      ctx.globalAlpha = alpha;
+    }
+
+    /* --- قاعده‌ی ستون‌ها --- */
+    ctx.fillStyle = hexToRgba(pal.ink, 0.12);
+    ctx.fillRect(columnRule, 254, 1, 520);
+
+    ctx.restore(); // clip کاغذ
+    ctx.restore(); // دوربین
   }
 
   private drawBulletsScene(

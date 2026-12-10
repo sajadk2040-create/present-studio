@@ -1,4 +1,5 @@
 import type { AspectId } from './lib/aspect';
+import type { NewspaperData } from './lib/newspaper';
 import type { CaptionStyle } from './lib/caption';
 import type { BeatSettings } from './lib/beats';
 import type { MarkerStyle } from './lib/marker';
@@ -16,7 +17,8 @@ export type SceneKind =
   | 'social'
   | 'trail'
   | 'report'
-  | 'table';
+  | 'table'
+  | 'newspaper';
 
 export interface GeoPoint {
   lat: number;
@@ -312,6 +314,12 @@ export interface TableScene extends BaseScene {
   table: TableData;
 }
 
+/** صحنه‌ی روزنامه با دوربین سینمایی (از ۱٫۷۳٫۰) */
+export interface NewspaperScene extends BaseScene {
+  kind: 'newspaper';
+  newspaper: NewspaperData;
+}
+
 export interface BulletsScene extends BaseScene {
   kind: 'bullets';
   bullets: string[];
@@ -410,7 +418,8 @@ export type Scene =
   | SocialScene
   | TrailScene
   | ReportScene
-  | TableScene;
+  | TableScene
+  | NewspaperScene;
 
 export type TtsEngine = 'browser' | 'local' | 'server';
 

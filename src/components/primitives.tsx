@@ -17,6 +17,7 @@ import {
   QuoteIcon,
   SparkIcon,
   TableIcon,
+  NewspaperIcon,
   TargetIcon,
   TypeIcon,
 } from './icons';
@@ -188,6 +189,8 @@ export function KindIcon({ kind, size = 16 }: { kind: SceneKind; size?: number }
       return <CheckListIcon size={size} />;
     case 'table':
       return <TableIcon size={size} />;
+    case 'newspaper':
+      return <NewspaperIcon size={size} />;
     default:
       return <TypeIcon size={size} />;
   }
@@ -207,6 +210,7 @@ export const KIND_LABEL: Record<SceneKind, string> = {
   trail: 'لاین‌گرافی',
   report: 'کارها و تقویم',
   table: 'جدول',
+  newspaper: 'روزنامه',
 };
 
 export function IconButton({

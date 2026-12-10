@@ -25,6 +25,7 @@ const ADD_KINDS: SceneKind[] = [
   'trail',
   'report',
   'table',
+  'newspaper',
 ];
 
 interface SceneListProps {
