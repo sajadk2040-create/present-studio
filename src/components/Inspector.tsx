@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { MoveIcon, RefreshIcon, StopIcon } from './icons';
 import { normalizeSceneLayout, supportsLayout } from '../lib/layout';
 import { DiacriticBar } from './DiacriticBar';
+import { EmojiBar } from './EmojiBar';
 import { explainHomographs, stripDiacritics } from 'fa-tts';
 import {
   autoDiacriticsEnabled,
@@ -790,6 +791,12 @@ export function Inspector({
         lexicon={project.narration.diacriticLexicon}
         ezafe={ezafeModeFor(project.narration) === 'smart'}
         hasSelection={Boolean(selectedText)}
+        onTip={setManualTip}
+      />
+      <EmojiBar
+        value={scene.narration}
+        onChange={(narration) => patch({ narration })}
+        inputRef={narrationRef}
         onTip={setManualTip}
       />
       <div className="hint-row">

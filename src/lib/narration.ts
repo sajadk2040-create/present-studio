@@ -3,6 +3,7 @@ import { estimateSpeechSeconds, splitSentences } from './timeline';
 import { hasSpeechCache, synthesize } from './ttsServer';
 import { localTts } from './localTts';
 import { applyLexiconWords, diacritize, getReadingMode, prepareForSpeech } from 'fa-tts';
+import { stripEmoji } from './caption';
 
 export interface NarratorInfo {
   supported: boolean;
@@ -107,6 +108,8 @@ export function spokenRatio(startChars: number, withinChars: number, length: num
 }
 
 export function speechText(text: string, settings: NarrationSettings): string {
+  // ایموجی خوانده نمی‌شود: زیرنویس و صحنه آن را نشان می‌دهند، صدا نه
+  text = stripEmoji(text);
   // آماده‌سازی کامل: تاریخ/عدد/واحد، لحن، رفع ابهام، اعراب و مکث
   if (settings.speechPrep !== false) {
     const plan = readingPlan(settings);

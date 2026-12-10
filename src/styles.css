@@ -4735,3 +4735,216 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------- زیرنویس رنگی و ایموجی (از ۱٫۶۶٫۰) ---------------- */
+
+.caption-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(148, 196, 255, 0.03);
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.color-row-label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.color-row-swatches {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.swatch:hover {
+  transform: scale(1.12);
+}
+
+.swatch.is-active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.16);
+}
+
+.swatch.is-none {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  position: relative;
+}
+
+.swatch.is-none::after {
+  content: '';
+  position: absolute;
+  inset: 8px 2px;
+  border-top: 1.5px solid var(--faint);
+  transform: rotate(-35deg);
+}
+
+.keyword-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.keyword-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.keyword-count {
+  margin-inline-start: auto;
+  color: var(--faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.keyword-input {
+  display: flex;
+  gap: 6px;
+}
+
+.keyword-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.keyword-input input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.keyword-add {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.keyword-add:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.keyword-add:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.keyword-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.keyword-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 5px 3px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 11.5px;
+}
+
+.keyword-dot {
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.keyword-remove {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.keyword-remove:hover {
+  color: var(--danger);
+}
+
+/* نوار ایموجی زیر کادر نریشن */
+.emoji-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(148, 196, 255, 0.03);
+}
+
+.emoji-bar-label {
+  font-size: 14px;
+  opacity: 0.7;
+  line-height: 1;
+}
+
+.emoji-bar-list {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+
+.emoji-key {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+
+.emoji-key:hover {
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}

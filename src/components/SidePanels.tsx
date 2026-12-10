@@ -21,6 +21,8 @@ import {
   type ServerHealth,
 } from '../lib/ttsServer';
 import { LOCAL_TTS_VOICES, localTts, type LocalTtsState } from '../lib/localTts';
+import { CaptionStyleEditor } from './CaptionStyleEditor';
+import { normalizeCaptionStyle, type CaptionStyle } from '../lib/caption';
 import {
   Field,
   Segmented,
@@ -85,6 +87,7 @@ export function NarrationPanel({
   onTest,
   onPrepare,
   onCancelPrepare,
+  onCaptionChange,
 }: {
   project: Project;
   info: NarratorInfo;
@@ -98,6 +101,8 @@ export function NarrationPanel({
   onTest: () => void;
   onPrepare: () => void;
   onCancelPrepare: () => void;
+  /** تغییر سبک زیرنویس (رنگ‌واژه‌ها و ایموجی) */
+  onCaptionChange: (patch: Partial<CaptionStyle>) => void;
 }) {
   const [health, setHealth] = useState<ServerHealth | null>(null);
   const [checking, setChecking] = useState(false);
@@ -615,12 +620,19 @@ export function NarrationPanel({
         onChange={(captions) => onChange({ captions })}
       />
       {project.narration.captions ? (
-        <Toggle
-          label="هایلایت کلمه‌ی در حال خوانده‌شدن"
-          checked={project.narration.captionHighlight !== false}
-          onChange={(captionHighlight) => onChange({ captionHighlight })}
-          hint="کلمه‌ای که همین حالا خوانده می‌شود در زیرنویس رنگ می‌گیرد و خطش پر می‌شود"
-        />
+        <>
+          <Toggle
+            label="هایلایت کلمه‌ی در حال خوانده‌شدن"
+            checked={project.narration.captionHighlight !== false}
+            onChange={(captionHighlight) => onChange({ captionHighlight })}
+            hint="کلمه‌ای که همین حالا خوانده می‌شود در زیرنویس رنگ می‌گیرد و خطش پر می‌شود"
+          />
+          <CaptionStyleEditor
+            value={normalizeCaptionStyle(project.caption)}
+            onChange={onCaptionChange}
+            sample={currentNarration}
+          />
+        </>
       ) : null}
       <Toggle
         label="اعراب‌گذاری خودکار پیش از خواندن"

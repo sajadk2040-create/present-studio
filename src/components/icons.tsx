@@ -286,6 +286,15 @@ export const TargetIcon = (props: IconProps) => (
   </Base>
 );
 
+export const PaletteIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="M12 3a9 9 0 1 0 0 18 2 2 0 0 0 2-2 2 2 0 0 1 2-2h1.5A3.5 3.5 0 0 0 21 13.5C21 7.7 16.97 3 12 3Z" />
+    <circle cx="8" cy="9.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="16" cy="9.5" r="1" fill="currentColor" stroke="none" />
+  </Base>
+);
+
 export const CropIcon = (props: IconProps) => (
   <Base {...props}>
     <path d="M6 2v14a2 2 0 0 0 2 2h14" />

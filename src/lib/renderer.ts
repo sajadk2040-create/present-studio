@@ -99,6 +99,11 @@ import {
 import { normalizeSceneLayout } from './layout';
 import { frameLayout, normalizeAspect, type AspectId } from './aspect';
 import {
+  captionDisplayText,
+  captionWordColors,
+  normalizeCaptionStyle,
+} from './caption';
+import {
   type SocialData,
   SOCIAL_PLATFORM_LABELS,
   avatarInitial,
@@ -230,7 +235,13 @@ export function fallbackRouteFor(
   );
 }
 
-const FONT_FAMILY = 'Vazirmatn, "Vazirmatn FD", "Segoe UI", sans-serif';
+/**
+ * قلم‌ها: وزیرمتن برای فارسی و بعد از آن قلم‌های ایموجی سیستم. مرورگر برای
+ * ایموجی خودش جایگزین می‌کند، ولی نام‌بردن صریح باعث می‌شود در خروجی و
+ * محیط‌های بدون قلم پیش‌فرض هم همان شکل درست انتخاب شود.
+ */
+const FONT_FAMILY =
+  'Vazirmatn, "Vazirmatn FD", "Segoe UI", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Noto Emoji", sans-serif';
 
 
 function font(size: number, weight: number | string = 400): string {
@@ -478,6 +489,8 @@ interface RichToken {
   text: string;
   hl: boolean;
   w: number;
+  /** رنگ ثابت واژه (زیرنویس رنگی)؛ اگر نباشد رنگ عمومی/لهجه استفاده می‌شود */
+  color?: string | null;
 }
 
 interface RichLine {
@@ -492,6 +505,8 @@ function layoutRichText(
   maxWidth: number,
   size: number,
   weight: number,
+  /** رنگ هر واژه (زیرنویس رنگی)؛ خروجی هم‌طول واژه‌هاست */
+  colorOf?: (word: string, index: number) => string | null,
 ): RichLine[] {
   ctx.save();
   ctx.font = font(size, weight);
@@ -544,7 +559,12 @@ function layoutRichText(
       width = 0;
     }
     if (tokens.length) width += spaceWidth;
-    tokens.push({ text: word, hl: flags[index], w: wordWidth });
+    tokens.push({
+      text: word,
+      hl: flags[index],
+      w: wordWidth,
+      color: colorOf ? colorOf(word, index) : null,
+    });
     width += wordWidth;
   });
   if (tokens.length) lines.push({ tokens, width });
@@ -719,7 +739,7 @@ function drawRichParagraph(
       drawText(ctx, token.text, tokenRight, cursorY, {
         size,
         weight: token.hl ? Math.min(900, Number(weight) + 200) : weight,
-        color: token.hl ? accent : color,
+        color: token.hl ? accent : token.color ?? color,
         align: 'right',
         baseline: 'top',
         rtl: true,
@@ -6563,7 +6583,21 @@ export class StageRenderer {
     const ctx = this.ctx;
     const { width, size, lineHeight, maxLines } = this.captionBox;
     const x = (STAGE_W - width) / 2;
-    const lines = layoutRichText(ctx, current, currentWord, width - 92, size, 500);
+    // زیرنویس رنگی و ایموجی: خاموش = همان رندر قبلی (بدون هیچ تغییری)
+    const captionStyle = normalizeCaptionStyle(project.caption);
+    const shownSentence = captionDisplayText(current, captionStyle);
+    const wordColors = captionStyle.colorize
+      ? captionWordColors(shownSentence, captionStyle)
+      : null;
+    const lines = layoutRichText(
+      ctx,
+      shownSentence,
+      currentWord,
+      width - 92,
+      size,
+      500,
+      wordColors ? (_word, index) => wordColors[index] ?? null : undefined,
+    );
     const shown = lines.slice(0, maxLines);
     const height = 34 + shown.length * (lineHeight + 6);
     const bottom = STAGE_H - 116;

@@ -1,4 +1,5 @@
 import { normalizeAspect } from './aspect';
+import { normalizeCaptionStyle } from './caption';
 
 import type {
   NarrationSettings,
@@ -671,6 +672,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     watermark: input.watermark ?? fallback.watermark,
     // نسبت تصویر: مقدار ناشناخته یا پروژه‌ی قدیمی = ۱۶:۹ همان قبلی
     aspect: normalizeAspect(input.aspect),
+    // زیرنویس رنگی: خاموش یعنی همان زیرنویس ساده‌ی قبل
+    caption: normalizeCaptionStyle(input.caption),
     narration: normalizeNarration(input.narration, fallback.narration),
     // حس حرکت و گوشه‌ها: مقدار نامعتبر یا پروژه‌ی قدیمی به پیش‌فرض برمی‌گردد
     motion: normalizeMotion(input.motion),

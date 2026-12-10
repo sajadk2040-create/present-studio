@@ -34,6 +34,7 @@ import { QualityModal } from './components/QualityModal';
 import { auditProject } from './lib/quality';
 import { moveBlock, normalizeSceneLayout, supportsLayout, type LayoutBlock, type Offset } from './lib/layout';
 import { aspectDef, normalizeAspect, type AspectId } from './lib/aspect';
+import { normalizeCaptionStyle, type CaptionStyle } from './lib/caption';
 import { HelpModal } from './components/HelpModal';
 import { PresetGallery } from './components/PresetGallery';
 import { ImportTextModal } from './components/ImportTextModal';
@@ -290,6 +291,14 @@ export default function App() {
         ),
       };
     });
+  }, []);
+
+  /* ---------- زیرنویس رنگی و ایموجی ---------- */
+  const changeCaption = useCallback((patch: Partial<CaptionStyle>) => {
+    setProject((current) => ({
+      ...current,
+      caption: normalizeCaptionStyle({ ...normalizeCaptionStyle(current.caption), ...patch }),
+    }));
   }, []);
 
   /* ---------- نسبت تصویر ---------- */
@@ -1238,6 +1247,7 @@ export default function App() {
                 onTest={() => narrator.test(project.narration)}
                 onPrepare={prepareNarration}
                 onCancelPrepare={cancelPrepare}
+                onCaptionChange={changeCaption}
               />
             ) : null}
           </div>

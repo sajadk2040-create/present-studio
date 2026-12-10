@@ -1,4 +1,5 @@
 import type { AspectId } from './lib/aspect';
+import type { CaptionStyle } from './lib/caption';
 
 export type SceneKind =
   | 'title'
@@ -463,6 +464,10 @@ export interface Project {
   watermark: boolean;
   scenes: Scene[];
   narration: NarrationSettings;
+  /**
+   * زیرنویس رنگی و ایموجی. خالی = زیرنویس ساده‌ی همه‌ی نسخه‌های قبل.
+   */
+  caption?: CaptionStyle;
   /** کتابخانه‌ی تصاویر پروژه (آلبوم و هایلایت) */
   media: MediaItem[];
   /**
