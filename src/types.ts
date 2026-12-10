@@ -195,6 +195,15 @@ export interface BaseScene {
    * (`project.motion.cardZoom`) استفاده می‌شود؛ ۰ یعنی بدون زوم.
    */
   cardZoom?: number;
+  /** پک هایلایت: نشانگر رنگی پشت عبارت هایلایت‌شده */
+  marker?: {
+    style: 'band' | 'box' | 'underline' | 'outline' | 'brush';
+    color: string;
+    opacity: number;
+    radius: number;
+    thickness: number;
+    order: number;
+  } | null;
   /**
    * دوربین روی کارت‌ها: روی هر کارت زوم می‌کند، عقب می‌آید و سراغ کارت بعدی
    * می‌رود. خالی/`null` یعنی دوربین ثابت می‌ماند (رفتار پروژه‌های قدیمی).

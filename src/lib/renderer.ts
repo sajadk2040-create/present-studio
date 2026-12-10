@@ -48,6 +48,14 @@ import {
   type ThemePalette,
 } from './themes';
 import {
+  markerBand,
+  markerFillOpacity,
+  markerFills,
+  markerOrderDelay,
+  normalizeMarker,
+  type MarkerSettings,
+} from './marker';
+import {
   cardTourCamera,
   cardZoomScale,
   cinematicDrift,
@@ -490,6 +498,64 @@ function coverRect(
 }
 
 /**
+ * رسم نشانگر («پک هایلایت») روی یک بازه. همیشه پیش از متن صدا زده می‌شود تا
+ * رنگ زیر واژه‌ها بنشیند و خوانایی متن کم نشود.
+ * `reveal` جهت پر شدن را می‌سازد؛ در متن راست‌به‌چپ از سمت راست پر می‌شود.
+ */
+function drawMarkerShape(
+  ctx: CanvasRenderingContext2D,
+  left: number,
+  right: number,
+  top: number,
+  size: number,
+  marker: MarkerSettings,
+  reveal = 1,
+): void {
+  const amount = Math.min(1, Math.max(0, reveal));
+  if (amount <= 0.001) return;
+  // کمی بیرون‌زدگی در دو سر، مثل ماژیکی که از کنار واژه شروع می‌شود
+  const pad = size * 0.1;
+  const band = markerBand(left - pad, right + pad, top, size, marker.thickness);
+  const width = band.w * amount;
+  if (width <= 0.5) return;
+  const x = band.x + band.w - width; // از راست به چپ پر می‌شود
+  const opacity = markerFillOpacity(marker.style, marker.opacity);
+  const color = hexToRgba(marker.color, opacity);
+  const radius = Math.min(marker.radius, Math.min(width, band.h) / 2);
+
+  ctx.save();
+  if (marker.style === 'underline') {
+    const line = Math.max(3, size * 0.1);
+    // خط زیر خط پایه (نه روی متن)
+    rr(ctx, x, top + size * 1.04, width, line, line / 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  } else if (marker.style === 'outline') {
+    rr(ctx, x + 1, band.y, Math.max(2, width - 2), band.h, radius);
+    ctx.strokeStyle = hexToRgba(marker.color, opacity);
+    ctx.lineWidth = Math.max(1.5, size * 0.055);
+    ctx.stroke();
+  } else if (marker.style === 'brush') {
+    // برس: نوار کمی کج با لبه‌های گرد، شبیه ماژیک دستی
+    ctx.translate(x + width / 2, band.y + band.h / 2);
+    ctx.rotate(-0.018);
+    rr(ctx, -width / 2, -band.h / 2, width, band.h, Math.min(radius, band.h * 0.45));
+    ctx.fillStyle = color;
+    ctx.fill();
+    // لبه‌ی روشن‌تر پایین، حس جوهر را بیشتر می‌کند
+    rr(ctx, -width / 2 + 2, band.h * 0.22, width - 4, band.h * 0.14, band.h * 0.07);
+    ctx.fillStyle = hexToRgba(marker.color, opacity * 0.5);
+    ctx.fill();
+  } else {
+    // band و box
+    rr(ctx, x, band.y, width, band.h, marker.style === 'box' ? Math.min(radius, 6) : radius);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
  * رسم پاراگرافِ واژه‌به‌واژه با هایلایت عبارت: کلمات عادی با رنگ متن و کلمات
  * عبارت با رنگ تأکید، به‌همراه خط زیرِ پرشونده که با پیشرفت گزارش پر می‌شود.
  * چیدمان راست‌به‌چپ است و از لبه‌ی راست شروع می‌شود.
@@ -509,6 +575,10 @@ function drawRichParagraph(
     sweep?: number;
     maxLines?: number;
     alpha?: number;
+    /** نشانگر رنگی پشت عبارت هایلایت */
+    marker?: MarkerSettings | null;
+    /** پیشرفت رسم نشانگر (۰ تا ۱)؛ پیش‌فرض همان sweep */
+    markerReveal?: number;
   },
 ): number {
   const size = options.size;
@@ -518,6 +588,8 @@ function drawRichParagraph(
   const accent = options.accent;
   const sweep = clamp(options.sweep ?? 1);
   const alpha = options.alpha ?? 1;
+  const marker = options.marker ?? null;
+  const reveal = clamp(options.markerReveal ?? sweep);
   if (!lines.length) return 0;
   const visible = options.maxLines ? lines.slice(0, options.maxLines) : lines;
   ctx.save();
@@ -530,14 +602,40 @@ function drawRichParagraph(
     let hlRight = x;
     let hlLeft = x;
     let hasHl = false;
-    for (const token of line.tokens) {
-      const tokenRight = cursor;
-      const tokenLeft = cursor - token.w;
-      if (token.hl) {
-        if (!hasHl) hlRight = tokenRight;
-        hlLeft = tokenLeft;
-        hasHl = true;
+    /**
+     * واژه‌های هایلایت با وزن بیشتری رسم می‌شوند، پس عرضشان با عرض اندازه‌گیری-
+     * شده در چیدمان یکی نیست؛ این‌جا با همان قلمِ رسم اندازه می‌گیریم تا نوار
+     * دقیقاً زیر خود واژه‌ها بیفتد.
+     */
+    const advanceOf = (token: { text: string; hl: boolean; w: number }): number => {
+      if (!token.hl) return token.w;
+      ctx.font = font(size, Math.min(900, Number(weight) + 200));
+      return ctx.measureText(token.text).width;
+    };
+    const hlIndexes = line.tokens
+      .map((token, i) => (token.hl ? i : -1))
+      .filter((i) => i >= 0);
+    if (hlIndexes.length) {
+      let probe = x;
+      for (const token of line.tokens) {
+        const advance = advanceOf(token);
+        if (token.hl) {
+          if (!hasHl) {
+            hlRight = probe;
+            hasHl = true;
+          }
+          hlLeft = probe - advance;
+        }
+        probe -= advance + spaceWidth;
       }
+      if (marker && markerFills(marker.style)) {
+        drawMarkerShape(ctx, hlLeft, hlRight, cursorY, size, marker, reveal);
+      }
+    }
+    for (const token of line.tokens) {
+      const advance = advanceOf(token);
+      const tokenRight = cursor;
+      const tokenLeft = cursor - advance;
       drawText(ctx, token.text, tokenRight, cursorY, {
         size,
         weight: token.hl ? Math.min(900, Number(weight) + 200) : weight,
@@ -550,8 +648,13 @@ function drawRichParagraph(
     }
     if (hasHl) {
       const width = Math.max(0, hlRight - hlLeft);
-      ctx.fillStyle = hexToRgba(accent, 0.55);
-      ctx.fillRect(hlLeft, cursorY + size * 1.12, width * sweep, 2);
+      if (marker && (marker.style === 'underline' || marker.style === 'outline')) {
+        // زیرخط/کادر نشانگر، بعد از متن رسم می‌شود تا روی واژه‌ها بیاید
+        drawMarkerShape(ctx, hlLeft, hlRight, cursorY, size, marker, reveal);
+      } else if (!marker) {
+        ctx.fillStyle = hexToRgba(accent, 0.55);
+        ctx.fillRect(hlLeft, cursorY + size * 1.12, width * sweep, 2);
+      }
     }
     // سه‌نقطه برای خط‌های بریده‌شده
     if (options.maxLines && index === visible.length - 1 && lines.length > visible.length) {
@@ -3098,6 +3201,8 @@ export class StageRenderer {
     ctx.globalAlpha *= alpha;
     ctx.font = font(size, 600);
     const spaceWidth = ctx.measureText(' ').width;
+    const marker = normalizeMarker(scene.marker);
+    const markerDelay = marker ? markerOrderDelay(marker.order) : 0;
     lines.forEach((line, index) => {
       const appear = this.ease(clamp((u - 0.08 - index * 0.055) / 0.22));
       if (appear <= 0) return;
@@ -3108,16 +3213,36 @@ export class StageRenderer {
       // لایه‌ی زیرین: پس‌زمینه و زیرخط عبارت هایلایت
       ctx.save();
       ctx.globalAlpha *= appear;
+      // بازه‌ی عبارت هایلایت در این خط
+      let hlRightEdge = cursor;
+      let hlLeftEdge = cursor;
+      let sawHl = false;
       for (const token of line.tokens) {
         const tokenRight = cursor;
         const tokenLeft = cursor - token.w;
         if (token.hl) {
-          ctx.fillStyle = hexToRgba(accent, 0.1 + intensity * 0.1);
-          rr(ctx, tokenLeft - 5, y - size * 1.02 + shift, token.w + 10, size * 1.3, 8);
-          ctx.fill();
+          if (!sawHl) hlRightEdge = tokenRight;
+          hlLeftEdge = tokenLeft;
+          sawHl = true;
+          if (!marker || !markerFills(marker.style)) {
+            ctx.fillStyle = hexToRgba(accent, 0.1 + intensity * 0.1);
+            rr(ctx, tokenLeft - 5, y - size * 1.02 + shift, token.w + 10, size * 1.3, 8);
+            ctx.fill();
+          }
         }
         cursor = tokenLeft - spaceWidth;
         if (token.hl) cursor = tokenLeft - 10;
+      }
+      if (sawHl && marker && markerFills(marker.style)) {
+        drawMarkerShape(
+          ctx,
+          hlLeftEdge,
+          hlRightEdge,
+          y - size + shift,
+          size,
+          marker,
+          clamp((u - 0.1 - markerDelay) / Math.max(0.25, 0.35)),
+        );
       }
       ctx.restore();
 
@@ -3146,6 +3271,17 @@ export class StageRenderer {
 
       // زیرخط نورانی که از راست به چپ کشیده می‌شود
       const sweep = clamp((u - 0.42 - index * 0.05) / 0.42);
+      if (sawHl && marker && !markerFills(marker.style)) {
+        drawMarkerShape(
+          ctx,
+          hlLeftEdge,
+          hlRightEdge,
+          y - size + shift,
+          size,
+          marker,
+          clamp((u - 0.12 - markerDelay) / Math.max(0.25, 0.35)),
+        );
+      }
       if (sweep > 0) {
         let runStart = -1;
         let runWidth = 0;
@@ -3724,6 +3860,7 @@ export class StageRenderer {
     const stagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.32));
     const phrase = scene.highlightPhrase?.trim() ?? '';
     const highlightColor = scene.highlightColor?.trim() || accent;
+    const marker = normalizeMarker(scene.marker);
     const speechSpan =
       this.speechSeconds > 0
         ? Math.max(1, this.speechSeconds / Math.max(1, scene.bullets.length))
@@ -3758,6 +3895,7 @@ export class StageRenderer {
       // هایلایت واژه‌به‌واژه، حتی اگر مورد به دو خط بشکند
       if (phrase && locatePhrase(shown, phrase)) {
         const richLines = layoutRichText(ctx, shown, phrase, 940, 28, 500);
+        const markerDelay = marker ? markerOrderDelay(marker.order) : 0;
         drawRichParagraph(ctx, richLines, STAGE_W - 198, y + 4 - slide, {
           size: 28,
           weight: 500,
@@ -3765,6 +3903,8 @@ export class StageRenderer {
           accent: highlightColor,
           lineHeight: 42,
           sweep: clamp((local - from - 0.2) / speechSpan),
+          marker,
+          markerReveal: clamp((local - from - 0.2 - markerDelay) / Math.max(0.45, speechSpan * 0.8)),
           maxLines: 2,
         });
       } else {

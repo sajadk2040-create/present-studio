@@ -28,6 +28,13 @@ import type {
 import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
 import {
+  DEFAULT_MARKER,
+  MARKER_STYLES,
+  MARKER_STYLE_LABELS,
+  normalizeMarker,
+  type MarkerStyle,
+} from '../lib/marker';
+import {
   DEFAULT_CARD_TOUR,
   DEFAULT_FOCUS,
   normalizeCardTour,
@@ -205,6 +212,8 @@ export function Inspector({
   const motion = normalizeMotion(project.motion ?? null);
   /** دوربین روی کارت‌ها (فقط صحنه‌هایی که کارت دارند) */
   const tour = normalizeCardTour(scene.cardTour);
+  /** پک هایلایت: نشانگر رنگی پشت عبارت */
+  const marker = normalizeMarker(scene.marker);
 
   /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود */
   const prepared = useMemo(
@@ -383,6 +392,86 @@ export function Inspector({
             />
           </label>
           <HighlightPreview scene={scene} color={scene.highlightColor ?? project.accent} />
+          <Toggle
+            label="نشانگر رنگی پشت عبارت"
+            checked={Boolean(scene.marker)}
+            onChange={(on) =>
+              patch({
+                marker: on
+                  ? { ...DEFAULT_MARKER, color: scene.highlightColor ?? project.accent }
+                  : null,
+              })
+            }
+          />
+          {scene.marker && marker ? (
+            <>
+              <Field
+                label="سبک نشانگر"
+                hint="نوار ماژیکی رنگ را زیر متن می‌گذارد و خوانایی را کم نمی‌کند"
+              >
+                <Select
+                  value={marker.style}
+                  onChange={(event) =>
+                    patch({ marker: { ...marker, style: event.target.value as MarkerStyle } })
+                  }
+                >
+                  {MARKER_STYLES.map((style) => (
+                    <option key={style} value={style}>
+                      {MARKER_STYLE_LABELS[style]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <label className="callout-color">
+                رنگ نشانگر
+                <input
+                  type="color"
+                  value={marker.color}
+                  onChange={(event) => patch({ marker: { ...marker, color: event.target.value } })}
+                />
+              </label>
+              <Slider
+                label="شفافیت نشانگر"
+                value={Math.round(marker.opacity * 100)}
+                min={0}
+                max={100}
+                step={2}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                hint="کمتر = رنگ ملایم‌تر پشت متن، بیشتر = نزدیک به ماژیک پررنگ"
+                onChange={(value) => patch({ marker: { ...marker, opacity: value / 100 } })}
+              />
+              <Slider
+                label="گردی گوشه‌ی نشانگر"
+                value={Math.round(marker.radius)}
+                min={0}
+                max={28}
+                step={1}
+                format={(value) => `${toFa(Math.round(value))} px`}
+                onChange={(value) => patch({ marker: { ...marker, radius: value } })}
+              />
+              <Slider
+                label="ضخامت نشانگر"
+                value={Math.round(marker.thickness * 100)}
+                min={50}
+                max={160}
+                step={2}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) =>
+                  patch({ marker: { ...marker, thickness: value / 100 } })
+                }
+              />
+              <Slider
+                label="نوبت نمایش نشانگر"
+                value={marker.order}
+                min={1}
+                max={4}
+                step={1}
+                format={(value) => `نوبت ${toFa(Math.round(value))}`}
+                hint="هر نوبت با تأخیر بیشتری ظاهر می‌شود؛ به ترتیب بیان گزارش"
+                onChange={(value) => patch({ marker: { ...marker, order: Math.round(value) } })}
+              />
+            </>
+          ) : null}
         </>
       ) : null}
 
