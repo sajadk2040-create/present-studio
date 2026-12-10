@@ -286,6 +286,13 @@ export const TargetIcon = (props: IconProps) => (
   </Base>
 );
 
+export const MetronomeIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="M9 3h6l4 18H5L9 3Z" />
+    <path d="M12 17 17 7" />
+  </Base>
+);
+
 export const PaletteIcon = (props: IconProps) => (
   <Base {...props}>
     <path d="M12 3a9 9 0 1 0 0 18 2 2 0 0 0 2-2 2 2 0 0 1 2-2h1.5A3.5 3.5 0 0 0 21 13.5C21 7.7 16.97 3 12 3Z" />

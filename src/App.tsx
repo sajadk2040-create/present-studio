@@ -35,6 +35,12 @@ import { auditProject } from './lib/quality';
 import { moveBlock, normalizeSceneLayout, supportsLayout, type LayoutBlock, type Offset } from './lib/layout';
 import { aspectDef, normalizeAspect, type AspectId } from './lib/aspect';
 import { normalizeCaptionStyle, type CaptionStyle } from './lib/caption';
+import {
+  effectiveBpm,
+  normalizeBeats,
+  snapDurationsToBars,
+  type BeatSettings,
+} from './lib/beats';
 import { HelpModal } from './components/HelpModal';
 import { PresetGallery } from './components/PresetGallery';
 import { ImportTextModal } from './components/ImportTextModal';
@@ -292,6 +298,38 @@ export default function App() {
       };
     });
   }, []);
+
+  /* ---------- شبکه‌ی ضرب ---------- */
+  const beats = useMemo(() => normalizeBeats(project.beats), [project.beats]);
+
+  const changeBeats = useCallback((patch: Partial<BeatSettings>) => {
+    setProject((current) => ({
+      ...current,
+      beats: normalizeBeats({ ...normalizeBeats(current.beats), ...patch }),
+    }));
+  }, []);
+
+  /** مدت هر صحنه را به نزدیک‌ترین میزان گرد می‌کند (پس از آن صحنه دستی است) */
+  const alignScenesToBars = useCallback(() => {
+    const spansNow = sceneSpans(project);
+    const durations = spansNow.map((span) => span.duration);
+    const bpm = effectiveBpm(beats, durations);
+    const snapped = snapDurationsToBars(durations, bpm, beats.beatsPerBar);
+    const changed = snapped.filter((value, index) => Math.abs(value - durations[index]) > 0.01).length;
+    if (!changed) {
+      showToast('همه‌ی صحنه‌ها از قبل روی میزان‌ها هستند.');
+      return;
+    }
+    setProject((current) => ({
+      ...current,
+      scenes: current.scenes.map((scene) => {
+        const index = spansNow.findIndex((span) => span.scene.id === scene.id);
+        if (index < 0) return scene;
+        return { ...scene, duration: snapped[index], autoDuration: false };
+      }),
+    }));
+    showToast(`${toFa(changed)} صحنه روی ضرب میزان‌ها نشست.`);
+  }, [beats, project, showToast]);
 
   /* ---------- زیرنویس رنگی و ایموجی ---------- */
   const changeCaption = useCallback((patch: Partial<CaptionStyle>) => {
@@ -1156,6 +1194,9 @@ export default function App() {
             total={player.total}
             onSelect={selectSceneKeepTab}
             onSeek={(time) => player.seek(time)}
+            beats={beats}
+            onBeatsChange={changeBeats}
+            onAlignScenes={alignScenesToBars}
           />
         </main>
 

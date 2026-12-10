@@ -1,5 +1,6 @@
 import { normalizeAspect } from './aspect';
 import { normalizeCaptionStyle } from './caption';
+import { normalizeBeats } from './beats';
 
 import type {
   NarrationSettings,
@@ -674,6 +675,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     aspect: normalizeAspect(input.aspect),
     // زیرنویس رنگی: خاموش یعنی همان زیرنویس ساده‌ی قبل
     caption: normalizeCaptionStyle(input.caption),
+    // شبکه‌ی ضرب: خاموش یعنی هیچ تغییری در خروجی و نوار زمان
+    beats: normalizeBeats(input.beats),
     narration: normalizeNarration(input.narration, fallback.narration),
     // حس حرکت و گوشه‌ها: مقدار نامعتبر یا پروژه‌ی قدیمی به پیش‌فرض برمی‌گردد
     motion: normalizeMotion(input.motion),

@@ -1,5 +1,6 @@
 import type { AspectId } from './lib/aspect';
 import type { CaptionStyle } from './lib/caption';
+import type { BeatSettings } from './lib/beats';
 
 export type SceneKind =
   | 'title'
@@ -464,6 +465,10 @@ export interface Project {
   watermark: boolean;
   scenes: Scene[];
   narration: NarrationSettings;
+  /**
+   * شبکه‌ی ضرب و هم‌ترازی صحنه‌ها با موسیقی. خالی = خاموش (رفتار قبلی).
+   */
+  beats?: BeatSettings;
   /**
    * زیرنویس رنگی و ایموجی. خالی = زیرنویس ساده‌ی همه‌ی نسخه‌های قبل.
    */

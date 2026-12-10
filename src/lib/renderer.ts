@@ -104,6 +104,12 @@ import {
   normalizeCaptionStyle,
 } from './caption';
 import {
+  beatAt,
+  beatPhaseForStarts,
+  effectiveBpm,
+  normalizeBeats,
+} from './beats';
+import {
   type SocialData,
   SOCIAL_PLATFORM_LABELS,
   avatarInitial,
@@ -1494,6 +1500,58 @@ export class StageRenderer {
       ctx.setTransform(k, 0, 0, k, offsetX, frame.bottomY);
       this.drawProgress(spans, index, local, pal, sceneAccent);
     }
+
+    // نشانگر ضرب: یک ردیف نقطه که با موسیقی می‌تپد (اختیاری)
+    const beats = normalizeBeats(project.beats);
+    if (beats.enabled && beats.indicator) {
+      ctx.setTransform(k, 0, 0, k, offsetX, frame.bottomY);
+      this.drawBeatIndicator(spans, t, beats, pal, sceneAccent);
+    }
+  }
+
+  /**
+   * نشانگر ضرب روی صحنه: ردیف نقطه‌ها به تعداد ضرب‌های هر میزان؛ ضرب جاری
+   * بزرگ‌تر و پررنگ‌تر است و در طول ضرب کوچک می‌شود (پالس).
+   */
+  private drawBeatIndicator(
+    spans: SceneSpan[],
+    time: number,
+    beats: ReturnType<typeof normalizeBeats>,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const durations = spans.map((span) => span.duration);
+    const starts = spans.map((span) => span.start);
+    const bpm = effectiveBpm(beats, durations);
+    const phase = beatPhaseForStarts(starts, beats, bpm);
+    const info = beatAt(time, bpm, beats.beatsPerBar, phase);
+    const count = Math.max(1, Math.round(beats.beatsPerBar));
+    const gap = 22;
+    const baseX = 104 + 8;
+    const y = STAGE_H - 52;
+    const pulse = 1 - info.progress;
+
+    ctx.save();
+    for (let i = 0; i < count; i += 1) {
+      const active = i === info.beatInBar - 1;
+      const radius = 4 + (active ? 2.4 * pulse : 0);
+      const x = baseX + i * gap;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = active
+        ? accent
+        : hexToRgba(pal.ink, i === 0 ? 0.42 : 0.22);
+      ctx.fill();
+      if (active) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 4 + 4 * (1 - pulse), 0, Math.PI * 2);
+        ctx.strokeStyle = hexToRgba(accent, 0.18 + 0.3 * pulse);
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   /**
