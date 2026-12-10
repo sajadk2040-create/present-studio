@@ -101,6 +101,17 @@ export interface MapCallout {
   highlight?: string;
   /** مدت نمایش روی صفحه (ثانیه) */
   hold?: number;
+  /** آیکون گوشه‌ی کارت (اختیاری؛ جای تصویر را نمی‌گیرد) */
+  icon?: GlyphName;
+  /** شماره‌ی توقف روی کارت (ترتیب توقف‌ها روی مسیر) */
+  showIndex?: boolean;
+  /**
+   * چیدمان متن کارت:
+   *  - auto : متن بلند خودکار دو ستونی می‌شود (پیش‌فرض)
+   *  - stack: همیشه یک‌ستونی
+   *  - two  : همیشه دوستونی
+   */
+  layout?: 'auto' | 'stack' | 'two';
 }
 
 export interface FocusSceneData {

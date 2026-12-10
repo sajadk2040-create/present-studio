@@ -3465,6 +3465,22 @@ kbd {
   width: 78px;
 }
 
+/* چک‌باکس‌های داخل کارت توقف (شماره‌ی توقف) */
+.callout-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.callout-check input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+}
+
 /* اسلایدشوی کارت توقف: فریم‌ها به‌صورت چیپ با حذف */
 .callout-frames {
   display: flex;

@@ -1836,6 +1836,8 @@ export class StageRenderer {
     const list = scene.map.callouts ?? [];
     if (!list.length) return;
     const ctx = this.ctx;
+    // شماره‌ی هر توقف بر اساس ترتیب واقعی روی مسیر (نه ترتیب فهرست پنل)
+    const ordered = [...list].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
     const camera = cameraForMapScene(
       scene,
       route,
@@ -1888,10 +1890,12 @@ export class StageRenderer {
         : 0;
       const image = frames[frameIndex] ?? null;
       const thumb = image ? 92 : 0;
-      const cardW = Math.min(430, 250 + thumb);
+      const icon = callout.icon;
+      // آیکون فقط وقتی می‌آید که تصویری برای کارت انتخاب نشده باشد
+      const iconBox = !image && icon ? 42 : 0;
+      const leadW = image ? thumb : iconBox ? iconBox + 14 : 0;
       const padX = 18;
       const padY = 16;
-      const textW = cardW - padX * 2 - thumb;
       ctx.save();
       ctx.globalAlpha *= alpha * eased;
       // افکت متن: ماشین‌تحریر — متن به‌ترتیب حروف ظاهر می‌شود
@@ -1901,22 +1905,66 @@ export class StageRenderer {
         callout.textEffect === 'typewriter'
           ? rawBody.slice(0, Math.round(rawBody.length * typeIn))
           : rawBody;
+      // چیدمان متن: در حالت «خودکار» متن بلند دو ستونی می‌شود تا کارت کوتاه بماند
+      const layoutMode = callout.layout ?? 'auto';
+      const twoCols =
+        layoutMode === 'two' ||
+        (layoutMode === 'auto' && !image && rawBody.trim().length > 120);
+      const colGap = 22;
+      const cardW = Math.min(twoCols ? 560 : 430, 250 + leadW + (twoCols ? 140 : 0));
+      const textW = twoCols
+        ? Math.max(110, (cardW - padX * 2 - leadW - colGap) / 2)
+        : cardW - padX * 2 - leadW;
       const lines = body ? wrapText(ctx, body, textW, 15, 500) : [];
-      const cardH = Math.max(
-        74,
-        padY * 2 + (title ? 30 : 0) + lines.length * 21 + (image ? 0 : 0),
-      );
+      const perColumn = twoCols ? Math.ceil(lines.length / 2) : lines.length;
+      const columns: string[][] = twoCols
+        ? [lines.slice(0, perColumn), lines.slice(perColumn)]
+        : [lines];
+      const bodyRows = columns.reduce((most, column) => Math.max(most, column.length), 0);
+      const showIndex = Boolean(callout.showIndex);
+      const stopNumber =
+        Math.max(0, ordered.findIndex((item) => item.id === callout.id)) + 1;
+      const headerH = title ? 30 : 0;
+      const cardH = Math.max(74, padY * 2 + headerH + bodyRows * 21);
 
-      // کارت در سمت راستِ نقطه و کمی بالاتر؛ اگر از کادر بیرون بزند، سمت چپ
-      let cx = ax + 34;
-      if (cx + cardW > STAGE_W - 40) cx = ax - 34 - cardW;
-      // کارت همیشه داخل کادر بماند، حتی اگر نقطه نزدیک لبه باشد
-      cx = Math.max(40, Math.min(cx, STAGE_W - 40 - cardW));
-      let cy = ay - cardH - 26 - slide;
-      if (cy < 210) cy = ay + 30 + slide;
-      // کارت هرگز از کادر بیرون نزند (وقتی نقطه نزدیک لبه‌ی پایین است)
-      cy = Math.min(cy, STAGE_H - 28 - cardH);
-      cy = Math.max(cy, 196);
+      // جای کارت: چند نامزد (راست/چپ، بالا/پایین، و یک پله بالاتر) بررسی می‌شود
+      // و اولین جای بی‌تداخل با کارت‌های قبلی و نواحی رزروشده انتخاب می‌شود؛
+      // وگرنه کم‌ترین هم‌پوشانی. این‌طور دو توقف نزدیک، روی هم نمی‌افتند.
+      const gapX = 34;
+      const gapY = 26;
+      const candidates: Array<{ x: number; y: number }> = [
+        { x: ax + gapX, y: ay - cardH - gapY },
+        { x: ax - gapX - cardW, y: ay - cardH - gapY },
+        { x: ax + gapX, y: ay + gapY },
+        { x: ax - gapX - cardW, y: ay + gapY },
+        { x: ax + gapX, y: ay - cardH * 2 - gapY * 2 },
+        { x: ax - gapX - cardW, y: ay - cardH * 2 - gapY * 2 },
+        { x: ax - cardW / 2, y: ay - cardH - gapY * 2 },
+      ];
+      const overlapArea = (a: Rect, b: Rect) => {
+        const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+        const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+        return w > 0 && h > 0 ? w * h : 0;
+      };
+      let cx = ax + gapX;
+      let cy = ay - cardH - gapY;
+      let bestOverlap = Number.POSITIVE_INFINITY;
+      for (const candidate of candidates) {
+        const tryX = Math.max(40, Math.min(candidate.x, STAGE_W - 40 - cardW));
+        const tryY = Math.max(196, Math.min(candidate.y, STAGE_H - 28 - cardH));
+        const box = { x: tryX, y: tryY, w: cardW, h: cardH };
+        const overlap = reserved.reduce((sum, rect) => sum + overlapArea(box, rect), 0);
+        if (overlap < bestOverlap) {
+          bestOverlap = overlap;
+          cx = tryX;
+          cy = tryY;
+        }
+        if (overlap === 0) break;
+      }
+      // افکت سُر خوردن فقط جابه‌جایی نهایی را کمی پایین‌تر می‌برد
+      if (effect === 'slide') {
+        cy = Math.max(196, Math.min(cy - slide, STAGE_H - 28 - cardH));
+      }
 
       // خط اتصال از نقطه تا کارت
       ctx.strokeStyle = accent;
@@ -1938,6 +1986,10 @@ export class StageRenderer {
       ctx.scale(scale, scale);
       ctx.translate(-(cx + cardW / 2), -(cy + cardH / 2));
       drawPill(ctx, cx, cy, cardW, cardH, pal.panelStrong, accent, radius);
+      // یک لایه‌ی نیمه‌مات روی بدنه تا برچسب شهر از زیر کارت سایه نزند
+      rr(ctx, cx + 1, cy + 1, cardW - 2, cardH - 2, Math.max(2, radius - 1));
+      ctx.fillStyle = hexToRgba(pal.dark ? pal.bgTo : '#ffffff', 0.5);
+      ctx.fill();
       // نوار رنگی کنار کارت
       ctx.fillStyle = accent;
       rr(ctx, cx + cardW - 5, cy + 10, 4, cardH - 20, 2);
@@ -1958,8 +2010,8 @@ export class StageRenderer {
       const phrase = (callout.highlight ?? '').trim();
       // هایلایت هم‌زمان با گزارش: با پیشرفت نمایش، خط زیر عبارت پر می‌شود
       const sweep = Math.min(1, Math.max(0, (elapsed - 0.2) / Math.max(1.2, hold * 0.55)));
-      for (const line of lines) {
-        drawText(ctx, line, textRight, cursor, {
+      const drawBodyLine = (line: string, x: number, y: number) => {
+        drawText(ctx, line, x, y, {
           size: 15,
           weight: 500,
           color: pal.ink,
@@ -1967,27 +2019,43 @@ export class StageRenderer {
           align: 'right',
         });
         const spot = phrase ? locatePhrase(line, phrase) : null;
-        if (phrase && spot) {
-          const before = line.slice(0, spot.start);
-          const exact = line.slice(spot.start, spot.end);
-          // اندازه‌گیری با همان فونت بدنه (نه فونت باقی‌مانده‌ی قبلی)
-          ctx.save();
-          ctx.font = font(15, 500);
-          ctx.direction = 'rtl';
-          const beforeW = ctx.measureText(before).width;
-          const phraseW = ctx.measureText(exact).width;
-          ctx.restore();
-          // همان وزن متن بدنه تا هایلایت روی کلمات دیگر نیفتد؛ تأکید با رنگ
-          drawText(ctx, exact, textRight - beforeW, cursor, {
-            size: 15,
-            weight: 500,
-            color: accent,
-            align: 'right',
-          });
-          ctx.fillStyle = hexToRgba(accent, 0.5);
-          ctx.fillRect(textRight - beforeW - phraseW * sweep, cursor + 4, phraseW * sweep, 2);
-        }
-        cursor += 21;
+        if (!phrase || !spot) return;
+        const before = line.slice(0, spot.start);
+        const exact = line.slice(spot.start, spot.end);
+        // اندازه‌گیری با همان فونت بدنه (نه فونت باقی‌مانده‌ی قبلی)
+        ctx.save();
+        ctx.font = font(15, 500);
+        ctx.direction = 'rtl';
+        const beforeW = ctx.measureText(before).width;
+        const phraseW = ctx.measureText(exact).width;
+        ctx.restore();
+        // همان وزن متن بدنه تا هایلایت روی کلمات دیگر نیفتد؛ تأکید با رنگ
+        drawText(ctx, exact, x - beforeW, y, {
+          size: 15,
+          weight: 500,
+          color: accent,
+          align: 'right',
+        });
+        ctx.fillStyle = hexToRgba(accent, 0.5);
+        ctx.fillRect(x - beforeW - phraseW * sweep, y + 4, phraseW * sweep, 2);
+      };
+      // ستون اول (راست در چیدمان راست‌به‌چپ) و سپس ستون دوم در دوستونی
+      columns.forEach((column, columnIndex) => {
+        const columnX = columnIndex === 0 ? textRight : textRight - textW - colGap;
+        column.forEach((line, lineIndex) => drawBodyLine(line, columnX, cursor + lineIndex * 21));
+      });
+      // آیکون گوشه‌ی کارت (اگر تصویری انتخاب نشده باشد)
+      if (iconBox) {
+        const iconX = cx + padX;
+        const iconY = cy + padY;
+        rr(ctx, iconX, iconY, iconBox, iconBox, Math.min(12, radius));
+        ctx.fillStyle = hexToRgba(accent, pal.dark ? 0.18 : 0.12);
+        ctx.fill();
+        ctx.strokeStyle = hexToRgba(accent, 0.28);
+        ctx.lineWidth = 1;
+        rr(ctx, iconX, iconY, iconBox, iconBox, Math.min(12, radius));
+        ctx.stroke();
+        this.drawGlyph(icon, iconX + iconBox / 2, iconY + iconBox / 2, iconBox * 0.52, accent, 1);
       }
       if (image) {
         const ix = cx + padX;
@@ -2015,6 +2083,27 @@ export class StageRenderer {
             ctx.fill();
           }
         }
+      }
+      // شماره‌ی توقف: نشانِ گرد روی گوشه‌ی بالای چپ کارت (روی متن نمی‌افتد)
+      if (showIndex) {
+        const badgeR = 12;
+        const badgeX = cx + 18;
+        const badgeY = cy + 3;
+        ctx.beginPath();
+        ctx.arc(badgeX, badgeY, badgeR, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
+        ctx.fill();
+        ctx.strokeStyle = pal.panelStrong;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        drawText(ctx, toFa(stopNumber), badgeX, badgeY + 1, {
+          size: 13,
+          weight: 700,
+          color: readableOn(accent, '#ffffff', 3),
+          align: 'center',
+          baseline: 'middle',
+          rtl: false,
+        });
       }
       ctx.restore();
       ctx.restore();
@@ -2130,6 +2219,9 @@ export class StageRenderer {
       fromScreen.y > 100 &&
       fromScreen.y < STAGE_H - 40;
 
+    // کارت‌های توقف پیش از برچسب مبدأ/مقصد رسم می‌شوند تا جای برچسب‌ها با
+    // احتساب کارت‌ها انتخاب شود و هیچ برچسبی زیر کارت پنهان نماند.
+    this.drawCallouts(scene, route, local, scenePal, alpha, projectData, reserved);
     this.drawEndpoint(
       fromPoint,
       camera,
@@ -2157,7 +2249,6 @@ export class StageRenderer {
       reserved,
     );
     this.drawMarker(route, camera, progress, scenePal, alpha, local);
-    this.drawCallouts(scene, route, local, scenePal, alpha, projectData, reserved);
     this.drawScaleBar(camera, scenePal, alpha);
 
     this.drawSceneHeading(scene, scenePal, alpha, { y: 148, maxWidth: 620 });

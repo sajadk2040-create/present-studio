@@ -1043,6 +1043,42 @@ function CalloutEditor({
           />
 
           <div className="callout-row">
+            <Select
+              value={callout.icon ?? ''}
+              onChange={(event) =>
+                update(callout.id, {
+                  icon: (event.target.value || undefined) as MapCallout['icon'],
+                })
+              }
+            >
+              <option value="">آیکون: بدون آیکون</option>
+              {GLYPH_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  آیکون: {option.label}
+                </option>
+              ))}
+            </Select>
+            <Select
+              value={callout.layout ?? 'auto'}
+              onChange={(event) =>
+                update(callout.id, { layout: event.target.value as MapCallout['layout'] })
+              }
+            >
+              <option value="auto">چیدمان: خودکار</option>
+              <option value="stack">چیدمان: یک‌ستونی</option>
+              <option value="two">چیدمان: دوستونی</option>
+            </Select>
+          </div>
+          <label className="callout-check">
+            <input
+              type="checkbox"
+              checked={Boolean(callout.showIndex)}
+              onChange={(event) => update(callout.id, { showIndex: event.target.checked })}
+            />
+            شماره‌ی توقف روی کارت
+          </label>
+
+          <div className="callout-row">
             <label className="callout-color">
               رنگ
               <input
