@@ -10,6 +10,7 @@ import type {
   Project,
   QuoteScene,
   SocialScene,
+  TrailScene,
   Scene,
   SceneSpan,
   StatsScene,
@@ -23,6 +24,7 @@ import { normalizeMarker } from './marker';
 import { normalizeTypeStyle } from './typography';
 import { normalizeChartKind, normalizeTrend } from './infographic';
 import { DEFAULT_SOCIAL, normalizeSocial } from './social';
+import { DEFAULT_TRAIL, normalizeTrail } from './trail';
 import { normalizeRegion, normalizeRegionStyle } from './region';
 import {
   normalizeCardTour,
@@ -354,6 +356,23 @@ export const DEFAULT_SCENE_TEMPLATES = {
       social: { ...DEFAULT_SOCIAL, hashtags: [...DEFAULT_SOCIAL.hashtags] },
     };
   },
+  trail(): TrailScene {
+    return {
+      id: newId('trail'),
+      kind: 'trail',
+      title: 'مسیر پیش‌رونده',
+      subtitle: '',
+      narration: '',
+      duration: 8,
+      autoDuration: false,
+      trail: {
+        ...DEFAULT_TRAIL,
+        points: DEFAULT_TRAIL.points.map((point) => ({ ...point })),
+        labels: [],
+        images: [],
+      },
+    };
+  },
 };
 
 export function duplicateScene(scene: Scene): Scene {
@@ -571,6 +590,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               ? (scene as BulletsScene).bullets
               : [],
           } as BulletsScene;
+        case 'trail':
+          return {
+            ...base,
+            kind: 'trail',
+            trail: normalizeTrail((scene as TrailScene).trail),
+          } as TrailScene;
         case 'social':
           return {
             ...base,

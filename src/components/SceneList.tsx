@@ -21,6 +21,7 @@ const ADD_KINDS: SceneKind[] = [
   'stats',
   'quote',
   'social',
+  'trail',
 ];
 
 interface SceneListProps {

@@ -8,7 +8,8 @@ export type SceneKind =
   | 'bullets'
   | 'stats'
   | 'quote'
-  | 'social';
+  | 'social'
+  | 'trail';
 
 export interface GeoPoint {
   lat: number;
@@ -308,6 +309,24 @@ export interface QuoteScene extends BaseScene {
   author: string;
 }
 
+/** لاین‌گرافی: مسیر رسم‌شده‌ای که پیش چشم بیننده کامل می‌شود (از ۱٫۶۱٫۰) */
+export interface TrailScene extends BaseScene {
+  kind: 'trail';
+  trail: {
+    mode: 'smooth' | 'elbow' | 'free' | 'arc';
+    points: Array<{ x: number; y: number }>;
+    width: number;
+    color: string | null;
+    glow: boolean;
+    speed: number;
+    tip: boolean;
+    beats: number;
+    voiceSync: boolean;
+    labels: string[];
+    images: string[];
+  };
+}
+
 /** کارت شبکه‌ی اجتماعی: پست، استوری یا کارت نقل‌قول (از ۱٫۶۰٫۰) */
 export interface SocialScene extends BaseScene {
   kind: 'social';
@@ -337,7 +356,8 @@ export type Scene =
   | BulletsScene
   | StatsScene
   | QuoteScene
-  | SocialScene;
+  | SocialScene
+  | TrailScene;
 
 export type TtsEngine = 'browser' | 'local' | 'server';
 

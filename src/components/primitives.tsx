@@ -180,6 +180,8 @@ export function KindIcon({ kind, size = 16 }: { kind: SceneKind; size?: number }
       return <QuoteIcon size={size} />;
     case 'social':
       return <ShareIcon size={size} />;
+    case 'trail':
+      return <SparkIcon size={size} />;
     default:
       return <TypeIcon size={size} />;
   }
@@ -196,6 +198,7 @@ export const KIND_LABEL: Record<SceneKind, string> = {
   stats: 'شاخص',
   quote: 'نقل‌قول',
   social: 'سوشال',
+  trail: 'لاین‌گرافی',
 };
 
 export function IconButton({

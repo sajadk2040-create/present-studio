@@ -23,6 +23,7 @@ import type {
   Scene,
   SocialScene,
   StatsScene,
+  TrailScene,
   TitleScene,
   TravelMode,
 } from '../types';
@@ -54,6 +55,14 @@ import {
   parseHashtags,
   type SocialPlatform,
 } from '../lib/social';
+import {
+  DEFAULT_TRAIL,
+  beatCount,
+  normalizeTrail,
+  samplePath,
+  type TrailData,
+  type TrailMode,
+} from '../lib/trail';
 import {
   CHART_KINDS,
   CHART_KIND_LABELS,
@@ -615,6 +624,18 @@ export function Inspector({
           onUpdateMedia={onUpdateMedia}
           onPatch={(patch) =>
             onChange({ ...scene, social: { ...scene.social, ...patch } } as SocialScene)
+          }
+        />
+      ) : null}
+
+      {scene.kind === 'trail' ? (
+        <TrailFields
+          scene={scene}
+          project={project}
+          speechSeconds={speechSeconds}
+          onUpdateMedia={onUpdateMedia}
+          onPatch={(trailPatch) =>
+            onChange({ ...scene, trail: { ...scene.trail, ...trailPatch } } as TrailScene)
           }
         />
       ) : null}
@@ -2494,6 +2515,359 @@ function ChartFields({
           <PlusIcon size={14} /> افزودن داده
         </button>
       </div>
+    </>
+  );
+}
+/* ---------------- لاین‌گرافی: ابزار رسم مسیر آزاد ---------------- */
+
+const TRAIL_MAX_POINTS = 24;
+const TRAIL_MAX_IMAGES = 4;
+
+type PadEvent = { clientX: number; clientY: number };
+
+/** کوتاه برای سگمنت چهارگزینه‌ای */
+const TRAIL_MODE_OPTIONS: Array<{ value: TrailMode; label: string }> = [
+  { value: 'smooth', label: 'صاف' },
+  { value: 'arc', label: 'منحنی' },
+  { value: 'elbow', label: 'شکسته' },
+  { value: 'free', label: 'آزاد' },
+];
+
+const TRAIL_MODE_HINTS: Record<TrailMode, string> = {
+  smooth: 'گوشه‌ها با منحنی نرم صاف می‌شوند؛ مناسب مسیرهای دستی',
+  arc: 'هر دو نقطه با یک قوس ملایم به هم وصل می‌شوند',
+  elbow: 'خط افقی و عمودی می‌رود؛ گوشه‌های تیز و خوانا',
+  free: 'همان مسیر دست شما؛ بدون هیچ صاف‌سازی',
+};
+
+/**
+ * بوم کوچک رسم مسیر: کلیک روی فضای خالی نقطه‌ی تازه اضافه می‌کند،
+ * هر نقطه را می‌توان کشید و با دوبار کلیک حذف کرد. مختصات نرمال (۰ تا ۱)
+ * ذخیره می‌شود تا با هر نسبت تصویری جور باشد.
+ */
+function TrailEditor({
+  data,
+  accent,
+  onChange,
+}: {
+  data: TrailData;
+  accent: string;
+  onChange: (patch: Partial<TrailData>) => void;
+}) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const color = data.color ?? accent;
+  const W = 160;
+  const H = 90;
+  const samples = useMemo(
+    () => samplePath(data.points, data.mode, data.mode === 'free' ? 1 : 16),
+    [data.points, data.mode],
+  );
+
+  const readPoint = (event: PadEvent) => {
+    const box = padRef.current?.getBoundingClientRect();
+    if (!box || !box.width || !box.height) return null;
+    const round = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000;
+    return {
+      x: round((event.clientX - box.left) / box.width),
+      y: round((event.clientY - box.top) / box.height),
+    };
+  };
+
+  const addPoint = (event: PadEvent) => {
+    if (data.points.length >= TRAIL_MAX_POINTS) return;
+    const point = readPoint(event);
+    if (!point) return;
+    onChange({ points: [...data.points, point] });
+  };
+
+  const movePoint = (event: PadEvent) => {
+    if (drag === null) return;
+    const point = readPoint(event);
+    if (!point) return;
+    onChange({
+      points: data.points.map((entry, index) => (index === drag ? point : entry)),
+    });
+  };
+
+  const removePoint = (index: number) => {
+    if (data.points.length <= 2) return;
+    setDrag(null);
+    onChange({
+      points: data.points.filter((_, cursor) => cursor !== index),
+      labels: data.labels.filter((_, cursor) => cursor !== index),
+    });
+  };
+
+  return (
+    <div className="trail-editor">
+      <div
+        className={`trail-pad${drag !== null ? ' is-dragging' : ''}`}
+        ref={padRef}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          addPoint(event);
+        }}
+        onPointerMove={movePoint}
+        onPointerUp={() => setDrag(null)}
+      >
+        <svg viewBox={`0 0 ${W} ${H}`} className="trail-pad-svg">
+          <defs>
+            <pattern id="trail-grid" width="16" height="16" patternUnits="userSpaceOnUse">
+              <path d="M16 0H0V16" fill="none" stroke="rgba(148,196,255,0.1)" strokeWidth="0.5" />
+            </pattern>
+          </defs>
+          <rect width={W} height={H} fill="url(#trail-grid)" />
+          {samples.length > 1 ? (
+            <polyline
+              points={samples.map((point) => `${point.x * W},${point.y * H}`).join(' ')}
+              fill="none"
+              stroke={color}
+              strokeOpacity={0.42}
+              strokeWidth={1.6}
+              strokeDasharray="3 2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : null}
+          {data.points.map((point, index) => {
+            const cx = point.x * W;
+            const cy = point.y * H;
+            const active = drag === index;
+            return (
+              <g key={`${index}-${data.points.length}`}>
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={active ? 8.4 : 7.2}
+                  fill={color}
+                  fillOpacity={active ? 0.34 : 0.18}
+                  pointerEvents="none"
+                />
+                <text
+                  x={cx}
+                  y={Math.max(6, cy - 8.6)}
+                  textAnchor="middle"
+                  fontSize={5}
+                  fill={color}
+                  fillOpacity={0.85}
+                  pointerEvents="none"
+                >
+                  {toFa(index + 1)}
+                </text>
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={7.5}
+                  fill="transparent"
+                  style={{ cursor: active ? 'grabbing' : 'grab' }}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    event.stopPropagation();
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    setDrag(index);
+                  }}
+                  onPointerUp={(event) => {
+                    event.stopPropagation();
+                    setDrag(null);
+                  }}
+                  onDoubleClick={() => removePoint(index)}
+                />
+                <circle cx={cx} cy={cy} r={3.6} fill={color} stroke="#06090f" strokeWidth={1} pointerEvents="none" />
+              </g>
+            );
+          })}
+        </svg>
+        <span className="trail-pad-badge">{toFa(data.points.length)} نقطه</span>
+      </div>
+      <p className="trail-hint">
+        روی بوم کلیک کنید تا نقطه اضافه شود، نقطه‌ها را بکشید و با دوبار کلیک حذف کنید.
+      </p>
+      <div className="trail-toolbar">
+        <button
+          type="button"
+          className="soft-btn"
+          onClick={() =>
+            onChange({ points: [...data.points].reverse(), labels: [...data.labels].reverse() })
+          }
+        >
+          <SwapIcon size={13} /> برعکس کردن مسیر
+        </button>
+        <button
+          type="button"
+          className="soft-btn"
+          onClick={() => onChange({ points: DEFAULT_TRAIL.points.map((point) => ({ ...point })), labels: [] })}
+        >
+          مسیر پیش‌فرض
+        </button>
+        <button
+          type="button"
+          className="soft-btn"
+          disabled={data.points.length <= 2}
+          onClick={() =>
+            onChange({
+              points: data.points.slice(0, -1),
+              labels: data.labels.slice(0, -1),
+            })
+          }
+        >
+          حذف آخرین نقطه
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function TrailFields({
+  scene,
+  project,
+  speechSeconds,
+  onPatch,
+  onUpdateMedia,
+}: {
+  scene: TrailScene;
+  project: Project;
+  speechSeconds: number;
+  onPatch: (patch: Partial<TrailData>) => void;
+  onUpdateMedia: (media: MediaItem[]) => void;
+}) {
+  const data = normalizeTrail(scene.trail);
+  const { busy, upload } = useUpload(project, onUpdateMedia, (ids) =>
+    onPatch({ images: [...data.images, ...ids].slice(0, TRAIL_MAX_IMAGES) }),
+  );
+  const media = project.media ?? [];
+  const autoBeats = beatCount(0, scene.duration, speechSeconds, data.voiceSync);
+  const activeBeats = data.beats > 0 ? data.beats : autoBeats;
+  const multi = data.images.length >= 2;
+
+  return (
+    <>
+      <Field label="شکل خط" hint={TRAIL_MODE_HINTS[data.mode]}>
+        <Segmented options={TRAIL_MODE_OPTIONS} value={data.mode} onChange={(mode) => onPatch({ mode })} />
+      </Field>
+
+      <TrailEditor data={data} accent={project.accent} onChange={onPatch} />
+
+      <Slider
+        label="ضخامت خط"
+        value={data.width}
+        min={1.5}
+        max={14}
+        step={0.5}
+        format={(value) => `${toFa(value.toFixed(1))} px`}
+        onChange={(width) => onPatch({ width })}
+      />
+      <Slider
+        label="سرعت کشیده شدن"
+        value={data.speed}
+        min={0.3}
+        max={2.5}
+        step={0.1}
+        hint="بیشتر یعنی خط زودتر در طول صحنه کشیده می‌شود"
+        format={(value) => `×${toFa(value.toFixed(1))}`}
+        onChange={(speed) => onPatch({ speed })}
+      />
+
+      <div className="trail-color-row">
+        <label className="callout-color">
+          رنگ خط
+          <input
+            type="color"
+            value={data.color ?? project.accent}
+            onChange={(event) => onPatch({ color: event.target.value })}
+          />
+        </label>
+        {data.color ? (
+          <button type="button" className="link-btn" onClick={() => onPatch({ color: null })}>
+            رنگ لهجه‌ی پروژه
+          </button>
+        ) : (
+          <span className="field-hint">هم‌رنگ لهجه‌ی پروژه</span>
+        )}
+      </div>
+
+      <Toggle label="سایه‌ی درخشان پشت خط" checked={data.glow} onChange={(glow) => onPatch({ glow })} />
+      <Toggle
+        label="نقطه‌ی نوک متحرک"
+        checked={data.tip}
+        onChange={(tip) => onPatch({ tip })}
+      />
+
+      <Slider
+        label="ضرب‌های ریتم روی مسیر"
+        value={data.beats}
+        min={0}
+        max={16}
+        step={1}
+        format={(value) => (value === 0 ? `خودکار (${toFa(autoBeats)})` : `${toFa(Math.round(value))} ضرب`)}
+        hint="صفر یعنی خودکار از مدت صحنه؛ با هم‌گامی صوتی از مدت نریشن حساب می‌شود"
+        onChange={(beats) => onPatch({ beats: Math.round(beats) })}
+      />
+      <Toggle
+        label="هم‌گام با نریشن صحنه"
+        checked={data.voiceSync}
+        onChange={(voiceSync) => onPatch({ voiceSync })}
+      />
+
+      <div className="divider" />
+
+      <div className="panel-title small">
+        <SparkIcon size={15} /> مالتی‌اسکرین و اسلایدشو
+      </div>
+      <div className="field">
+        <span className="field-label">
+          تصویرهای مسیر
+          <span className="field-hint">
+            {multi
+              ? `${toFa(data.images.length)} قاب؛ خط از قابی به قاب بعد می‌رود`
+              : 'با دو تصویر یا بیشتر، قاب‌ها کنار هم می‌نشینند'}
+          </span>
+        </span>
+        <MediaStrip
+          project={project}
+          selected={data.images}
+          onToggle={(id) =>
+            onPatch({
+              images: data.images.includes(id)
+                ? data.images.filter((entry) => entry !== id)
+                : [...data.images, id].slice(0, TRAIL_MAX_IMAGES),
+            })
+          }
+        />
+        {media.length ? (
+          <span className="field-hint">{toFa(media.length)} تصویر در کتابخانه — حداکثر {toFa(TRAIL_MAX_IMAGES)} قاب</span>
+        ) : null}
+      </div>
+      <UploadButton busy={busy} onFiles={upload} label="افزودن تصویر به کتابخانه" />
+
+      <div className="list-editor">
+        <span className="field-label">
+          برچسب ایستگاه‌ها
+          <span className="field-hint">
+            {multi ? 'در حالت مالتی‌اسکرین برچسب‌ها پنهان می‌شوند' : 'با رسیدن خط، چیپ بالای نقطه ظاهر می‌شود'}
+          </span>
+        </span>
+        {data.points.map((_, index) => (
+          <Field label={`ایستگاه ${toFa(index + 1)}`} key={index}>
+            <TextInput
+              value={data.labels[index] ?? ''}
+              placeholder={index === 0 ? 'نقطه‌ی شروع' : index === data.points.length - 1 ? 'نقطه‌ی پایان' : 'نام ایستگاه'}
+              onChange={(event) => {
+                const labels = [...data.labels];
+                while (labels.length < data.points.length) labels.push('');
+                labels[index] = event.target.value;
+                onPatch({ labels });
+              }}
+            />
+          </Field>
+        ))}
+      </div>
+
+      <p className="trail-hint">
+        {multi
+          ? 'چیدمان مالتی‌اسکرین خودکار است؛ ترتیب قاب‌ها همان ترتیب انتخاب تصویرهاست (راست به چپ).'
+          : `خط در ${toFa(Math.max(1, Math.round(scene.duration * 0.72)))} ثانیه از صحنه کشیده می‌شود و ${toFa(activeBeats)} ضرب روی آن پالس می‌زند.`}
+      </p>
     </>
   );
 }

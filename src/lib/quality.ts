@@ -61,6 +61,9 @@ export function sceneTexts(scene: Scene): string[] {
     case 'social':
       list.push(scene.social.caption, ...(scene.social.hashtags ?? []));
       break;
+    case 'trail':
+      list.push(...(scene.trail.labels ?? []));
+      break;
     case 'stats':
       list.push(...scene.stats.map((item) => item.label));
       break;
@@ -206,6 +209,30 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
       }
       case 'quote': {
         if (!scene.quote.trim()) push('warn', `quote-empty-${index}`, index, where, 'نقل‌قول خالی است', 'متن نقل‌قول خالی است.');
+        break;
+      }
+      case 'trail': {
+        const trail = scene.trail;
+        const frames = trail.images ?? [];
+        const labels = (trail.labels ?? []).map((label) => label.trim()).filter(Boolean);
+        const missing = frames.filter((id) => !library.has(id));
+        if (missing.length) {
+          push('error', `trail-media-missing-${index}`, index, where, 'قاب مسیر در کتابخانه نیست', `${missing.length} تصویر از کتابخانه حذف شده؛ قاب خالی در خروجی می‌آید.`);
+        }
+        if (frames.length === 1) {
+          push('info', `trail-single-frame-${index}`, index, where, 'چیدمان چندقابی یک تصویر دارد', 'برای چیدمان چندقابی دست‌کم دو تصویر انتخاب کنید؛ با یک تصویر همان مسیر آزاد رسم می‌شود.');
+        }
+        if (frames.length >= 2 && labels.length) {
+          push('info', `trail-labels-multi-${index}`, index, where, 'برچسب‌ها در مالتی‌اسکرین دیده نمی‌شوند', 'در حالت چندقابی جای برچسب‌ها را تصویرها می‌گیرند و برچسب‌ها رسم نمی‌شوند.');
+        }
+        labels.forEach((label, labelIndex) => {
+          if (label.length > LIMITS.calloutChars) {
+            push('info', `trail-label-long-${index}-${labelIndex}`, index, where, 'برچسب ایستگاه بلند است', `برچسب ${labelIndex + 1} بیش از ${LIMITS.calloutChars} حرف دارد و در چیپ بریده می‌شود.`);
+          }
+        });
+        if ((trail.points ?? []).length < 3) {
+          push('info', `trail-simple-path-${index}`, index, where, 'مسیر ساده است', 'با دو نقطه خط تقریباً مستقیم می‌شود؛ برای حرکت چشم سه نقطه یا بیشتر بگذارید.');
+        }
         break;
       }
       case 'gallery': {

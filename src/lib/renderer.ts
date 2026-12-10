@@ -13,6 +13,7 @@ import type {
   QuoteScene,
   Scene,
   SocialScene,
+  TrailScene,
   SceneSpan,
   StatItem,
   StatsScene,
@@ -67,6 +68,16 @@ import {
   routeStops,
   sharePercentages,
 } from './infographic';
+import {
+  beatCount,
+  beatPulse,
+  normalizeTrail,
+  samplePath,
+  trailLength,
+  trailSlice,
+  stationProgress,
+  trailProgress,
+} from './trail';
 import {
   type SocialData,
   SOCIAL_PLATFORM_LABELS,
@@ -1353,6 +1364,9 @@ export class StageRenderer {
         break;
       case 'social':
         this.drawSocialScene(project, span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'trail':
+        this.drawTrailScene(project, span.scene, local, alpha, pal, sceneAccent);
         break;
       default:
         break;
@@ -3917,6 +3931,265 @@ export class StageRenderer {
       }
     });
     ctx.restore();
+    ctx.restore();
+  }
+
+  /* ---------------- لاین‌گرافی: مسیر پیش‌رونده (از ۱٫۶۱٫۰) ---------------- */
+
+  /** یک قطعه خط را با گوشه‌های گرد می‌کشد */
+  private strokeTrail(
+    ctx: CanvasRenderingContext2D,
+    points: Array<{ x: number; y: number }>,
+  ): void {
+    if (points.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i += 1) ctx.lineTo(points[i].x, points[i].y);
+    ctx.stroke();
+  }
+
+  private drawTrailScene(
+    project: Project,
+    scene: TrailScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const scenePal: Palette = { ...pal, accent };
+    this.drawMapBackdrop(scenePal, 0.13, -250);
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 150, maxWidth: 900 });
+
+    const data = normalizeTrail(scene.trail);
+    const color = data.color ?? accent;
+    const raw = trailProgress(local, scene.duration, data.speed);
+    const progress = this.ease(raw);
+    const beats = beatCount(data.beats, scene.duration, this.speechSeconds, data.voiceSync);
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+
+    const mediaIds = data.images ?? [];
+    const cards = mediaIds
+      .map((id) => ({ id, image: this.mediaImage(project, id) }))
+      .filter((item) => Boolean(item.image));
+    const multi = cards.length >= 2;
+
+    type Pt = { x: number; y: number };
+    let samples: Pt[] = [];
+    let stations: Pt[] = [];
+    let stationFractions: number[] = [];
+    let labels: string[] = [];
+    /** دره‌ی مسیر: برچسب زیر نقطه می‌نشیند تا روی خط نیفتد */
+    let labelBelow: boolean[] = [];
+
+    if (multi) {
+      // مالتی‌اسکرین: قاب‌ها از راست به چپ، خط از قابی به قاب بعد
+      const count = cards.length;
+      const gap = 34;
+      const cardH = 230;
+      const cardW = Math.min(340, (STAGE_W - 220 - gap * (count - 1)) / count);
+      const rowW = cardW * count + gap * (count - 1);
+      const right = STAGE_W / 2 + rowW / 2;
+      const top = 300;
+      /** خط اتصال زیر ردیف قاب‌ها می‌رود تا روی تصویرها نیفتد */
+      const stationY = top + cardH + 74;
+      const centers: Pt[] = [];
+      cards.forEach((card, index) => {
+        const x = right - index * (cardW + gap) - cardW;
+        const centerX = x + cardW / 2;
+        centers.push({ x: centerX, y: top + cardH / 2 });
+        const appearAt = (index + 0.35) / (count + 0.1);
+        const appear = this.ease(clamp((progress - appearAt + 0.22) / 0.22));
+        ctx.save();
+        ctx.globalAlpha *= appear;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 40;
+        ctx.shadowOffsetY = 16;
+        rr(ctx, x, top, cardW, cardH, 22);
+        ctx.fillStyle = pal.panel;
+        ctx.fill();
+        ctx.restore();
+        ctx.save();
+        rr(ctx, x, top, cardW, cardH, 22);
+        ctx.clip();
+        if (card.image) {
+          const zoom = 1 + 0.05 * this.ease(clamp(local / Math.max(1, scene.duration)));
+          const rect = coverRect(card.image, cardW, cardH, zoom, 0, 0);
+          ctx.drawImage(card.image, rect.sx, rect.sy, rect.sw, rect.sh, x, top, cardW, cardH);
+        }
+        ctx.restore();
+        rr(ctx, x, top, cardW, cardH, 22);
+        ctx.strokeStyle = hexToRgba(color, 0.28);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        // ساقه‌ی کوتاه از پای قاب تا خط اتصال
+        const stem = this.ease(clamp((progress - appearAt) / 0.14));
+        if (stem > 0.01) {
+          ctx.save();
+          ctx.globalAlpha *= stem;
+          ctx.strokeStyle = hexToRgba(color, 0.3);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(centerX, top + cardH);
+          ctx.lineTo(centerX, stationY - 12);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      });
+      // مسیر بین قاب‌ها: قوسی ملایم زیر ردیف، از قاب راست به قاب چپ
+      const route: Pt[] = [];
+      const nodes = centers.map((center) => ({ x: center.x, y: stationY }));
+      for (let i = 0; i < nodes.length - 1; i += 1) {
+        const from = nodes[i];
+        const to = nodes[i + 1];
+        const dip = stationY + 52;
+        for (let s = 0; s <= 22; s += 1) {
+          const t = s / 22;
+          const u = 1 - t;
+          route.push({
+            x: u * u * from.x + 2 * u * t * ((from.x + to.x) / 2) + t * t * to.x,
+            y: u * u * from.y + 2 * u * t * dip + t * t * to.y,
+          });
+        }
+      }
+      samples = route;
+      stations = nodes;
+      stationFractions = nodes.map((_, index) => (nodes.length > 1 ? index / (nodes.length - 1) : 0));
+      labels = [];
+    } else {
+      const toStage = (point: Pt) => ({ x: point.x * STAGE_W, y: point.y * STAGE_H });
+      const normalized = data.points.map((point) => ({ x: point.x, y: point.y }));
+      const sampled = samplePath(normalized, data.mode, data.mode === 'free' ? 1 : 22);
+      samples = sampled.map(toStage);
+      stations = normalized.map(toStage);
+      stationFractions = stationProgress(sampled, normalized);
+      labels = data.labels ?? [];
+      labelBelow = normalized.map((point, index) => {
+        const before = normalized[index - 1] ?? point;
+        const after = normalized[index + 1] ?? point;
+        // در مختصات استیج، y بزرگ‌تر یعنی پایین‌تر
+        return point.y > before.y && point.y >= after.y;
+      });
+    }
+
+    // ریل نقطه‌چین: ادامه‌ی مسیر که هنوز کشیده نشده
+    ctx.save();
+    ctx.globalAlpha *= 0.55;
+    ctx.strokeStyle = hexToRgba(pal.ink, 0.24);
+    ctx.lineWidth = Math.max(2, data.width * 0.8);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([1.5, 15]);
+    this.strokeTrail(ctx, samples);
+    ctx.restore();
+
+    // بخش پیش‌رو
+    const drawn = trailSlice(samples, progress);
+    if (drawn.length > 1) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (data.glow) {
+        ctx.save();
+        ctx.shadowColor = hexToRgba(color, 0.55);
+        ctx.shadowBlur = 26;
+        ctx.strokeStyle = hexToRgba(color, 0.9);
+        ctx.lineWidth = data.width;
+        this.strokeTrail(ctx, drawn);
+        ctx.restore();
+      }
+      const grad = ctx.createLinearGradient(drawn[0].x, drawn[0].y, drawn[drawn.length - 1].x, drawn[drawn.length - 1].y);
+      grad.addColorStop(0, hexToRgba(color, 0.55));
+      grad.addColorStop(1, color);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = data.width;
+      this.strokeTrail(ctx, drawn);
+      ctx.restore();
+    }
+
+    // ضرب‌های ریتم روی مسیر
+    const totalLength = trailLength(samples);
+    if (totalLength > 0 && progress > 0.02) {
+      for (let index = 0; index < beats; index += 1) {
+        const at = (index + 0.5) / beats;
+        const pulse = beatPulse(progress, at);
+        if (pulse <= 0.001) continue;
+        const point = trailSlice(samples, at).slice(-1)[0];
+        if (!point) continue;
+        const size = 4 + 12 * pulse;
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, size, 0, Math.PI * 2);
+        ctx.strokeStyle = hexToRgba(color, 0.65 * pulse);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(color, 0.95 * pulse);
+        ctx.fill();
+      }
+    }
+
+    // ایستگاه‌ها و برچسب‌ها، وقتی خط به آن‌ها می‌رسد
+    stations.forEach((station, index) => {
+      const fraction = stationFractions[index] ?? 0;
+      const reached = progress >= fraction - 0.001;
+      if (!reached) return;
+      const since = clamp((progress - fraction) / 0.12);
+      ctx.save();
+      ctx.globalAlpha *= since;
+      ctx.beginPath();
+      ctx.arc(station.x, station.y, multi ? 15 : 9, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(color, 0.22);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(station.x, station.y, multi ? 7 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = pal.ink;
+      ctx.fill();
+      const label = labels[index]?.trim();
+      if (label && !multi) {
+        const size = 15;
+        ctx.font = font(size, 600);
+        const width = Math.min(300, ctx.measureText(label).width + 22);
+        const chipY = labelBelow[index] ? station.y + 12 : station.y - 38;
+        rr(ctx, station.x - width / 2, chipY, width, 28, 14);
+        ctx.fillStyle = hexToRgba(pal.panelStrong, 0.92);
+        ctx.fill();
+        ctx.strokeStyle = hexToRgba(color, 0.4);
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        drawText(ctx, label, station.x + width / 2 - 11, chipY + 19, {
+          size,
+          weight: 600,
+          color: pal.ink,
+          align: 'right',
+          maxWidth: width - 22,
+        });
+      }
+      ctx.restore();
+    });
+
+    // نقطه‌ی نوک
+    if (data.tip && drawn.length > 1 && progress < 0.999) {
+      const tip = drawn[drawn.length - 1];
+      const beat = 1 + Math.sin(local * 7) * 0.12;
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, 16 * beat, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(color, 0.22);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, 7 * beat, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, 3 * beat, 0, Math.PI * 2);
+      ctx.fillStyle = pal.ink;
+      ctx.fill();
+    }
+
     ctx.restore();
   }
 
