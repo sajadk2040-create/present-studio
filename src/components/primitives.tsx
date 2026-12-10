@@ -19,6 +19,7 @@ import {
   TableIcon,
   NewspaperIcon,
   PlayCircleIcon,
+  CubeIcon,
   TargetIcon,
   TypeIcon,
 } from './icons';
@@ -194,6 +195,8 @@ export function KindIcon({ kind, size = 16 }: { kind: SceneKind; size?: number }
       return <NewspaperIcon size={size} />;
     case 'clip':
       return <PlayCircleIcon size={size} />;
+    case 'spatial':
+      return <CubeIcon size={size} />;
     default:
       return <TypeIcon size={size} />;
   }
@@ -215,6 +218,7 @@ export const KIND_LABEL: Record<SceneKind, string> = {
   table: 'جدول',
   newspaper: 'روزنامه',
   clip: 'کلیپ با رونویس',
+  spatial: 'سه‌بعدی',
 };
 
 export function IconButton({

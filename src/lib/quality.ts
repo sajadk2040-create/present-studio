@@ -4,6 +4,7 @@ import { estimateSpeechSeconds, toFa } from './timeline';
 import { captionHasKeyword, normalizeCaptionStyle } from './caption';
 import { autoTempo, barSeconds, beatPhaseForStarts, effectiveBpm, normalizeBeats } from './beats';
 import { formatJDate, rangeDays } from './report';
+import { spatialTiming } from './spatial';
 import type { MapScene, Project, Scene, SceneSpan } from '../types';
 
 /**
@@ -88,6 +89,9 @@ export function sceneTexts(scene: Scene): string[] {
       break;
     case 'clip':
       list.push(...scene.clip.cues.map((cue) => cue.text));
+      break;
+    case 'spatial':
+      list.push(...scene.spatial.items.map((item) => `${item.title} ${item.value ?? ''} ${item.note ?? ''}`));
       break;
     case 'newspaper':
       list.push(scene.newspaper.lead, ...scene.newspaper.chart.map((point) => point.label));
@@ -329,6 +333,44 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         }
         if (!scene.table.columns.some((column) => column.trim())) {
           push('info', `table-header-empty-${index}`, index, where, 'سرستون خالی است', 'همه‌ی سرستون‌ها خالی‌اند؛ خواننده نمی‌داند هر ستون چیست.');
+        }
+        break;
+      }
+      case 'spatial': {
+        const data = scene.spatial;
+        if (!data.items.length) {
+          push('warn', `spatial-empty-${index}`, index, where, 'آیتمی وجود ندارد', 'بدون آیتم، صحنه‌ی سه‌بعدی خالی می‌ماند.');
+        } else if (data.items.length > 6) {
+          push(
+            'info',
+            `spatial-many-${index}`,
+            index,
+            where,
+            'آیتم‌ها زیادند',
+            `${toFa(data.items.length)} آیتم در یک صفحه؛ برای خوانایی، شش آیتم یا کمتر بهتر است.`,
+          );
+        }
+        const longTitle = data.items.find((item) => item.title.length > 30);
+        if (longTitle) {
+          push(
+            'info',
+            `spatial-long-title-${index}`,
+            index,
+            where,
+            'عنوان یک آیتم بلند است',
+            'عنوان بلندتر از ۳۰ حرف در کارت سه‌بعدی می‌شکند؛ کوتاه‌ترش کنید.',
+          );
+        }
+        const timing = spatialTiming(data, scene.duration).end;
+        if (timing > scene.duration) {
+          push(
+            'info',
+            `spatial-timing-${index}`,
+            index,
+            where,
+            'ورود آیتم‌ها از صحنه بلندتر است',
+            `ورود آخرین آیتم تا ثانیه‌ی ${toFa(Math.round(timing))} می‌رود و صحنه ${toFa(Math.round(scene.duration))} ثانیه است.`,
+          );
         }
         break;
       }

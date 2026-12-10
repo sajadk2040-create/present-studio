@@ -6163,3 +6163,74 @@ textarea:focus-visible,
   font-size: 10px;
   color: var(--faint);
 }
+
+/* ---------------- صحنه‌ی سه‌بعدی آیتم‌ها (از ۱٫۷۶٫۰) ---------------- */
+
+.spatial-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.022);
+}
+
+.spatial-editor-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.spatial-editor-head span:last-child {
+  font-weight: 500;
+  color: var(--faint);
+}
+
+.spatial-items {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.spatial-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.03);
+  transition: border-color 0.16s var(--ease-ui), background-color 0.16s var(--ease-ui);
+}
+
+.spatial-item:hover {
+  border-color: rgba(56, 232, 200, 0.35);
+  background: rgba(56, 232, 200, 0.05);
+}
+
+.spatial-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spatial-item-head strong {
+  min-width: 18px;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.spatial-item-head .input {
+  flex: 1;
+}
+
+.spatial-item-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  gap: 6px;
+}

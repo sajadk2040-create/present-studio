@@ -1,6 +1,7 @@
 import type { AspectId } from './lib/aspect';
 import type { NewspaperData } from './lib/newspaper';
 import type { ClipData } from './lib/clip';
+import type { SpatialData } from './lib/spatial';
 import type { CaptionStyle } from './lib/caption';
 import type { BeatSettings } from './lib/beats';
 import type { MarkerStyle } from './lib/marker';
@@ -20,7 +21,8 @@ export type SceneKind =
   | 'report'
   | 'table'
   | 'newspaper'
-  | 'clip';
+  | 'clip'
+  | 'spatial';
 
 export interface GeoPoint {
   lat: number;
@@ -334,6 +336,12 @@ export interface ClipScene extends BaseScene {
   clip: ClipData;
 }
 
+/** صحنه‌ی سه‌بعدی آیتم‌ها (از ۱٫۷۶٫۰) */
+export interface SpatialScene extends BaseScene {
+  kind: 'spatial';
+  spatial: SpatialData;
+}
+
 export interface BulletsScene extends BaseScene {
   kind: 'bullets';
   bullets: string[];
@@ -434,7 +442,8 @@ export type Scene =
   | ReportScene
   | TableScene
   | NewspaperScene
-  | ClipScene;
+  | ClipScene
+  | SpatialScene;
 
 export type TtsEngine = 'browser' | 'local' | 'server';
 

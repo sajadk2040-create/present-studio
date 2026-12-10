@@ -10,6 +10,7 @@
 import { DEFAULT_SCENE_TEMPLATES, newId } from './timeline';
 import { dayToJdate, jdateToDay, todayJalali } from './report';
 import { defaultNewspaper } from './newspaper';
+import { DEFAULT_SPATIAL, normalizeSpatial } from './spatial';
 import type {
   BulletsScene,
   ChartScene,
@@ -17,6 +18,7 @@ import type {
   HighlightScene,
   MapScene,
   NewspaperScene,
+  SpatialScene,
   QuoteScene,
   ReportScene,
   Scene,
@@ -417,7 +419,42 @@ const newspaperPage = (): Scene[] => {
   return [scene];
 };
 
+/** صحنه‌ی سه‌بعدی با ورود آیتم‌به‌آیتم و زوم اوت (از ۱٫۷۶٫۰) */
+const spatialBoard = (): Scene[] => {
+  const scene = make<SpatialScene>('spatial', {
+    title: 'شبکه‌ی لجستیک در یک نگاه',
+    subtitle: 'پنج عددی که کل مسیر را نشان می‌دهد',
+    narration: 'پنج عدد کلیدی شبکه‌ی لجستیک را با هم ببینیم.',
+    duration: 13,
+    spatial: normalizeSpatial({
+      ...DEFAULT_SPATIAL,
+      items: [
+        { id: 's1', title: 'ورود کالا', value: '۱۲٬۴۰۰', note: 'تن در هفته' },
+        { id: 's2', title: 'انبار مرکزی', value: '۹', note: 'پایانه‌ی فعال' },
+        { id: 's3', title: 'زمان تحویل', value: '۱٫۸', note: 'روز به‌طور میانگین' },
+        { id: 's4', title: 'پوشش مسیر', value: '۳۸', note: 'شهر در شبکه' },
+        { id: 's5', title: 'دقت بارنامه', value: '۹۷٪', note: 'بدون مغایرت' },
+        { id: 's6', title: 'رشد سالانه', value: '۲۱٪', note: 'نسبت به پارسال' },
+      ],
+      spread: 1.05,
+      depth: 0.8,
+      zoomStart: 1.6,
+      zoomEnd: 0.74,
+    }),
+  });
+  return [scene];
+};
+
 export const PRESETS: Preset[] = [
+  {
+    id: 'spatial-board',
+    name: 'تخته‌ی سه‌بعدی',
+    description: 'شش آیتم که یکی‌یکی وارد می‌شوند، دوربین عقب می‌رود و آیتم تازه فوکوس می‌گیرد',
+    category: 'report',
+    kind: 'spatial',
+    count: 1,
+    build: spatialBoard,
+  },
   {
     id: 'newspaper-page',
     name: 'صفحه‌ی روزنامه',

@@ -23,6 +23,7 @@ import type {
   TableScene,
   NewspaperScene,
   ClipScene,
+  SpatialScene,
   TitleScene,
   TravelMode,
 } from '../types';
@@ -32,6 +33,7 @@ import { isThemeId } from './themes';
 import { normalizeMarker } from './marker';
 import { defaultNewspaper, DEFAULT_NEWSPAPER_SHOTS, normalizeNewspaper } from './newspaper';
 import { DEFAULT_CLIP, normalizeClip } from './clip';
+import { DEFAULT_SPATIAL, normalizeSpatial } from './spatial';
 import { normalizeTypeStyle } from './typography';
 import { normalizeChartKind, normalizeTrend } from './infographic';
 import { DEFAULT_SOCIAL, normalizeSocial } from './social';
@@ -329,6 +331,21 @@ export const DEFAULT_SCENE_TEMPLATES = {
         ...defaultNewspaper(),
         shots: DEFAULT_NEWSPAPER_SHOTS.map((shot) => ({ ...shot })),
       },
+    };
+  },
+  spatial(): SpatialScene {
+    return {
+      id: newId('spatial'),
+      kind: 'spatial',
+      title: 'شبکه‌ی لجستیک در یک نگاه',
+      subtitle: 'پنج عددی که کل مسیر را نشان می‌دهد',
+      narration: '',
+      duration: 12,
+      autoDuration: false,
+      spatial: normalizeSpatial({
+        ...DEFAULT_SPATIAL,
+        items: DEFAULT_SPATIAL.items.map((item) => ({ ...item })),
+      }),
     };
   },
   clip(): ClipScene {
@@ -687,6 +704,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             kind: 'table',
             table: normalizeTable((scene as TableScene).table),
           } as TableScene;
+        case 'spatial':
+          return {
+            ...base,
+            kind: 'spatial',
+            spatial: normalizeSpatial((scene as SpatialScene).spatial),
+          } as SpatialScene;
         case 'clip':
           return {
             ...base,

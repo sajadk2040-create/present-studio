@@ -21,6 +21,7 @@ import type {
   TableScene,
   NewspaperScene,
   ClipScene,
+  SpatialScene,
   TitleScene,
   TravelMode,
 } from '../types';
@@ -138,6 +139,18 @@ import {
   normalizeMarker,
   type MarkerSettings,
 } from './marker';
+import {
+  SPATIAL_LIMITS,
+  badgeFlight,
+  itemAppear,
+  normalizeSpatial,
+  spatialCard,
+  spatialFocus,
+  spatialPositions,
+  spatialProject,
+  spatialTiming,
+  spatialZoom,
+} from './spatial';
 import {
   activeCueIndex,
   clipLength,
@@ -1614,6 +1627,9 @@ export class StageRenderer {
         break;
       case 'clip':
         this.drawClipScene(project, span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'spatial':
+        this.drawSpatialScene(span.scene, local, alpha, pal, sceneAccent);
         break;
       default:
         break;
@@ -6332,6 +6348,212 @@ export class StageRenderer {
         maxWidth: cardW,
       });
     }
+
+    ctx.restore();
+  }
+
+  /**
+   * صحنه‌ی سه‌بعدی آیتم‌ها (از ۱٫۷۶٫۰).
+   *
+   * آیتم‌ها در یک صفحه‌ی کج سه‌بعدی می‌نشینند، یکی‌یکی وارد می‌شوند و دوربین
+   * هم‌زمان عقب می‌رود؛ آیتم تازه فوکوس می‌گیرد، بقیه نرم محو می‌شوند.
+   * شماره‌ی هر آیتم از مرکز صحنه به گوشه‌ی خودش پرتاب می‌شود (هر کدام به
+   * نقطه‌ای متفاوت) و همه‌ی محاسبات قطعی است.
+   */
+  private drawSpatialScene(
+    scene: SpatialScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const data = normalizeSpatial(scene.spatial);
+    const scenePal: Palette = { ...pal, accent };
+    this.drawMapBackdrop(scenePal, 0.12, -240);
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 168, maxWidth: 1080 });
+
+    const items = data.items;
+    const timing = spatialTiming(data, scene.duration);
+    const focus = spatialFocus(timing, items.length, local);
+    const zoom = spatialZoom(data, timing, local);
+    const worlds = spatialPositions(items, data);
+
+    // چرخش آرام صحنه (اختیاری) + لنگر دوربین روی آیتم فوکوس‌دار
+    const drift = Math.max(0, Math.min(1, data.drift));
+    const driftRad = Math.sin(local * 0.35) * 0.05 * drift;
+    const tiltX = data.tiltX + Math.sin(local * 0.27) * 0.02 * drift;
+    const tiltY = data.tiltY + driftRad;
+
+    // لنگر دوربین: در نمای نزدیک، آیتم فوکوس‌دار وسط قاب می‌آید تا هیچ کارتی
+    // از کادر بیرون نزند و سرصفحه هم پوشیده نشود.
+    const centerY = 600;
+    const zoomSpan = Math.max(0.0001, data.zoomStart - data.zoomEnd);
+    const closeness = Math.min(1, Math.max(0, (zoom - Math.min(data.zoomStart, data.zoomEnd)) / zoomSpan));
+    const focusWorld = worlds[Math.max(0, focus)] ?? { x: 0, y: 0, z: 0 };
+    const focusFlat = spatialProject(focusWorld, { tiltX, tiltY, zoom, centerY });
+    const panX = (800 - focusFlat.x) * closeness + Math.sin(local * 0.5) * 18 * drift;
+    const panY = (centerY - focusFlat.y) * closeness;
+
+    const camera = { tiltX, tiltY, zoom, panX, panY, centerY };
+    const projected = items.map((_, index) => spatialProject(worlds[index], camera));
+
+    // هاله‌ی نرم پشت صحنه، برای حس عمق
+    const glow = ctx.createRadialGradient(800, centerY, 60, 800, centerY, 620);
+    glow.addColorStop(0, hexToRgba(accent, 0.16));
+    glow.addColorStop(0.55, hexToRgba(accent, 0.05));
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+    // ردیف نقطه‌های عمق: صفحه‌ی سه‌بعدی را «زمین» می‌کند
+    ctx.save();
+    ctx.globalAlpha *= alpha * 0.5;
+    for (let gx = -2; gx <= 2; gx += 1) {
+      for (let gy = -1; gy <= 2; gy += 1) {
+        const point = spatialProject(
+          { x: gx * 470 * data.spread, y: gy * 280 * data.spread, z: 380 * data.depth + 260 },
+          camera,
+        );
+        if (point.scale <= 0.05) continue;
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 2.2 * point.scale, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(pal.ink, 0.1);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    ctx.restore();
+
+    // پس از ورود همه‌ی آیتم‌ها، محو‌شدگی کمی باز می‌شود تا کل صفحه خوانده شود
+    const settle = this.ease((local - (timing.end + 0.25)) / 0.9);
+    const dimFloor = data.focusDim + (0.88 - data.focusDim) * settle;
+
+    const order = items
+      .map((_, index) => index)
+      .sort((a, b) => projected[b].z - projected[a].z);
+
+    const cardW = 336;
+    const cardH = 200;
+
+    order.forEach((index) => {
+      const appear = itemAppear(timing, index, local);
+      if (appear <= 0.001) return;
+      const point = projected[index];
+      const isFocus = index === focus;
+      // در نمای نزدیک، آیتم‌های دیگر بیشتر محو می‌شوند تا کارت‌های بزرگ
+      // اطراف کادر، صحنه را شلوغ نکنند
+      const itemAlpha = isFocus ? 1 : Math.max(0.1, dimFloor * (1 - 0.62 * closeness));
+      // آیتم فوکوس‌دار کمی بزرگ‌تر است تا لایه‌ی جلو را حس کند
+      const enterScale = (0.86 + 0.14 * appear) * (isFocus ? 1.02 : 1);
+      const scale = point.scale * enterScale;
+      if (scale <= 0.02) return;
+      const item = items[index];
+
+      // کارت روی همان صفحه‌ی کج سه‌بعدی می‌نشیند؛ گوشه‌ها و متن با
+      // ترانسفورم همان صفحه کشیده می‌شوند تا پرسپکتیو واقعی دیده شود.
+      const card = spatialCard(worlds[index], camera, cardW, cardH, enterScale);
+      ctx.save();
+      ctx.globalAlpha *= alpha * appear * itemAlpha;
+      ctx.transform(card.ex.x, card.ex.y, card.ey.x, card.ey.y, card.origin.x, card.origin.y);
+
+      // سایه‌ی نرم زیر کارت (سایه‌ی آیتم فوکوس‌دار لهجه‌ای است)
+      rr(ctx, 0, 0, cardW, cardH, 26);
+      ctx.shadowColor = isFocus ? hexToRgba(accent, 0.4) : 'rgba(2,6,12,0.55)';
+      ctx.shadowBlur = isFocus ? 34 : 22;
+      ctx.shadowOffsetY = 14;
+      ctx.fillStyle = isFocus ? pal.panelStrong : pal.panel;
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+
+      // لایه‌ی شیشه‌ای: بالا روشن، پایین تیره
+      const sheen = ctx.createLinearGradient(0, 0, 0, cardH);
+      sheen.addColorStop(0, 'rgba(255,255,255,0.1)');
+      sheen.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+      sheen.addColorStop(1, 'rgba(0,0,0,0.16)');
+      rr(ctx, 0, 0, cardW, cardH, 26);
+      ctx.fillStyle = sheen;
+      ctx.fill();
+
+      // قاب نازک + درخشش لهجه برای آیتم فوکوس‌دار
+      rr(ctx, 0, 0, cardW, cardH, 26);
+      ctx.strokeStyle = isFocus ? hexToRgba(accent, 0.8) : hexToRgba(pal.ink, 0.13);
+      ctx.lineWidth = isFocus ? 1.9 : 1;
+      ctx.stroke();
+
+      // نوار لهجه‌ی گوشه‌ی بالا (راست)
+      const barW = 74 * (0.6 + 0.4 * appear);
+      rr(ctx, cardW - 26 - barW, 26, barW, 4, 2);
+      ctx.fillStyle = isFocus ? accent : hexToRgba(accent, 0.45);
+      ctx.fill();
+
+      // محتوا
+      const innerRight = cardW - 26;
+      drawText(ctx, item.title, innerRight, 72, {
+        size: 23,
+        weight: 700,
+        color: pal.ink,
+        maxWidth: cardW - 64,
+      });
+      if (item.value) {
+        drawText(ctx, item.value, innerRight, cardH - 58, {
+          size: 46,
+          weight: 800,
+          color: isFocus ? accent : pal.ink,
+          maxWidth: cardW - 64,
+        });
+      }
+      if (item.note) {
+        drawText(ctx, item.note, innerRight, cardH - 26, {
+          size: 14.5,
+          weight: 500,
+          color: pal.inkDim,
+          maxWidth: cardW - 64,
+        });
+      }
+      ctx.restore();
+
+      // شماره‌ی آیتم: از مرکز صحنه به گوشه‌ی خودش پرتاب می‌شود
+      if (data.numbers) {
+        const flight = Math.min(1, Math.max(0, badgeFlight(timing, index, local)));
+        const centerPoint = spatialProject({ x: 0, y: 0, z: 0 }, camera);
+        // گوشه‌ی بالا-راست همان کارتِ کج‌شده؛ هر آیتم نقطه‌ی خودش را دارد
+        const target = spatialProject(
+          { x: worlds[index].x + cardW / 2 - 6, y: worlds[index].y - cardH / 2 + 6, z: worlds[index].z },
+          camera,
+        );
+        const bx = centerPoint.x + (target.x - centerPoint.x) * flight;
+        const by = centerPoint.y + (target.y - centerPoint.y) * flight;
+        const radius = (17 + 12 * (1 - flight)) * Math.max(0.42, point.scale * enterScale);
+        ctx.save();
+        ctx.globalAlpha *= alpha * appear * (isFocus ? 1 : Math.max(0.55, dimFloor));
+        ctx.shadowColor = 'rgba(2,6,12,0.45)';
+        ctx.shadowBlur = 16;
+        ctx.shadowOffsetY = 4;
+        ctx.beginPath();
+        ctx.arc(bx, by, radius, 0, Math.PI * 2);
+        ctx.fillStyle = isFocus ? accent : 'rgba(8,15,24,0.9)';
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.beginPath();
+        ctx.arc(bx, by, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = isFocus ? hexToRgba(accent, 0.9) : hexToRgba(accent, 0.45);
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        drawText(ctx, toFa(index + 1), bx, by + radius * 0.36, {
+          size: radius * 1.05,
+          weight: 800,
+          color: isFocus ? '#04121a' : accent,
+          align: 'center',
+        });
+        ctx.restore();
+      }
+    });
 
     ctx.restore();
   }

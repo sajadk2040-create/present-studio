@@ -293,6 +293,13 @@ export const TableIcon = (props: IconProps) => (
   </Base>
 );
 
+export const CubeIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="M12 3.2 20 7.6v8.8L12 20.8 4 16.4V7.6z" />
+    <path d="M4 7.6 12 12l8-4.4M12 12v8.8" />
+  </Base>
+);
+
 export const PlayCircleIcon = (props: IconProps) => (
   <Base {...props}>
     <circle cx="12" cy="12" r="9" />
