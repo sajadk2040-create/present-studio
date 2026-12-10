@@ -33,6 +33,7 @@ import { ExportModal } from './components/ExportModal';
 import { QualityModal } from './components/QualityModal';
 import { auditProject } from './lib/quality';
 import { HelpModal } from './components/HelpModal';
+import { PresetGallery } from './components/PresetGallery';
 import { ImportTextModal } from './components/ImportTextModal';
 import { StreetPicker, type PickedPoint } from './components/StreetPicker';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -84,6 +85,7 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [presetsOpen, setPresetsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [provinces, setProvinces] = useState<ProvinceData | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
@@ -1113,6 +1115,7 @@ export default function App() {
                 onOpen={openSceneSettings}
                 onAdd={addScene}
                 onImportText={() => setImportOpen(true)}
+                onOpenPresets={() => setPresetsOpen(true)}
                 onDelete={deleteScene}
                 onDuplicate={duplicateSceneById}
                 onMove={moveScene}
@@ -1223,6 +1226,16 @@ export default function App() {
         }}
       />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <PresetGallery
+        open={presetsOpen}
+        onClose={() => setPresetsOpen(false)}
+        onApply={(scenes, preset) => {
+          importScenes(scenes);
+          if (scenes.length === 1) setTab('scene');
+          setPresetsOpen(false);
+          showToast(`قالب «${preset.name}» درج شد.`);
+        }}
+      />
       <ImportTextModal
         open={importOpen}
         onClose={() => setImportOpen(false)}

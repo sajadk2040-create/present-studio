@@ -1,0 +1,127 @@
+import { useEffect, useMemo, useState } from 'react';
+import { CloseIcon, SparkIcon } from './icons';
+import { KindIcon, KIND_LABEL } from './primitives';
+import {
+  PRESETS,
+  PRESET_CATEGORIES,
+  PRESET_CATEGORY_LABELS,
+  searchPresets,
+  type Preset,
+  type PresetCategory,
+} from '../lib/presets';
+import { toFa } from '../lib/timeline';
+import type { Scene } from '../types';
+
+/**
+ * گالری قالب‌های آماده: جست‌وجو و دسته‌بندی، بعد درج با یک کلیک.
+ * قالب‌ها فقط صحنه می‌سازند؛ پروژه‌ی فعلی دست‌نخورده می‌ماند.
+ */
+export function PresetGallery({
+  open,
+  onClose,
+  onApply,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onApply: (scenes: Scene[], preset: Preset) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<PresetCategory | 'all'>('all');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const list = useMemo(() => {
+    const base = category === 'all' ? PRESETS : PRESETS.filter((preset) => preset.category === category);
+    return searchPresets(base, query);
+  }, [category, query]);
+
+  if (!open) return null;
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal modal-wide"
+        role="dialog"
+        aria-modal="true"
+        aria-label="قالب‌های آماده"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="modal-head">
+          <div>
+            <h2>قالب‌های آماده</h2>
+            <p>صحنه‌های قالب، بعد از صحنه‌ی انتخاب‌شده درج می‌شوند و پروژه‌ی فعلی دست نمی‌خورد.</p>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="بستن">
+            <CloseIcon size={18} />
+          </button>
+        </header>
+        <div className="modal-body preset-body">
+          <div className="preset-toolbar">
+            <input
+              className="preset-search"
+              type="search"
+              placeholder="جست‌وجو در قالب‌ها…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <div className="preset-cats">
+              <button
+                type="button"
+                className={`preset-cat${category === 'all' ? ' is-active' : ''}`}
+                onClick={() => setCategory('all')}
+              >
+                همه
+              </button>
+              {PRESET_CATEGORIES.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className={`preset-cat${category === item ? ' is-active' : ''}`}
+                  onClick={() => setCategory(item)}
+                >
+                  {PRESET_CATEGORY_LABELS[item]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {list.length ? (
+            <div className="preset-grid">
+              {list.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="preset-card"
+                  onClick={() => onApply(preset.build(), preset)}
+                >
+                  <span className={`preset-icon kind-${preset.kind}`}>
+                    {preset.count > 1 ? <SparkIcon size={18} /> : <KindIcon kind={preset.kind} size={18} />}
+                  </span>
+                  <span className="preset-text">
+                    <span className="preset-name">{preset.name}</span>
+                    <span className="preset-desc">{preset.description}</span>
+                    <span className="preset-meta">
+                      <span>{KIND_LABEL[preset.kind]}</span>
+                      {preset.count > 1 ? (
+                        <span className="preset-count">{toFa(preset.count)} صحنه</span>
+                      ) : null}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="field-hint">قالبی با این عبارت پیدا نشد؛ دسته یا عبارت جست‌وجو را عوض کنید.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

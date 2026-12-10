@@ -5,6 +5,7 @@ import {
   DownIcon,
   FileIcon,
   PlusIcon,
+  SparkIcon,
   TrashIcon,
   UpIcon,
 } from './icons';
@@ -34,6 +35,8 @@ interface SceneListProps {
   onAdd: (kind: SceneKind) => void;
   /** ورود متن/ورد/پیست به‌جای افزودن صحنه‌ی خالی */
   onImportText?: () => void;
+  /** باز کردن گالری قالب‌های آماده */
+  onOpenPresets?: () => void;
   onDelete: (id: string) => void;
   onDuplicate: (id: string) => void;
   onMove: (id: string, direction: -1 | 1) => void;
@@ -47,6 +50,7 @@ export function SceneList({
   onOpen,
   onAdd,
   onImportText,
+  onOpenPresets,
   onDelete,
   onDuplicate,
   onMove,
@@ -70,11 +74,18 @@ export function SceneList({
             </button>
           ))}
         </div>
-        {onImportText ? (
-          <button type="button" className="chip-btn import-chip" onClick={onImportText}>
-            <FileIcon size={13} /> از متن / ورد
-          </button>
-        ) : null}
+        <div className="add-secondary">
+          {onOpenPresets ? (
+            <button type="button" className="chip-btn preset-chip" onClick={onOpenPresets}>
+              <SparkIcon size={13} /> قالب‌های آماده
+            </button>
+          ) : null}
+          {onImportText ? (
+            <button type="button" className="chip-btn import-chip" onClick={onImportText}>
+              <FileIcon size={13} /> از متن / ورد
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <ul className="scene-list">
