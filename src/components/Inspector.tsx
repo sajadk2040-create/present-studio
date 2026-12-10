@@ -27,7 +27,7 @@ import type {
 } from '../types';
 import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
-import { DEFAULT_FOCUS, normalizeFocus } from '../lib/motion';
+import { DEFAULT_FOCUS, normalizeFocus, normalizeMotion } from '../lib/motion';
 import { locatePhrase, splitHighlight } from '../lib/renderer';
 import { useRouteSnapshot } from '../hooks/useRouteSnapshot';
 import { MAP_PRESETS, activeMapPreset } from '../lib/mapPresets';
@@ -195,6 +195,8 @@ export function Inspector({
 
   /** تنظیم فوکس با مقادیر معتبر (برای کشیدن اسلایدرها) */
   const focus = normalizeFocus(scene.spotlight) ?? DEFAULT_FOCUS;
+  /** حس حرکت پروژه؛ پیش‌فرض زوم کارت‌ها از این‌جا می‌آید */
+  const motion = normalizeMotion(project.motion ?? null);
 
   /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود */
   const prepared = useMemo(
@@ -245,6 +247,18 @@ export function Inspector({
           onChange={(value) => patch({ scroll: value / 100 })}
         />
       ) : null}
+      <Slider
+        label="زوم کارت‌ها"
+        value={Math.round((scene.cardZoom ?? motion.cardZoom) * 100)}
+        min={0}
+        max={150}
+        step={5}
+        format={(value) => `${toFa(Math.round(value))}٪`}
+        hint={`کارت‌ها هنگام ورود باز و در پایان صحنه جمع می‌شوند (پیش‌فرض پروژه: ${toFa(
+          Math.round(motion.cardZoom * 100),
+        )}٪)`}
+        onChange={(value) => patch({ cardZoom: value / 100 })}
+      />
       <Toggle
         label="فوکس (محو کردن اطراف)"
         checked={Boolean(scene.spotlight)}

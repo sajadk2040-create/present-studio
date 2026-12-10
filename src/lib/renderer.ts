@@ -48,8 +48,10 @@ import {
   type ThemePalette,
 } from './themes';
 import {
+  cardZoomScale,
   cinematicDrift,
   ease,
+  effectiveCardZoom,
   normalizeFocus,
   normalizeMotion,
   normalizeScroll,
@@ -784,6 +786,9 @@ export class StageRenderer {
   private mapIsLight = false;
   /** زمان محلی صحنه‌ی در حال رسم (برای افکت متن) */
   private localTime = 0;
+  /** شدت زوم کارت‌های همین صحنه و پیشرفت خروج آن‌ها در همین فریم */
+  private cardZoomAmount = 0;
+  private cardExit = 0;
   /** طول تخمینی نریشن صحنه‌ی جاری؛ برای هم‌گام‌کردن هایلایت با گزارش */
   private speechSeconds = 0;
   /**
@@ -1126,6 +1131,9 @@ export class StageRenderer {
 
     // اسکرول سینمایی: محتوا آرام به بالا می‌رود و کمی بزرگ می‌شود
     const scroll = span.scene.kind === 'map' ? 0 : normalizeScroll(span.scene.scroll);
+    // زوم کارت‌ها: شدت از صحنه یا پروژه؛ خروج در انتهای صحنه نرم جمع می‌شود
+    this.cardZoomAmount = effectiveCardZoom(span.scene.cardZoom, this.motion.cardZoom);
+    this.cardExit = this.ease(clamp((local - (span.duration - 0.55)) / 0.55));
     const drift =
       scroll > 0
         ? cinematicDrift(scroll, this.ease(span.duration > 0 ? local / span.duration : 0))
@@ -1212,6 +1220,24 @@ export class StageRenderer {
     if (project.showProgress) {
       this.drawProgress(spans, index, local, pal, sceneAccent);
     }
+  }
+
+  /**
+   * مقیاس زوم کارت‌ها در لحظه‌ی ورود؛ خروج نرم انتهای صحنه هم روی آن اثر دارد.
+   * اگر زوم خاموش باشد عدد ۱ برمی‌گردد و هیچ تبدیلی اعمال نمی‌شود.
+   */
+  private cardScale(enter: number): number {
+    if (this.cardZoomAmount <= 0.001) return 1;
+    return cardZoomScale(this.cardZoomAmount, enter, this.cardExit);
+  }
+
+  /** بزرگ/کوچک کردن یک کارت حول مرکز خودش (save/restore با فراخواننده) */
+  private scaleAbout(cx: number, cy: number, scale: number): void {
+    if (Math.abs(scale - 1) < 0.0005) return;
+    const ctx = this.ctx;
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
   }
 
   private drawBackground(pal: Palette, project: Project): void {
@@ -3021,6 +3047,7 @@ export class StageRenderer {
       const tilt = clamp(scene.highlight.tilt) * 0.12;
 
       ctx.save();
+      this.scaleAbout(x + w / 2, y + h / 2, this.cardScale(this.ease(clamp(local / 0.5))));
       ctx.globalAlpha *= alpha;
 
       // سایه‌ی کادر
@@ -3053,6 +3080,7 @@ export class StageRenderer {
       ctx.strokeStyle = hexToRgba(accent, 0.3 + intensity * 0.25);
       ctx.lineWidth = 1.5;
       ctx.stroke();
+      ctx.restore();
       ctx.restore();
     }
 
@@ -3194,7 +3222,8 @@ export class StageRenderer {
     if (appear <= 0) return;
     const { x, y, w, h } = rect;
     const offset = (1 - appear) * 40;
-    const scaleIn = 0.94 + 0.06 * appear;
+    // زوم پنل‌ها: هم ورود ملایم قبلی، هم تنظیم زوم کارت‌های پروژه
+    const scaleIn = (0.94 + 0.06 * appear) * this.cardScale(appear);
     ctx.save();
     ctx.globalAlpha *= alpha * appear;
     ctx.translate(x + w / 2, y + h / 2 + offset);
@@ -3393,6 +3422,13 @@ export class StageRenderer {
     const panelY = 226;
     const panelW = STAGE_W - panelX * 2;
     const panelH = 660 - panelY;
+    // زوم کارت نمودار: کل پنل حول مرکز خودش باز/بسته می‌شود
+    ctx.save();
+    this.scaleAbout(
+      panelX + panelW / 2,
+      panelY + panelH / 2,
+      this.cardScale(this.ease(clamp(local / 0.5))),
+    );
     ctx.save();
     ctx.globalAlpha *= alpha;
     drawPill(ctx, panelX, panelY, panelW, panelH, pal.panel, pal.border, 24);
@@ -3475,6 +3511,7 @@ export class StageRenderer {
         );
       });
       ctx.restore();
+      ctx.restore();
       return;
     }
 
@@ -3553,6 +3590,7 @@ export class StageRenderer {
         }
       });
       ctx.restore();
+      ctx.restore();
       return;
     }
 
@@ -3596,6 +3634,7 @@ export class StageRenderer {
         });
       }
     });
+    ctx.restore();
     ctx.restore();
   }
 
@@ -3933,6 +3972,8 @@ export class StageRenderer {
       const x = startX + (columns - 1 - index) * (cardW + gap);
       const lift = (1 - appear) * 24;
 
+      ctx.save();
+      this.scaleAbout(x + cardW / 2, y + cardH / 2 + lift, this.cardScale(appear));
       drawPill(
         ctx,
         x,
@@ -3982,6 +4023,7 @@ export class StageRenderer {
           maxWidth: cardW - 60,
         });
       }
+      ctx.restore();
     });
     ctx.restore();
   }

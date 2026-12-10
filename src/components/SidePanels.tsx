@@ -951,6 +951,16 @@ export function ProjectPanel({
         hint="روی کارت‌ها، پنل‌ها، نوار زیرنویس، برچسب‌ها و خط زیر هایلایت اثر می‌گذارد (۰٪ = گوشه‌ی تیز)"
         onChange={(value) => setMotion({ radius: value / 100 })}
       />
+      <Slider
+        label="زوم کارت‌ها (پیش‌فرض پروژه)"
+        value={Math.round(motion.cardZoom * 100)}
+        min={0}
+        max={150}
+        step={5}
+        format={(value) => `${toFa(Math.round(value))}٪`}
+        hint="کارت‌های آمار، نمودار، آلبوم و تصویر هایلایت هنگام ورود باز می‌شوند و در پایان صحنه جمع می‌شوند؛ ۰٪ = بدون زوم"
+        onChange={(value) => setMotion({ cardZoom: value / 100 })}
+      />
 
       <div className="divider" />
       <div className="panel-title small">

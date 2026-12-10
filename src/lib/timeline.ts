@@ -18,7 +18,7 @@ import type {
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
 import { isThemeId } from './themes';
-import { normalizeMotion } from './motion';
+import { normalizeCardZoom, normalizeFocus, normalizeMotion, normalizeScroll } from './motion';
 
 const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
 
@@ -390,6 +390,13 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         itemStart: Number.isFinite(scene.itemStart)
           ? Math.min(4, Math.max(0, Number(scene.itemStart)))
           : undefined,
+        // حرکت سینمایی هر صحنه؛ پروژه‌های قدیمی بدون این‌ها ذخیره می‌شوند
+        scroll: normalizeScroll(scene.scroll),
+        spotlight: normalizeFocus(scene.spotlight),
+        cardZoom:
+          typeof scene.cardZoom === 'number' && Number.isFinite(scene.cardZoom)
+            ? normalizeCardZoom(scene.cardZoom)
+            : undefined,
       };
       switch (kind) {
         case 'map': {

@@ -190,6 +190,9 @@ export const DEMO_PROJECT: Project = {
   brand: 'پریزنتیشن استودیو',
   accent: '#38e8c8',
   theme: 'midnight',
+  // نمونه‌ی پیش‌فرض، زوم کارت‌ها را روشن نشان می‌دهد؛ پروژه‌های ذخیره‌شده‌ی
+  // قبلی بدون این فیلد همان ظاهر قبل را دارند (پیش‌فرض ۰ است).
+  motion: { easing: 'smooth', radius: 1, cardZoom: 0.7 },
   showProgress: true,
   watermark: true,
   media: [

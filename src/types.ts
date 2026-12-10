@@ -190,6 +190,11 @@ export interface BaseScene {
    * ۰ = ثابت، ۱ = بیشترین جابه‌جایی آرام به بالا و کمی بزرگ‌نمایی.
    */
   scroll?: number;
+  /**
+   * شدت زوم کارت‌های همین صحنه (۰ تا ۱٫۵). اگر نباشد، پیش‌فرض پروژه
+   * (`project.motion.cardZoom`) استفاده می‌شود؛ ۰ یعنی بدون زوم.
+   */
+  cardZoom?: number;
   /** فوکس (نورافکن): یک ناحیه روشن می‌ماند و بقیه‌ی صحنه نرم محو می‌شود */
   spotlight?: {
     x: number;
@@ -357,6 +362,8 @@ export interface Project {
     easing: 'smooth' | 'gentle' | 'snappy' | 'dramatic' | 'linear';
     /** ضریب گوشه‌ها: ۰ تیز، ۱ پیش‌فرض، ۲ خیلی گرد */
     radius: number;
+    /** شدت زوم کارت‌ها: ۰ خاموش (پیش‌فرض)، ۱٫۵ بیشترین */
+    cardZoom?: number;
   };
 }
 

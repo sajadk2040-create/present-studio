@@ -64,9 +64,17 @@ export interface MotionSettings {
    * ۰ = گوشه‌ی تیز، ۱ = اندازه‌ی پیش‌فرض، ۲ = خیلی گرد.
    */
   radius: number;
+  /**
+   * شدت زوم کارت‌ها (۰ تا ۱٫۵). ۰ = کارت‌ها بدون زوم ظاهر می‌شوند
+   * (رفتار پروژه‌های قدیمی)، ۱ = زوم کامل و آشکار.
+   */
+  cardZoom: number;
 }
 
-export const DEFAULT_MOTION: MotionSettings = { easing: 'smooth', radius: 1 };
+export const DEFAULT_MOTION: MotionSettings = { easing: 'smooth', radius: 1, cardZoom: 0 };
+
+export const CARD_ZOOM_MIN = 0;
+export const CARD_ZOOM_MAX = 1.5;
 
 export const RADIUS_MIN = 0;
 export const RADIUS_MAX = 2;
@@ -78,7 +86,8 @@ export function normalizeMotion(value?: Partial<MotionSettings> | null): MotionS
     : DEFAULT_MOTION.easing;
   const raw = Number(value?.radius);
   const radius = Number.isFinite(raw) ? Math.min(RADIUS_MAX, Math.max(RADIUS_MIN, raw)) : DEFAULT_MOTION.radius;
-  return { easing, radius };
+  const cardZoom = normalizeCardZoom(value?.cardZoom);
+  return { easing, radius, cardZoom };
 }
 
 /**
@@ -137,4 +146,42 @@ export function cinematicDrift(intensity: number, progress: number): { dy: numbe
     dy: -amount * 46 * p,
     scale: 1 + amount * 0.032 * p,
   };
+}
+
+/* ------------------------------- زوم کارت‌ها ------------------------------- */
+
+/** شدت زوم کارت‌ها را در بازه‌ی مجاز نگه می‌دارد */
+export function normalizeCardZoom(value?: number | null): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return DEFAULT_MOTION.cardZoom;
+  return Math.min(CARD_ZOOM_MAX, Math.max(CARD_ZOOM_MIN, parsed));
+}
+
+/**
+ * شدت زوم برای یک صحنه: مقدار خود صحنه مقدم است، وگرنه پیش‌فرض پروژه.
+ * صفر یعنی «بدون زوم»، پس اگر صحنه صفر بدهد پروژه جای آن را نمی‌گیرد.
+ */
+export function effectiveCardZoom(
+  sceneValue: number | null | undefined,
+  projectValue?: number | null,
+): number {
+  if (typeof sceneValue === 'number' && Number.isFinite(sceneValue)) return normalizeCardZoom(sceneValue);
+  return normalizeCardZoom(projectValue);
+}
+
+/**
+ * مقیاس یک کارت در لحظه‌ی ورود/خروج.
+ * `enter` پیشرفت ورود (۰ = تازه شروع، ۱ = جا افتاده) و `exit` پیشرفت
+ * خروج است؛ هر دو باید از قبل با منحنی حرکت نرم شده باشند.
+ * با شدت ۰ همیشه ۱ برمی‌گردد تا ظاهر پروژه‌های قدیمی دست‌نخورده بماند.
+ */
+export function cardZoomScale(amount: number, enter: number, exit = 0): number {
+  const strength = normalizeCardZoom(amount);
+  if (strength <= 0.001) return 1;
+  const enterProgress = clamp01(enter);
+  const exitProgress = clamp01(exit);
+  const growIn = 1 - 0.2 * strength * (1 - enterProgress);
+  const shrinkOut = 1 - 0.12 * strength * exitProgress;
+  const scale = growIn * shrinkOut;
+  return Math.max(0.55, Math.min(1.25, scale));
 }
