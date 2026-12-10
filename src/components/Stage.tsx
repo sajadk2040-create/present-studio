@@ -23,6 +23,11 @@ interface StageProps {
   onToggleLayoutEdit?: () => void;
   onMoveLayoutBlock?: (block: LayoutBlock, offset: Offset) => void;
   onResetLayout?: () => void;
+  /**
+   * حرکت اشاره‌گر روی بوم (از ۱٫۷۲٫۰). `inside=false` یعنی از قاب بیرون رفت؛
+   * مختصات خام مرورگر است و تبدیل به مختصات صحنه کار رندرر است.
+   */
+  onPointerStage?: (clientX: number, clientY: number, inside: boolean) => void;
 }
 
 export function Stage({
@@ -41,6 +46,7 @@ export function Stage({
   onToggleLayoutEdit,
   onMoveLayoutBlock,
   onResetLayout,
+  onPointerStage,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
 
@@ -65,6 +71,8 @@ export function Stage({
       ref={frameRef}
       id="stage-frame"
       onClick={onToggle}
+      onPointerMove={(event) => onPointerStage?.(event.clientX, event.clientY, true)}
+      onPointerLeave={() => onPointerStage?.(0, 0, false)}
       role="presentation"
       style={
         {

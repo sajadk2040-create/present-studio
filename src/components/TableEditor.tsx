@@ -5,8 +5,9 @@
  * همه‌ی تغییرها از `normalizeTable` رد می‌شوند تا هرگز جدول ناهم‌اندازه در
  * پروژه ذخیره نشود.
  */
-import { normalizeTable } from '../lib/timeline';
-import { toFa } from '../lib/timeline';
+import { useState } from 'react';
+import { normalizeTable, toFa } from '../lib/timeline';
+import { applyTablePaste, parseTablePaste, pasteSummary, tableToTsv } from '../lib/tablePaste';
 import type { TableData } from '../types';
 import { CloseIcon, PlusIcon } from './icons';
 import { Field, Select, TextInput, Toggle } from './primitives';
@@ -21,7 +22,31 @@ interface TableEditorProps {
 
 export function TableEditor({ table, onChange }: TableEditorProps) {
   const value = normalizeTable(table);
+  const [notice, setNotice] = useState('');
   const patch = (partial: Partial<TableData>) => onChange(normalizeTable({ ...value, ...partial }));
+
+  /** چسباندن از اکسل/شیت: از همان خانه‌ای که کلیک شده، شبکه پر می‌شود */
+  const pasteFromClipboard = (text: string, rowIndex = 0, columnIndex = 0) => {
+    const grid = parseTablePaste(text);
+    if (!grid.length) return false;
+    onChange(applyTablePaste(value, grid, rowIndex, columnIndex));
+    setNotice(`${pasteSummary(grid)} از حافظه چسبانده شد.`);
+    window.setTimeout(() => setNotice(''), 2600);
+    return true;
+  };
+
+  const copyTable = () => {
+    void navigator.clipboard?.writeText(tableToTsv(value)).then(
+      () => {
+        setNotice('جدول به‌صورت متن تب‌دار رونوشت شد؛ در اکسل هم می‌چسبد.');
+        window.setTimeout(() => setNotice(''), 2600);
+      },
+      () => {
+        setNotice('رونوشت ممکن نشد؛ مرورگر اجازه‌ی دسترسی به حافظه را نداد.');
+        window.setTimeout(() => setNotice(''), 3200);
+      },
+    );
+  };
 
   const setCell = (rowIndex: number, columnIndex: number, text: string) => {
     const rows = value.rows.map((row, index) =>
@@ -70,6 +95,36 @@ export function TableEditor({ table, onChange }: TableEditorProps) {
           {toFa(value.columns.length)} ستون · {toFa(value.rows.length)} ردیف
         </span>
       </div>
+      <div className="table-editor-tools">
+        <button
+          type="button"
+          className="chip-btn"
+          onClick={() => {
+            void navigator.clipboard?.readText().then(
+              (text) => {
+                if (!pasteFromClipboard(text)) setNotice('متنی در حافظه نبود.');
+                window.setTimeout(() => setNotice(''), 2400);
+              },
+              () => setNotice('مرورگر اجازه‌ی خواندن حافظه را نداد؛ Ctrl+V بزنید.'),
+            );
+          }}
+          title="خواندن متن تب‌دار از حافظه و پر کردن جدول از خانه‌ی اول"
+        >
+          چسباندن از حافظه
+        </button>
+        <button
+          type="button"
+          className="chip-btn"
+          onClick={copyTable}
+          title="ستون‌ها و ردیف‌ها را با تب کپی می‌کند تا در اکسل/شیت بچسبد"
+        >
+          رونوشت جدول
+        </button>
+        <span className="table-editor-hint">
+          از اکسل یا گوگل‌شیت بریزید: خانه‌ی وسط را انتخاب کنید و Ctrl+V بزنید
+        </span>
+      </div>
+      {notice ? <p className="table-editor-notice">{notice}</p> : null}
 
       <div className="table-editor-columns">
         {value.columns.map((column, columnIndex) => (
@@ -78,6 +133,11 @@ export function TableEditor({ table, onChange }: TableEditorProps) {
               value={column}
               placeholder={`ستون ${toFa(columnIndex + 1)}`}
               onChange={(event) => setColumn(columnIndex, event.target.value)}
+              onPaste={(event) => {
+                const text = event.clipboardData?.getData('text/plain') ?? '';
+                if (!/[\t\n]/.test(text)) return;
+                if (pasteFromClipboard(text, 0, columnIndex)) event.preventDefault();
+              }}
             />
             <button
               type="button"
@@ -115,6 +175,11 @@ export function TableEditor({ table, onChange }: TableEditorProps) {
                 value={cell}
                 placeholder="…"
                 onChange={(event) => setCell(rowIndex, columnIndex, event.target.value)}
+                onPaste={(event) => {
+                  const text = event.clipboardData?.getData('text/plain') ?? '';
+                  if (!/[\t\n]/.test(text)) return;
+                  if (pasteFromClipboard(text, rowIndex, columnIndex)) event.preventDefault();
+                }}
               />
             ))}
             <button

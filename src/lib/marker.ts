@@ -8,11 +8,12 @@
  * - underline: خط ضخیم زیر واژه‌ها
  * - outline: کادر دور واژه‌ها (بدون پر کردن)
  * - brush: نوار ماژیکی با کمی کجی، شبیه دست‌نویس
+ * - hand: خط دستی دور عبارت، مثل خط کشیدن با خودکار روی روزنامه (از ۱٫۷۲٫۰)
  */
 
-export type MarkerStyle = 'band' | 'box' | 'underline' | 'outline' | 'brush';
+export type MarkerStyle = 'band' | 'box' | 'underline' | 'outline' | 'brush' | 'hand';
 
-export const MARKER_STYLES: MarkerStyle[] = ['band', 'box', 'underline', 'outline', 'brush'];
+export const MARKER_STYLES: MarkerStyle[] = ['band', 'box', 'underline', 'outline', 'brush', 'hand'];
 
 export const MARKER_STYLE_LABELS: Record<MarkerStyle, string> = {
   band: 'نوار ماژیکی',
@@ -20,6 +21,7 @@ export const MARKER_STYLE_LABELS: Record<MarkerStyle, string> = {
   underline: 'زیرخط ضخیم',
   outline: 'کادر دور متن',
   brush: 'برس دست‌نویس',
+  hand: 'خط دستی دور متن',
 };
 
 export interface MarkerSettings {
@@ -141,10 +143,53 @@ export function markerFillOpacity(style: MarkerStyle, opacity: number): number {
   const base = clampNumber(opacity, DEFAULT_MARKER.opacity, 0, 1);
   if (style === 'outline') return Math.min(1, base * 1.4);
   if (style === 'underline') return Math.min(1, base * 1.6);
+  if (style === 'hand') return Math.min(1, base * 1.9);
   return base;
 }
 
 /** سبک‌های پرکننده که باید پشت متن رسم شوند */
 export function markerFills(style: MarkerStyle): boolean {
   return style === 'band' || style === 'box' || style === 'brush';
+}
+
+
+/**
+ * خط دستی دور عبارت (سبک hand).
+ *
+ * یک حلقه‌ی بیضی‌شکل با کمی لرزش رسم می‌شود که از سمت راست شروع و کمی
+ * بیشتر از یک دور می‌چرخد؛ لرزش از خود هندسه حساب می‌شود (نه تصادفی) تا
+ * خروجی دو بار رسم دقیقاً یکی باشد و هش رگرسیون تغییر نکند.
+ */
+export function handLoopPoints(
+  left: number,
+  right: number,
+  top: number,
+  size: number,
+  amount: number,
+  thickness = 1,
+): Array<{ x: number; y: number }> {
+  const progress = Math.min(1, Math.max(0, amount));
+  if (progress <= 0.001) return [];
+  const cx = (left + right) / 2;
+  const halfW = Math.max(size * 0.6, (right - left) / 2) + size * 0.26;
+  const halfH = size * 0.62 * Math.min(1.35, Math.max(0.7, thickness));
+  const cy = top + size * 0.46;
+  // لرزش: عدد صحیح و کوچک، وابسته به هندسه
+  const seed = Math.round(Math.abs(left) + Math.abs(top) + (right - left));
+  const wobble = Math.max(0.6, size * 0.05);
+  const steps = 46;
+  const turns = 1.09;
+  const points: Array<{ x: number; y: number }> = [];
+  const total = Math.round(steps * progress);
+  for (let step = 0; step <= total; step += 1) {
+    const t = (step / steps) * Math.PI * 2 * turns - Math.PI * 0.15;
+    const noise =
+      Math.sin(seed * 0.7 + step * 1.7) * 0.6 + Math.sin(seed * 1.3 + step * 0.9) * 0.4;
+    const drift = 1 + (noise * wobble) / Math.max(halfW, halfH);
+    points.push({
+      x: cx + Math.cos(t) * halfW * drift,
+      y: cy + Math.sin(t) * halfH * drift,
+    });
+  }
+  return points;
 }

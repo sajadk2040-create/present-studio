@@ -5796,3 +5796,144 @@ kbd {
   opacity: 0.45;
   cursor: default;
 }
+
+/* ---------------- واکنش‌گرایی و چسباندن جدول (از ۱٫۷۲٫۰) ---------------- */
+
+.table-editor-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.table-editor-hint {
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--faint);
+}
+
+.table-editor-notice {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 232, 200, 0.3);
+  background: rgba(56, 232, 200, 0.08);
+  font-size: 10.5px;
+  color: var(--accent);
+}
+
+/* --- حالت‌های هاور/فوکوس: همه‌ی کارت‌ها و ردیف‌ها تکان ملایم می‌خورند --- */
+
+:root {
+  --ease-ui: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.timeline-block,
+.scene-row,
+.quality-row,
+.export-tile,
+.chip-btn,
+.icon-text-btn,
+.seg-btn,
+.primary-btn,
+.presenter-btn,
+.quality-chip,
+.preset-chip,
+.table-editor-row,
+.add-buttons button {
+  transition:
+    transform 0.16s var(--ease-ui),
+    border-color 0.16s var(--ease-ui),
+    background-color 0.16s var(--ease-ui),
+    box-shadow 0.16s var(--ease-ui),
+    color 0.16s var(--ease-ui);
+}
+
+.timeline-block:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 232, 200, 0.45);
+  box-shadow: 0 6px 18px rgba(3, 10, 18, 0.45);
+  z-index: 3;
+}
+
+.scene-row:hover {
+  transform: translateX(-2px);
+  border-color: rgba(56, 232, 200, 0.35);
+  background: rgba(56, 232, 200, 0.06);
+}
+
+.scene-row:hover .scene-title {
+  color: var(--accent);
+}
+
+.quality-row:hover {
+  transform: translateX(-2px);
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.export-tile:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 232, 200, 0.45);
+  box-shadow: 0 8px 20px rgba(3, 10, 18, 0.5);
+}
+
+.chip-btn:hover,
+.icon-text-btn:hover,
+.seg-btn:hover {
+  transform: translateY(-1px);
+}
+
+.table-editor-row:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.table-editor-row.is-emphasized:hover {
+  background: rgba(56, 232, 200, 0.16);
+}
+
+.primary-btn:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 6px 18px rgba(56, 232, 200, 0.22);
+}
+
+/* فوکوس کیبوردی روشن و یکدست */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role='switch']:focus-visible,
+[role='tab']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* احترام به کسانی که حرکت کمتر می‌خواهند */
+@media (prefers-reduced-motion: reduce) {
+  .timeline-block,
+  .scene-row,
+  .quality-row,
+  .export-tile,
+  .chip-btn,
+  .icon-text-btn,
+  .seg-btn,
+  .primary-btn,
+  .presenter-btn,
+  .quality-chip,
+  .preset-chip,
+  .table-editor-row,
+  .add-buttons button {
+    transition: none;
+  }
+
+  .timeline-block:hover,
+  .scene-row:hover,
+  .quality-row:hover,
+  .export-tile:hover,
+  .chip-btn:hover,
+  .icon-text-btn:hover,
+  .seg-btn:hover {
+    transform: none;
+  }
+}

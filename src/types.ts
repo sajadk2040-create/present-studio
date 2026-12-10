@@ -1,6 +1,7 @@
 import type { AspectId } from './lib/aspect';
 import type { CaptionStyle } from './lib/caption';
 import type { BeatSettings } from './lib/beats';
+import type { MarkerStyle } from './lib/marker';
 
 export type SceneKind =
   | 'title'
@@ -240,7 +241,7 @@ export interface BaseScene {
   } | null;
   /** پک هایلایت: نشانگر رنگی پشت عبارت هایلایت‌شده */
   marker?: {
-    style: 'band' | 'box' | 'underline' | 'outline' | 'brush';
+    style: MarkerStyle;
     color: string;
     opacity: number;
     radius: number;

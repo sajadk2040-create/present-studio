@@ -1138,6 +1138,12 @@ export default function App() {
             onToggleLayoutEdit={toggleLayoutEdit}
             onMoveLayoutBlock={moveLayoutBlock}
             onResetLayout={resetLayout}
+            onPointerStage={(clientX, clientY, inside) => {
+              // هاور روی بوم: ردیف جدول / کارت / تصویر زیر موس روشن می‌شود
+              const renderer = rendererRef.current;
+              if (!renderer) return;
+              renderer.setHover(inside ? renderer.pointerToScene(clientX, clientY) : null);
+            }}
           />
           <Transport
             project={project}

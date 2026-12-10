@@ -128,6 +128,7 @@ import {
   unitScale,
 } from './typography';
 import {
+  handLoopPoints,
   markerBand,
   markerFillOpacity,
   markerFills,
@@ -643,6 +644,45 @@ function drawMarkerShape(
     ctx.strokeStyle = hexToRgba(marker.color, opacity);
     ctx.lineWidth = Math.max(1.5, size * 0.055);
     ctx.stroke();
+  } else if (marker.style === 'hand') {
+    // خط دستی: حلقه‌ی خودکاری دور عبارت، مثل حاشیه‌نویسی روی روزنامه
+    const pad = size * 0.22;
+    const points = handLoopPoints(
+      left - pad,
+      right + pad,
+      top,
+      size,
+      // هندسه‌ی کامل؛ بریدن به‌عهده‌ی پیشرفت همین‌جاست تا خط یک‌بار کشیده شود
+      1,
+      marker.thickness,
+    );
+    if (points.length < 3) return;
+    // خط به‌اندازه‌ی پیشرفت صحنه کشیده می‌شود، نه یک‌جا
+    const drawn = points.slice(0, Math.max(2, Math.ceil(points.length * Math.min(1, Math.max(0.02, amount)))));
+    if (drawn.length < 2) return;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = hexToRgba(marker.color, Math.min(1, opacity * 1.2));
+    ctx.lineWidth = Math.max(1.6, size * 0.062 * Math.max(0.7, marker.thickness));
+    ctx.beginPath();
+    drawn.forEach((point, index) => {
+      if (index === 0) ctx.moveTo(point.x, point.y);
+      else ctx.lineTo(point.x, point.y);
+    });
+    ctx.stroke();
+    // خط دوم نازک‌تر با کمی جابه‌جایی، حس چندبار کشیدن خودکار را می‌دهد
+    if (amount > 0.55) {
+      ctx.strokeStyle = hexToRgba(marker.color, Math.min(1, opacity * 0.55));
+      ctx.lineWidth = Math.max(1, size * 0.035);
+      ctx.beginPath();
+      drawn.forEach((point, index) => {
+        const x = point.x + Math.sin(index * 1.3) * size * 0.03;
+        const y = point.y - size * 0.035 + Math.cos(index * 1.1) * size * 0.03;
+        if (index === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
   } else if (marker.style === 'brush') {
     // برس: نوار کمی کج با لبه‌های گرد، شبیه ماژیک دستی
     ctx.translate(x + width / 2, band.y + band.h / 2);
@@ -756,7 +796,10 @@ function drawRichParagraph(
     }
     if (hasHl) {
       const width = Math.max(0, hlRight - hlLeft);
-      if (marker && (marker.style === 'underline' || marker.style === 'outline')) {
+      if (
+        marker &&
+        (marker.style === 'underline' || marker.style === 'outline' || marker.style === 'hand')
+      ) {
         // زیرخط/کادر نشانگر، بعد از متن رسم می‌شود تا روی واژه‌ها بیاید
         drawMarkerShape(ctx, hlLeft, hlRight, cursorY, size, marker, reveal);
       } else if (!marker) {
@@ -1019,6 +1062,12 @@ export class StageRenderer {
   /** نسبت تصویر خروجی (۱۶:۹ پیش‌فرض) */
   private aspect: AspectId = 'wide';
   /**
+   * نقطه‌ی اشاره‌گر روی صحنه (مختصات ۱۶۰۰×۹۰۰) برای حالت‌های هاور.
+   * خالی = هیچ چیزی زیر انگشت نیست؛ در این حالت خروجی بیت‌به‌بیت نسخه‌های
+   * قبل است.
+   */
+  private hoverPoint: { x: number; y: number } | null = null;
+  /**
    * اندازه‌ی نوار زیرنویس. در قاب‌های عمودی، زیرنویس روی فضای خالی پایین
    * قاب می‌نشیند؛ پس درشت‌تر و پهن‌تر می‌شود تا روی گوشی خوانا باشد.
    */
@@ -1224,6 +1273,45 @@ export class StageRenderer {
 
   getAspect(): AspectId {
     return this.aspect;
+  }
+
+  /**
+   * مختصات اشاره‌گر مرورگر را به مختصات صحنه (۱۶۰۰×۹۰۰) تبدیل می‌کند؛
+   * حاشیه‌ی قاب‌های عمودی و مربع هم حساب می‌شود تا هاور دقیق بماند.
+   */
+  pointerToScene(clientX: number, clientY: number): { x: number; y: number } | null {
+    const element = this.canvas as unknown as HTMLElement;
+    if (!element || typeof element.getBoundingClientRect !== 'function') return null;
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const px = ((clientX - rect.left) / rect.width) * this.canvas.width;
+    const py = ((clientY - rect.top) / rect.height) * this.canvas.height;
+    const frame = frameLayout(this.canvas.width, this.canvas.height, this.aspect);
+    const k = frame.k || 1;
+    return { x: (px - frame.x) / k, y: (py - frame.y) / k };
+  }
+
+  /** نقطه‌ی هاور را می‌گذارد؛ فقط وقتی واقعاً جابه‌جا شود فریم دوباره کشیده می‌شود */
+  setHover(point: { x: number; y: number } | null): void {
+    const current = this.hoverPoint;
+    const same =
+      (!current && !point) ||
+      Boolean(
+        current &&
+          point &&
+          Math.abs(current.x - point.x) < 0.75 &&
+          Math.abs(current.y - point.y) < 0.75,
+      );
+    if (same) return;
+    this.hoverPoint = point;
+    this.revision += 1;
+  }
+
+  /** آیا اشاره‌گر داخل این ناحیه است؟ */
+  private hovering(x: number, y: number, w: number, h: number): boolean {
+    const p = this.hoverPoint;
+    if (!p) return false;
+    return p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
   }
 
   /**
@@ -3702,9 +3790,15 @@ export class StageRenderer {
     }
     ctx.restore();
 
+    const hovered = this.hovering(x, y, w, h);
+    if (hovered) {
+      rr(ctx, -w / 2, -h / 2, w, h, 22);
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.fill();
+    }
     rr(ctx, -w / 2, -h / 2, w, h, 22);
-    ctx.strokeStyle = hexToRgba(accent, 0.26);
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = hovered ? hexToRgba(accent, 0.85) : hexToRgba(accent, 0.26);
+    ctx.lineWidth = hovered ? 2.6 : 1.4;
     ctx.stroke();
 
     if (item?.name) {
@@ -6122,7 +6216,19 @@ export class StageRenderer {
       const appear = this.ease((local - itemStart - rowIndex * stagger) / 0.4);
       if (appear <= 0.001) return;
       const y = cardTop + headerH + rowIndex * rowH;
+      const hovered = this.hovering(cardX, y, cardW, rowH);
       const emphasize = table.emphasizeRow === rowIndex;
+      if (hovered) {
+        // ردیف فعال: نور لهجه + قاب روشن، مثل وقتی موس روی سطر جدول است
+        rr(ctx, cardX + 3, y + 2, cardW - 6, rowH - 4, 12);
+        ctx.fillStyle = hexToRgba(accent, 0.24);
+        ctx.fill();
+        ctx.strokeStyle = hexToRgba(accent, 0.8);
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = accent;
+        ctx.fillRect(cardX + cardW - 6, y + 8, 4, rowH - 16);
+      }
       if (emphasize) {
         ctx.fillStyle = hexToRgba(accent, 0.14);
         ctx.fillRect(cardX + 1, y + 1, cardW - 2, rowH - 2);
@@ -6144,8 +6250,8 @@ export class StageRenderer {
         if (!cell) return;
         drawText(ctx, cell, columnX[colIndex] - 6, baseline, {
           size: colIndex === 0 ? 23 : 22,
-          weight: colIndex === 0 ? 600 : 500,
-          color: colIndex === 0 ? pal.ink : pal.inkDim,
+          weight: hovered ? (colIndex === 0 ? 700 : 600) : colIndex === 0 ? 600 : 500,
+          color: hovered ? pal.ink : colIndex === 0 ? pal.ink : pal.inkDim,
           align: 'right',
           maxWidth: widths[colIndex] - 16,
         });
@@ -6206,6 +6312,15 @@ export class StageRenderer {
       const emphasized = Boolean(phrase) && bullet.includes(phrase);
       const y = startY + index * rowGap;
       const slide = (1 - appear) * 26;
+      // هاور روی یک مورد: نوار پشت سطر روشن می‌شود و شماره پررنگ
+      const hovered = this.hovering(150, y - 22 - slide, STAGE_W - 320, 84);
+      if (hovered) {
+        rr(ctx, 138, y - 22 - slide, STAGE_W - 292, 84, 20);
+        ctx.fillStyle = hexToRgba(accent, 0.09);
+        ctx.fill();
+        ctx.fillStyle = accent;
+        ctx.fillRect(STAGE_W - 124, y - 8 - slide, 4, 66);
+      }
 
       drawPill(
         ctx,
@@ -6213,14 +6328,14 @@ export class StageRenderer {
         y - 4 - slide,
         56,
         56,
-        hexToRgba(accent, 0.14),
-        hexToRgba(accent, 0.3),
+        hovered ? accent : hexToRgba(accent, 0.14),
+        hovered ? accent : hexToRgba(accent, 0.3),
         16,
       );
       drawText(ctx, toFa(index + 1), STAGE_W - 118 - 28, y + 24 - slide, {
         size: 22,
         weight: 700,
-        color: accent,
+        color: hovered ? '#04121a' : accent,
         align: 'center',
       });
       // هایلایت واژه‌به‌واژه، حتی اگر مورد به دو خط بشکند
@@ -6463,6 +6578,7 @@ export class StageRenderer {
       // در چیدمان راست‌به‌چپ، نخستین شاخص در سمت راست قرار می‌گیرد
       const x = startX + (columns - 1 - index) * (cardW + gap);
       const lift = (1 - appear) * 24;
+      const hovered = this.hovering(x, y + lift, cardW, cardH);
 
       ctx.save();
       this.scaleAbout(x + cardW / 2, y + cardH / 2 + lift, this.cardScale(appear));
@@ -6473,9 +6589,14 @@ export class StageRenderer {
         cardW,
         cardH,
         pal.panel,
-        pal.border,
+        hovered ? hexToRgba(accent, 0.62) : pal.border,
         22,
       );
+      if (hovered) {
+        rr(ctx, x + 1, y + lift + 1, cardW - 2, cardH - 2, 21);
+        ctx.fillStyle = hexToRgba(accent, 0.08);
+        ctx.fill();
+      }
       if (stat.icon) {
         const badge = 48;
         const bx = x + 26;
