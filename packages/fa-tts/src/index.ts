@@ -35,6 +35,7 @@ export {
   BUILTIN_RESPELLINGS,
   effectivePronunciationMap,
   addPauseMarks,
+  explainHomographs,
   applyLexiconWords,
   applyLexiconForms,
   applyTone,

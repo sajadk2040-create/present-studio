@@ -209,6 +209,10 @@ interface HomographCase {
   after?: RegExp;
   /** واژه‌ی قبلی (بی‌اعراب) */
   before?: RegExp;
+  /** دو واژه‌ی بعدی با فاصله («و ملت») */
+  afterTwo?: RegExp;
+  /** دو واژه‌ی قبلی با فاصله */
+  beforeTwo?: RegExp;
   /** صورت اعراب‌دار درست */
   value: string;
 }
@@ -276,7 +280,31 @@ const HOMOGRAPHS: HomographRule[] = [
     fallback: 'مِلک',
     cases: [
       { after: /^(?:آسمان|آسمان‌ها|مقرب)/, value: 'مَلَک' },
-      { after: /^(?:مسکونی|تجاری|اداری|خرید|فروش|ثبت|شخصی)/, value: 'مِلک' },
+      { after: /^(?:مسکونی|تجاری|اداری|خرید|فروش|ثبت|شخصی|مردم)/, value: 'مِلک' },
+      { afterTwo: /^و\s+ملت/, value: 'مُلک' },
+      { after: /^(?:ملت|ایران|اسلامی|عظیم)$/, value: 'مُلک' },
+    ],
+  },
+  {
+    // پیش‌فرض eSpeak برای «شکر» همان «شِکَر» (شکر خوراکی) است و درست است؛
+    // فقط «شُکر» (سپاس) نشانه‌ی بافت می‌خواهد. در بافت مبهم دست نمی‌زنیم.
+    word: 'شکر',
+    fallback: 'شکر',
+    silent: true,
+    cases: [
+      { after: /^(?:خدا|خدای|گزاری|گذاری|گزار|نعمت|الهی|می‌کنم|می‌گویم|کنیم|کنید)$/, value: 'شُکر' },
+      { before: /^(?:الحمد|شکرگزاری)$/, value: 'شُکر' },
+    ],
+  },
+  {
+    // «مَرد» (مرد) و «مُرد» (فعل): پیش‌فرض درست است، بافت «مرد» را تقویت می‌کند
+    word: 'مرد',
+    fallback: 'مَرد',
+    silent: true,
+    cases: [
+      { afterTwo: /^و\s+(?:زن|زن‌ها)/, value: 'مَرد' },
+      { after: /^(?:ها|های|بزرگ|جوان|پیر|سالخورده|کارگر|روستایی|شجاع|خوب)$/, value: 'مَرد' },
+      { before: /^(?:این|آن|هر|یک|چند)$/, value: 'مَرد' },
     ],
   },
   {
@@ -328,6 +356,45 @@ function splitTokens(text: string): string[] {
   return text.split(/(\s+|[.,!?؟؛:«»()\-–—…]+)/u);
 }
 
+export interface HomographDecision {
+  word: string;
+  chosen: string;
+  /** واژه‌ی قبلی/بعدی که تصمیم را ساخت (برای نمایش در رابط کاربری) */
+  context: string;
+}
+
+/**
+ * گزارش تصمیم‌های رفع ابهام برای متن (بدون تغییر متن).
+ * در رابط کاربری نشان می‌دهد «شکر» بر چه اساسی «شُکر» یا «شِکر» خوانده شد.
+ */
+export function explainHomographs(input: string): HomographDecision[] {
+  const out: HomographDecision[] = [];
+  if (!input.trim()) return out;
+  const tokens = splitTokens(input);
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (!PERSIAN_WORD.test(token)) continue;
+    if (hasDiacritics(token)) continue;
+    const rule = HOMOGRAPHS.find((item) => item.word === stripDiacritics(token));
+    if (!rule) continue;
+    const context = neighborContext(tokens, index);
+    const match = matchCase(rule, context);
+    if (!match) continue;
+    out.push({
+      word: rule.word,
+      chosen: match.value,
+      context: match.afterTwo
+        ? `بعدی: ${context.next} ${context.next2}`
+        : match.beforeTwo
+          ? `قبلی: ${context.prev2} ${context.prev}`
+          : match.after
+            ? `بعدی: ${context.next}`
+            : `قبلی: ${context.prev}`,
+    });
+  }
+  return out;
+}
+
 /**
  * واژه‌های چندتلفظی را با توجه به واژه‌ی قبل/بعد رفع ابهام می‌کند.
  * اعراب دستی کاربر روی همان واژه همیشه مقدم است.
@@ -347,12 +414,8 @@ export function resolveHomographs(input: string): string {
     const rule = HOMOGRAPHS.find((item) => item.word === bare);
     if (!rule) continue;
 
-    const nextWord = nextNeighbor(tokens, index, 1);
-    const prevWord = nextNeighbor(tokens, index, -1);
-    const match = rule.cases.find(
-      (item) =>
-        (!item.after || item.after.test(nextWord)) && (!item.before || item.before.test(prevWord)),
-    );
+    const context = neighborContext(tokens, index);
+    const match = matchCase(rule, context);
     if (match) {
       tokens[index] = match.value;
       continue;
@@ -360,6 +423,44 @@ export function resolveHomographs(input: string): string {
     if (!rule.silent && rule.fallback) tokens[index] = rule.fallback;
   }
   return tokens.join('');
+}
+
+/** بافت واژه: دو همسایه از هر طرف */
+function neighborContext(tokens: string[], index: number) {
+  return {
+    next: nextNeighbor(tokens, index, 1),
+    prev: nextNeighbor(tokens, index, -1),
+    next2: secondNeighbor(tokens, index, 1),
+    prev2: secondNeighbor(tokens, index, -1),
+  };
+}
+
+/** قاعده‌ای که با بافت جور است (دوواژه‌ای اولویت دارد) */
+function matchCase(
+  rule: HomographRule,
+  context: { next: string; prev: string; next2: string; prev2: string },
+): HomographCase | undefined {
+  return rule.cases.find((item) => {
+    if (item.afterTwo && !item.afterTwo.test(`${context.next} ${context.next2}`)) return false;
+    if (item.beforeTwo && !item.beforeTwo.test(`${context.prev2} ${context.prev}`)) return false;
+    if (item.after && !item.after.test(context.next)) return false;
+    if (item.before && !item.before.test(context.prev)) return false;
+    return true;
+  });
+}
+
+/** همسایه‌ی دوم (بی‌اعراب) */
+function secondNeighbor(tokens: string[], index: number, step: 1 | -1): string {
+  let seen = 0;
+  let cursor = index + step;
+  while (cursor >= 0 && cursor < tokens.length) {
+    if (PERSIAN_WORD.test(tokens[cursor])) {
+      seen += 1;
+      if (seen === 2) return stripDiacritics(tokens[cursor]);
+    }
+    cursor += step;
+  }
+  return '';
 }
 
 /** واژه‌ی بعدی/قبلی (بی‌اعراب) با پرش از جداکننده‌ها */

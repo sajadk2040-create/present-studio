@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { DiacriticBar } from './DiacriticBar';
-import { stripDiacritics } from 'fa-tts';
+import { explainHomographs, stripDiacritics } from 'fa-tts';
 import {
   autoDiacriticsEnabled,
   ezafeModeFor,
@@ -101,6 +101,12 @@ export function Inspector({
   const [fixForm, setFixForm] = useState('');
   const [showPrepared, setShowPrepared] = useState(true);
   const [copied, setCopied] = useState(false);
+
+  /** رفع ابهام‌های انجام‌شده با بافت جمله (برای شفافیت) */
+  const homographs = useMemo(
+    () => (scene.narration.trim() ? explainHomographs(scene.narration) : []),
+    [scene.narration],
+  );
 
   /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود */
   const prepared = useMemo(
@@ -288,6 +294,16 @@ export function Inspector({
                 · لحن: {TONE_LABEL[readingPlan(project.narration).tone]} · اعراب:{' '}
                 {autoDiacriticsEnabled(project.narration) ? 'روشن' : 'خاموش'}
               </div>
+              {homographs.length ? (
+                <div className="homograph-note" dir="rtl" title="رفع ابهام با واژه‌های اطراف">
+                  رفع ابهام:{' '}
+                  {homographs
+                    .slice(0, 3)
+                    .map((item) => `${item.word} → ${item.chosen} (${item.context})`)
+                    .join(' · ')}
+                  {homographs.length > 3 ? ` و ${toFa(homographs.length - 3)} مورد دیگر` : ''}
+                </div>
+              ) : null}
               <div className="prepared-text" dir="rtl">
                 {prepared.split(/(\s+)/).map((piece, index) =>
                   /^\s+$/.test(piece) || !piece ? (
