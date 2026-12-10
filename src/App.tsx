@@ -1154,6 +1154,20 @@ export default function App() {
         onSaveOffline={() => void saveOffline()}
         theme={project.theme}
         accent={project.accent}
+        basemap={
+          pickingScene?.kind === 'map'
+            ? pickingScene.map.basemap ?? 'vector'
+            : pickingScene?.kind === 'focus'
+              ? pickingScene.focus.basemap ?? 'vector'
+              : 'vector'
+        }
+        onBasemapChange={(mode) => {
+          if (pickingScene?.kind === 'map') {
+            updateScene({ ...pickingScene, map: { ...pickingScene.map, basemap: mode } });
+          } else if (pickingScene?.kind === 'focus') {
+            updateScene({ ...pickingScene, focus: { ...pickingScene.focus, basemap: mode } });
+          }
+        }}
         />
       </ErrorBoundary>
     </div>

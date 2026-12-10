@@ -79,6 +79,11 @@ const FOLLOW_OPTIONS: Array<{ value: 'overview' | 'route' | 'marker'; label: str
   { value: 'marker', label: 'نزدیک نشانگر' },
 ];
 
+const BASEMAP_OPTIONS: Array<{ value: 'vector' | 'tiles'; label: string }> = [
+  { value: 'vector', label: 'برداری' },
+  { value: 'tiles', label: 'کاشی' },
+];
+
 const SHOT_OPTIONS: Array<{ value: 'aerial' | 'ahead' | 'behind' | 'side'; label: string }> = [
   { value: 'aerial', label: 'از بالا' },
   { value: 'ahead', label: 'کمی جلوتر' },
@@ -588,11 +593,24 @@ function MapFields({
       </Field>
 
       <Toggle
-        label="نقشه‌ی خیابانی (CARTO / OpenStreetMap)"
+        label="زیربنای خیابانی در زوم نزدیک"
         checked={Boolean(scene.map.street) || custom}
         onChange={(street) => onPatch({ street })}
-        hint={custom ? 'برای نقطه‌های انتخابی همیشه روشن است' : 'در زوم نزدیک کاشی‌های خیابان نمایش داده می‌شود'}
+        hint={custom ? 'برای نقطه‌های انتخابی همیشه روشن است' : 'در زوم نزدیک، بلوک‌ها و خیابان‌ها کشیده می‌شوند'}
       />
+
+      {Boolean(scene.map.street) || custom ? (
+        <Field
+          label="جنس زیربنا"
+          hint="برداری: بدون اینترنت و هم‌رنگ برنامه؛ کاشی: عکس خیابان‌ها از CARTO/OSM"
+        >
+          <Segmented
+            options={BASEMAP_OPTIONS}
+            value={scene.map.basemap ?? 'vector'}
+            onChange={(basemap) => onPatch({ basemap })}
+          />
+        </Field>
+      ) : null}
 
       {scene.map.mode !== 'air' ? (
         <Field label="هندسه‌ی مسیر">
@@ -1118,10 +1136,20 @@ function FocusFields({
         onChange={(showArea) => onPatch({ showArea })}
       />
       <Toggle
-        label="نقشه‌ی خیابانی"
+        label="زیربنای خیابانی"
         checked={scene.focus.street}
         onChange={(street) => onPatch({ street })}
+        hint="بلوک‌ها و خیابان‌های محله در زوم نزدیک"
       />
+      {scene.focus.street ? (
+        <Field label="جنس زیربنا" hint="برداری بدون اینترنت یا کاشی خیابانی">
+          <Segmented
+            options={BASEMAP_OPTIONS}
+            value={scene.focus.basemap ?? 'vector'}
+            onChange={(basemap) => onPatch({ basemap })}
+          />
+        </Field>
+      ) : null}
     </>
   );
 }

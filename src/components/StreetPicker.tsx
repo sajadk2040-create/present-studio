@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { createPortal } from 'react-dom';
 import { clearStoredTiles, exportTilePack, importTilePack } from '../lib/tileStore';
 import { project } from '../lib/geo';
+import { drawVectorBasemap } from '../lib/basemap';
 import {
   defaultTileIndex,
   getCustomTileTemplate,
@@ -42,6 +43,10 @@ interface StreetPickerProps {
   /** حداکثر تعداد نقطه (۱ برای محدوده/مکان، ۲ برای مبدأ و مقصد) */
   maxPoints: 1 | 2;
   initialLabels: string[];
+  /** جنس زیربنا: برداری درون‌برنامه‌ای (پیش‌فرض) یا کاشی خیابانی */
+  basemap?: 'vector' | 'tiles';
+  /** خبر دادن تغییر زیربنا به بالادست تا پخش و انتخاب‌گر یکی بمانند */
+  onBasemapChange?: (mode: 'vector' | 'tiles') => void;
   /** تم پروژه؛ کاشی‌ها با همین تم هماهنگ می‌شوند */
   theme?: 'midnight' | 'graphite' | 'sand';
   accent?: string;
@@ -140,6 +145,8 @@ export function StreetPicker({
   initialLabels,
   theme = 'midnight',
   accent = '#38e8c8',
+  basemap = 'vector',
+  onBasemapChange,
   onClose,
   onApply,
   onSaveOffline,
@@ -269,49 +276,69 @@ export function StreetPicker({
     const y0 = Math.max(0, Math.floor(top * tiles));
     const y1 = Math.min(tiles - 1, Math.floor(bottom * tiles));
 
-    // همان سه ظاهرِ بوم ارائه: خام / هم‌رنگ تم / دوتُنی تیره
-    const look: MapLook =
-      surface.dark && sourceNeedsDarkFilter(sourceIndex) ? mapLook() : 'raw';
+    const vectorBase = basemap !== 'tiles';
 
-    // بلوک‌های شهری زیر کاشی‌ها؛ اگر کاشی نرسد، نقشه خالی به نظر نمی‌رسد
-    const gap = 96;
-    ctx.fillStyle = 'rgba(255,255,255,0.028)';
-    const offX = ((center.x * scale) % gap + gap) % gap;
-    const offY = ((center.y * scale) % gap + gap) % gap;
-    for (let gx = -offX; gx < size.w; gx += gap) {
-      for (let gy = -offY; gy < size.h; gy += gap) {
-        ctx.fillRect(gx + 5, gy + 5, gap - 10, gap - 10);
-      }
-    }
+    if (vectorBase) {
+      // زیربنای برداری: همان زبانِ نقشه‌ی کریدور، بدون هیچ درخواست کاشی
+      drawVectorBasemap(ctx, {
+        camera: { x: center.x, y: center.y, z: zoom },
+        pal: {
+          ink: '#e9f2fb',
+          inkDim: 'rgba(233,242,251,0.7)',
+          inkFaint: 'rgba(233,242,251,0.5)',
+          accent,
+          dark: surface.dark,
+        },
+        width: size.w,
+        height: size.h,
+        scale,
+        accent,
+      });
+      ctx.globalAlpha = 1;
+    } else {
+      // همان سه ظاهرِ بوم ارائه: خام / هم‌رنگ تم / دوتُنی تیره
+      const look: MapLook =
+        surface.dark && sourceNeedsDarkFilter(sourceIndex) ? mapLook() : 'raw';
 
-    for (let tx = x0; tx <= x1; tx += 1) {
-      const wrapped = ((tx % tiles) + tiles) % tiles;
-      for (let ty = y0; ty <= y1; ty += 1) {
-        const image = tileCache.getFrom(sourceIndex, zoom, wrapped, ty, 'plain');
-        // مختصات جهانی کاشی = tx / tiles (نه tx / scale)؛ با مقیاس به پیکسل تبدیل می‌شود
-        const sx = (tx / tiles - center.x) * scale + size.w / 2;
-        const sy = (ty / tiles - center.y) * scale + size.h / 2;
-        if (image) {
-          drawMapTile(ctx, image, sx, sy, 256.8, look);
+      // بلوک‌های شهری زیر کاشی‌ها؛ اگر کاشی نرسد، نقشه خالی به نظر نمی‌رسد
+      const gap = 96;
+      ctx.fillStyle = 'rgba(255,255,255,0.028)';
+      const offX = ((center.x * scale) % gap + gap) % gap;
+      const offY = ((center.y * scale) % gap + gap) % gap;
+      for (let gx = -offX; gx < size.w; gx += gap) {
+        for (let gy = -offY; gy < size.h; gy += gap) {
+          ctx.fillRect(gx + 5, gy + 5, gap - 10, gap - 10);
         }
       }
-    }
 
-    ctx.globalAlpha = 1;
-    // لایه‌ی نام معابر (خوانا، بدون بازرنگ) — فقط اگر پایه‌ی فعال نوشته ندارد
-    if (activeSourceHasOverlay(surface.dark)) {
       for (let tx = x0; tx <= x1; tx += 1) {
         const wrapped = ((tx % tiles) + tiles) % tiles;
         for (let ty = y0; ty <= y1; ty += 1) {
-          const label = tileCache.getLabels(zoom, wrapped, ty, surface.dark, 'plain');
-          if (!label) continue;
-          const lx = (tx / tiles - center.x) * scale + size.w / 2;
-          const ly = (ty / tiles - center.y) * scale + size.h / 2;
-          drawMapTile(ctx, label, lx, ly, 256.8, look);
+          const image = tileCache.getFrom(sourceIndex, zoom, wrapped, ty, 'plain');
+          // مختصات جهانی کاشی = tx / tiles (نه tx / scale)؛ با مقیاس به پیکسل تبدیل می‌شود
+          const sx = (tx / tiles - center.x) * scale + size.w / 2;
+          const sy = (ty / tiles - center.y) * scale + size.h / 2;
+          if (image) {
+            drawMapTile(ctx, image, sx, sy, 256.8, look);
+          }
+        }
+      }
+
+      ctx.globalAlpha = 1;
+      // لایه‌ی نام معابر (خوانا، بدون بازرنگ) — فقط اگر پایه‌ی فعال نوشته ندارد
+      if (activeSourceHasOverlay(surface.dark)) {
+        for (let tx = x0; tx <= x1; tx += 1) {
+          const wrapped = ((tx % tiles) + tiles) % tiles;
+          for (let ty = y0; ty <= y1; ty += 1) {
+            const label = tileCache.getLabels(zoom, wrapped, ty, surface.dark, 'plain');
+            if (!label) continue;
+            const lx = (tx / tiles - center.x) * scale + size.w / 2;
+            const ly = (ty / tiles - center.y) * scale + size.h / 2;
+            drawMapTile(ctx, label, lx, ly, 256.8, look);
+          }
         }
       }
     }
-
 
     // مرز استان‌ها در زوم‌های پایین؛ مرجع جغرافیایی آفلاین
     if (zoom <= 11) {
@@ -334,7 +361,7 @@ export function StreetPicker({
 
     // شبکه‌ی خیابانی شماتیک (وقتی هیچ کاشی‌ای بارگذاری نشده)
     const stats = tileCache.stats('plain');
-    if (!stats.loaded) {
+    if (!vectorBase && !stats.loaded) {
       // شهرهای اطراف به‌عنوان مرجع مکانی
       ctx.font = '500 11px Vazirmatn, system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -373,11 +400,11 @@ export function StreetPicker({
         ctx.stroke();
       }
     }
-    if (stats.loaded !== status.loaded || stats.failed !== status.failed) {
+    if (!vectorBase && (stats.loaded !== status.loaded || stats.failed !== status.failed)) {
       setStatus(stats);
     }
     // اگر چند کاشی پشت‌سرهم خطا داد، یک‌بار خودکار دسترسی را می‌سنجیم
-    if (!stats.loaded && stats.failed >= 3 && !autoProbed.current) {
+    if (!vectorBase && !stats.loaded && stats.failed >= 3 && !autoProbed.current) {
       autoProbed.current = true;
       void testTiles();
       window.setTimeout(() => void testTiles(), 0);
@@ -423,7 +450,11 @@ export function StreetPicker({
     ctx.shadowColor = 'rgba(3,6,11,0.85)';
     ctx.shadowBlur = 4;
     ctx.fillStyle = 'rgba(233,242,251,0.6)';
-    ctx.fillText(TILE_SOURCES[sourceIndex]?.attribution ?? '', size.w - 12, size.h - 12);
+    ctx.fillText(
+      vectorBase ? 'نقشه‌ی برداری داخلی — بدون اینترنت' : TILE_SOURCES[sourceIndex]?.attribution ?? '',
+      size.w - 12,
+      size.h - 12,
+    );
     ctx.shadowBlur = 0;
     } catch (error) {
       setDrawError(error instanceof Error ? error.message : 'رسم نقشه ناموفق بود.');
@@ -438,6 +469,7 @@ export function StreetPicker({
     status.failed,
     surface.bg,
     surface.tintAlpha,
+    basemap,
   ]);
 
   useEffect(() => {
@@ -641,6 +673,22 @@ export function StreetPicker({
             </button>
             <button
               type="button"
+              className={`chip-btn${basemap !== 'tiles' ? ' is-active' : ''}`}
+              onClick={() => onBasemapChange?.('vector')}
+              title="بلوک‌ها و خیابان‌ها در برنامه کشیده می‌شوند؛ بی‌نیاز از اینترنت و هم‌رنگ تم"
+            >
+              زیربنا: برداری
+            </button>
+            <button
+              type="button"
+              className={`chip-btn${basemap === 'tiles' ? ' is-active' : ''}`}
+              onClick={() => onBasemapChange?.('tiles')}
+              title="عکس خیابان‌ها از سرویس کاشی (نیازمند اینترنت)"
+            >
+              زیربنا: کاشی
+            </button>
+            <button
+              type="button"
               className="chip-btn"
               onClick={() => {
                 // منبع انتخاب‌شده در همین‌جا برای پخش هم ذخیره می‌شود تا نقشه‌ی
@@ -655,14 +703,23 @@ export function StreetPicker({
             >
               منبع نقشه: {TILE_SOURCES[sourceIndex]?.label ?? '—'}
             </button>
-            {TILE_SOURCES[sourceIndex]?.requiresKey ? (
+            {basemap === 'tiles' && TILE_SOURCES[sourceIndex]?.requiresKey ? (
               <span className="picker-key-warn">
                 این منبع از ۲۰۲۶ بدون کلید، واترمارک «API KEY REQUIRED» می‌گذارد؛ منبع
                 بی‌کلید را انتخاب کنید.
               </span>
             ) : null}
             {/* همیشه دیده می‌شود: وضعیت کاشی‌ها، آزمایش دسترسی و تلاش دوباره */}
-            <div className="picker-diag">
+            <span
+              className="picker-diag-count"
+              style={basemap === 'tiles' ? { display: 'none' } : undefined}
+            >
+              نقشه‌ی برداری داخلی — بدون اینترنت و هم‌رنگ برنامه
+            </span>
+            <div
+              className="picker-diag"
+              style={basemap === 'tiles' ? undefined : { display: 'none' }}
+            >
               <span className="picker-diag-count">
                 {status.loaded > 0
                   ? `${toFa(status.loaded)} کاشی بارگذاری شد`

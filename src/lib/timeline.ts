@@ -408,6 +408,15 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               fromLabel: map.fromLabel ?? '',
               toLabel: map.toLabel ?? '',
               street: Boolean(map.street),
+              basemap: map.basemap === 'tiles' ? 'tiles' : 'vector',
+              shot:
+                map.shot === 'ahead' || map.shot === 'behind' || map.shot === 'side'
+                  ? map.shot
+                  : 'aerial',
+              shotStrength: Number.isFinite(map.shotStrength)
+                ? Math.min(1, Math.max(0, Number(map.shotStrength)))
+                : 0.5,
+              callouts: Array.isArray(map.callouts) ? map.callouts : [],
             },
           } as MapScene;
         }
@@ -425,6 +434,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               zoom: clamp01(focused.zoom, 0.7),
               showArea: focused.showArea !== false,
               street: focused.street !== false,
+              basemap: focused.basemap === 'tiles' ? 'tiles' : 'vector',
             },
           } as FocusScene;
         }

@@ -48,8 +48,14 @@ export interface MapSceneData {
   toPoint?: GeoPoint | null;
   fromLabel?: string;
   toLabel?: string;
-  /** نمایش زیربنای خیابانی (OpenStreetMap) */
+  /** نمایش زیربنای خیابانی در زوم نزدیک */
   street?: boolean;
+  /**
+   * جنس زیربنای خیابانی:
+   *  - vector : برداری و درون‌برنامه‌ای (پیش‌فرض) — بی‌نیاز از اینترنت، هم‌رنگ تم
+   *  - tiles  : کاشی‌های خیابانی (OSM/CARTO)
+   */
+  basemap?: 'vector' | 'tiles';
   /**
    * نمای دوربین روی مسیر:
    *  - aerial : از بالا (پیش‌فرض)
@@ -96,6 +102,8 @@ export interface FocusSceneData {
   zoom: number;
   showArea: boolean;
   street: boolean;
+  /** جنس زیربنای خیابانی؛ پیش‌فرض برداری (بدون اینترنت) */
+  basemap?: 'vector' | 'tiles';
 }
 
 export interface HighlightSceneData {

@@ -40,6 +40,7 @@ import {
   smoothstep,
   expandBBox,
 } from './geo';
+import { drawVectorBasemap } from './basemap';
 import {
   activeSourceAttribution,
   activeSourceHasOverlay,
@@ -1808,8 +1809,21 @@ export class StageRenderer {
     const scenePal: Palette = { ...pal, accent };
 
     const streetScale = cameraScale(camera, STAGE_W, STAGE_H);
+    const basemapMode = scene.map.basemap ?? 'vector';
     if (streetMode && streetScale > 260000) {
-      this.drawStreetBase(camera, scenePal, alpha);
+      if (basemapMode === 'tiles') {
+        this.drawStreetBase(camera, scenePal, alpha);
+      } else {
+        drawVectorBasemap(ctx, {
+          camera,
+          pal: scenePal,
+          width: STAGE_W,
+          height: STAGE_H,
+          scale: streetScale,
+          alpha,
+          accent,
+        });
+      }
     } else {
       this.drawGraticule(camera, scenePal);
       const highlight = scene.map.showProvinces
@@ -2256,7 +2270,19 @@ export class StageRenderer {
     const street = scene.focus.street && scale > 380000;
 
     if (street) {
-      this.drawStreetBase(camera, scenePal, alpha);
+      if ((scene.focus.basemap ?? 'vector') === 'tiles') {
+        this.drawStreetBase(camera, scenePal, alpha);
+      } else {
+        drawVectorBasemap(ctx, {
+          camera,
+          pal: scenePal,
+          width: STAGE_W,
+          height: STAGE_H,
+          scale,
+          alpha,
+          accent,
+        });
+      }
     } else {
       this.drawGraticule(camera, scenePal);
       this.drawProvinces(camera, scenePal, new Set(), alpha, true);
