@@ -1868,8 +1868,13 @@ export class StageRenderer {
 
       const anchorPoint = pointAtProgress(route, at).point;
       const scaleCam = cameraScale(camera, STAGE_W, STAGE_H);
-      const ax = (anchorPoint.x - camera.x) * scaleCam + STAGE_W / 2;
-      const ay = (anchorPoint.y - camera.y) * scaleCam + STAGE_H / 2;
+      const axRaw = (anchorPoint.x - camera.x) * scaleCam + STAGE_W / 2;
+      const ayRaw = (anchorPoint.y - camera.y) * scaleCam + STAGE_H / 2;
+      // با دوربینِ چسبیده به نشانگر، نقطه‌ی توقف پس از عبور از کادر بیرون می‌رود.
+      // کارت نباید بیرون‌کادر گم شود؛ نقطه تا لبه‌ی کادر کشیده می‌شود تا خط
+      // راهنما به «سمت توقف» اشاره کند و کارت همیشه کامل دیده شود.
+      const ax = clamp(axRaw, 120, STAGE_W - 120);
+      const ay = clamp(ayRaw, 176, STAGE_H - 210);
 
       const radius = Math.max(2, Math.min(28, callout.radius ?? 14));
       const accent = callout.color?.trim() || pal.accent;
@@ -1941,11 +1946,31 @@ export class StageRenderer {
         { x: ax - gapX - cardW, y: ay - cardH * 2 - gapY * 2 },
         { x: ax - cardW / 2, y: ay - cardH - gapY * 2 },
       ];
+      // اگر نقطه‌ی توقف واقعاً بیرون کادر است (دوربین چسبیده به نشانگر)، کارت
+      // در «جایگاه داستان» سمت چپ یا پایین می‌نشیند و خط راهنما به لبه اشاره می‌کند.
+      const offFrame = Math.abs(axRaw - ax) > 1 || Math.abs(ayRaw - ay) > 1;
+      if (offFrame) {
+        candidates.unshift(
+          { x: 60, y: STAGE_H / 2 - cardH / 2 },
+          { x: 60, y: 200 },
+          { x: STAGE_W / 2 - cardW / 2, y: 210 },
+          { x: 60, y: STAGE_H - 300 - cardH },
+        );
+      }
       const overlapArea = (a: Rect, b: Rect) => {
         const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
         const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
         return w > 0 && h > 0 ? w * h : 0;
       };
+      // نواحی‌ای که کارت هرگز نباید زیرشان برود (پنل اطلاعات، عنوان، نوار زیرنویس)
+      // وزن چندبرابر دارند؛ برچسب شهر/مبدأ وزن ۱ دارد و در بدترین حالت قربانی می‌شود.
+      const hardZones: Rect[] = [
+        { x: STAGE_W - 530, y: 236, w: 430, h: 240 },
+        { x: STAGE_W - 700, y: 40, w: 660, h: 182 },
+        { x: 40, y: 40, w: 240, h: 96 },
+        { x: 0, y: STAGE_H - 224, w: STAGE_W, h: 224 },
+        { x: 40, y: STAGE_H - 130, w: 340, h: 104 },
+      ];
       let cx = ax + gapX;
       let cy = ay - cardH - gapY;
       let bestOverlap = Number.POSITIVE_INFINITY;
@@ -1953,7 +1978,9 @@ export class StageRenderer {
         const tryX = Math.max(40, Math.min(candidate.x, STAGE_W - 40 - cardW));
         const tryY = Math.max(196, Math.min(candidate.y, STAGE_H - 28 - cardH));
         const box = { x: tryX, y: tryY, w: cardW, h: cardH };
-        const overlap = reserved.reduce((sum, rect) => sum + overlapArea(box, rect), 0);
+        const soft = reserved.reduce((sum, rect) => sum + overlapArea(box, rect), 0);
+        const hard = hardZones.reduce((sum, rect) => sum + overlapArea(box, rect), 0);
+        const overlap = soft + hard * 8;
         if (overlap < bestOverlap) {
           bestOverlap = overlap;
           cx = tryX;
@@ -1985,7 +2012,13 @@ export class StageRenderer {
       ctx.translate(cx + cardW / 2, cy + cardH / 2);
       ctx.scale(scale, scale);
       ctx.translate(-(cx + cardW / 2), -(cy + cardH / 2));
+      // سایه‌ی نرم زیر کارت تا روی زمینه‌ی روشن هم از نقشه جدا دیده شود
+      ctx.save();
+      ctx.shadowColor = pal.shadow;
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 9;
       drawPill(ctx, cx, cy, cardW, cardH, pal.panelStrong, accent, radius);
+      ctx.restore();
       // یک لایه‌ی نیمه‌مات روی بدنه تا برچسب شهر از زیر کارت سایه نزند
       rr(ctx, cx + 1, cy + 1, cardW - 2, cardH - 2, Math.max(2, radius - 1));
       ctx.fillStyle = hexToRgba(pal.dark ? pal.bgTo : '#ffffff', 0.5);
@@ -2219,6 +2252,12 @@ export class StageRenderer {
       fromScreen.y > 100 &&
       fromScreen.y < STAGE_H - 40;
 
+    // نواحی‌ای که کارت توقف نباید زیرشان بیفتد: عنوان صحنه (بالا-راست)،
+    // نشان برند و شماره/ساعت (بالا-چپ). کارت اطلاعات مسیر از قبل در reserved هست.
+    reserved.push(
+      { x: STAGE_W - 700, y: 40, w: 660, h: 168 },
+      { x: 40, y: 40, w: 220, h: 90 },
+    );
     // کارت‌های توقف پیش از برچسب مبدأ/مقصد رسم می‌شوند تا جای برچسب‌ها با
     // احتساب کارت‌ها انتخاب شود و هیچ برچسبی زیر کارت پنهان نماند.
     this.drawCallouts(scene, route, local, scenePal, alpha, projectData, reserved);
@@ -2261,6 +2300,9 @@ export class StageRenderer {
     const panelH = 212;
     ctx.save();
     ctx.globalAlpha *= alpha;
+    ctx.shadowColor = pal.shadow;
+    ctx.shadowBlur = 26;
+    ctx.shadowOffsetY = 10;
     drawPill(
       ctx,
       panelX,
@@ -2271,6 +2313,9 @@ export class StageRenderer {
       pal.border,
       18,
     );
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
     const innerRight = panelX + panelW - 26;
     drawText(ctx, 'مسیر عملیاتی', innerRight, panelY + 34, {
       size: 14,

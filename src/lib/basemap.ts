@@ -35,6 +35,7 @@ const M_PER_WORLD = 40075016.686;
 /** اندازه‌ی بلوک‌های شهری (متر) که با زوم هم‌اندازه می‌مانند */
 export const BLOCK_LADDER = [
   30, 45, 65, 90, 125, 170, 230, 320, 440, 600, 820, 1100, 1500, 2100, 2900, 4000,
+  5500, 7500, 10000, 14000,
 ];
 
 /** هش پایدارِ دو‌متغیره؛ هر بلوک همیشه همان شکل را دارد */
@@ -43,6 +44,28 @@ export function blockHash(i: number, j: number, salt = 0): number {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
+}
+
+/**
+ * شریان‌های اصلی: فاصله‌ی نامنظم (میانگین یک در پنج خانه، ولی بین ۳ تا ۱۲).
+ *
+ * قبلاً هر پنجمین خط «شریان» بود و همین ریتم دقیق، بافت نقشه را در زوم‌های
+ * میانی تکراری نشان می‌داد. حالا شریان‌ها با هش پایدار انتخاب می‌شوند؛
+ * هرگز دو شریان پشت‌سرهم نمی‌آید تا شبکه شلوغ نشود.
+ */
+export function isArterialStreet(index: number): boolean {
+  const i = Math.trunc(index);
+  const hit = (value: number) => blockHash(value, 0, 31) <= 0.2;
+  return hit(i) && !hit(i - 1) && !hit(i - 2);
+}
+
+/** خانه‌ی شبکه‌ی «محله‌های بزرگ» برای بزرگراه/میدان/کمربند سبز */
+export const MAJOR_GRID = 16;
+
+/** ضریب پهنای خیابان‌ها؛ محله‌ی تُنُک خیابان پهن‌تر و محله‌ی متراکم باریک‌تر دارد */
+export function streetScale(index: number, axisSalt: number): number {
+  const district = Math.floor(Math.trunc(index) / 6);
+  return 0.72 + blockHash(district, axisSalt, 51) * 0.78;
 }
 
 /** عرض جغرافیایی از y مرکاتور (۰..۱) */
@@ -57,11 +80,20 @@ export function metersPerPixel(scale: number, lat: number): number {
   return M_PER_WORLD * cos / scale;
 }
 
-/** اندازه‌ی بلوک بر حسب متر، طوری که روی صفحه حدود ۵۰ تا ۱۲۰ پیکسل باشد */
+/**
+ * اندازه‌ی بلوک بر حسب متر، طوری که هر خانه روی صفحه حدود ۳۴ پیکسل شود.
+ *
+ * قبلاً دو حلقه‌ی اصلاحی اندازه را جابه‌جا می‌کردند و در زوم‌های دور (که متر بر
+ * پیکسل بزرگ می‌شود) خانه‌ها به یک پیکسل می‌رسیدند و صدها هزار خانه رسم
+ * می‌شد. حالا برای هر زوم یک اندازه انتخاب می‌شود و بالای آخرین پله هم اندازه
+ * پیوسته (گرد‌شده) ادامه پیدا می‌کند تا خانه‌ها هرگز از ~۳۴ پیکسل کوچک‌تر نشوند.
+ */
 export function blockMetersFor(mpp: number): number {
-  const target = mpp * 42;
-  for (const value of BLOCK_LADDER) if (value >= target) return value;
-  return BLOCK_LADDER[BLOCK_LADDER.length - 1];
+  const desired = mpp * 34;
+  const hit = BLOCK_LADDER.find((value) => value >= desired);
+  if (hit) return hit;
+  const step = Math.pow(10, Math.floor(Math.log10(desired)));
+  return Math.ceil(desired / step) * step;
 }
 
 interface FabricColors {
@@ -154,23 +186,10 @@ export function drawVectorBasemap(
   const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
   const mpp = metersPerPixel(scale, lat);
 
-  // اندازه‌ی خانه طوری انتخاب می‌شود که بلوک‌ها ریز دیده شوند و تعدادشان از حد نگذرد
-  let blockMeters = blockMetersFor(mpp);
-  let cellPx = blockMeters / mpp;
-  let guard = 0;
-  while ((width / cellPx) * (height / cellPx) > 1500 && guard < BLOCK_LADDER.length) {
-    const idx = Math.max(0, BLOCK_LADDER.indexOf(blockMeters));
-    blockMeters = BLOCK_LADDER[Math.min(BLOCK_LADDER.length - 1, idx + 1)];
-    cellPx = blockMeters / mpp;
-    guard += 1;
-  }
-  while (cellPx < 34 && guard < BLOCK_LADDER.length) {
-    const idx = Math.max(0, BLOCK_LADDER.indexOf(blockMeters));
-    if (idx === 0) break;
-    blockMeters = BLOCK_LADDER[idx - 1];
-    cellPx = blockMeters / mpp;
-    guard += 1;
-  }
+  // اندازه‌ی خانه طوری انتخاب می‌شود که هر بلوک حدود ۳۴ پیکسل باشد؛ در هر
+  // زوم همین اندازه‌ی پایدار می‌ماند تا شبکه با زوم نلرزد و شلوغ نشود.
+  const blockMeters = blockMetersFor(mpp);
+  const cellPx = blockMeters / mpp;
   const cellW = blockMeters / (M_PER_WORLD * cos);
 
   const sx = (wx: number) => (wx - camera.x) * scale + width / 2;
@@ -185,13 +204,19 @@ export function drawVectorBasemap(
 
   // پهنای خیابان‌ها «به‌ازای هر خط شبکه» تعریف می‌شود (نه هر خانه) تا خیابان
   // پیوسته باشد و لبه‌ی دندانه‌دار نگیرد.
-  const isArterial = (index: number) => ((index % 5) + 5) % 5 === 0;
+  const isArterial = isArterialStreet;
   const halfStreet = (index: number, salt: number) => {
     const base = 2.4 + blockHash(index, 0, salt) * 2.2;
-    return (isArterial(index) ? base + 4.2 : base) / 2;
+    const width = isArterial(index) ? base + 4.2 : base;
+    return (width * streetScale(index, salt)) / 2;
   };
   const vHalf = (i: number) => halfStreet(i, 21);
   const hHalf = (j: number) => halfStreet(j, 22);
+  // جابه‌جایی ملایم محور هر خیابان: عرض بلوک‌ها یکسان نمی‌ماند و شبکه
+  // «کاغذ شطرنجی» دیده نمی‌شود (خیابان‌ها همچنان صاف می‌مانند).
+  const jitterAxis = (index: number) => (blockHash(index, 0, 61) - 0.5) * cellPx * 0.22;
+  const gx = (i: number) => sx(i * cellW) + jitterAxis(i);
+  const gy = (j: number) => sy(j * cellW) + jitterAxis(j);
 
   ctx.save();
   ctx.globalAlpha *= alpha;
@@ -209,7 +234,7 @@ export function drawVectorBasemap(
       ctx.fillStyle = pal.dark
         ? `rgba(255,255,255,${(0.004 + tone * 0.010).toFixed(3)})`
         : `rgba(28,38,52,${(0.003 + tone * 0.007).toFixed(3)})`;
-      ctx.fillRect(sx(si * 8 * cellW), sy(sj * 8 * cellW), 8 * cellPx + 0.5, 8 * cellPx + 0.5);
+      ctx.fillRect(gx(si * 8), gy(sj * 8), 8 * cellPx + 0.5, 8 * cellPx + 0.5);
     }
   }
 
@@ -219,10 +244,10 @@ export function drawVectorBasemap(
       // کمی ناهم‌ترازی در لبه‌ها تا شبکه خشک و «کاشی‌کاشی» دیده نشود
       const jx = (blockHash(i, j, 12) - 0.5) * 3;
       const jy = (blockHash(i, j, 13) - 0.5) * 3;
-      const x0 = sx(i * cellW) + vHalf(i) + jx;
-      const x1 = sx((i + 1) * cellW) - vHalf(i + 1) - jx;
-      const y0 = sy(j * cellW) + hHalf(j) + jy;
-      const y1 = sy((j + 1) * cellW) - hHalf(j + 1) - jy;
+      const x0 = gx(i) + vHalf(i) + jx;
+      const x1 = gx(i + 1) - vHalf(i + 1) - jx;
+      const y0 = gy(j) + hHalf(j) + jy;
+      const y1 = gy(j + 1) - hHalf(j + 1) - jy;
       if (x1 < -4 || y1 < -4 || x0 > width + 4 || y0 > height + 4) continue;
       cells += 1;
       const w = x1 - x0;
@@ -273,10 +298,13 @@ export function drawVectorBasemap(
         roundRect(ctx, bx, by, bw, bh, Math.min(3, Math.min(bw, bh) * 0.1));
         ctx.fill();
         // بافت داخلی: پشت‌بام‌های ریز با اندازه و فاصله‌ی نامنظم
-        if (Math.min(bw, bh) > 14 && blockHash(i, j, 3) < 0.82) {
+        // تراکم بافت هم محلّه‌به‌محلّه فرق می‌کند: یک محله پُر ساختمان، یکی بازتر
+        const districtDensity = 0.7 + blockHash(Math.floor(i / 6), Math.floor(j / 6), 53) * 0.3;
+        if (Math.min(bw, bh) > 12 && blockHash(i, j, 3) < districtDensity) {
           const pad = Math.min(bw, bh) * 0.1;
-          const cols = Math.max(1, Math.min(4, Math.round((bw - pad * 2) / 13)));
-          const rows = Math.max(1, Math.min(4, Math.round((bh - pad * 2) / 13)));
+          // بلوک بزرگ‌تر، ریزبخش بیشتری می‌گیرد تا بافت درشت و خالی نشود
+          const cols = Math.max(1, Math.min(6, Math.round((bw - pad * 2) / 11)));
+          const rows = Math.max(1, Math.min(6, Math.round((bh - pad * 2) / 11)));
           const gw = (bw - pad * 2) / cols;
           const gh = (bh - pad * 2) / rows;
           ctx.fillStyle = colors.building;
@@ -301,69 +329,89 @@ export function drawVectorBasemap(
 
   // خیابان‌ها: خیابان محلی نازک و کم‌رنگ، شریان پهن‌تر با یک خط میانی
   ctx.lineCap = 'butt';
-  for (let i = i0; i <= i1; i += 1) {
-    const x = sx(i * cellW);
-    if (x < -6 || x > width + 6) continue;
-    const arterial = isArterial(i);
-    ctx.strokeStyle = arterial ? colors.arterial : colors.localRoad;
-    ctx.lineWidth = arterial ? 4.2 : 1.8;
+  // شریان‌ها کمی قوس برمی‌دارند و بعضی‌شان بلوار پهن‌اند؛ خیابان محلی صاف و نازک.
+  const streetPath = (vertical: boolean, at: number, index: number) => {
+    const bend = (blockHash(index, 0, 62) - 0.5) * cellPx * 0.55;
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
+    if (vertical) {
+      ctx.moveTo(at, 0);
+      ctx.bezierCurveTo(at + bend, height * 0.33, at - bend, height * 0.66, at, height);
+    } else {
+      ctx.moveTo(0, at);
+      ctx.bezierCurveTo(width * 0.33, at + bend, width * 0.66, at - bend, width, at);
+    }
+  };
+  for (let i = i0; i <= i1; i += 1) {
+    const x = gx(i);
+    if (x < -8 || x > width + 8) continue;
+    const arterial = isArterial(i);
+    const boulevard = arterial && blockHash(i, 0, 63) < 0.28;
+    ctx.strokeStyle = arterial ? colors.arterial : colors.localRoad;
+    ctx.lineWidth = (arterial ? (boulevard ? 7.4 : 4.2) : 1.8) * streetScale(i, 21);
+    streetPath(true, x, i);
     ctx.stroke();
     if (arterial) {
       ctx.strokeStyle = colors.arterialLine;
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
+      streetPath(true, x, i);
       ctx.stroke();
     }
   }
   for (let j = j0; j <= j1; j += 1) {
-    const y = sy(j * cellW);
-    if (y < -6 || y > height + 6) continue;
+    const y = gy(j);
+    if (y < -8 || y > height + 8) continue;
     const arterial = isArterial(j);
+    const boulevard = arterial && blockHash(j, 0, 64) < 0.28;
     ctx.strokeStyle = arterial ? colors.arterial : colors.localRoad;
-    ctx.lineWidth = arterial ? 4.2 : 1.8;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
+    ctx.lineWidth = (arterial ? (boulevard ? 7.4 : 4.2) : 1.8) * streetScale(j, 22);
+    streetPath(false, y, j);
     ctx.stroke();
     if (arterial) {
       ctx.strokeStyle = colors.arterialLine;
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
+      streetPath(false, y, j);
       ctx.stroke();
     }
   }
 
-  // بزرگراه مورب و میدان در بعضی خوشه‌ها — پایدار و کم‌تعداد
-  for (let si = Math.floor(i0 / 8); si <= Math.floor(i1 / 8); si += 1) {
-    for (let sj = Math.floor(j0 / 8); sj <= Math.floor(j1 / 8); sj += 1) {
+  // عناصر شاخص (بزرگراه مورب، میدان، کمربند سبز) روی شبکه‌ی بزرگ‌ترِ ۱۶خانه‌ای.
+  // قبلاً روی خوشه‌ی ۸خانه‌ای بود و در زوم میانی هر ۸ خانه تکرار می‌شد.
+  for (let si = Math.floor(i0 / MAJOR_GRID); si <= Math.floor(i1 / MAJOR_GRID); si += 1) {
+    for (let sj = Math.floor(j0 / MAJOR_GRID); sj <= Math.floor(j1 / MAJOR_GRID); sj += 1) {
       const kind = blockHash(si, sj, 7);
-      const x0 = sx(si * 8 * cellW);
-      const y0 = sy(sj * 8 * cellW);
-      const span = 8 * cellPx;
-      if (kind < 0.14) {
+      const span = MAJOR_GRID * cellPx;
+      const x0 = sx(si * MAJOR_GRID * cellW);
+      const y0 = sy(sj * MAJOR_GRID * cellW);
+      if (kind < 0.3) {
+        // بزرگراه مورب با جهت، ضخامت و جای متغیر؛ کمی از محله بیرون می‌زند
+        // تا در محله‌ی کنار به هم وصل شود و «خط پیوسته» دیده شود.
+        const flip = blockHash(si, sj, 41) < 0.45;
+        // امتداد زیاد تا بزرگراه محله‌ی کنار را هم بگیرد و «خط سرگردان» نباشد
+        const stretch = 0.5 + blockHash(si, sj, 42) * 0.35;
+        const thickness = 3 + blockHash(si, sj, 43) * 3.4;
+        const from = { x: x0 - span * stretch, y: flip ? y0 + span : y0 };
+        const to = {
+          x: x0 + span * (1 + stretch),
+          y: flip ? y0 - span * stretch : y0 + span * (1 + stretch),
+        };
+        ctx.strokeStyle = colors.arterial;
+        ctx.lineWidth = thickness;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+        // خط میانی نازک، مثل بقیه‌ی شریان‌ها (نه نوار تیره‌ی وسط)
         ctx.strokeStyle = colors.arterialLine;
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(x0, y0 + span);
-        ctx.lineTo(x0 + span, y0);
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
         ctx.stroke();
-        ctx.strokeStyle = colors.bg;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(x0, y0 + span);
-        ctx.lineTo(x0 + span, y0);
-        ctx.stroke();
-      } else if (kind > 0.96) {
-        const cx = x0 + span * 0.5;
-        const cy = y0 + span * 0.5;
-        const radius = Math.max(10, span * 0.09);
+      } else if (kind > 0.955) {
+        // میدان/فلکه در جای نامنظم محله، نه همیشه مرکز
+        const cx = x0 + span * (0.18 + blockHash(si, sj, 44) * 0.64);
+        const cy = y0 + span * (0.18 + blockHash(si, sj, 45) * 0.64);
+        const radius = Math.max(9, span * (0.02 + blockHash(si, sj, 46) * 0.03));
         ctx.fillStyle = colors.plaza;
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -373,12 +421,24 @@ export function drawVectorBasemap(
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.stroke();
-        for (let a = 0; a < 6; a += 1) {
-          const angle = (a / 6) * Math.PI * 2;
+        const spokes = 4 + Math.floor(blockHash(si, sj, 47) * 4);
+        for (let a = 0; a < spokes; a += 1) {
+          const angle = (a / spokes) * Math.PI * 2 + blockHash(si, sj, 48) * 0.4;
           ctx.beginPath();
+          // شعاع‌ها کوتاه‌اند تا میدان مثل «ستاره» روی نقشه ننشیند
           ctx.moveTo(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
-          ctx.lineTo(cx + Math.cos(angle) * span * 0.5, cy + Math.sin(angle) * span * 0.5);
+          ctx.lineTo(cx + Math.cos(angle) * radius * 2.4, cy + Math.sin(angle) * radius * 2.4);
           ctx.stroke();
+        }
+      } else if (kind > 0.9) {
+        // کمربند سبز: نوار پارک پهن که از محله می‌گذرد
+        const vertical = blockHash(si, sj, 49) < 0.5;
+        const thickness = span * (0.06 + blockHash(si, sj, 50) * 0.07);
+        ctx.fillStyle = colors.park;
+        if (vertical) {
+          ctx.fillRect(x0 + span * blockHash(si, sj, 52) * 0.7, y0, thickness, span);
+        } else {
+          ctx.fillRect(x0, y0 + span * blockHash(si, sj, 52) * 0.7, span, thickness);
         }
       }
     }
