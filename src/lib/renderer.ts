@@ -377,6 +377,51 @@ function drawParagraph(
 }
 
 
+/**
+ * یافتن عبارت در متن با تحمل تفاوت‌های رایج فارسی:
+ * نیم‌فاصله در برابر فاصله، اعراب، «ي/ك» عربی و فاصله‌های تکراری.
+ * خروجی، بازه‌ی عبارت در متن اصلی است تا هایلایت دقیقاً روی همان حروف بنشیند.
+ */
+export function locatePhrase(
+  value: string,
+  phrase: string,
+): { start: number; end: number } | null {
+  const needle = phrase.trim();
+  if (!needle) return null;
+  const exact = value.indexOf(needle);
+  if (exact >= 0) return { start: exact, end: exact + needle.length };
+
+  // حروفی که در تطبیق نادیده گرفته می‌شوند: نیم‌فاصله، اعراب، کشیده، و فاصله
+  const fold = (ch: string): string => {
+    if (ch === '\u200c' || ch === '\u200f' || ch === '\u200e') return '';
+    if (ch >= '\u064B' && ch <= '\u0652') return '';
+    if (ch === '\u0640') return '';
+    if (ch === '\u00a0' || /\s/.test(ch)) return '';
+    if (ch === 'ي') return 'ی';
+    if (ch === 'ك') return 'ک';
+    return ch;
+  };
+
+  // متن ساده‌شده به‌همراه نقشه‌ی بازگشت به حروف متن اصلی
+  const flatChars: string[] = [];
+  const origin: number[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    for (const ch of fold(value[i])) {
+      flatChars.push(ch);
+      origin.push(i);
+    }
+  }
+  const target = [...needle].map(fold).join('');
+  if (!target) return null;
+  const flat = flatChars.join('');
+  const at = flat.indexOf(target);
+  if (at < 0) return null;
+  const start = origin[at];
+  const end = origin[Math.min(origin.length - 1, at + target.length - 1)] + 1;
+  if (start === undefined || end === undefined) return null;
+  return { start, end };
+}
+
 /** چیدمان واژه‌به‌واژه با پشتیبانی از هایلایت عبارت */
 interface RichToken {
   text: string;
@@ -400,14 +445,20 @@ function layoutRichText(
   ctx.save();
   ctx.font = font(size, weight);
   const spaceWidth = ctx.measureText(' ').width;
-  const words = text.split(/\s+/).filter(Boolean);
+  const normWord = (word: string) =>
+    [...word]
+      .filter((ch) => !(ch >= '\u064B' && ch <= '\u0652') && ch !== '\u200c')
+      .map((ch) => (ch === 'ي' ? 'ی' : ch === 'ك' ? 'ک' : ch))
+      .join('');
+  const wordMatches = [...String(text).matchAll(/\S+/g)];
+  const words = wordMatches.map((match) => match[0]);
   const phraseWords = phrase.trim().split(/\s+/).filter(Boolean);
   const flags = words.map(() => false);
   if (phraseWords.length) {
     for (let i = 0; i + phraseWords.length <= words.length; i += 1) {
       let match = true;
       for (let j = 0; j < phraseWords.length; j += 1) {
-        if (words[i + j] !== phraseWords[j]) {
+        if (normWord(words[i + j]) !== normWord(phraseWords[j])) {
           match = false;
           break;
         }
@@ -418,6 +469,19 @@ function layoutRichText(
       }
     }
   }
+  // اگر تطبیق واژه‌به‌واژه جواب نداد (مثلاً «محموله‌ها» در برابر «محموله ها»)،
+  // همان بازه‌ی متنیِ locatePhrase را روی واژه‌ها می‌نشانیم.
+  if (phraseWords.length && !flags.some(Boolean)) {
+    const spot = locatePhrase(text, phrase);
+    if (spot) {
+      words.forEach((_, index) => {
+        const start = wordMatches[index]?.index ?? 0;
+        const end = start + words[index].length;
+        if (start < spot.end && end > spot.start) flags[index] = true;
+      });
+    }
+  }
+
   const lines: RichLine[] = [];
   let tokens: RichToken[] = [];
   let width = 0;
@@ -1669,12 +1733,13 @@ export class StageRenderer {
     sweep: number,
   ): void {
     const ctx = this.ctx;
-    const marker = (phrase ?? '').trim();
-    const index = marker ? value.indexOf(marker) : -1;
-    if (index < 0) {
+    const found = phrase ? locatePhrase(value, phrase) : null;
+    if (!found) {
       drawText(ctx, value, x, y, options);
       return;
     }
+    const index = found.start;
+    const marker = value.slice(found.start, found.end);
     const size = options.size ?? 24;
     const weight = options.weight ?? 400;
     const align = options.align ?? 'right';
@@ -1928,17 +1993,19 @@ export class StageRenderer {
           maxWidth: textW,
           align: 'right',
         });
-        if (phrase && line.includes(phrase)) {
-          const before = line.slice(0, line.indexOf(phrase));
+        const spot = phrase ? locatePhrase(line, phrase) : null;
+        if (phrase && spot) {
+          const before = line.slice(0, spot.start);
+          const exact = line.slice(spot.start, spot.end);
           // اندازه‌گیری با همان فونت بدنه (نه فونت باقی‌مانده‌ی قبلی)
           ctx.save();
           ctx.font = font(15, 500);
           ctx.direction = 'rtl';
           const beforeW = ctx.measureText(before).width;
-          const phraseW = ctx.measureText(phrase).width;
+          const phraseW = ctx.measureText(exact).width;
           ctx.restore();
           // همان وزن متن بدنه تا هایلایت روی کلمات دیگر نیفتد؛ تأکید با رنگ
-          drawText(ctx, phrase, textRight - beforeW, cursor, {
+          drawText(ctx, exact, textRight - beforeW, cursor, {
             size: 15,
             weight: 500,
             color: accent,
@@ -3391,7 +3458,7 @@ export class StageRenderer {
         align: 'center',
       });
       // هایلایت واژه‌به‌واژه، حتی اگر مورد به دو خط بشکند
-      if (phrase && shown.includes(phrase)) {
+      if (phrase && locatePhrase(shown, phrase)) {
         const richLines = layoutRichText(ctx, shown, phrase, 940, 28, 500);
         drawRichParagraph(ctx, richLines, STAGE_W - 198, y + 4 - slide, {
           size: 28,
