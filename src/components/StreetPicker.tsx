@@ -23,6 +23,7 @@ import {
 import iranGeo from '../../public/data/iran-provinces.json';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { mapSurfaceTint } from '../lib/renderer';
+import type { ThemeId } from '../lib/themes';
 import { getCustomRoutingBase, routing, setCustomRoutingBase } from '../lib/routing';
 import { toFa } from '../lib/timeline';
 import { CityPicker } from './CityPicker';
@@ -52,8 +53,8 @@ interface StreetPickerProps {
   basemap?: 'vector' | 'tiles';
   /** خبر دادن تغییر زیربنا به بالادست تا پخش و انتخاب‌گر یکی بمانند */
   onBasemapChange?: (mode: 'vector' | 'tiles') => void;
-  /** تم پروژه؛ کاشی‌ها با همین تم هماهنگ می‌شوند */
-  theme?: 'midnight' | 'graphite' | 'sand';
+  /** تم پروژه؛ نقشه و کاشی‌ها با همین تم هماهنگ می‌شوند */
+  theme?: ThemeId;
   accent?: string;
   onClose: () => void;
   onApply: (points: PickedPoint[], mode: PickerMode) => void;

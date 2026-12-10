@@ -42,6 +42,13 @@ import {
 } from './geo';
 import { drawVectorBasemap } from './basemap';
 import {
+  buildPalette,
+  hexToRgba,
+  readableOn,
+  type ThemePalette,
+} from './themes';
+
+import {
   activeSourceAttribution,
   activeSourceHasOverlay,
   activeSourceLabel,
@@ -70,6 +77,9 @@ import {
   toFa,
 } from './timeline';
 
+/** برای سازگاری با کدهای قبلی که این تابع را از رندرر می‌گرفتند */
+export { hexToRgba };
+
 export const STAGE_W = 1600;
 export const STAGE_H = 900;
 
@@ -91,36 +101,18 @@ interface Rect {
   h: number;
 }
 
-interface Palette {
-  bgFrom: string;
-  bgTo: string;
-  ink: string;
-  inkDim: string;
-  inkFaint: string;
-  panel: string;
-  panelStrong: string;
-  border: string;
-  mapFill: string;
-  mapFillActive: string;
-  mapStroke: string;
-  mapStrokeActive: string;
-  grid: string;
-  accent: string;
-  accentSoft: string;
-  shadow: string;
-  dark: boolean;
-}
+type Palette = ThemePalette;
 
 /** رنگ سطح نقشه برای هماهنگی کاشی‌ها با تم پروژه (انتخاب‌گر نقطه هم از این استفاده می‌کند) */
 export function mapSurfaceTint(
   theme: Project['theme'],
   accent: string,
 ): { bg: string; dark: boolean; tintAlpha: number } {
-  const pal = themePalette({ theme } as Project, accent);
-  // سطحِ زیر کاشی‌ها خنثی است (نه رنگ تم) تا وقتی کاشی نمی‌رسد هم کادر نقشه
-  // کرم/قهوه‌ای دیده نشود. tintAlpha دیگر برای پوشش استفاده نمی‌شود.
+  const pal = buildPalette(theme, accent);
+  // سطحِ زیر کاشی‌ها تقریباً خنثی است (نه رنگ تم) تا وقتی کاشی نمی‌رسد هم کادر
+  // نقشه کرم/قهوه‌ای دیده نشود؛ فقط رگه‌ی ملایمی از پوسته دارد.
   return {
-    bg: pal.dark ? '#0b1016' : '#e9ecf0',
+    bg: pal.mapBase,
     dark: pal.dark,
     tintAlpha: 0,
   };
@@ -157,85 +149,6 @@ function font(size: number, weight: number | string = 400): string {
   return `${weight} ${size}px ${FONT_FAMILY}`;
 }
 
-function themePalette(project: Project, accent: string): Palette {
-  if (project.theme === 'sand') {
-    return {
-      bgFrom: '#f7f3ea',
-      bgTo: '#e9e0d1',
-      ink: '#1b2532',
-      inkDim: 'rgba(27,37,50,0.66)',
-      inkFaint: 'rgba(27,37,50,0.38)',
-      panel: 'rgba(255,255,255,0.76)',
-      panelStrong: 'rgba(255,255,255,0.92)',
-      border: 'rgba(27,37,50,0.12)',
-      mapFill: 'rgba(255,255,255,0.72)',
-      mapFillActive: hexToRgba(accent, 0.12),
-      mapStroke: 'rgba(27,37,50,0.16)',
-      mapStrokeActive: hexToRgba(accent, 0.5),
-      grid: 'rgba(27,37,50,0.05)',
-      accent,
-      accentSoft: hexToRgba(accent, 0.16),
-      shadow: 'rgba(27,37,50,0.16)',
-      dark: false,
-    };
-  }
-  if (project.theme === 'graphite') {
-    return {
-      bgFrom: '#0b0b0f',
-      bgTo: '#17171f',
-      ink: '#f4f4f8',
-      inkDim: 'rgba(244,244,248,0.7)',
-      inkFaint: 'rgba(244,244,248,0.4)',
-      panel: 'rgba(255,255,255,0.05)',
-      panelStrong: 'rgba(16,16,22,0.86)',
-      border: 'rgba(255,255,255,0.1)',
-      mapFill: 'rgba(255,255,255,0.055)',
-      mapFillActive: hexToRgba(accent, 0.07),
-      mapStroke: 'rgba(255,255,255,0.16)',
-      mapStrokeActive: hexToRgba(accent, 0.4),
-      grid: 'rgba(255,255,255,0.045)',
-      accent,
-      accentSoft: hexToRgba(accent, 0.16),
-      shadow: 'rgba(0,0,0,0.5)',
-      dark: true,
-    };
-  }
-  return {
-    bgFrom: '#05080f',
-    bgTo: '#0a1424',
-    ink: '#eef6ff',
-    inkDim: 'rgba(222,238,255,0.72)',
-    inkFaint: 'rgba(190,214,240,0.4)',
-    panel: 'rgba(148,196,255,0.07)',
-    panelStrong: 'rgba(7,14,26,0.82)',
-    border: 'rgba(148,196,255,0.16)',
-    mapFill: 'rgba(112,166,224,0.10)',
-    mapFillActive: hexToRgba(accent, 0.07),
-    mapStroke: 'rgba(130,180,235,0.20)',
-    mapStrokeActive: hexToRgba(accent, 0.38),
-    grid: 'rgba(120,170,230,0.055)',
-    accent,
-    accentSoft: hexToRgba(accent, 0.15),
-    shadow: 'rgba(0,0,0,0.55)',
-    dark: true,
-  };
-}
-
-export function hexToRgba(hex: string, alpha: number): string {
-  const clean = String(hex).replace('#', '').trim();
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean.padEnd(6, '0').slice(0, 6);
-  const num = Number.parseInt(full, 16);
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r},${g},${b},${alpha})`;
-}
 
 function rr(
   ctx: CanvasRenderingContext2D,
@@ -1092,7 +1005,7 @@ export class StageRenderer {
     ctx.textBaseline = 'alphabetic';
 
     const accent = project.accent || '#38e8c8';
-    const pal = themePalette(project, accent);
+    const pal = buildPalette(project.theme, accent);
 
     this.drawBackground(pal, project);
 
@@ -2409,7 +2322,7 @@ export class StageRenderer {
     const ctx = this.ctx;
     // سطحِ نقشه‌ی داخلی همیشه خاکستریِ خنثی است؛ هرگز گرادیان یا رنگ تم
     // (کرم/قهوه‌ای) روی کادر نقشه نمی‌نشیند تا مثل «لایه‌ی رنگی» دیده نشود.
-    ctx.fillStyle = pal.dark ? '#0b1016' : '#e9ecf0';
+    ctx.fillStyle = pal.mapBase;
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
     // گام شبکه: حدود ۱۱۰ پیکسل فاصله‌ی خطوط
@@ -2505,7 +2418,7 @@ export class StageRenderer {
     ctx.globalAlpha *= alpha;
     // پیش از رسیدن کاشی‌ها هرگز رنگ تم (که ممکن است قهوه‌ای/کرم باشد) روی
     // کادر نقشه نمی‌نشیند؛ یک خاکستریِ خنثی مثل «نقشه‌ی در حال بارگذاری».
-    ctx.fillStyle = pal.dark ? '#0a0f16' : '#eceef1';
+    ctx.fillStyle = pal.mapBase;
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     // بلوک‌های شهری؛ پیش از رسیدن کاشی‌ها پس‌زمینه را پر می‌کنند
     const gridGap = Math.max(64, Math.min(220, tileScreen / 4));
@@ -3996,11 +3909,14 @@ export class StageRenderer {
     ctx.fill();
 
     const cursor = bottom - height + 22;
+    // روی پوسته‌های روشن/پاستیلی، رنگ لهجه‌ی روشن در زیرنویس محو می‌شود؛
+    // فقط برای متن، تیره‌ترش می‌کنیم تا خوانا بماند (نوار کنار دست‌نخورده).
+    const accentText = readableOn(pal.dark ? pal.bgTo : '#ffffff', accent, 3);
     drawRichParagraph(ctx, shown, x + width - 40, cursor, {
       size,
       weight: 500,
       color: pal.ink,
-      accent,
+      accent: accentText,
       lineHeight,
       sweep: wordProgress,
       maxLines: 2,

@@ -289,13 +289,37 @@ export interface NarrationSettings {
   diacriticsTouched?: boolean;
 }
 
+/**
+ * شناسه‌ی پوسته‌های رنگی. فهرست کامل و رنگ‌ها در `src/lib/themes.ts` است؛
+ * این‌جا فقط نام‌ها آمده تا لایه‌ی داده به موتور رندر وابسته نشود.
+ */
+export type ThemeId =
+  | 'midnight'
+  | 'graphite'
+  | 'abyss'
+  | 'plum'
+  | 'forest'
+  | 'wine'
+  | 'sand'
+  | 'office'
+  | 'paper'
+  | 'mist'
+  | 'mint'
+  | 'lilac'
+  | 'peach'
+  | 'sky'
+  | 'rose'
+  | 'navy'
+  | 'champagne'
+  | 'emerald';
+
 export interface Project {
   version: 2;
   title: string;
   subtitle: string;
   brand: string;
   accent: string;
-  theme: 'midnight' | 'graphite' | 'sand';
+  theme: ThemeId;
   showProgress: boolean;
   watermark: boolean;
   scenes: Scene[];

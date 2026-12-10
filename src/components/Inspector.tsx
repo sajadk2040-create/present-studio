@@ -29,6 +29,7 @@ import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
 import { locatePhrase, splitHighlight } from '../lib/renderer';
 import { useRouteSnapshot } from '../hooks/useRouteSnapshot';
+import { MAP_PRESETS, activeMapPreset } from '../lib/mapPresets';
 import { routing, routeProviderLabel } from '../lib/routing';
 import { CityPicker } from './CityPicker';
 import { ImageIcon, TargetIcon } from './icons';
@@ -598,6 +599,7 @@ function MapFields({
 }) {
   const snapshot = useRouteSnapshot(scene.map.from, scene.map.to, scene.map.mode);
   const routeMode = scene.map.routeMode ?? 'real';
+  const presetId = activeMapPreset(scene.map);
   const usesRoads = scene.map.mode !== 'air' && routeMode === 'real';
   const realKm = usesRoads ? snapshot.geometry?.km : undefined;
   const facts = mapFacts(scene, realKm);
@@ -820,6 +822,42 @@ function MapFields({
           onChange={(shotStrength) => onPatch({ shotStrength })}
         />
       ) : null}
+
+      <div className="field">
+        <span className="field-label">
+          قالب آماده‌ی نقشه
+          <span className="field-hint">
+            {presetId
+              ? MAP_PRESETS.find((preset) => preset.id === presetId)?.label
+              : 'دلخواه'}
+          </span>
+        </span>
+        <div className="preset-row">
+          {MAP_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className={`preset-btn${presetId === preset.id ? ' is-active' : ''}`}
+              title={preset.hint}
+              onClick={() => onPatch(preset.patch)}
+            >
+              <svg width="34" height="10" viewBox="0 0 34 10" aria-hidden>
+                <line
+                  x1="2"
+                  y1="5"
+                  x2="32"
+                  y2="5"
+                  stroke="currentColor"
+                  strokeWidth={Math.max(1, (preset.patch.routeWidth ?? 1) * 1.7)}
+                  strokeDasharray={preset.patch.routeLine === 'dashed' ? '5 3' : undefined}
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span>{preset.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
 
       <Field label="سبک خط مسیر" hint="درخشان: هاله‌ی نرم؛ ساده: خط یک‌دست؛ خط‌چین: مسیر پیش‌رو">
         <Segmented

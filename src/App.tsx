@@ -13,6 +13,7 @@ import {
   storeProject,
 } from './lib/timeline';
 import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
+import { isDarkTheme } from './lib/themes';
 import { APP_VERSION } from './lib/version';
 import { activeSourceLabel, installBundleSource, preloadTiles, tileCache } from './lib/tiles';
 import { loadTileBundle } from './lib/tileBundle';
@@ -133,7 +134,7 @@ export default function App() {
       const requests = rendererRef.current?.mapTileRequests(project, spans, 3) ?? [];
       if (!requests.length) return;
       void preloadTiles(requests.slice(0, 160), {
-        dark: project.theme !== 'sand',
+        dark: isDarkTheme(project.theme),
         mode: 'plain',
       }).catch(() => undefined);
     })();
@@ -518,7 +519,7 @@ export default function App() {
     }
     setPreloadState({ running: true, done: 0, total: requests.length });
     const result = await preloadTiles(requests, {
-      dark: project.theme !== 'sand',
+      dark: isDarkTheme(project.theme),
       mode: 'plain',
       persist: true,
       onProgress: (done, total) => setPreloadState({ running: true, done, total }),
@@ -543,7 +544,7 @@ export default function App() {
     }
     setPreloadState({ running: true, done: 0, total: requests.length });
     const result = await preloadTiles(requests, {
-      dark: project.theme !== 'sand',
+      dark: isDarkTheme(project.theme),
       mode: 'plain',
       onProgress: (done, total) => setPreloadState({ running: true, done, total }),
     });

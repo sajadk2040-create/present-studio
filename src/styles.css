@@ -1605,6 +1605,205 @@ html[dir='rtl'] .timeline-playhead {
   cursor: pointer;
 }
 
+/* ---------------- گالری پوسته ---------------- */
+
+.theme-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.theme-tab {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 10.5px;
+  color: var(--muted);
+  transition: all 0.15s ease;
+}
+
+.theme-tab:hover {
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.theme-tab.is-active {
+  color: #04120f;
+  background: var(--accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.theme-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  max-height: 330px;
+  overflow-y: auto;
+  padding-inline-end: 2px;
+}
+
+.theme-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.theme-group-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.theme-group-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.theme-group-hint {
+  font-size: 9.5px;
+  color: var(--faint);
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.theme-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.theme-card.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset, 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+.theme-thumb {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  height: 46px;
+  padding: 0 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.theme-thumb-dot {
+  position: absolute;
+  top: 7px;
+  inset-inline-start: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.14);
+}
+
+.theme-thumb-line {
+  height: 3px;
+  border-radius: 2px;
+}
+
+.theme-card-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 4px 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.theme-card.is-active .theme-card-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.accent-field {
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.theme-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 190, 90, 0.28);
+  background: rgba(255, 190, 90, 0.08);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: #ffd7a0;
+}
+
+.theme-warning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ---------------- قالب‌های آماده‌ی نقشه ---------------- */
+
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px 5px 7px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 10.5px;
+  color: var(--muted);
+  transition: all 0.15s ease;
+}
+
+.preset-btn svg {
+  opacity: 0.7;
+}
+
+.preset-btn:hover {
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.preset-btn:hover svg {
+  opacity: 1;
+}
+
+.preset-btn.is-active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-weight: 600;
+}
+
+.preset-btn.is-active svg {
+  opacity: 1;
+}
+
 /* ---------------- پنجره‌ها ---------------- */
 
 .modal-backdrop {

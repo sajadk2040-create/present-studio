@@ -17,6 +17,7 @@ import type {
 } from '../types';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
+import { isThemeId } from './themes';
 
 const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
 
@@ -562,7 +563,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     subtitle: input.subtitle ?? fallback.subtitle,
     brand: input.brand ?? fallback.brand,
     accent: input.accent ?? fallback.accent,
-    theme: input.theme ?? fallback.theme,
+    // پوسته‌های ناشناخته (JSON قدیمی یا دست‌کاری‌شده) به «شبانه» برمی‌گردند
+    theme: isThemeId(input.theme) ? input.theme : fallback.theme,
     showProgress: input.showProgress ?? fallback.showProgress,
     watermark: input.watermark ?? fallback.watermark,
     narration: normalizeNarration(input.narration, fallback.narration),

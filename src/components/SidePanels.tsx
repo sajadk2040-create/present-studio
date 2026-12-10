@@ -10,6 +10,7 @@ import {
   type NarratorInfo,
 } from '../lib/narration';
 import { DiacriticBar } from './DiacriticBar';
+import { ThemeGallery } from './ThemeGallery';
 import { toFa } from '../lib/timeline';
 import { clearGlobalLexicon, loadGlobalLexicon, saveGlobalLexicon } from '../lib/lexicon';
 import {
@@ -47,8 +48,6 @@ const megabytes = (bytes: number): string => {
   if (value >= 10) return value.toFixed(1).replace(/\.0$/, '');
   return value.toFixed(2);
 };
-
-const ACCENTS = ['#38e8c8', '#4aa8ff', '#a78bfa', '#ff9f43', '#ff5d8f', '#c9f24d'];
 
 /** صفحه از رایانه‌ی دیگری (مثلاً موبایل) باز شده است؟ */
 export function isRemoteHost(): boolean {
@@ -900,40 +899,12 @@ export function ProjectPanel({
         />
       </Field>
 
-      <Field label="پوسته">
-        <Segmented
-          options={[
-            { value: 'midnight', label: 'شبانه' },
-            { value: 'graphite', label: 'گرافیتی' },
-            { value: 'sand', label: 'روشن' },
-          ]}
-          value={project.theme}
-          onChange={(theme) => onChange({ theme })}
-        />
-      </Field>
-
-      <div className="field">
-        <span className="field-label">رنگ لهجه</span>
-        <div className="swatches">
-          {ACCENTS.map((color) => (
-            <button
-              key={color}
-              type="button"
-              className={`swatch${project.accent.toLowerCase() === color ? ' is-active' : ''}`}
-              style={{ background: color }}
-              aria-label={color}
-              onClick={() => onChange({ accent: color })}
-            />
-          ))}
-          <label className="swatch custom">
-            <input
-              type="color"
-              value={project.accent}
-              onChange={(event) => onChange({ accent: event.target.value })}
-            />
-          </label>
-        </div>
-      </div>
+      <ThemeGallery
+        value={project.theme}
+        accent={project.accent}
+        onTheme={(theme) => onChange({ theme })}
+        onAccent={(accent) => onChange({ accent })}
+      />
 
       <Toggle
         label="نوار پیشرفت پایین صحنه"
