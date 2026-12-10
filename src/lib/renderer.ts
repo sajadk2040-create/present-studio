@@ -5955,21 +5955,26 @@ export class StageRenderer {
   ): void {
     const ctx = this.ctx;
     const percentages = sharePercentages(values);
-    const barH = 54;
-    const barY = inner.y + 10;
+    const barH = 30;
+    const barY = inner.y + 6;
     const barW = inner.w - 8;
     const right = inner.x + inner.w;
     const fill = this.ease(clamp((u - 0.08) / 0.6));
 
     ctx.save();
     ctx.globalAlpha *= alpha;
+    // ریل باریک پشت نوار سهم
     rr(ctx, right - barW, barY, barW, barH, barH / 2);
     ctx.fillStyle = hexToRgba(pal.ink, 0.07);
     ctx.fill();
+    rr(ctx, right - barW, barY, barW, barH, barH / 2);
+    ctx.strokeStyle = hexToRgba(pal.ink, 0.08);
+    ctx.lineWidth = 1;
+    ctx.stroke();
 
-    // از راست به چپ (جهت خواندن) پر می‌شود
+    // از راست به چپ (جهت خواندن) پر می‌شود؛ هر قطعه سرِ گرد و هاله‌ی خودش را دارد
     let cursor = right;
-    const gap = 4;
+    const gap = 6;
     let consumed = 0;
     items.forEach((item, index) => {
       const share = percentages[index] ?? 0;
@@ -5978,44 +5983,84 @@ export class StageRenderer {
       consumed += full;
       if (visible > 1.5) {
         const w = Math.max(6, visible - gap);
+        ctx.save();
+        ctx.shadowColor = hexToRgba(harmonicColor(index, accent), 0.5);
+        ctx.shadowBlur = 16;
+        ctx.shadowOffsetY = 4;
         rr(ctx, cursor - w, barY, w, barH, Math.min(barH / 2, w / 2));
         ctx.fillStyle = harmonicColor(index, accent);
+        ctx.fill();
+        ctx.restore();
+        rr(ctx, cursor - w + barH * 0.25, barY + 4, Math.max(3, w - barH * 0.5), 6, 3);
+        ctx.fillStyle = 'rgba(255,255,255,0.25)';
         ctx.fill();
         cursor -= visible;
       }
     });
 
-    const rowTop = barY + barH + 34;
-    const rowH = Math.min(64, (inner.y + inner.h - rowTop) / Math.max(items.length, 1));
+    const rowTop = barY + barH + 30;
+    const rowH = Math.min(76, (inner.y + inner.h - rowTop) / Math.max(items.length, 1));
     items.slice(0, 6).forEach((item, index) => {
       const y = rowTop + index * rowH;
       const appear = this.ease(clamp((u - 0.18 - index * 0.05) / 0.4));
       if (appear <= 0.001) return;
+      const color = harmonicColor(index, accent);
+      const chipTop = y + 3;
+      const chipH = rowH - 12;
+      const chipW = inner.w;
       ctx.save();
       ctx.globalAlpha *= appear;
-      rr(ctx, right - 18, y + 2, 18, 18, 6);
-      ctx.fillStyle = harmonicColor(index, accent);
+
+      // ردیف: یک چیپ گرد با نوار سهم کوچک داخلش
+      rr(ctx, inner.x, chipTop, chipW, chipH, Math.min(18, chipH / 2));
+      ctx.fillStyle = index === 0 ? hexToRgba(accent, 0.07) : hexToRgba(pal.ink, 0.035);
       ctx.fill();
-      drawText(ctx, item.label, right - 32, y + 17, {
-        size: 18,
+      ctx.strokeStyle = hexToRgba(pal.ink, 0.06);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      const midY = chipTop + chipH / 2;
+
+      // قرص عدد در سمت چپ ردیف
+      drawValueChip(
+        ctx,
+        `${faNumber(Math.round(countUp(values[index] ?? 0, u, 0.2 + index * 0.04, 0.5)))}${unit}`,
+        inner.x + 12,
+        midY + 7,
+        pal,
+        accent,
+        { align: 'left', size: 13.5 },
+      );
+
+      // نوار سهم کوچک، بین قرص و درصد
+      const maxShare = Math.max(...percentages, 1);
+      const miniW = Math.max(6, (chipW * 0.24 * (percentages[index] ?? 0)) / maxShare);
+      const miniH = 8;
+      const miniX = inner.x + chipW * 0.2;
+      rr(ctx, miniX, midY - miniH / 2, chipW * 0.24, miniH, miniH / 2);
+      ctx.fillStyle = hexToRgba(pal.ink, 0.07);
+      ctx.fill();
+      rr(ctx, miniX, midY - miniH / 2, miniW, miniH, miniH / 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+
+      // نام در سمت راست ردیف
+      drawText(ctx, item.label, inner.x + chipW - 24, midY + 6, {
+        size: 17,
         weight: 600,
         color: pal.ink,
-        maxWidth: 320,
+        maxWidth: 240,
       });
-      drawText(ctx, percentLabel(percentages[index] ?? 0), inner.x + inner.w * 0.34, y + 17, {
-        size: 18,
+
+      // درصد درشت
+      drawText(ctx, percentLabel(percentages[index] ?? 0), inner.x + chipW * 0.6, midY + 7, {
+        size: 20,
         weight: 800,
-        color: harmonicColor(index, accent),
-        align: 'left',
-      });
-      drawText(ctx, `${faNumber(Math.round(countUp(values[index] ?? 0, u, 0.2 + index * 0.04, 0.5)))}${unit}`, inner.x + 8, y + 17, {
-        size: 15,
-        weight: 600,
-        color: pal.inkFaint,
+        color,
         align: 'left',
       });
       if (item.trend) {
-        this.drawTrendMark(ctx, item.trend, inner.x + 96, y + 11, 18, pal, accent);
+        this.drawTrendMark(ctx, item.trend, inner.x + chipW * 0.54, midY - 6, 18, pal, accent);
       }
       ctx.restore();
     });
