@@ -30,6 +30,8 @@ import { SceneList } from './components/SceneList';
 import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { ExportModal } from './components/ExportModal';
+import { QualityModal } from './components/QualityModal';
+import { auditProject } from './lib/quality';
 import { HelpModal } from './components/HelpModal';
 import { StreetPicker, type PickedPoint } from './components/StreetPicker';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -49,6 +51,7 @@ import {
   FileIcon,
   MinusIcon,
   PlusIcon,
+  WarningIcon,
 } from './components/icons';
 
 type Tab = 'scenes' | 'scene' | 'project' | 'narration';
@@ -78,6 +81,7 @@ export default function App() {
   const [present, setPresent] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [qualityOpen, setQualityOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [provinces, setProvinces] = useState<ProvinceData | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
@@ -93,6 +97,7 @@ export default function App() {
   const learnSigRef = useRef('');
 
   const spans = useMemo(() => sceneSpans(project), [project]);
+  const quality = useMemo(() => auditProject(project, spans), [project, spans]);
   const selectedIndex = Math.max(
     0,
     project.scenes.findIndex((scene) => scene.id === selectedId),
@@ -867,6 +872,23 @@ export default function App() {
                   : 'ذخیره‌ی نقشه'}
             </span>
           </button>
+          <button
+            type="button"
+            className={`icon-text-btn${quality.errors || quality.warnings ? ' is-warn' : ''}`}
+            onClick={() => {
+              player.pause();
+              setQualityOpen(true);
+            }}
+            title="متن‌های ناقص، عبارت هایلایت ناموجود، کارت‌های شلوغ و رنگ کم‌کنتراست را پیش از خروجی نشان می‌دهد"
+          >
+            <WarningIcon size={16} />
+            <span>
+              کیفیت
+              {quality.errors || quality.warnings
+                ? ` (${toFa(quality.errors + quality.warnings)})`
+                : ''}
+            </span>
+          </button>
           <button type="button" className="icon-text-btn" onClick={() => setHelpOpen(true)}>
             <HelpIcon size={16} />
             <span>راهنما</span>
@@ -1169,6 +1191,15 @@ export default function App() {
         provinces={provinces}
         time={player.time}
         onToast={showToast}
+      />
+      <QualityModal
+        open={qualityOpen}
+        onClose={() => setQualityOpen(false)}
+        report={quality}
+        onJump={(index) => {
+          player.seekScene(index);
+          setQualityOpen(false);
+        }}
       />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
       <ErrorBoundary

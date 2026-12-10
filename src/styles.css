@@ -246,6 +246,13 @@ button {
   background: var(--accent-soft);
 }
 
+/* دکمه‌ی «بررسی کیفیت» وقتی خطا/هشدار هست، همرنگ هشدار می‌شود */
+.icon-text-btn.is-warn {
+  color: #f0b64c;
+  border-color: rgba(240, 182, 76, 0.4);
+  background: rgba(240, 182, 76, 0.08);
+}
+
 .icon-btn {
   display: inline-grid;
   place-items: center;
@@ -1909,6 +1916,143 @@ html[dir='rtl'] .timeline-playhead {
   align-items: flex-end;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+/* ---------------- بررسی کیفیت ارائه ---------------- */
+
+.quality-score {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.quality-score-value {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 18px;
+  font-weight: 800;
+  border: 2px solid currentColor;
+}
+
+.quality-score-good {
+  color: #3ddc97;
+}
+
+.quality-score-warn {
+  color: #f0b64c;
+}
+
+.quality-score-bad {
+  color: #ff6b6b;
+}
+
+.quality-score-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.quality-score-body strong {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.quality-score-body span {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.quality-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quality-row {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.quality-level {
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid currentColor;
+}
+
+.quality-error .quality-level {
+  color: #ff6b6b;
+}
+
+.quality-warn .quality-level {
+  color: #f0b64c;
+}
+
+.quality-info .quality-level {
+  color: var(--muted);
+}
+
+.quality-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.quality-text strong {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.quality-text p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.85;
+  color: var(--faint);
+}
+
+.quality-text .link-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.quality-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-strong);
+  color: #3ddc97;
+}
+
+.quality-empty p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .mini-field {
