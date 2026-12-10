@@ -5040,3 +5040,107 @@ kbd {
   border-color: var(--accent);
   color: var(--accent);
 }
+
+/* ---------------- پنل کیفیت قوی‌تر (از ۱٫۶۸٫۰) ---------------- */
+
+.quality-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.quality-head-actions .link-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.quality-meter {
+  display: flex;
+  gap: 2px;
+  margin-top: 5px;
+  height: 4px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.quality-meter-part {
+  flex-basis: 0;
+  border-radius: 99px;
+}
+
+.quality-meter-error {
+  background: #ff6b6b;
+}
+
+.quality-meter-warn {
+  background: #f0b64c;
+}
+
+.quality-meter-info {
+  background: var(--muted);
+}
+
+.quality-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quality-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.quality-chip:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.quality-chip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.quality-chip.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.quality-chip-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.quality-chip-error.is-active {
+  background: rgba(255, 107, 107, 0.14);
+  border-color: #ff6b6b;
+  color: #ff8f8f;
+}
+
+.quality-chip-warn.is-active {
+  background: rgba(240, 182, 76, 0.14);
+  border-color: #f0b64c;
+  color: #f0b64c;
+}
+
+.quality-scene-chip {
+  margin-inline-start: 7px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--faint);
+  vertical-align: 1px;
+}

@@ -31,7 +31,7 @@ import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { ExportModal } from './components/ExportModal';
 import { QualityModal } from './components/QualityModal';
-import { auditProject } from './lib/quality';
+import { auditProject, qualityToText } from './lib/quality';
 import { moveBlock, normalizeSceneLayout, supportsLayout, type LayoutBlock, type Offset } from './lib/layout';
 import { aspectDef, normalizeAspect, type AspectId } from './lib/aspect';
 import { normalizeCaptionStyle, type CaptionStyle } from './lib/caption';
@@ -1338,6 +1338,12 @@ export default function App() {
         onJump={(index) => {
           player.seekScene(index);
           setQualityOpen(false);
+        }}
+        onCopy={() => {
+          void navigator.clipboard?.writeText(qualityToText(quality)).then(
+            () => showToast('گزارش کیفیت در حافظه رونوشت شد.'),
+            () => showToast('رونوشت ممکن نشد؛ مرورگر اجازه‌ی دسترسی به حافظه را نداد.'),
+          );
         }}
       />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />

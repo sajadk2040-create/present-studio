@@ -175,6 +175,11 @@ function keywordSpans(text: string, keywords: CaptionKeyword[]): Span[] {
   return spans;
 }
 
+/** آیا این واژه‌ی کلیدی در متن (یک جمله یا کل نریشن) پیدا می‌شود؟ */
+export function captionHasKeyword(text: string, keyword: CaptionKeyword): boolean {
+  return keywordSpans(String(text ?? ''), [keyword]).length > 0;
+}
+
 /**
  * رنگ هر واژه‌ی یک جمله‌ی زیرنویس؛ خروجی دقیقاً هم‌طول واژه‌های متن است
  * (همان تقسیم `/\S+/g` که چیدمان زیرنویس استفاده می‌کند).

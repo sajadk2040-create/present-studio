@@ -1,6 +1,8 @@
 import { locatePhrase } from './renderer';
 import { buildPalette, contrastRatio } from './themes';
-import { estimateSpeechSeconds } from './timeline';
+import { estimateSpeechSeconds, toFa } from './timeline';
+import { captionHasKeyword, normalizeCaptionStyle } from './caption';
+import { autoTempo, barSeconds, beatPhaseForStarts, effectiveBpm, normalizeBeats } from './beats';
 import { formatJDate, rangeDays } from './report';
 import type { MapScene, Project, Scene, SceneSpan } from '../types';
 
@@ -47,6 +49,16 @@ const LIMITS = {
   minContrast: 2.2,
   shortSpeechRatio: 0.8,
   longSpeechRatio: 2.4,
+  /** خطای مجاز تمپوی خودکار روی میزان‌ها (نسبت) */
+  tempoError: 0.04,
+  /** این نسبت از صحنه‌ها بیرون خط میزان = فاز شبکه جور نیست */
+  offGridShare: 0.5,
+  /** تلورانس «روی خط میزان» به نسبت یک میزان */
+  offGridTolerance: 0.25,
+  /** ضریب تخمین عرض هر حرف نسبت به اندازه‌ی قلم (برای ظرفیت زیرنویس) */
+  captionCharWidth: 0.55,
+  rateMin: 0.8,
+  rateMax: 1.4,
 };
 
 /** همه‌ی متن‌هایی که عبارت هایلایت می‌تواند در آن‌ها باشد */
@@ -97,6 +109,31 @@ export function sceneDurationIssue(
   return null;
 }
 
+/**
+ * ظرفیت تقریبی نوار زیرنویس در هر قاب (حرف). اندازه‌ها همان مقادیر رسم
+ * زیرنویس در رندرر هستند؛ برای هر قاب: عرض نوار ÷ (اندازه‌ی قلم × ضریب حرف)
+ * × تعداد خط. با این تخمین، جمله‌ای که واقعاً بریده می‌شود گزارش می‌شود و
+ * جمله‌های معمولی گزارش نمی‌شوند.
+ */
+const CAPTION_BOX = {
+  wide: { width: 1160, size: 21, lines: 2 },
+  vertical: { width: 1400, size: 40, lines: 4 },
+  square: { width: 1300, size: 30, lines: 3 },
+} as const;
+
+export function captionCapacity(aspect: string | undefined): number {
+  const box = CAPTION_BOX[aspect === 'vertical' ? 'vertical' : aspect === 'square' ? 'square' : 'wide'];
+  return Math.round((box.width / (box.size * LIMITS.captionCharWidth)) * box.lines);
+}
+
+/** طول بلندترین جمله‌ی نریشن (همان تقسیم رندرر) */
+export function longestSentence(text: string): number {
+  return String(text ?? '')
+    .split(/(?<=[.!؟?])\s+|\n+/)
+    .map((part) => part.trim().length)
+    .reduce((max, value) => Math.max(max, value), 0);
+}
+
 const hasPhrase = (texts: string[], phrase: string): boolean =>
   texts.some((text) => Boolean(locatePhrase(text, phrase)));
 
@@ -112,6 +149,8 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
   ) => issues.push({ level, id, sceneIndex, sceneTitle, title, detail });
 
   const narrationEnabled = Boolean(project.narration.enabled);
+  // زیرنویس مستقل از نریشن رسم می‌شود؛ فقط کلید narration.captions مهم است
+  const captionsOn = Boolean(project.narration.captions);
   // پروژه‌های قدیمی ممکن است کتابخانه‌ی تصویر نداشته باشند؛ بررسی نباید بترکد
   const library = new Set((project.media ?? []).map((item) => item.id));
   const totalSeconds = spans.length ? spans[spans.length - 1].end : 0;
@@ -141,6 +180,32 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
       push('warn', `narration-empty-${index}`, index, where, 'نریشن ندارد', 'نریشن روشن است ولی متن این صحنه خالی است؛ در خروجی این صحنه بی‌صدا می‌ماند.');
     }
 
+    // زیرنویس روی متن نریشن سوار است؛ اگر نریشن خاموش باشد و متن هم نباشد،
+    // این صحنه در خروجی بدون زیرنویس می‌ماند.
+    if (captionsOn && !scene.narration.trim() && !narrationEnabled) {
+      push(
+        'warn',
+        `caption-empty-${index}`,
+        index,
+        where,
+        'زیرنویس این صحنه خالی است',
+        'زیرنویس روشن است ولی این صحنه متن ندارد؛ در خروجی نوار زیرنویس نمی‌آید.',
+      );
+    } else if (captionsOn && scene.narration.trim()) {
+      const longest = longestSentence(scene.narration);
+      const capacity = captionCapacity(project.aspect);
+      if (longest > capacity) {
+        push(
+          'info',
+          `caption-long-${index}`,
+          index,
+          where,
+          'جمله‌ی زیرنویس بلند است',
+          `بلندترین جمله ${toFa(longest)} حرف دارد و نوار زیرنویس این قاب حدود ${toFa(capacity)} حرف جا می‌دهد؛ آخر جمله کوتاه می‌شود. جمله را به دو جمله بشکنید.`,
+        );
+      }
+    }
+
     const durationIssue = sceneDurationIssue(scene, narrationEnabled);
     if (durationIssue === 'short') {
       const speech = estimateSpeechSeconds(scene.narration.trim(), 1);
@@ -150,7 +215,7 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         index,
         where,
         'زمان صحنه از نریشن کمتر است',
-        `نریشن حدود ${Math.round(speech)} ثانیه خواندن دارد ولی صحنه ${Math.round(scene.duration)} ثانیه است؛ ممکن است جمله وسط بریده شود.`,
+        `نریشن حدود ${toFa(Math.round(speech))} ثانیه خواندن دارد ولی صحنه ${toFa(Math.round(scene.duration))} ثانیه است؛ ممکن است جمله وسط بریده شود.`,
       );
     } else if (durationIssue === 'long') {
       const speech = estimateSpeechSeconds(scene.narration.trim(), 1);
@@ -160,7 +225,7 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         index,
         where,
         'سکوت طولانی',
-        `صحنه ${Math.round(scene.duration)} ثانیه است ولی نریشن حدود ${Math.round(speech)} ثانیه؛ آخر صحنه سکوت می‌ماند.`,
+        `صحنه ${toFa(Math.round(scene.duration))} ثانیه است ولی نریشن حدود ${toFa(Math.round(speech))} ثانیه؛ آخر صحنه سکوت می‌ماند.`,
       );
     }
 
@@ -186,11 +251,11 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         if (!count) {
           push('warn', `bullets-empty-${index}`, index, where, 'فهرست خالی است', 'هیچ موردی برای نمایش نیست.');
         } else if (count > LIMITS.bullets) {
-          push('warn', `bullets-many-${index}`, index, where, 'فهرست شلوغ است', `${count} مورد دارید؛ بیش از ${LIMITS.bullets} مورد در کادر جا نمی‌شود و بریده می‌شود.`);
+          push('warn', `bullets-many-${index}`, index, where, 'فهرست شلوغ است', `${toFa(count)} مورد دارید؛ بیش از ${toFa(LIMITS.bullets)} مورد در کادر جا نمی‌شود و بریده می‌شود.`);
         }
         scene.bullets.forEach((item, itemIndex) => {
           if (item.trim().length > 120) {
-            push('info', `bullet-long-${index}-${itemIndex}`, index, where, 'مورد فهرست بلند است', `مورد ${itemIndex + 1} بیش از ۱۲۰ حرف دارد و به دو خط می‌شکند.`);
+            push('info', `bullet-long-${index}-${itemIndex}`, index, where, 'مورد فهرست بلند است', `مورد ${toFa(itemIndex + 1)} بیش از ${toFa(120)} حرف دارد و به دو خط می‌شکند.`);
           }
         });
         break;
@@ -199,7 +264,7 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         const count = scene.stats.length;
         if (!count) push('warn', `stats-empty-${index}`, index, where, 'شاخصی ندارد', 'کارت‌های شاخص خالی‌اند.');
         else if (count > LIMITS.stats) {
-          push('warn', `stats-many-${index}`, index, where, 'شاخص‌ها زیادند', `${count} شاخص دارید؛ چیدمان برای ${LIMITS.stats} عدد بهینه است.`);
+          push('warn', `stats-many-${index}`, index, where, 'شاخص‌ها زیادند', `${toFa(count)} شاخص دارید؛ چیدمان برای ${toFa(LIMITS.stats)} عدد بهینه است.`);
         }
         break;
       }
@@ -207,7 +272,7 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         const count = scene.chart.items.length;
         if (!count) push('warn', `chart-empty-${index}`, index, where, 'نمودار داده ندارد', 'برای نمودار دست‌کم یک داده لازم است.');
         else if (count > LIMITS.chartItems) {
-          push('info', `chart-many-${index}`, index, where, 'نمودار پرتر از حد', `${count} داده در نمودار؛ برچسب‌ها در خروجی ریز و روی‌هم می‌شوند.`);
+          push('info', `chart-many-${index}`, index, where, 'نمودار پرتر از حد', `${toFa(count)} داده در نمودار؛ برچسب‌ها در خروجی ریز و روی‌هم می‌شوند.`);
         }
         break;
       }
@@ -222,13 +287,13 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         if (!items.length) {
           push('warn', `report-empty-${index}`, index, where, 'کارها خالی‌اند', 'هیچ کاری برای نمایش ثبت نشده؛ کارت گزارش بدون ردیف می‌ماند.');
         } else if (items.length > 8) {
-          push('info', `report-many-${index}`, index, where, 'کارها زیادند', `${items.length} کار ثبت شده؛ کارت حداکثر ۶ ردیف نشان می‌دهد و بقیه شمرده می‌شوند.`);
+          push('info', `report-many-${index}`, index, where, 'کارها زیادند', `${toFa(items.length)} کار ثبت شده؛ کارت حداکثر ${toFa(6)} ردیف نشان می‌دهد و بقیه شمرده می‌شوند.`);
         }
         items.forEach((item, itemIndex) => {
           if (!item.text.trim()) {
-            push('warn', `report-item-empty-${index}-${itemIndex}`, index, where, 'کار بی‌متن است', `ردیف ${itemIndex + 1} متن ندارد.`);
+            push('warn', `report-item-empty-${index}-${itemIndex}`, index, where, 'کار بی‌متن است', `ردیف ${toFa(itemIndex + 1)} متن ندارد.`);
           } else if (item.text.trim().length > 60) {
-            push('info', `report-item-long-${index}-${itemIndex}`, index, where, 'متن کار بلند است', `ردیف ${itemIndex + 1} بیش از ۶۰ حرف دارد و در کارت کوتاه می‌شود.`);
+            push('info', `report-item-long-${index}-${itemIndex}`, index, where, 'متن کار بلند است', `ردیف ${toFa(itemIndex + 1)} بیش از ${toFa(60)} حرف دارد و در کارت کوتاه می‌شود.`);
           }
         });
         if (report.mode === 'done' && done === 0) {
@@ -253,7 +318,7 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         const labels = (trail.labels ?? []).map((label) => label.trim()).filter(Boolean);
         const missing = frames.filter((id) => !library.has(id));
         if (missing.length) {
-          push('error', `trail-media-missing-${index}`, index, where, 'قاب مسیر در کتابخانه نیست', `${missing.length} تصویر از کتابخانه حذف شده؛ قاب خالی در خروجی می‌آید.`);
+          push('error', `trail-media-missing-${index}`, index, where, 'قاب مسیر در کتابخانه نیست', `${toFa(missing.length)} تصویر از کتابخانه حذف شده؛ قاب خالی در خروجی می‌آید.`);
         }
         if (frames.length === 1) {
           push('info', `trail-single-frame-${index}`, index, where, 'چیدمان چندقابی یک تصویر دارد', 'برای چیدمان چندقابی دست‌کم دو تصویر انتخاب کنید؛ با یک تصویر همان مسیر آزاد رسم می‌شود.');
@@ -263,7 +328,7 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         }
         labels.forEach((label, labelIndex) => {
           if (label.length > LIMITS.calloutChars) {
-            push('info', `trail-label-long-${index}-${labelIndex}`, index, where, 'برچسب ایستگاه بلند است', `برچسب ${labelIndex + 1} بیش از ${LIMITS.calloutChars} حرف دارد و در چیپ بریده می‌شود.`);
+            push('info', `trail-label-long-${index}-${labelIndex}`, index, where, 'برچسب ایستگاه بلند است', `برچسب ${toFa(labelIndex + 1)} بیش از ${toFa(LIMITS.calloutChars)} حرف دارد و در چیپ بریده می‌شود.`);
           }
         });
         if ((trail.points ?? []).length < 3) {
@@ -278,7 +343,7 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         } else {
           const missing = ids.filter((id) => !library.has(id));
           if (missing.length) {
-            push('error', `gallery-missing-${index}`, index, where, 'تصویر در کتابخانه نیست', `${missing.length} تصویر از کتابخانه حذف شده است؛ دوباره اضافه کنید.`);
+            push('error', `gallery-missing-${index}`, index, where, 'تصویر در کتابخانه نیست', `${toFa(missing.length)} تصویر از کتابخانه حذف شده است؛ دوباره اضافه کنید.`);
           }
         }
         break;
@@ -310,19 +375,19 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
           push('info', `map-no-callouts-${index}`, index, where, 'بدون کارت توقف', 'می‌توانید روی مسیر کارت توضیح بگذارید تا صحنه خالی نماند.');
         }
         if (callouts.length > LIMITS.callouts) {
-          push('warn', `map-many-callouts-${index}`, index, where, 'کارت‌های توقف زیادند', `${callouts.length} کارت روی یک مسیر؛ بیش از ${LIMITS.callouts} کارت روی هم می‌افتند.`);
+          push('warn', `map-many-callouts-${index}`, index, where, 'کارت‌های توقف زیادند', `${toFa(callouts.length)} کارت روی یک مسیر؛ بیش از ${toFa(LIMITS.callouts)} کارت روی هم می‌افتند.`);
         }
         callouts.forEach((callout, calloutIndex) => {
           const text = `${callout.title ?? ''} ${callout.text ?? ''}`.trim();
           if (!text) {
-            push('warn', `callout-empty-${index}-${calloutIndex}`, index, where, 'کارت توقف خالی است', `کارت ${calloutIndex + 1} هیچ متنی ندارد.`);
+            push('warn', `callout-empty-${index}-${calloutIndex}`, index, where, 'کارت توقف خالی است', `کارت ${toFa(calloutIndex + 1)} هیچ متنی ندارد.`);
           } else if (text.length > LIMITS.calloutChars) {
-            push('warn', `callout-long-${index}-${calloutIndex}`, index, where, 'متن کارت توقف بلند است', `کارت ${calloutIndex + 1} بیش از ${LIMITS.calloutChars} حرف دارد و در کادر بریده می‌شود.`);
+            push('warn', `callout-long-${index}-${calloutIndex}`, index, where, 'متن کارت توقف بلند است', `کارت ${toFa(calloutIndex + 1)} بیش از ${toFa(LIMITS.calloutChars)} حرف دارد و در کادر بریده می‌شود.`);
           }
           const mediaIds = [callout.mediaId, ...(callout.mediaIds ?? [])].filter(Boolean) as string[];
           const missing = mediaIds.filter((id) => !library.has(id));
           if (missing.length) {
-            push('warn', `callout-missing-media-${index}-${calloutIndex}`, index, where, 'تصویر کارت توقف نیست', `تصویر کارت ${calloutIndex + 1} در کتابخانه پیدا نشد.`);
+            push('warn', `callout-missing-media-${index}-${calloutIndex}`, index, where, 'تصویر کارت توقف نیست', `تصویر کارت ${toFa(calloutIndex + 1)} در کتابخانه پیدا نشد.`);
           }
         });
         break;
@@ -341,7 +406,101 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
       null,
       '',
       'رنگ لهجه روی زمینه خوانا نیست',
-      `نسبت کنتراست ${ratio.toFixed(1)} است (کمتر از ${LIMITS.minContrast})؛ روی نمایشگر روشن/تلویزیون محو می‌شود.`,
+      `نسبت کنتراست ${toFa(ratio.toFixed(1))} است (کمتر از ${toFa(LIMITS.minContrast)})؛ روی نمایشگر روشن/تلویزیون محو می‌شود.`,
+    );
+  }
+
+  // شبکه‌ی ضرب: آیا صحنه‌ها عملاً روی میزان می‌نشینند؟
+  const beats = normalizeBeats(project.beats);
+  if (beats.enabled && spans.length) {
+    const durations = spans.map((span) => span.duration);
+    const starts = spans.map((span) => span.start);
+    const bpm = effectiveBpm(beats, durations);
+    const bar = barSeconds(bpm, beats.beatsPerBar);
+    if (bar > 0) {
+      // همان فازی که نوار زمان رسم می‌کند؛ وگرنه گزارش دروغ می‌شود
+      const phaseShift = beats.alignToScenes ? beatPhaseForStarts(starts, beats, bpm) : 0;
+      const offGrid = spans.filter((span) => {
+        const position = (((span.start - phaseShift) % bar) + bar) % bar / bar;
+        return Math.min(position, 1 - position) > LIMITS.offGridTolerance;
+      }).length;
+      if (spans.length > 1 && offGrid / spans.length >= LIMITS.offGridShare) {
+        push(
+          'info',
+          'beats-off-grid',
+          null,
+          '',
+          'شبکه‌ی ضرب با شروع صحنه‌ها جور نیست',
+          `${toFa(offGrid)} صحنه از ${toFa(spans.length)} صحنه وسط میزان شروع می‌شوند؛ فاز شبکه را روشن کنید یا «هم‌تراز کردن صحنه‌ها» را بزنید.`,
+        );
+      }
+    }
+    if (beats.auto) {
+      const tempo = autoTempo(durations, beats.beatsPerBar);
+      if (tempo.error > LIMITS.tempoError) {
+        push(
+          'info',
+          'beats-tempo-stretch',
+          null,
+          '',
+          'تمپوی خودکار به همه‌ی صحنه‌ها نمی‌خورد',
+          `تمپوی خودکار ${toFa(tempo.bpm)} ضرب شد ولی ${toFa(Math.round(tempo.error * 100))}٪ از مدت صحنه‌ها با میزان‌ها جور نیست؛ «هم‌تراز کردن صحنه‌ها» این فاصله را صفر می‌کند.`,
+        );
+      }
+    }
+  }
+
+  // زیرنویس رنگی: واژه‌های کلیدی که هیچ‌جا در متن نریشن نیستند هرگز رنگ نمی‌گیرند
+  const style = normalizeCaptionStyle(project.caption);
+  const narrationText = project.scenes.map((scene) => scene.narration).join('\n').trim();
+  if (style.colorize) {
+    style.keywords.forEach((keyword, keywordIndex) => {
+      if (captionHasKeyword(narrationText, keyword)) return;
+      push(
+        'warn',
+        `caption-keyword-missing-${keywordIndex}`,
+        null,
+        '',
+        'واژه‌ی رنگی در متن پیدا نشد',
+        `«${keyword.word}» در نریشن هیچ صحنه‌ای نیست؛ این واژه هیچ‌وقت رنگ نمی‌گیرد. املای آن را با متن یکی کنید.`,
+      );
+    });
+  }
+  if (style.autoEmoji && !narrationText) {
+    push(
+      'info',
+      'caption-emoji-idle',
+      null,
+      '',
+      'ایموجی خودکار کاری نمی‌کند',
+      'ایموجی خودکار روشن است ولی هیچ صحنه‌ای متن نریشن ندارد؛ واژه‌ای برای تشخیص ایموجی نیست.',
+    );
+  }
+
+  // قاب عمودی/مربع: نقشه و مسیر در این قاب نواری می‌مانند (محدودیت شناخته‌شده)
+  const aspect = project.aspect ?? 'wide';
+  if (aspect !== 'wide') {
+    const mapScenes = project.scenes.filter((scene) => scene.kind === 'map' || scene.kind === 'focus').length;
+    if (mapScenes) {
+      push(
+        'info',
+        'aspect-map-band',
+        null,
+        '',
+        'نقشه در قاب عمودی نواری است',
+        `${toFa(mapScenes)} صحنه‌ی نقشه در قاب ${aspect === 'vertical' ? '۹:۱۶' : '۱:۱'} تمام قاب را پر نمی‌کنند و نواری افقی می‌مانند؛ برای این صحنه‌ها قاب ۱۶:۹ بهتر است.`,
+      );
+    }
+  }
+
+  if (narrationEnabled && (project.narration.rate < LIMITS.rateMin || project.narration.rate > LIMITS.rateMax)) {
+    push(
+      'info',
+      'narration-rate',
+      null,
+      '',
+      'سرعت نریشن خارج از حد معمول است',
+      `سرعت ${toFa(project.narration.rate.toFixed(2))} برابر است؛ بازه‌ی خوانا ${toFa(LIMITS.rateMin)} تا ${toFa(LIMITS.rateMax)} است و بیرون آن جمله‌ها تند یا کشیده شنیده می‌شوند.`,
     );
   }
 
@@ -352,7 +511,7 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
       null,
       '',
       'ارائه طولانی است',
-      `جمع مدت به ${Math.round(totalSeconds / 60)} دقیقه می‌رسد؛ ضبط و بازبینی آن زمان‌بر می‌شود.`,
+      `جمع مدت به ${toFa(Math.round(totalSeconds / 60))} دقیقه می‌رسد؛ ضبط و بازبینی آن زمان‌بر می‌شود.`,
     );
   }
 
@@ -362,4 +521,53 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
   const score = Math.max(0, Math.min(100, 100 - errors * 25 - warnings * 6 - notes * 1));
 
   return { issues, errors, warnings, notes, score, totalSeconds };
+}
+
+/* ---------------- گزارش متنی (برای رونوشت) ---------------- */
+
+/** «۲ دقیقه و ۱۰ ثانیه» برای نمایش طول ارائه */
+export function qualityDurationLabel(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  if (!minutes) return `${toFa(rest)} ثانیه`;
+  if (!rest) return `${toFa(minutes)} دقیقه`;
+  return `${toFa(minutes)} دقیقه و ${toFa(rest)} ثانیه`;
+}
+
+const LEVEL_TEXT: Record<QualityLevel, string> = { error: 'خطا', warn: 'هشدار', info: 'یادآوری' };
+const LEVEL_RANK: Record<QualityLevel, number> = { error: 0, warn: 1, info: 2 };
+
+/** ردیف‌های گزارش به ترتیب اهمیت (خطا، هشدار، یادآوری) و شماره‌ی صحنه */
+export function sortedIssues(report: QualityReport): QualityIssue[] {
+  return [...report.issues].sort((a, b) => {
+    const level = LEVEL_RANK[a.level] - LEVEL_RANK[b.level];
+    if (level !== 0) return level;
+    return (a.sceneIndex ?? -1) - (b.sceneIndex ?? -1);
+  });
+}
+
+/**
+ * گزارش خوانا برای رونوشت یا فرستادن به همکار. متن فارسی و با ارقام فارسی است
+ * تا در چت و ایمیل هم همان‌طور که دیده می‌شود بماند.
+ */
+export function qualityToText(report: QualityReport): string {
+  const issues = sortedIssues(report);
+  const lines = [
+    `بررسی کیفیت ارائه — نمره‌ی ${toFa(Math.round(report.score))} از ${toFa(100)}`,
+    `${toFa(report.errors)} خطا · ${toFa(report.warnings)} هشدار · ${toFa(report.notes)} یادآوری`,
+    `جمع مدت: ${qualityDurationLabel(report.totalSeconds)} · ${toFa(issues.length)} نکته`,
+  ];
+  if (!issues.length) {
+    lines.push('', 'هیچ مشکلی پیدا نشد.');
+    return lines.join('\n');
+  }
+  for (const issue of issues) {
+    const where =
+      issue.sceneIndex === null
+        ? 'کل ارائه'
+        : `صحنه‌ی ${toFa(issue.sceneIndex + 1)}${issue.sceneTitle ? ` — ${issue.sceneTitle}` : ''}`;
+    lines.push('', `[${LEVEL_TEXT[issue.level]}] ${where}`, issue.title, issue.detail);
+  }
+  return lines.join('\n');
 }
