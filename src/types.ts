@@ -85,6 +85,14 @@ export interface MapCallout {
   effect?: 'fade' | 'slide' | 'pop';
   /** تصویر اختیاری از کتابخانه‌ی پروژه */
   mediaId?: string | null;
+  /** چند تصویر برای اسلایدشوی کارت (به ترتیب) */
+  mediaIds?: string[];
+  /** هر چند ثانیه یک فریم عوض شود (پیش‌فرض ۱٫۶) */
+  frameSeconds?: number;
+  /** افکت نمایش متن کارت */
+  textEffect?: 'none' | 'typewriter';
+  /** عبارتی که هم‌زمان با گزارش هایلایت می‌شود */
+  highlight?: string;
   /** مدت نمایش روی صفحه (ثانیه) */
   hold?: number;
 }

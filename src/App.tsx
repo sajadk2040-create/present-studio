@@ -308,9 +308,45 @@ export default function App() {
   })();
 
   const applyPicked = useCallback(
-    (points: PickedPoint[]) => {
+    (points: PickedPoint[], mode: 'cities' | 'points' = 'points') => {
       if (!picking) return;
       const scene = project.scenes.find((item) => item.id === picking.sceneId);
+      if (scene && scene.kind === 'map' && points.length >= 2 && mode === 'cities') {
+        // مسیر بین دو شهر: شناسه‌ی شهرها ذخیره می‌شود، نه نقطه‌ی آزاد
+        const cityOf = (point: PickedPoint) => {
+          if (point.cityId && CITY_MAP[point.cityId]) return CITY_MAP[point.cityId];
+          let best = CITIES[0];
+          let bestDistance = Infinity;
+          CITIES.forEach((city) => {
+            const distance = Math.hypot(city.lat - point.lat, city.lon - point.lon);
+            if (distance < bestDistance) {
+              bestDistance = distance;
+              best = city;
+            }
+          });
+          return best;
+        };
+        const from = cityOf(points[0]);
+        const to = cityOf(points[1]);
+        const next: MapScene = {
+          ...scene,
+          map: {
+            ...scene.map,
+            from: from.id,
+            to: to.id,
+            fromPoint: null,
+            toPoint: null,
+            fromLabel: '',
+            toLabel: '',
+            street: false,
+            follow: scene.map.follow ?? 'route',
+          },
+        };
+        updateScene(next);
+        showToast(`مسیر ${from.name} تا ${to.name} تنظیم شد.`);
+        setPicking(null);
+        return;
+      }
       if (scene && scene.kind === 'map' && points.length >= 2) {
         const next: MapScene = {
           ...scene,
@@ -1148,6 +1184,11 @@ export default function App() {
         }
         initial={pickerInitial}
         maxPoints={picking?.mode === 'focus' ? 1 : 2}
+        initialMode={
+          pickingScene?.kind === 'map' && !pickingScene.map.fromPoint && !pickingScene.map.toPoint
+            ? 'cities'
+            : 'points'
+        }
         initialLabels={pickerLabels}
         onClose={() => setPicking(null)}
         onApply={applyPicked}

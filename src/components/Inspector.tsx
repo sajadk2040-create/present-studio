@@ -183,6 +183,7 @@ export function Inspector({
       {scene.kind === 'map' ? (
         <MapFields
           scene={scene}
+          media={project.media ?? []}
           onPatch={(mapPatch) =>
             onChange({ ...scene, map: { ...scene.map, ...mapPatch } } as MapScene)
           }
@@ -474,10 +475,12 @@ function MapFields({
   scene,
   onPatch,
   onPick,
+  media,
 }: {
   scene: MapScene;
   onPatch: (patch: Partial<MapScene['map']>) => void;
   onPick: () => void;
+  media: MediaItem[];
 }) {
   const snapshot = useRouteSnapshot(scene.map.from, scene.map.to, scene.map.mode);
   const routeMode = scene.map.routeMode ?? 'real';
@@ -514,16 +517,16 @@ function MapFields({
       <div className="route-pick-card">
         <div className="route-pick-head">
           <TargetIcon size={16} />
-          <span>مسیر درون‌شهری و محله‌ای</span>
+          <span>نقشه: شهرها، محله یا دو نقطه — یک پنجره</span>
         </div>
         <p>
           {custom
             ? `${scene.map.fromLabel || 'مبدأ'} ← ${scene.map.toLabel || 'مقصد'}`
-            : 'برای مسیر خیابان‌به‌خیابان، مبدأ و مقصد را روی نقشه‌ی خیابانی انتخاب کنید.'}
+            : 'در یک پنجره می‌توانید دو شهر را انتخاب کنید یا دو نقطه‌ی دقیق در شهر بگذارید؛ نقشه برداری است و به اینترنت نیاز ندارد.'}
         </p>
         <div className="route-pick-actions">
           <button type="button" className="soft-btn" onClick={onPick}>
-            <TargetIcon size={14} /> {custom ? 'ویرایش نقطه‌ها روی نقشه' : 'انتخاب از روی نقشه'}
+            <TargetIcon size={14} /> {custom ? 'ویرایش روی نقشه' : 'انتخاب شهر یا نقطه روی نقشه'}
           </button>
           {custom ? (
             <button
@@ -711,6 +714,7 @@ function MapFields({
         <CalloutEditor
           callouts={scene.map.callouts ?? []}
           duration={scene.duration}
+          media={media}
           onChange={(callouts) => onPatch({ callouts })}
         />
       </Field>
@@ -722,10 +726,12 @@ function MapFields({
 function CalloutEditor({
   callouts,
   duration,
+  media,
   onChange,
 }: {
   callouts: MapCallout[];
   duration: number;
+  media: MediaItem[];
   onChange: (callouts: MapCallout[]) => void;
 }) {
   const update = (id: string, patch: Partial<MapCallout>) =>
@@ -776,6 +782,89 @@ function CalloutEditor({
             value={callout.text ?? ''}
             onChange={(event) => update(callout.id, { text: event.target.value })}
           />
+          {(() => {
+            const frames =
+              callout.mediaIds ?? (callout.mediaId ? [callout.mediaId] : []);
+            return (
+              <>
+                <div className="callout-frames">
+                  {frames.length ? (
+                    frames.map((id, frameIdx) => (
+                      <span className="callout-frame-chip" key={`${id}-${frameIdx}`}>
+                        {media.find((item) => item.id === id)?.name ?? 'تصویر'}
+                        <button
+                          type="button"
+                          className="callout-frame-x"
+                          aria-label="حذف فریم"
+                          onClick={() =>
+                            update(callout.id, {
+                              mediaIds: frames.filter((_, k) => k !== frameIdx),
+                              mediaId: null,
+                            })
+                          }
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))
+                  ) : (
+                    <span className="callout-frames-empty">بدون تصویر</span>
+                  )}
+                </div>
+                <Select
+                  value=""
+                  onChange={(event) => {
+                    const id = event.target.value;
+                    if (!id) return;
+                    update(callout.id, {
+                      mediaIds: [...frames, id],
+                      mediaId: null,
+                      frameSeconds: callout.frameSeconds ?? 1.6,
+                    });
+                  }}
+                >
+                  <option value="">افزودن فریم تصویر…</option>
+                  {media.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </Select>
+                {frames.length > 1 ? (
+                  <Slider
+                    label="فاصله‌ی فریم‌ها"
+                    value={callout.frameSeconds ?? 1.6}
+                    min={0.6}
+                    max={4}
+                    step={0.1}
+                    format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+                    onChange={(frameSeconds) => update(callout.id, { frameSeconds })}
+                  />
+                ) : null}
+              </>
+            );
+          })()}
+
+          <div className="callout-row">
+            <Select
+              value={callout.textEffect ?? 'none'}
+              onChange={(event) =>
+                update(callout.id, {
+                  textEffect: event.target.value as MapCallout['textEffect'],
+                })
+              }
+            >
+              <option value="none">متن: بی‌افکت</option>
+              <option value="typewriter">متن: ماشین‌تحریر</option>
+            </Select>
+          </div>
+          <TextInput
+            dir="rtl"
+            placeholder="عبارتی که هایلایت شود (اختیاری)"
+            value={callout.highlight ?? ''}
+            onChange={(event) => update(callout.id, { highlight: event.target.value })}
+          />
+
           <div className="callout-row">
             <label className="callout-color">
               رنگ

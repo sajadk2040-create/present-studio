@@ -1660,8 +1660,21 @@ export class StageRenderer {
       const radius = Math.max(2, Math.min(28, callout.radius ?? 14));
       const accent = callout.color?.trim() || pal.accent;
       const title = (callout.title ?? '').trim();
-      const body = (callout.text ?? '');
-      const image = this.mediaImage(project, callout.mediaId ?? null);
+      // اسلایدشو: اگر چند تصویر داده شده باشد، هر frameSeconds یک فریم عوض می‌شود
+      const frameIds = (callout.mediaIds?.length
+        ? callout.mediaIds
+        : callout.mediaId
+          ? [callout.mediaId]
+          : []
+      ).filter(Boolean) as string[];
+      const frames = frameIds
+        .map((id) => this.mediaImage(project, id))
+        .filter((item): item is HTMLImageElement => Boolean(item));
+      const frameSeconds = Math.max(0.5, callout.frameSeconds ?? 1.6);
+      const frameIndex = frames.length
+        ? Math.floor(Math.max(0, elapsed) / frameSeconds) % frames.length
+        : 0;
+      const image = frames[frameIndex] ?? null;
       const thumb = image ? 92 : 0;
       const cardW = Math.min(430, 250 + thumb);
       const padX = 18;
@@ -1669,6 +1682,13 @@ export class StageRenderer {
       const textW = cardW - padX * 2 - thumb;
       ctx.save();
       ctx.globalAlpha *= alpha * eased;
+      // افکت متن: ماشین‌تحریر — متن به‌ترتیب حروف ظاهر می‌شود
+      const rawBody = callout.text ?? '';
+      const typeIn = Math.min(1, Math.max(0, (elapsed + 0.15) / Math.max(1, hold * 0.65)));
+      const body =
+        callout.textEffect === 'typewriter'
+          ? rawBody.slice(0, Math.round(rawBody.length * typeIn))
+          : rawBody;
       const lines = body ? wrapText(ctx, body, textW, 15, 500) : [];
       const cardH = Math.max(
         74,
@@ -1678,8 +1698,13 @@ export class StageRenderer {
       // کارت در سمت راستِ نقطه و کمی بالاتر؛ اگر از کادر بیرون بزند، سمت چپ
       let cx = ax + 34;
       if (cx + cardW > STAGE_W - 40) cx = ax - 34 - cardW;
+      // کارت همیشه داخل کادر بماند، حتی اگر نقطه نزدیک لبه باشد
+      cx = Math.max(40, Math.min(cx, STAGE_W - 40 - cardW));
       let cy = ay - cardH - 26 - slide;
       if (cy < 210) cy = ay + 30 + slide;
+      // کارت هرگز از کادر بیرون نزند (وقتی نقطه نزدیک لبه‌ی پایین است)
+      cy = Math.min(cy, STAGE_H - 28 - cardH);
+      cy = Math.max(cy, 196);
 
       // خط اتصال از نقطه تا کارت
       ctx.strokeStyle = accent;
@@ -1718,6 +1743,9 @@ export class StageRenderer {
         });
         cursor += 26;
       }
+      const phrase = (callout.highlight ?? '').trim();
+      // هایلایت هم‌زمان با گزارش: با پیشرفت نمایش، خط زیر عبارت پر می‌شود
+      const sweep = Math.min(1, Math.max(0, (elapsed - 0.2) / Math.max(1.2, hold * 0.55)));
       for (const line of lines) {
         drawText(ctx, line, textRight, cursor, {
           size: 15,
@@ -1726,6 +1754,25 @@ export class StageRenderer {
           maxWidth: textW,
           align: 'right',
         });
+        if (phrase && line.includes(phrase)) {
+          const before = line.slice(0, line.indexOf(phrase));
+          // اندازه‌گیری با همان فونت بدنه (نه فونت باقی‌مانده‌ی قبلی)
+          ctx.save();
+          ctx.font = font(15, 500);
+          ctx.direction = 'rtl';
+          const beforeW = ctx.measureText(before).width;
+          const phraseW = ctx.measureText(phrase).width;
+          ctx.restore();
+          // همان وزن متن بدنه تا هایلایت روی کلمات دیگر نیفتد؛ تأکید با رنگ
+          drawText(ctx, phrase, textRight - beforeW, cursor, {
+            size: 15,
+            weight: 500,
+            color: accent,
+            align: 'right',
+          });
+          ctx.fillStyle = hexToRgba(accent, 0.5);
+          ctx.fillRect(textRight - beforeW - phraseW * sweep, cursor + 4, phraseW * sweep, 2);
+        }
         cursor += 21;
       }
       if (image) {
@@ -1742,6 +1789,18 @@ export class StageRenderer {
         ctx.lineWidth = 1;
         rr(ctx, ix, iy, iw, ih, Math.min(10, radius));
         ctx.stroke();
+        // نشانگر فریم‌های اسلایدشو
+        if (frames.length > 1) {
+          const dotY = iy + ih - 9;
+          const gap = 9;
+          const startX = ix + iw / 2 - ((frames.length - 1) * gap) / 2;
+          for (let f = 0; f < frames.length; f += 1) {
+            ctx.beginPath();
+            ctx.arc(startX + f * gap, dotY, f === frameIndex ? 2.6 : 1.8, 0, Math.PI * 2);
+            ctx.fillStyle = f === frameIndex ? accent : hexToRgba(pal.ink, 0.45);
+            ctx.fill();
+          }
+        }
       }
       ctx.restore();
       ctx.restore();

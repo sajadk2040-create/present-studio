@@ -32,7 +32,12 @@ export interface PickedPoint {
   lat: number;
   lon: number;
   label: string;
+  /** اگر نقطه به یک شهر چسبیده باشد (حالت «دو شهر») شناسه‌ی شهر */
+  cityId?: string;
 }
+
+/** حالت‌های یک پنجره‌ی نقشه: دو شهر / دو نقطه در شهر / زوم محله */
+export type PickerMode = 'cities' | 'points';
 
 interface StreetPickerProps {
   open: boolean;
@@ -51,7 +56,10 @@ interface StreetPickerProps {
   theme?: 'midnight' | 'graphite' | 'sand';
   accent?: string;
   onClose: () => void;
-  onApply: (points: PickedPoint[]) => void;
+  onApply: (points: PickedPoint[], mode: PickerMode) => void;
+  /** حالت اولیه‌ی پنجره: دو شهر یا دو نقطه */
+  initialMode?: PickerMode;
+  onModeChange?: (mode: PickerMode) => void;
   /** ذخیره‌ی کاشی‌های همه‌ی صحنه‌های نقشه برای استفاده‌ی آفلاین (از نوار بالای برنامه) */
   onSaveOffline?: () => void;
 }
@@ -147,6 +155,8 @@ export function StreetPicker({
   accent = '#38e8c8',
   basemap = 'vector',
   onBasemapChange,
+  initialMode = 'points',
+  onModeChange,
   onClose,
   onApply,
   onSaveOffline,
@@ -162,7 +172,11 @@ export function StreetPicker({
   const [zoom, setZoom] = useState(maxPoints === 2 ? 15 : 14);
   const [points, setPoints] = useState<PickedPoint[]>([]);
   const [labels, setLabels] = useState<string[]>(
-    initialLabels.length ? initialLabels : ['مبدأ', 'مقصد'],
+    initialMode === 'cities'
+      ? ['شهر مبدأ', 'شهر مقصد']
+      : initialLabels.length
+        ? initialLabels
+        : ['مبدأ', 'مقصد'],
   );
   const [cityId, setCityId] = useState(() => {
     // شهر پیش‌فرض انتخاب‌گر باید با مرکز نقشه یکی باشد (نه همیشه شیراز)
@@ -180,6 +194,9 @@ export function StreetPicker({
     return best.id;
   });
   const [tick, setTick] = useState(0);
+  /** «دو شهر» یا «دو نقطه» — هر دو در همین پنجره، بدون انتخاب‌گر جدا */
+  const [mode, setMode] = useState<PickerMode>(initialMode);
+  const cityMode = maxPoints === 2 && mode === 'cities';
   /** منبع کاشی؛ اگر یکی در دسترس نبود کاربر می‌تواند دیگری را انتخاب کند */
   const [sourceIndex, setSourceIndex] = useState(() => defaultTileIndex());
   const [status, setStatus] = useState<{ loaded: number; failed: number; pending: number }>({
@@ -340,6 +357,32 @@ export function StreetPicker({
       }
     }
 
+    // در حالت «دو شهر» همه‌ی شهرها به‌عنوان مقصد ممکن دیده می‌شوند
+    if (cityMode) {
+      ctx.font = '500 12px Vazirmatn, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      CITIES.forEach((city) => {
+        const world = project(city.lon, city.lat);
+        const x = (world.x - center.x) * scale + size.w / 2;
+        const y = (world.y - center.y) * scale + size.h / 2;
+        if (x < -60 || y < -30 || x > size.w + 60 || y > size.h + 30) return;
+        const chosen = points.some((point) => point.cityId === city.id);
+        ctx.beginPath();
+        ctx.arc(x, y, chosen ? 6 : 4, 0, Math.PI * 2);
+        ctx.fillStyle = chosen ? accent : 'rgba(233,242,251,0.55)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(4,7,12,0.8)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.shadowColor = 'rgba(3,6,11,0.9)';
+        ctx.shadowBlur = 4;
+        ctx.fillStyle = chosen ? '#ffffff' : 'rgba(233,242,251,0.78)';
+        ctx.fillText(city.name, x, y - 10);
+        ctx.shadowBlur = 0;
+      });
+      ctx.textAlign = 'right';
+    }
+
     // مرز استان‌ها در زوم‌های پایین؛ مرجع جغرافیایی آفلاین
     if (zoom <= 11) {
       ctx.lineWidth = 1;
@@ -470,6 +513,9 @@ export function StreetPicker({
     surface.bg,
     surface.tintAlpha,
     basemap,
+    cityMode,
+    points,
+    accent,
   ]);
 
   useEffect(() => {
@@ -520,10 +566,29 @@ export function StreetPicker({
     const scale = 256 * Math.pow(2, zoom);
     const world = { x: center.x + (px - size.w / 2) / scale, y: center.y + (py - size.h / 2) / scale };
     const geo = unproject(world.x, world.y);
+    // در حالت «دو شهر» کلیک به نزدیک‌ترین شهر می‌چسبد
+    let city: (typeof CITIES)[number] | null = null;
+    if (cityMode) {
+      let bestDistance = Infinity;
+      CITIES.forEach((item) => {
+        const point = project(item.lon, item.lat);
+        const distance = Math.hypot(point.x - world.x, point.y - world.y);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          city = item;
+        }
+      });
+    }
     setPoints((current) => {
       const next = [...current];
       if (next.length >= maxPoints) next.shift();
-      next.push({ lat: geo.lat, lon: geo.lon, label: labels[next.length] ?? `نقطه ${next.length + 1}` });
+      const label = city?.name ?? labels[next.length] ?? `نقطه ${next.length + 1}`;
+      next.push({
+        lat: city?.lat ?? geo.lat,
+        lon: city?.lon ?? geo.lon,
+        label,
+        ...(city ? { cityId: city.id } : {}),
+      });
       return next;
     });
   };
@@ -609,6 +674,25 @@ export function StreetPicker({
     setTick((value) => value + 1);
   };
 
+  /**
+   * جابه‌جایی بین حالت‌های همین پنجره: «دو شهر» برای مسیر بین‌شهری و «دو نقطه»
+   * برای مسیر درون‌شهری؛ هر دو با یک نقشه و همین کنترل‌ها.
+   */
+  const switchMode = (next: PickerMode) => {
+    setMode(next);
+    onModeChange?.(next);
+    setPoints([]);
+    if (next === 'cities') {
+      setLabels(['شهر مبدأ', 'شهر مقصد']);
+      const center2500 = project(54, 32.4);
+      setCenter({ x: center2500.x, y: center2500.y });
+      setZoom(5);
+    } else {
+      setLabels(initialLabels.length ? initialLabels : ['مبدأ', 'مقصد']);
+    }
+    setTick((value) => value + 1);
+  };
+
   const jumpToCity = (id: string) => {
     setCityId(id);
     const city = CITY_MAP[id];
@@ -663,6 +747,30 @@ export function StreetPicker({
                 <PlusIcon size={16} />
               </button>
             </div>
+            {maxPoints === 2 ? (
+              <>
+                <button
+                  type="button"
+                  className={`chip-btn${cityMode ? ' is-active' : ''}`}
+                  onClick={() => switchMode('cities')}
+                  title="مسیر بین دو شهر؛ کلیک روی نقشه به نزدیک‌ترین شهر می‌چسبد"
+                >
+                  حالت: دو شهر
+                </button>
+                <button
+                  type="button"
+                  className={`chip-btn${cityMode ? '' : ' is-active'}`}
+                  onClick={() => switchMode('points')}
+                  title="مسیر درون‌شهری؛ دو نقطه‌ی آزاد روی نقشه"
+                >
+                  حالت: دو نقطه
+                </button>
+              </>
+            ) : (
+              <span className="chip-btn is-active" title="انتخاب محل دقیق در محله">
+                حالت: زوم محله
+              </span>
+            )}
             <button
               type="button"
               className="chip-btn"
@@ -1081,10 +1189,11 @@ export function StreetPicker({
                   ...point,
                   label: (labels[index] ?? point.label).trim(),
                 })),
+                cityMode ? 'cities' : 'points',
               )
             }
           >
-            ثبت نقطه‌ها
+            {maxPoints === 1 ? 'ثبت مکان' : cityMode ? 'ثبت دو شهر' : 'ثبت نقطه‌ها'}
           </button>
         </footer>
       </div>
