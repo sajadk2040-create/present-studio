@@ -236,6 +236,16 @@ export interface BaseScene {
   highlightPhrase?: string;
   /** رنگ هایلایت (خالی = رنگ لهجه‌ی صحنه) */
   highlightColor?: string;
+  /**
+   * پک تایپوگرافی ریتمیک (از ۱٫۵۸٫۰): ورود کلمه‌به‌کلمه یا خط‌به‌خط، کشش فنر و
+   * خط زیر عنوان. خالی/`null` یعنی عنوان مثل قبل یک‌جا و ثابت رسم می‌شود.
+   */
+  typeStyle?: {
+    reveal: 'none' | 'words' | 'lines';
+    spring: number;
+    stagger: number;
+    guide: 'none' | 'underline';
+  } | null;
   /** فاصله‌ی زمانی ظاهر شدن موردهای فهرست/شاخص‌ها (ثانیه) */
   itemStagger?: number;
   /** انتظار پیش از ظاهر شدن نخستین مورد (ثانیه) */

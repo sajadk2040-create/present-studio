@@ -19,6 +19,7 @@ import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
 import { isThemeId } from './themes';
 import { normalizeMarker } from './marker';
+import { normalizeTypeStyle } from './typography';
 import { normalizeRegion, normalizeRegionStyle } from './region';
 import {
   normalizeCardTour,
@@ -407,6 +408,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             : undefined,
         cardTour: normalizeCardTour(scene.cardTour),
         marker: normalizeMarker(scene.marker),
+        typeStyle: normalizeTypeStyle(scene.typeStyle),
       };
       switch (kind) {
         case 'map': {

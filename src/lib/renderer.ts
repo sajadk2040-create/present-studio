@@ -56,6 +56,15 @@ import {
   type RegionStyle,
 } from './region';
 import {
+  type TypeStyle,
+  guideProgress,
+  normalizeTypeStyle,
+  unitAlpha,
+  unitLift,
+  unitProgress,
+  unitScale,
+} from './typography';
+import {
   markerBand,
   markerFillOpacity,
   markerFills,
@@ -3851,6 +3860,106 @@ export class StageRenderer {
     ctx.restore();
   }
 
+  /**
+   * متن را با ریتم تایپ می‌کند: واژه‌ها یا خط‌ها یکی‌یکی می‌آیند و با فنر
+   * می‌نشینند. `right` لبه‌ی راست متن و `top` خط پایه‌ی خط اول است.
+   * برای اندازه‌گیری و چیدمان از همان قلمِ رسم استفاده می‌شود تا شکست خط‌ها
+   * دقیقاً همان چیزی باشد که روی صحنه می‌بینیم.
+   */
+  private drawTypographicLines(
+    ctx: CanvasRenderingContext2D,
+    value: string,
+    right: number,
+    top: number,
+    options: {
+      size: number;
+      weight: number;
+      color: string;
+      maxWidth: number;
+      lineHeight: number;
+      style: TypeStyle;
+      local: number;
+      alpha: number;
+    },
+  ): { lines: number; units: number; lastWidth: number; lastBaseline: number } {
+    const { size, weight, color, maxWidth, lineHeight, style, local, alpha } = options;
+    ctx.save();
+    ctx.font = font(size, weight);
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = color;
+    const space = ctx.measureText(' ').width;
+    const words = String(value ?? '')
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!words.length) {
+      ctx.restore();
+      return { lines: 0, units: 0, lastWidth: 0, lastBaseline: top };
+    }
+    type Line = { words: string[]; widths: number[]; width: number };
+    const lines: Line[] = [];
+    let current: Line = { words: [], widths: [], width: 0 };
+    words.forEach((word) => {
+      const width = ctx.measureText(word).width;
+      const next = current.words.length ? current.width + space + width : width;
+      if (current.words.length && next > maxWidth) {
+        lines.push(current);
+        current = { words: [word], widths: [width], width };
+      } else {
+        current.words.push(word);
+        current.widths.push(width);
+        current.width = next;
+      }
+    });
+    if (current.words.length) lines.push(current);
+
+    let unit = 0;
+    lines.forEach((line, lineIndex) => {
+      const baseline = top + lineIndex * lineHeight;
+      if (style.reveal === 'lines') {
+        const progress = unitProgress(local, lineIndex, style);
+        unit += 1;
+        if (progress <= 0.001) return;
+        const scale = unitScale(progress, style.spring);
+        const lift = unitLift(progress, style.spring);
+        const cx = right - line.width / 2;
+        ctx.globalAlpha = alpha * unitAlpha(progress, style.spring);
+        ctx.save();
+        ctx.translate(cx, baseline + lift);
+        ctx.scale(scale, scale);
+        ctx.fillText(line.words.join(' '), line.width / 2, 0);
+        ctx.restore();
+        return;
+      }
+      let cursor = right;
+      line.words.forEach((word, wordIndex) => {
+        const width = line.widths[wordIndex];
+        const progress = unitProgress(local, unit, style);
+        unit += 1;
+        if (progress > 0.001) {
+          const scale = unitScale(progress, style.spring);
+          const lift = unitLift(progress, style.spring);
+          ctx.globalAlpha = alpha * unitAlpha(progress, style.spring);
+          ctx.save();
+          // بزرگ‌شدن حول مرکز خود واژه، تا متن جابه‌جا نشود
+          ctx.translate(cursor - width / 2, baseline + lift);
+          ctx.scale(scale, scale);
+          ctx.fillText(word, width / 2, 0);
+          ctx.restore();
+        }
+        cursor -= width + space;
+      });
+    });
+    ctx.restore();
+    const last = lines[lines.length - 1];
+    return {
+      lines: lines.length,
+      units: unit,
+      lastWidth: last.width,
+      lastBaseline: top + (lines.length - 1) * lineHeight,
+    };
+  }
+
   private drawTitleScene(
     project: Project,
     scene: TitleScene,
@@ -3888,29 +3997,63 @@ export class StageRenderer {
       cursor += 52;
     }
 
-    drawText(ctx, scene.title, x, cursor + 24, {
-      size: 82,
-      weight: 800,
-      color: pal.ink,
-      maxWidth: 1120,
-    });
+    // پک تایپوگرافی: عنوان کلمه‌به‌کلمه/خط‌به‌خط می‌آید؛ بدون تنظیم، مثل قبل
+    const typeStyle = normalizeTypeStyle(scene.typeStyle);
+    const typed = Boolean(typeStyle && typeStyle.reveal !== 'none');
+    let typedSettled = 0;
+    if (typed && typeStyle) {
+      const layout = this.drawTypographicLines(ctx, scene.title, x, cursor + 24, {
+        size: 82,
+        weight: 800,
+        color: pal.ink,
+        maxWidth: 1120,
+        lineHeight: 108,
+        style: typeStyle,
+        local,
+        alpha,
+      });
+      // زمانی که آخرین واژه نشسته است؛ زیرعنوان کمی بعد از آن می‌آید
+      typedSettled = 0.16 + Math.max(0, layout.units - 1) * typeStyle.stagger + 0.42;
+      if (typeStyle.guide === 'underline' && layout.lastWidth > 0) {
+        const grow = guideProgress(local, Math.max(1, layout.units), typeStyle);
+        rr(ctx, x - layout.lastWidth * grow, layout.lastBaseline + 26, layout.lastWidth * grow, 5, 2.5);
+        ctx.fillStyle = hexToRgba(accent, 0.92);
+        ctx.fill();
+      }
+    } else {
+      drawText(ctx, scene.title, x, cursor + 24, {
+        size: 82,
+        weight: 800,
+        color: pal.ink,
+        maxWidth: 1120,
+      });
+    }
     cursor += 100;
 
     if (scene.subtitle) {
-      drawText(ctx, scene.subtitle, x, cursor + 42, {
-        size: 30,
-        weight: 400,
-        color: pal.inkDim,
-        maxWidth: 1000,
-      });
+      // با تایپوگرافی، زیرعنوان پس از نشستن واژه‌ها نرم می‌آید
+      const subAlpha = typed ? this.ease(clamp((local - typedSettled * 0.8) / 0.55)) : 1;
+      if (subAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha *= subAlpha;
+        drawText(ctx, scene.subtitle, x, cursor + 42, {
+          size: 30,
+          weight: 400,
+          color: pal.inkDim,
+          maxWidth: 1000,
+        });
+        ctx.restore();
+      }
       cursor += 78;
     }
 
-    // خط تزئینی کشیده‌شونده
-    const lineWidth = 220 * this.ease(local / 1.1);
-    rr(ctx, x - lineWidth, cursor + 26, lineWidth, 4, 2);
-    ctx.fillStyle = accent;
-    ctx.fill();
+    // خط تزئینی کشیده‌شونده (اگر زیرخط تایپوگرافی روشن است، همان جایش را می‌گیرد)
+    if (!(typed && typeStyle && typeStyle.guide === 'underline')) {
+      const lineWidth = 220 * this.ease(local / 1.1);
+      rr(ctx, x - lineWidth, cursor + 26, lineWidth, 4, 2);
+      ctx.fillStyle = accent;
+      ctx.fill();
+    }
 
     ctx.restore();
   }
@@ -4291,38 +4434,70 @@ export class StageRenderer {
     });
 
     const quote = scene.quote || scene.title;
-    // هایلایت عبارت در نقل‌قول هم مثل بقیه‌ی صحنه‌ها، واژه‌به‌واژه و هم‌گام با گزارش
-    const quoteLines = layoutRichText(
-      ctx,
-      quote,
-      scene.highlightPhrase ?? '',
-      1220,
-      50,
-      700,
-    );
-    const speechSpan = this.speechSeconds > 0 ? Math.max(1, this.speechSeconds) : 3;
-    const lineCount = drawRichParagraph(ctx, quoteLines, x, y, {
-      size: 50,
-      weight: 700,
-      color: pal.ink,
-      accent: scene.highlightColor?.trim() || accent,
-      lineHeight: 82,
-      sweep: clamp((local - 0.25) / speechSpan),
-      maxLines: 4,
-    });
-    const lineHeight = Math.max(0, lineCount);
-
-    rr(ctx, x - 140 * appear, y + lineHeight + 34, 140 * appear, 4, 2);
-    ctx.fillStyle = accent;
-    ctx.fill();
-
-    if (scene.author) {
-      drawText(ctx, scene.author, x, y + lineHeight + 84, {
-        size: 24,
-        weight: 600,
-        color: pal.inkDim,
-        maxWidth: 800,
+    const typeStyle = normalizeTypeStyle(scene.typeStyle);
+    const typed = Boolean(typeStyle && typeStyle.reveal !== 'none');
+    if (typed && typeStyle) {
+      // نقل‌قول هم می‌تواند تایپ شود؛ اینجا خط‌کشی و امضای گوینده جایش را
+      // با اندازه‌ی واقعی متن تنظیم می‌کند
+      const layout = this.drawTypographicLines(ctx, quote, x, y, {
+        size: 50,
+        weight: 700,
+        color: pal.ink,
+        maxWidth: 1220,
+        lineHeight: 82,
+        style: typeStyle,
+        local,
+        alpha,
       });
+      const bottom = layout.lastBaseline + 26;
+      if (typeStyle.guide === 'underline' && layout.lastWidth > 0) {
+        const grow = guideProgress(local, Math.max(1, layout.units), typeStyle);
+        rr(ctx, x - layout.lastWidth * grow, bottom, layout.lastWidth * grow, 4, 2);
+        ctx.fillStyle = hexToRgba(accent, 0.9);
+        ctx.fill();
+      }
+      if (scene.author) {
+        drawText(ctx, scene.author, x, bottom + 50, {
+          size: 24,
+          weight: 600,
+          color: pal.inkDim,
+          maxWidth: 800,
+        });
+      }
+    } else {
+      // هایلایت عبارت در نقل‌قول هم مثل بقیه‌ی صحنه‌ها، واژه‌به‌واژه و هم‌گام با گزارش
+      const quoteLines = layoutRichText(
+        ctx,
+        quote,
+        scene.highlightPhrase ?? '',
+        1220,
+        50,
+        700,
+      );
+      const speechSpan = this.speechSeconds > 0 ? Math.max(1, this.speechSeconds) : 3;
+      const lineCount = drawRichParagraph(ctx, quoteLines, x, y, {
+        size: 50,
+        weight: 700,
+        color: pal.ink,
+        accent: scene.highlightColor?.trim() || accent,
+        lineHeight: 82,
+        sweep: clamp((local - 0.25) / speechSpan),
+        maxLines: 4,
+      });
+      const lineHeight = Math.max(0, lineCount);
+
+      rr(ctx, x - 140 * appear, y + lineHeight + 34, 140 * appear, 4, 2);
+      ctx.fillStyle = accent;
+      ctx.fill();
+
+      if (scene.author) {
+        drawText(ctx, scene.author, x, y + lineHeight + 84, {
+          size: 24,
+          weight: 600,
+          color: pal.inkDim,
+          maxWidth: 800,
+        });
+      }
     }
     ctx.restore();
   }

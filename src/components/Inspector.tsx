@@ -45,6 +45,16 @@ import {
   type MarkerStyle,
 } from '../lib/marker';
 import {
+  DEFAULT_TYPE_STYLE,
+  TYPE_GUIDES,
+  TYPE_GUIDE_LABELS,
+  TYPE_REVEALS,
+  TYPE_REVEAL_LABELS,
+  normalizeTypeStyle,
+  type TypeGuide,
+  type TypeReveal,
+} from '../lib/typography';
+import {
   DEFAULT_CARD_TOUR,
   DEFAULT_FOCUS,
   normalizeCardTour,
@@ -600,6 +610,10 @@ export function Inspector({
             />
           </Field>
         </>
+      ) : null}
+
+      {scene.kind === 'title' || scene.kind === 'quote' ? (
+        <TypeFields scene={scene} onPatch={(typePatch) => patch(typePatch)} />
       ) : null}
 
       <div className="divider" />
@@ -1811,6 +1825,86 @@ function RegionPicker({
       ) : null}
       <span className="region-hint">با کشیدن روی تصویر، ناحیه را انتخاب کنید</span>
     </div>
+  );
+}
+
+/**
+ * پک تایپوگرافی ریتمیک: ورود کلمه‌به‌کلمه، کشش فنر و خط زیر عنوان.
+ * پیش‌فرض خاموش است تا طرح‌های قدیمی همان‌طور بمانند.
+ */
+function TypeFields({
+  scene,
+  onPatch,
+}: {
+  scene: Scene;
+  onPatch: (patch: Partial<Scene>) => void;
+}) {
+  const style = normalizeTypeStyle(scene.typeStyle);
+  return (
+    <>
+      <div className="divider" />
+      <div className="field-label">
+        <span>پک تایپوگرافی</span>
+      </div>
+      <Toggle
+        label="ورود ریتمیک عنوان"
+        checked={Boolean(style)}
+        onChange={(on) => onPatch({ typeStyle: on ? { ...DEFAULT_TYPE_STYLE } : null })}
+      />
+      {style ? (
+        <>
+          <Field label="واحد ورود" hint="کلمه‌به‌کلمه، یا یک خط در هر نوبت">
+            <Select
+              value={style.reveal}
+              onChange={(event) =>
+                onPatch({ typeStyle: { ...style, reveal: event.target.value as TypeReveal } })
+              }
+            >
+              {TYPE_REVEALS.map((reveal) => (
+                <option key={reveal} value={reveal}>
+                  {TYPE_REVEAL_LABELS[reveal]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Slider
+            label="کشش فنر"
+            value={Math.round(style.spring * 100)}
+            min={0}
+            max={100}
+            step={5}
+            format={(value) => `${toFa(Math.round(value))}٪`}
+            hint="۰ خشک و ساده، بیشتر = واژه‌ها کمی بزرگ می‌شوند و می‌نشینند"
+            onChange={(value) => onPatch({ typeStyle: { ...style, spring: value / 100 } })}
+          />
+          <Slider
+            label="فاصله‌ی واحدها"
+            value={Math.round(style.stagger * 100) / 100}
+            min={0.02}
+            max={0.4}
+            step={0.01}
+            format={(value) => `${toFa(value.toFixed(2)).replace('.', '٫')} ثانیه`}
+            hint="هر واژه این‌قدر بعد از واژه‌ی قبلی می‌آید"
+            onChange={(value) => onPatch({ typeStyle: { ...style, stagger: value } })}
+          />
+          <Field label="خط‌گرافی" hint="خط زیر عنوان که پس از نشستن واژه‌ها کشیده می‌شود">
+            <Select
+              value={style.guide}
+              onChange={(event) =>
+                onPatch({ typeStyle: { ...style, guide: event.target.value as TypeGuide } })
+              }
+            >
+              {TYPE_GUIDES.map((guide) => (
+                <option key={guide} value={guide}>
+                  {TYPE_GUIDE_LABELS[guide]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </>
+      ) : null}
+      <div className="divider" />
+    </>
   );
 }
 
