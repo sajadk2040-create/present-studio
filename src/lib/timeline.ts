@@ -18,6 +18,7 @@ import type {
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
 import { isThemeId } from './themes';
+import { normalizeMotion } from './motion';
 
 const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
 
@@ -568,6 +569,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     showProgress: input.showProgress ?? fallback.showProgress,
     watermark: input.watermark ?? fallback.watermark,
     narration: normalizeNarration(input.narration, fallback.narration),
+    // حس حرکت و گوشه‌ها: مقدار نامعتبر یا پروژه‌ی قدیمی به پیش‌فرض برمی‌گردد
+    motion: normalizeMotion(input.motion),
     media: Array.isArray(input.media)
       ? (input.media as MediaItem[]).filter(
           (item) => item && typeof item.id === 'string' && typeof item.src === 'string',

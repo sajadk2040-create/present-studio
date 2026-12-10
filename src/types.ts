@@ -337,6 +337,15 @@ export interface Project {
   narration: NarrationSettings;
   /** کتابخانه‌ی تصاویر پروژه (آلبوم و هایلایت) */
   media: MediaItem[];
+  /**
+   * حس حرکت و گوشه‌های گرد کل ارائه.
+   * خالی = پیش‌فرض («نرم» و گوشه‌های معمول)؛ پروژه‌های قدیمی هم بدون آن کار می‌کنند.
+   */
+  motion?: {
+    easing: 'smooth' | 'gentle' | 'snappy' | 'dramatic' | 'linear';
+    /** ضریب گوشه‌ها: ۰ تیز، ۱ پیش‌فرض، ۲ خیلی گرد */
+    radius: number;
+  };
 }
 
 export interface City {

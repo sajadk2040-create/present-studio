@@ -47,6 +47,7 @@ import {
   readableOn,
   type ThemePalette,
 } from './themes';
+import { ease, normalizeMotion, scaledRadius, type MotionSettings } from './motion';
 
 import {
   activeSourceAttribution,
@@ -150,6 +151,21 @@ function font(size: number, weight: number | string = 400): string {
 }
 
 
+/**
+ * ضریب گوشه‌های گرد پروژه. پیش از هر رسم از `draw()` ست می‌شود تا همه‌ی
+ * شکل‌های گرد (کارت‌ها، پنل‌ها، نوار زیرنویس، خط زیر هایلایت و…) یک‌جا
+ * با تنظیم کاربر هم‌اندازه شوند.
+ */
+let cornerScale = 1;
+
+export function setCornerScale(scale: number): void {
+  cornerScale = Number.isFinite(scale) ? Math.min(2, Math.max(0, scale)) : 1;
+}
+
+export function getCornerScale(): number {
+  return cornerScale;
+}
+
 function rr(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -158,7 +174,7 @@ function rr(
   h: number,
   r: number,
 ): void {
-  const radius = Math.min(r, w / 2, h / 2);
+  const radius = scaledRadius(r, cornerScale, w, h);
   ctx.beginPath();
   ctx.moveTo(x + radius, y);
   ctx.lineTo(x + w - radius, y);
@@ -775,6 +791,8 @@ export class StageRenderer {
    * چیزی از کادر بیرون نزند.
    */
   private uiScale = 1;
+  /** حس حرکت و گوشه‌های گرد این پروژه (از تنظیمات پروژه) */
+  private motion: MotionSettings = normalizeMotion(null);
   /** اگر کل بدنه‌ی صحنه از قبل مقیاس گرفته، لایه‌های تودرتو دوباره مقیاس نگیرند */
   private uiScaleDepth = 0;
   /** چند فریم پشت‌سرهم هیچ کاشی‌ای نرسیده (برای کنار گذاشتن منبع خطادار) */
@@ -961,6 +979,14 @@ export class StageRenderer {
     return this.uiScale;
   }
 
+  /**
+   * حس حرکت پروژه. همه‌ی انیمیشن‌های صحنه از همین تابع رد می‌شوند تا با یک
+   * انتخاب («نرم»، «تند»، «سینمایی»…) کل ارائه یک‌دست حرکت کند.
+   */
+  private ease(t: number): number {
+    return ease(this.motion.easing, t);
+  }
+
   /** اجرای یک بلوک رسم با بزرگ‌نمایی لایه‌ی خواندنی، حول نقطه‌ی لنگر */
   private withUiScale(pivotX: number, pivotY: number, draw: () => void): void {
     const scale = this.uiScale;
@@ -1062,6 +1088,9 @@ export class StageRenderer {
 
     const accent = project.accent || '#38e8c8';
     const pal = buildPalette(project.theme, accent);
+    // حس حرکت و گردی گوشه‌ها یک‌بار برای کل این فریم ست می‌شود
+    this.motion = normalizeMotion(project.motion ?? null);
+    setCornerScale(this.motion.radius);
 
     this.drawBackground(pal, project);
 
@@ -1082,8 +1111,8 @@ export class StageRenderer {
     this.speechSeconds = span.scene.narration.trim()
       ? estimateSpeechSeconds(span.scene.narration, project.narration.rate)
       : 0;
-    const fadeIn = smoothstep(local / 0.32);
-    const fadeOut = smoothstep((span.duration - local) / 0.3);
+    const fadeIn = this.ease(local / 0.32);
+    const fadeOut = this.ease((span.duration - local) / 0.3);
     const alpha = Math.min(fadeIn, fadeOut);
     const sceneAccent = span.scene.accent || accent;
 
@@ -1948,7 +1977,7 @@ export class StageRenderer {
       if (visibility <= 0.01) continue;
 
       const effect = callout.effect ?? 'slide';
-      const eased = effect === 'fade' ? visibility : smoothstep(visibility);
+      const eased = effect === 'fade' ? visibility : this.ease(visibility);
       const scale = effect === 'pop' ? 0.86 + 0.14 * eased : 1;
       const slide = effect === 'slide' ? (1 - eased) * 18 : 0;
 
@@ -2757,7 +2786,7 @@ export class StageRenderer {
     const target = scene.focus.target ?? { lat: city.lat, lon: city.lon };
     const center = project(target.lon, target.lat);
     const u = clamp(local / Math.max(scene.duration, 0.01));
-    const zoomEase = smoothstep(clamp((u - 0.02) / 0.6));
+    const zoomEase = this.ease(clamp((u - 0.02) / 0.6));
     const startSpan = 0.075;
     const zoom = clamp(scene.focus.zoom);
     // منحنی زوم: در ۸۰٪ به بعد به سطح خیابان می‌رسد (~۵۰۰ متر) و در ۱۰۰٪
@@ -2799,7 +2828,7 @@ export class StageRenderer {
 
     // محدوده‌ی محله: حلقه‌ی نبض‌دار
     if (scene.focus.showArea) {
-      const areaIn = smoothstep(clamp((u - 0.22) / 0.3));
+      const areaIn = this.ease(clamp((u - 0.22) / 0.3));
       if (areaIn > 0) {
         const radius = Math.min(STAGE_W, STAGE_H) * 0.3 * areaIn;
         ctx.save();
@@ -2825,7 +2854,7 @@ export class StageRenderer {
     }
 
     // نشانگر مکان هدف
-    const drop = smoothstep(clamp((u - 0.36) / 0.22));
+    const drop = this.ease(clamp((u - 0.36) / 0.22));
     if (drop > 0) {
       const lift = (1 - drop) * 46;
       ctx.save();
@@ -3018,7 +3047,7 @@ export class StageRenderer {
     ctx.font = font(size, 600);
     const spaceWidth = ctx.measureText(' ').width;
     lines.forEach((line, index) => {
-      const appear = smoothstep(clamp((u - 0.08 - index * 0.055) / 0.22));
+      const appear = this.ease(clamp((u - 0.08 - index * 0.055) / 0.22));
       if (appear <= 0) return;
       const y = textTop + index * lineHeight;
       const shift = (1 - appear) * 24;
@@ -3232,7 +3261,7 @@ export class StageRenderer {
       const image = item ? this.imageFor(item) : null;
       const active = itemIndex === index % Math.max(items.length, 1);
       const appearAt = itemIndex * (beat * 0.35);
-      const appear = smoothstep(clamp((local - appearAt) / 0.55));
+      const appear = this.ease(clamp((local - appearAt) / 0.55));
       this.drawGalleryPane(
         image,
         item,
@@ -3374,7 +3403,7 @@ export class StageRenderer {
 
       items.forEach((item, i) => {
         const share = totalValue ? values[i] / totalValue : 1 / Math.max(items.length, 1);
-        const sweep = share * Math.PI * 2 * smoothstep(clamp((u - i * 0.05) / 0.5));
+        const sweep = share * Math.PI * 2 * this.ease(clamp((u - i * 0.05) / 0.5));
         ctx.beginPath();
         ctx.arc(cx, cy, radius - ring / 2, start + 0.012, start + Math.max(0.012, sweep - 0.012));
         ctx.strokeStyle = colorAt(i);
@@ -3454,7 +3483,7 @@ export class StageRenderer {
       const grad = ctx.createLinearGradient(0, inner.y, 0, inner.y + usableH);
       grad.addColorStop(0, hexToRgba(accent, 0.28));
       grad.addColorStop(1, hexToRgba(accent, 0));
-      const progress = smoothstep(clamp((u - 0.1) / 0.55));
+      const progress = this.ease(clamp((u - 0.1) / 0.55));
       const count = Math.max(2, Math.ceil(points.length * progress));
       ctx.beginPath();
       points.slice(0, count).forEach((point, i) => {
@@ -3514,7 +3543,7 @@ export class StageRenderer {
       const y = inner.y + i * rowH + rowH * 0.16;
       const barH = rowH * 0.44;
       const value = values[i] ?? 0;
-      const grow = smoothstep(clamp((u - 0.06 - i * 0.07) / 0.45));
+      const grow = this.ease(clamp((u - 0.06 - i * 0.07) / 0.45));
       const width = (value / maxValue) * barMax * grow;
       const right = inner.x + inner.w - 10;
       drawText(ctx, item.label, right, y + barH * 0.78, {
@@ -3603,7 +3632,7 @@ export class StageRenderer {
     }
 
     // خط تزئینی کشیده‌شونده
-    const lineWidth = 220 * smoothstep(local / 1.1);
+    const lineWidth = 220 * this.ease(local / 1.1);
     rr(ctx, x - lineWidth, cursor + 26, lineWidth, 4, 2);
     ctx.fillStyle = accent;
     ctx.fill();
@@ -3638,7 +3667,7 @@ export class StageRenderer {
         : 1.2;
     scene.bullets.forEach((bullet, index) => {
       const from = itemStart + index * stagger;
-      const appear = smoothstep((local - from) / 0.5);
+      const appear = this.ease((local - from) / 0.5);
       if (appear <= 0.001) return;
       const typeIn = scene.textEffect === 'typewriter' ? clamp((local - from) / 0.7) : 1;
       const shown =
@@ -3705,7 +3734,7 @@ export class StageRenderer {
   ): void {
     if (!name) return;
     const ctx = this.ctx;
-    const scale = (size / 24) * (0.7 + 0.3 * smoothstep(clamp(progress)));
+    const scale = (size / 24) * (0.7 + 0.3 * this.ease(clamp(progress)));
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
@@ -3876,7 +3905,7 @@ export class StageRenderer {
     const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
     const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     scene.stats.forEach((stat, index) => {
-      const appear = smoothstep((local - statStart - index * statStagger) / 0.55);
+      const appear = this.ease((local - statStart - index * statStagger) / 0.55);
       // در چیدمان راست‌به‌چپ، نخستین شاخص در سمت راست قرار می‌گیرد
       const x = startX + (columns - 1 - index) * (cardW + gap);
       const lift = (1 - appear) * 24;
@@ -3945,7 +3974,7 @@ export class StageRenderer {
     const scenePal: Palette = { ...pal, accent };
     this.drawMapBackdrop(scenePal, 0.13, -240);
 
-    const appear = smoothstep(local / 0.9);
+    const appear = this.ease(local / 0.9);
     ctx.save();
     ctx.globalAlpha *= alpha;
 
@@ -4110,7 +4139,7 @@ export class StageRenderer {
       }
     }
 
-    const appear = smoothstep((local - 0.5) / 0.4) * smoothstep((scene.duration - local) / 0.4);
+    const appear = this.ease((local - 0.5) / 0.4) * this.ease((scene.duration - local) / 0.4);
     if (appear <= 0.01) return;
 
     const ctx = this.ctx;
@@ -4184,7 +4213,7 @@ export class StageRenderer {
 
 function animateStatValue(raw: string, target: number, appear: number): string {
   if (!Number.isFinite(target) || target === 0) return raw;
-  const eased = smoothstep(appear);
+  const eased = appear;
   const suffix = raw.replace(/[۰-۹0-9٬.,٫]/g, '').trim();
   const decimals = (raw.match(/٫|\.(?=\d)/g) ?? []).length ? 1 : 0;
   const value = target * eased;

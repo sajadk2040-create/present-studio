@@ -12,6 +12,7 @@ import {
 import { DiacriticBar } from './DiacriticBar';
 import { ThemeGallery } from './ThemeGallery';
 import { toFa } from '../lib/timeline';
+import { EASING_LABELS, EASING_ORDER, normalizeMotion, type EasingName } from '../lib/motion';
 import { clearGlobalLexicon, loadGlobalLexicon, saveGlobalLexicon } from '../lib/lexicon';
 import {
   checkServer,
@@ -875,6 +876,10 @@ export function ProjectPanel({
   onResetStorage: () => void;
   savedAt: string | null;
 }) {
+  const motion = normalizeMotion(project.motion);
+  const setMotion = (patch: Partial<typeof motion>) =>
+    onChange({ motion: { ...motion, ...patch } });
+
   return (
     <div className="panel-section">
       <div className="panel-title">
@@ -915,6 +920,36 @@ export function ProjectPanel({
         label="امضای برند در گوشه"
         checked={project.watermark}
         onChange={(watermark) => onChange({ watermark })}
+      />
+
+      <div className="divider" />
+      <div className="panel-title small">
+        <SparkIcon size={15} /> حس حرکت و گوشه‌ها
+      </div>
+      <Field
+        label="حس حرکت (ease)"
+        hint="همه‌ی انیمیشن‌های ارائه (ورود کارت‌ها، موردها، محو شدن صحنه) از همین منحنی پیروی می‌کنند"
+      >
+        <Select
+          value={motion.easing}
+          onChange={(event) => setMotion({ easing: event.target.value as EasingName })}
+        >
+          {EASING_ORDER.map((name) => (
+            <option key={name} value={name}>
+              {EASING_LABELS[name]}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Slider
+        label="گردی گوشه‌ها"
+        value={Math.round(motion.radius * 100)}
+        min={0}
+        max={200}
+        step={5}
+        format={(value) => `${toFa(Math.round(value))}٪`}
+        hint="روی کارت‌ها، پنل‌ها، نوار زیرنویس، برچسب‌ها و خط زیر هایلایت اثر می‌گذارد (۰٪ = گوشه‌ی تیز)"
+        onChange={(value) => setMotion({ radius: value / 100 })}
       />
 
       <div className="divider" />
