@@ -34,6 +34,7 @@ import {
   DownloadIcon,
   FileIcon,
   MicIcon,
+  StopIcon,
   RefreshIcon,
   SparkIcon,
   VolumeIcon,
@@ -79,6 +80,7 @@ export function NarrationPanel({
   onChange,
   onPreview,
   onPreviewText,
+  onStop,
   currentNarration,
   onTest,
   onPrepare,
@@ -89,6 +91,8 @@ export function NarrationPanel({
   onChange: (patch: Partial<NarrationSettings>) => void;
   onPreview: () => void;
   onPreviewText: (text: string, raw?: boolean) => void;
+  /** توقف خواندن جاری */
+  onStop?: () => void;
   /** متن صحنه‌ی انتخاب‌شده (برای پرکردن کادر آزمایش) */
   currentNarration?: string;
   onTest: () => void;
@@ -816,9 +820,15 @@ export function NarrationPanel({
         </div>
       </Field>
 
-      <button type="button" className="soft-btn" onClick={onPreview}>
-        <MicIcon size={15} /> خواندن همین صحنه
-      </button>
+      {info.speaking ? (
+        <button type="button" className="soft-btn is-stop" onClick={onStop}>
+          <StopIcon size={15} /> توقف خواندن
+        </button>
+      ) : (
+        <button type="button" className="soft-btn" onClick={onPreview}>
+          <MicIcon size={15} /> خواندن همین صحنه
+        </button>
+      )}
       <button type="button" className="soft-btn" onClick={onTest}>
         <VolumeIcon size={15} /> آزمایش صدا (یک جمله‌ی کوتاه)
       </button>

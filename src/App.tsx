@@ -1045,6 +1045,8 @@ export default function App() {
                 project={project}
                 onChange={updateScene}
                 onPreviewNarration={previewNarration}
+                narration={{ speaking: info.speaking, paused: info.paused }}
+                onStopNarration={() => narrator.stop()}
                 onSavePronunciation={(word, form) => {
                   const next = {
                     ...(project.narration.diacriticLexicon ?? {}),
@@ -1085,6 +1087,7 @@ export default function App() {
                 onChange={changeNarration}
                 onPreview={() => previewNarration(selectedScene?.narration ?? '')}
                 onPreviewText={previewNarration}
+                onStop={() => narrator.stop()}
                 currentNarration={selectedScene?.narration ?? ''}
                 onTest={() => narrator.test(project.narration)}
                 onPrepare={prepareNarration}

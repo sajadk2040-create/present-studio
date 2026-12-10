@@ -27,6 +27,12 @@ export const PlayIcon = (props: IconProps) => (
   </Base>
 );
 
+export const StopIcon = (props: IconProps) => (
+  <Base {...props}>
+    <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
+  </Base>
+);
+
 export const PauseIcon = (props: IconProps) => (
   <Base {...props}>
     <rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor" stroke="none" />

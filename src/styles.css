@@ -3196,3 +3196,19 @@ kbd {
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.025);
 }
+
+/* دکمه‌ی توقف خواندن و راهنمای انتخاب متن */
+.link-btn.is-stop,
+.soft-btn.is-stop {
+  color: #ff8f8f;
+  border-color: rgba(255, 120, 120, 0.45);
+}
+
+.soft-btn.is-stop {
+  background: rgba(255, 90, 90, 0.12);
+}
+
+.selection-hint {
+  color: var(--accent);
+  font-size: 10.5px;
+}

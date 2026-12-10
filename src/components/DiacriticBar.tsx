@@ -18,6 +18,8 @@ interface DiacriticBarProps {
   /** پیام کوتاه برای نمایش زیر کادر */
   onTip?: (tip: string) => void;
   disabled?: boolean;
+  /** چیزی در کادر انتخاب شده است؟ (برچسب دکمه عوض می‌شود) */
+  hasSelection?: boolean;
 }
 
 /**
@@ -37,6 +39,7 @@ export function DiacriticBar({
   ezafe,
   onTip,
   disabled,
+  hasSelection,
 }: DiacriticBarProps) {
   const selection = () => {
     const el = inputRef?.current;
@@ -99,7 +102,7 @@ export function DiacriticBar({
         disabled={disabled || !value.trim()}
         title="اعراب‌گذاری خودکار متن (انتخاب‌شده یا کل کادر)"
       >
-        {hasDiacritics(value) ? 'اعراب‌گذاری دوباره' : 'اعراب‌گذاری خودکار'}
+        {hasSelection ? 'اعراب‌گذاری انتخاب' : hasDiacritics(value) ? 'اعراب‌گذاری دوباره' : 'اعراب‌گذاری خودکار'}
       </button>
       {DIACRITIC_KEYS.map((key) => (
         <button

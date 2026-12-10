@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { StopIcon } from './icons';
 import { DiacriticBar } from './DiacriticBar';
 import { explainHomographs, stripDiacritics } from 'fa-tts';
 import {
@@ -59,6 +60,10 @@ interface InspectorProps {
   onPick: (mode: 'map' | 'focus') => void;
   /** ذخیره‌ی تلفظ اصلاح‌شده‌ی یک واژه در واژگان (الگوی دائمی) */
   onSavePronunciation?: (word: string, form: string) => void;
+  /** وضعیت پخش نریشن (برای دکمه‌ی توقف) */
+  narration?: { speaking: boolean; paused: boolean };
+  /** توقف خواندن جاری */
+  onStopNarration?: () => void;
 }
 
 const MODE_OPTIONS: Array<{ value: TravelMode; label: string }> = [
@@ -92,11 +97,17 @@ export function Inspector({
   onUpdateMedia,
   onPick,
   onSavePronunciation,
+  narration,
+  onStopNarration,
 }: InspectorProps) {
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
   const speechSeconds = estimateSpeechSeconds(scene.narration, project.narration.rate);
   const narrationRef = useRef<HTMLTextAreaElement | null>(null);
   const [manualTip, setManualTip] = useState('');
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
+  /** متن انتخاب‌شده در کادر نریشن (اگر چیزی انتخاب نشده باشد، خالی) */
+  const selectedText = scene.narration.slice(selection.start, selection.end).trim();
+  const speaking = Boolean(narration?.speaking);
   const [fixWord, setFixWord] = useState('');
   const [fixForm, setFixForm] = useState('');
   const [showPrepared, setShowPrepared] = useState(true);
@@ -238,14 +249,21 @@ export function Inspector({
 
       <div className="field-label">
         <span>نریشن صحنه</span>
-        <button
-          type="button"
-          className="link-btn"
-          onClick={() => onPreviewNarration(scene.narration)}
-          disabled={!scene.narration.trim()}
-        >
-          <VolumeIcon size={13} /> خواندن همین صحنه
-        </button>
+        {speaking ? (
+          <button type="button" className="link-btn is-stop" onClick={onStopNarration}>
+            <StopIcon size={13} /> توقف خواندن
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => onPreviewNarration(selectedText || scene.narration)}
+            disabled={!(selectedText || scene.narration.trim())}
+            title={selectedText ? 'فقط متن انتخاب‌شده خوانده می‌شود' : 'کل متن صحنه خوانده می‌شود'}
+          >
+            <VolumeIcon size={13} /> {selectedText ? 'خواندن انتخاب' : 'خواندن همین صحنه'}
+          </button>
+        )}
       </div>
       <TextArea
         ref={narrationRef}
@@ -255,6 +273,15 @@ export function Inspector({
         value={scene.narration}
         placeholder="متنی که هنگام نمایش این صحنه خوانده می‌شود…"
         onChange={(event) => patch({ narration: event.target.value })}
+        onSelect={(event) => {
+          const el = event.currentTarget;
+          setSelection({ start: el.selectionStart ?? 0, end: el.selectionEnd ?? 0 });
+        }}
+        onKeyUp={(event) => {
+          const el = event.currentTarget;
+          setSelection({ start: el.selectionStart ?? 0, end: el.selectionEnd ?? 0 });
+        }}
+        onBlur={() => setSelection({ start: 0, end: 0 })}
       />
       <DiacriticBar
         value={scene.narration}
@@ -262,10 +289,16 @@ export function Inspector({
         inputRef={narrationRef}
         lexicon={project.narration.diacriticLexicon}
         ezafe={ezafeModeFor(project.narration) === 'smart'}
+        hasSelection={Boolean(selectedText)}
         onTip={setManualTip}
       />
       <div className="hint-row">
         <span>{toFa(scene.narration.length)} نویسه</span>
+        {selectedText ? (
+          <span className="selection-hint">
+            {toFa(selectedText.length)} نویسه انتخاب شده — «خواندن انتخاب» یا اعراب‌گذاری روی همین بخش
+          </span>
+        ) : null}
         <span>≈ {toFa(Math.round(speechSeconds))} ثانیه گفتار</span>
       </div>
       {manualTip ? (
