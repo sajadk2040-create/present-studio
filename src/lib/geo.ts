@@ -437,10 +437,39 @@ export function cameraForMapScene(
   // در آغاز صحنه کمی عقب‌تر می‌ایستیم تا مسیر کامل دیده شود
   const intro = follow === 'marker' ? 0 : (1 - smoothstep(u / 0.16)) * 0.12;
 
+  // ۴) نمای دوربین: جابه‌جایی نسبت به نشانگر (جلو/عقب/کنار)
+  const shot = scene.map.shot ?? 'aerial';
+  const strength = clamp(scene.map.shotStrength ?? 0.5, 0, 1);
+  let camX = framed.x;
+  let camY = framed.y;
+  if (shot !== 'aerial' && strength > 0 && route.pts.length > 1) {
+    // جهت مسیر در نقطه‌ی جاری
+    const aheadPoint = pointAtProgress(route, Math.min(0.999, progress + 0.01)).point;
+    let dx = aheadPoint.x - marker.point.x;
+    let dy = aheadPoint.y - marker.point.y;
+    const len = Math.hypot(dx, dy) || 1e-9;
+    dx /= len;
+    dy /= len;
+    // اندازه‌ی قاب فعلی، تا جابه‌جایی در هر زوم متناسب بماند
+    const span = Math.max(0.00002, (route.bbox.maxX - route.bbox.minX) || route.length * 0.2);
+    const offset = span * 0.28 * strength;
+    if (shot === 'ahead') {
+      camX += dx * offset;
+      camY += dy * offset;
+    } else if (shot === 'behind') {
+      camX -= dx * offset;
+      camY -= dy * offset;
+    } else {
+      // کنار مسیر: عمود بر جهت حرکت
+      camX += -dy * offset;
+      camY += dx * offset;
+    }
+  }
+
   return {
     camera: {
-      x: framed.x,
-      y: framed.y,
+      x: camX,
+      y: camY,
       z: clamp(framed.z + bias - intro, 1.5, ceiling),
     },
     progress,

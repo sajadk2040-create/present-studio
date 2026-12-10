@@ -3212,3 +3212,56 @@ kbd {
   color: var(--accent);
   font-size: 10.5px;
 }
+
+/* ویرایشگر توقف‌های مسیر (callout) */
+.callout-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.callout-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.callout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.callout-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.callout-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.callout-color input[type='color'] {
+  width: 30px;
+  height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  padding: 0;
+}
+
+.callout-color input[type='range'] {
+  width: 78px;
+}

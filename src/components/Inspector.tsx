@@ -15,6 +15,7 @@ import type {
   GalleryScene,
   GlyphName,
   HighlightScene,
+  MapCallout,
   MapScene,
   MediaItem,
   Project,
@@ -76,6 +77,19 @@ const FOLLOW_OPTIONS: Array<{ value: 'overview' | 'route' | 'marker'; label: str
   { value: 'overview', label: 'کل مسیر' },
   { value: 'route', label: 'دنبال مسیر' },
   { value: 'marker', label: 'نزدیک نشانگر' },
+];
+
+const SHOT_OPTIONS: Array<{ value: 'aerial' | 'ahead' | 'behind' | 'side'; label: string }> = [
+  { value: 'aerial', label: 'از بالا' },
+  { value: 'ahead', label: 'کمی جلوتر' },
+  { value: 'behind', label: 'از پشت خط' },
+  { value: 'side', label: 'از کنار' },
+];
+
+const CALLOUT_EFFECTS: Array<{ value: 'fade' | 'slide' | 'pop'; label: string }> = [
+  { value: 'slide', label: 'سُر خوردن' },
+  { value: 'fade', label: 'محو شدن' },
+  { value: 'pop', label: 'بزرگ شدن' },
 ];
 
 const ROUTE_MODE_OPTIONS: Array<{ value: 'real' | 'arc'; label: string }> = [
@@ -651,7 +665,146 @@ function MapFields({
         checked={scene.map.showFullRoute}
         onChange={(showFullRoute) => onPatch({ showFullRoute })}
       />
+
+      <div className="divider" />
+      <Field label="نمای دوربین" hint="دوربین نسبت به خط پیشرو کجا بایستد">
+        <Segmented
+          options={SHOT_OPTIONS}
+          value={scene.map.shot ?? 'aerial'}
+          onChange={(shot) => onPatch({ shot })}
+        />
+      </Field>
+      {(scene.map.shot ?? 'aerial') !== 'aerial' ? (
+        <Slider
+          label="شدت جابه‌جایی دوربین"
+          value={scene.map.shotStrength ?? 0.5}
+          min={0}
+          max={1}
+          step={0.05}
+          format={(value) => `${toFa(Math.round(value * 100))}٪`}
+          onChange={(shotStrength) => onPatch({ shotStrength })}
+        />
+      ) : null}
+
+      <Field
+        label="توقف‌های مسیر و توضیح"
+        hint="روی مسیر کارت توضیح (با تصویر اختیاری) باز می‌شود؛ زمان، رنگ و گردی گوشه قابل تنظیم است"
+      >
+        <CalloutEditor
+          callouts={scene.map.callouts ?? []}
+          duration={scene.duration}
+          onChange={(callouts) => onPatch({ callouts })}
+        />
+      </Field>
     </>
+  );
+}
+
+/** ویرایشگر توقف‌های مسیر (callout) */
+function CalloutEditor({
+  callouts,
+  duration,
+  onChange,
+}: {
+  callouts: MapCallout[];
+  duration: number;
+  onChange: (callouts: MapCallout[]) => void;
+}) {
+  const update = (id: string, patch: Partial<MapCallout>) =>
+    onChange(callouts.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  const remove = (id: string) => onChange(callouts.filter((item) => item.id !== id));
+  const add = () =>
+    onChange([
+      ...callouts,
+      {
+        id: `c${Date.now().toString(36)}`,
+        at: 0.5,
+        title: 'توقف',
+        text: '',
+        radius: 14,
+        effect: 'slide',
+        hold: 3.6,
+      },
+    ]);
+  return (
+    <div className="callout-editor">
+      {callouts.map((callout, index) => (
+        <div className="callout-card" key={callout.id}>
+          <div className="callout-head">
+            <span>توقف {toFa(index + 1)}</span>
+            <button type="button" className="link-btn" onClick={() => remove(callout.id)}>
+              حذف
+            </button>
+          </div>
+          <Slider
+            label="جای توقف روی مسیر"
+            value={callout.at}
+            min={0}
+            max={1}
+            step={0.01}
+            format={(value) => `${toFa(Math.round(value * 100))}٪`}
+            onChange={(at) => update(callout.id, { at })}
+          />
+          <TextInput
+            dir="rtl"
+            placeholder="عنوان توقف"
+            value={callout.title ?? ''}
+            onChange={(event) => update(callout.id, { title: event.target.value })}
+          />
+          <TextArea
+            rows={2}
+            dir="rtl"
+            placeholder="توضیح کوتاه (متن کارت)"
+            value={callout.text ?? ''}
+            onChange={(event) => update(callout.id, { text: event.target.value })}
+          />
+          <div className="callout-row">
+            <label className="callout-color">
+              رنگ
+              <input
+                type="color"
+                value={callout.color ?? '#4fd1c5'}
+                onChange={(event) => update(callout.id, { color: event.target.value })}
+              />
+            </label>
+            <label className="callout-color">
+              گردی گوشه
+              <input
+                type="range"
+                min={0}
+                max={28}
+                value={callout.radius ?? 14}
+                onChange={(event) => update(callout.id, { radius: Number(event.target.value) })}
+              />
+            </label>
+            <Select
+              value={callout.effect ?? 'slide'}
+              onChange={(event) =>
+                update(callout.id, { effect: event.target.value as MapCallout['effect'] })
+              }
+            >
+              {CALLOUT_EFFECTS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <Slider
+            label="مدت نمایش"
+            value={callout.hold ?? 3.6}
+            min={1.2}
+            max={Math.max(2, Math.min(12, duration))}
+            step={0.1}
+            format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+            onChange={(hold) => update(callout.id, { hold })}
+          />
+        </div>
+      ))}
+      <button type="button" className="soft-btn" onClick={add}>
+        <PlusIcon size={14} /> افزودن توقف
+      </button>
+    </div>
   );
 }
 

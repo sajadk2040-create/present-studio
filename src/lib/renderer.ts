@@ -950,6 +950,7 @@ export class StageRenderer {
           pal,
           sceneAccent,
           spans[index + 1],
+          project,
         );
         break;
       case 'title':
@@ -1606,6 +1607,147 @@ export class StageRenderer {
     ctx.restore();
   }
 
+  /**
+   * توقف‌های مسیر (callout): کارت توضیح روی نقطه‌ی مشخصی از مسیر، با
+   * انیمیشن ورود/خروج، رنگ و گردی گوشه‌ی قابل تنظیم و تصویر اختیاری.
+   */
+  private drawCallouts(
+    scene: MapScene,
+    route: Route,
+    local: number,
+    pal: Palette,
+    alpha: number,
+    project: Project,
+    reserved: Rect[],
+  ): void {
+    const list = scene.map.callouts ?? [];
+    if (!list.length) return;
+    const ctx = this.ctx;
+    const camera = cameraForMapScene(
+      scene,
+      route,
+      local,
+      STAGE_W,
+      STAGE_H,
+      scene.map.fromPoint || scene.map.street ? 18.2 : 8.2,
+    ).camera;
+
+    for (const callout of list) {
+      const at = Math.min(1, Math.max(0, callout.at ?? 0));
+      const startTime = at * Math.max(0.001, scene.duration);
+      const hold = Math.max(1.2, callout.hold ?? 3.6);
+      const appear = 0.45;
+      const elapsed = local - startTime;
+      // کارت از لحظه‌ی رسیدن به توقف تا `hold` ثانیه دیده می‌شود
+      if (elapsed < -0.15 || elapsed > hold + 0.35) continue;
+
+      const tIn = Math.min(1, Math.max(0, (elapsed + 0.15) / appear));
+      const tOut = Math.min(1, Math.max(0, (elapsed - (hold - 0.35)) / 0.4));
+      const visibility = Math.min(1, tIn) * (1 - tOut);
+      if (visibility <= 0.01) continue;
+
+      const effect = callout.effect ?? 'slide';
+      const eased = effect === 'fade' ? visibility : smoothstep(visibility);
+      const scale = effect === 'pop' ? 0.86 + 0.14 * eased : 1;
+      const slide = effect === 'slide' ? (1 - eased) * 18 : 0;
+
+      const anchorPoint = pointAtProgress(route, at).point;
+      const scaleCam = cameraScale(camera, STAGE_W, STAGE_H);
+      const ax = (anchorPoint.x - camera.x) * scaleCam + STAGE_W / 2;
+      const ay = (anchorPoint.y - camera.y) * scaleCam + STAGE_H / 2;
+
+      const radius = Math.max(2, Math.min(28, callout.radius ?? 14));
+      const accent = callout.color?.trim() || pal.accent;
+      const title = (callout.title ?? '').trim();
+      const body = (callout.text ?? '');
+      const image = this.mediaImage(project, callout.mediaId ?? null);
+      const thumb = image ? 92 : 0;
+      const cardW = Math.min(430, 250 + thumb);
+      const padX = 18;
+      const padY = 16;
+      const textW = cardW - padX * 2 - thumb;
+      ctx.save();
+      ctx.globalAlpha *= alpha * eased;
+      const lines = body ? wrapText(ctx, body, textW, 15, 500) : [];
+      const cardH = Math.max(
+        74,
+        padY * 2 + (title ? 30 : 0) + lines.length * 21 + (image ? 0 : 0),
+      );
+
+      // کارت در سمت راستِ نقطه و کمی بالاتر؛ اگر از کادر بیرون بزند، سمت چپ
+      let cx = ax + 34;
+      if (cx + cardW > STAGE_W - 40) cx = ax - 34 - cardW;
+      let cy = ay - cardH - 26 - slide;
+      if (cy < 210) cy = ay + 30 + slide;
+
+      // خط اتصال از نقطه تا کارت
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha *= 1;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const linkX = cx + (ax > cx + cardW / 2 ? cardW : 0);
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(linkX, cy + cardH / 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.fillStyle = accent;
+      ctx.arc(ax, ay, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // بدنه‌ی کارت
+      ctx.save();
+      ctx.translate(cx + cardW / 2, cy + cardH / 2);
+      ctx.scale(scale, scale);
+      ctx.translate(-(cx + cardW / 2), -(cy + cardH / 2));
+      drawPill(ctx, cx, cy, cardW, cardH, pal.panelStrong, accent, radius);
+      // نوار رنگی کنار کارت
+      ctx.fillStyle = accent;
+      rr(ctx, cx + cardW - 5, cy + 10, 4, cardH - 20, 2);
+      ctx.fill();
+
+      const textRight = cx + cardW - padX - (image ? thumb + 12 : 0);
+      let cursor = cy + padY + 18;
+      if (title) {
+        drawText(ctx, title, textRight, cursor, {
+          size: 17,
+          weight: 700,
+          color: accent,
+          maxWidth: textW,
+          align: 'right',
+        });
+        cursor += 26;
+      }
+      for (const line of lines) {
+        drawText(ctx, line, textRight, cursor, {
+          size: 15,
+          weight: 500,
+          color: pal.ink,
+          maxWidth: textW,
+          align: 'right',
+        });
+        cursor += 21;
+      }
+      if (image) {
+        const ix = cx + padX;
+        const iy = cy + padY;
+        const iw = thumb;
+        const ih = Math.min(cardH - padY * 2, Math.round((image.height / Math.max(1, image.width)) * iw));
+        ctx.save();
+        rr(ctx, ix, iy, iw, ih, Math.min(10, radius));
+        ctx.clip();
+        ctx.drawImage(image, ix, iy, iw, ih);
+        ctx.restore();
+        ctx.strokeStyle = pal.border;
+        ctx.lineWidth = 1;
+        rr(ctx, ix, iy, iw, ih, Math.min(10, radius));
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.restore();
+      reserved.push({ x: cx, y: cy, w: cardW, h: cardH });
+    }
+  }
+
   private drawMapScene(
     scene: MapScene,
     local: number,
@@ -1613,6 +1755,7 @@ export class StageRenderer {
     pal: Palette,
     accent: string,
     nextSpan: SceneSpan | undefined,
+    projectData: Project,
   ): void {
     const ctx = this.ctx;
     const resolved = this.resolveRoute(scene);
@@ -1723,6 +1866,7 @@ export class StageRenderer {
       reserved,
     );
     this.drawMarker(route, camera, progress, scenePal, alpha, local);
+    this.drawCallouts(scene, route, local, scenePal, alpha, projectData, reserved);
     this.drawScaleBar(camera, scenePal, alpha);
 
     this.drawSceneHeading(scene, scenePal, alpha, { y: 148, maxWidth: 620 });

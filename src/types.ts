@@ -50,6 +50,37 @@ export interface MapSceneData {
   toLabel?: string;
   /** نمایش زیربنای خیابانی (OpenStreetMap) */
   street?: boolean;
+  /**
+   * نمای دوربین روی مسیر:
+   *  - aerial : از بالا (پیش‌فرض)
+   *  - ahead  : کمی جلوتر از نشانگر، رو به مسیر
+   *  - behind : از پشت خط پیشرو
+   *  - side   : از کنار مسیر
+   */
+  shot?: 'aerial' | 'ahead' | 'behind' | 'side';
+  /** شدت جابه‌جایی دوربین در نمای ahead/behind/side (۰ تا ۱) */
+  shotStrength?: number;
+  /** نقاط توقف و توضیح روی مسیر */
+  callouts?: MapCallout[];
+}
+
+/** یک توقف روی مسیر با متن/تصویر توضیح (callout) */
+export interface MapCallout {
+  id: string;
+  /** جای توقف روی مسیر: ۰ مبدأ، ۱ مقصد */
+  at: number;
+  title?: string;
+  text?: string;
+  /** رنگ تأکید کارت (خالی = رنگ لهجه‌ی صحنه) */
+  color?: string;
+  /** گردی گوشه‌ی کارت (پیکسل) */
+  radius?: number;
+  /** افکت ورود کارت */
+  effect?: 'fade' | 'slide' | 'pop';
+  /** تصویر اختیاری از کتابخانه‌ی پروژه */
+  mediaId?: string | null;
+  /** مدت نمایش روی صفحه (ثانیه) */
+  hold?: number;
 }
 
 export interface FocusSceneData {
