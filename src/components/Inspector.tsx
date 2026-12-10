@@ -195,6 +195,16 @@ export function Inspector({
           placeholder="مثلاً «بازرسی محموله»"
         />
       </Field>
+      {scene.highlightPhrase?.trim() ? (
+        <label className="callout-color">
+          رنگ هایلایت
+          <input
+            type="color"
+            value={scene.highlightColor ?? project.accent}
+            onChange={(event) => patch({ highlightColor: event.target.value })}
+          />
+        </label>
+      ) : null}
 
       {scene.kind === 'bullets' || scene.kind === 'stats' ? (
         <>

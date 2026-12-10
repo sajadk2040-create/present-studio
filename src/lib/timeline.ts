@@ -381,6 +381,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         accent: scene.accent,
         textEffect: scene.textEffect === 'typewriter' ? 'typewriter' : 'none',
         highlightPhrase: scene.highlightPhrase ?? '',
+        highlightColor: scene.highlightColor?.trim() || undefined,
         itemStagger: Number.isFinite(scene.itemStagger)
           ? Math.min(2, Math.max(0.05, Number(scene.itemStagger)))
           : undefined,

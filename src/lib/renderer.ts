@@ -62,6 +62,7 @@ import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import type { City } from '../types';
 import {
+  estimateSpeechSeconds,
   faNumber,
   formatClock,
   mapFacts,
@@ -678,6 +679,8 @@ export class StageRenderer {
   private mapIsLight = false;
   /** زمان محلی صحنه‌ی در حال رسم (برای افکت متن) */
   private localTime = 0;
+  /** طول تخمینی نریشن صحنه‌ی جاری؛ برای هم‌گام‌کردن هایلایت با گزارش */
+  private speechSeconds = 0;
   /** چند فریم پشت‌سرهم هیچ کاشی‌ای نرسیده (برای کنار گذاشتن منبع خطادار) */
   private emptyTileFrames = 0;
   /** اگر کاشی‌های این زوم نیامدند، یک پله پایین‌تر درخواست می‌شود */
@@ -939,6 +942,9 @@ export class StageRenderer {
     const span = spans[index];
     const local = clamp(t - span.start, 0, span.duration);
     this.localTime = local;
+    this.speechSeconds = span.scene.narration.trim()
+      ? estimateSpeechSeconds(span.scene.narration, project.narration.rate)
+      : 0;
     const fadeIn = smoothstep(local / 0.32);
     const fadeOut = smoothstep((span.duration - local) / 0.3);
     const alpha = Math.min(fadeIn, fadeOut);
@@ -1653,9 +1659,11 @@ export class StageRenderer {
       subTypeIn < 1 && scene.subtitle
         ? scene.subtitle.slice(0, Math.max(1, Math.round(scene.subtitle.length * subTypeIn)))
         : scene.subtitle;
-    // هایلایت هم‌زمان: خط زیرِ عبارت با گذشت زمان پر می‌شود
-    const sweep = clamp((this.localTime - 0.2) / 1.6);
+    // هایلایت هم‌زمان با گزارش: تا پایان نریشن تخمینی، خط زیرِ عبارت پر می‌شود
+    const speechSpan = this.speechSeconds > 0 ? Math.max(1, this.speechSeconds) : 1.6;
+    const sweep = clamp((this.localTime - 0.2) / speechSpan);
     const highlight = scene.highlightPhrase;
+    const highlightColor = scene.highlightColor?.trim() || pal.accent;
     this.drawTextHighlighted(
       shownTitle,
       x,
@@ -1669,7 +1677,7 @@ export class StageRenderer {
         shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.75)' : undefined,
       },
       typeIn >= 1 ? highlight : undefined,
-      pal.accent,
+      highlightColor,
       sweep,
     );
     if (scene.subtitle) {
@@ -1686,7 +1694,7 @@ export class StageRenderer {
           shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.8)' : undefined,
         },
         subTypeIn >= 1 ? highlight : undefined,
-        pal.accent,
+        highlightColor,
         sweep,
       );
     }
@@ -3269,6 +3277,11 @@ export class StageRenderer {
     const itemStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.45));
     const stagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.32));
     const phrase = scene.highlightPhrase?.trim() ?? '';
+    const highlightColor = scene.highlightColor?.trim() || accent;
+    const speechSpan =
+      this.speechSeconds > 0
+        ? Math.max(1, this.speechSeconds / Math.max(1, scene.bullets.length))
+        : 1.2;
     scene.bullets.forEach((bullet, index) => {
       const from = itemStart + index * stagger;
       const appear = smoothstep((local - from) / 0.5);
@@ -3314,8 +3327,8 @@ export class StageRenderer {
             align: 'right',
           },
           phrase,
-          accent,
-          clamp((local - from - 0.2) / 1.2),
+          highlightColor,
+          clamp((local - from - 0.2) / speechSpan),
         );
       } else {
         drawParagraph(ctx, shown, STAGE_W - 198, y + 4 - slide, 940, {

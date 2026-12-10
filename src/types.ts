@@ -173,6 +173,8 @@ export interface BaseScene {
   textEffect?: 'none' | 'typewriter';
   /** عبارتی که هم‌زمان با گزارش هایلایت می‌شود */
   highlightPhrase?: string;
+  /** رنگ هایلایت (خالی = رنگ لهجه‌ی صحنه) */
+  highlightColor?: string;
   /** فاصله‌ی زمانی ظاهر شدن موردهای فهرست/شاخص‌ها (ثانیه) */
   itemStagger?: number;
   /** انتظار پیش از ظاهر شدن نخستین مورد (ثانیه) */
