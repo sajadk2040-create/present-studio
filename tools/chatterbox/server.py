@@ -13,6 +13,8 @@
 
 اجرا:
   pip install -r requirements.txt
+  python tools/chatterbox/server.py            # فقط همین رایانه (127.0.0.1)
+  python tools/chatterbox/server.py --lan      # برای موبایل روی همان وای‌فای (0.0.0.0)
   uvicorn server:app --host 127.0.0.1 --port 8765
 """
 
@@ -440,7 +442,62 @@ def tts(req: TTSRequest) -> Response:
     )
 
 
-if __name__ == "__main__":
+def lan_addresses(port: int) -> list[str]:
+    """نشانی‌های قابل استفاده از موبایل روی همین شبکه (IPv4)"""
+    import socket
+
+    out: list[str] = []
+    try:
+        host = socket.gethostname()
+        for info in socket.getaddrinfo(host, None, socket.AF_INET):
+            ip = info[4][0]
+            if ip and not ip.startswith("127.") and ip not in [u.split("//")[1].split(":")[0] for u in out]:
+                out.append(f"http://{ip}:{port}")
+    except OSError:
+        pass
+    if not out:
+        try:
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.connect(("8.8.8.8", 80))
+            out.append(f"http://{probe.getsockname()[0]}:{port}")
+            probe.close()
+        except OSError:
+            pass
+    return out
+
+
+def startup_banner(host: str, port: int, app_port: int = 5173) -> str:
+    lines = ["", "=" * 62, "سرور گفتار فارسی پریزنتیشن استودیو", f"  روی این رایانه : http://127.0.0.1:{port}"]
+    if host not in ("127.0.0.1", "localhost"):
+        for url in lan_addresses(port):
+            lines.append(f"  روی موبایل/شبکه: {url}")
+        lines.append("")
+        lines.append(f"  اپلیکیشن را هم روی شبکه باز کنید: http://<همین-IP>:{app_port}")
+        lines.append("  در موبایل: تب نریشن ← موتور «سرور Chatterbox» ← آدرس سرور را")
+        lines.append("  با همان نشانی شبکه بگذارید (۱۲۷٫۰٫۰٫۱ در گوشی یعنی خود گوشی).")
+    else:
+        lines.append("  برای موبایل: python tools/chatterbox/server.py --lan")
+    lines.append("=" * 62)
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=8765)
+    parser = argparse.ArgumentParser(description="سرور گفتار Chatterbox فارسی")
+    parser.add_argument("--lan", action="store_true", help="باز کردن سرور روی شبکه‌ی محلی برای موبایل")
+    parser.add_argument("--host", default=None, help="آدرس اتصال (پیش‌فرض 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8765, help="پورت (پیش‌فرض 8765)")
+    parser.add_argument("--app-port", type=int, default=5173, help="پورت اپلیکیشن وب برای نمایش در راهنما")
+    args = parser.parse_args(argv)
+
+    host = args.host or ("0.0.0.0" if args.lan else "127.0.0.1")
+    print(startup_banner(host, args.port, args.app_port), flush=True)
+    uvicorn.run(app, host=host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

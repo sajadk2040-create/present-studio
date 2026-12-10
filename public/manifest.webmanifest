@@ -1,0 +1,21 @@
+{
+  "name": "پریزنتیشن استودیو",
+  "short_name": "پریزنتیشن",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070a10",
+  "theme_color": "#070a10",
+  "description": "ساخت گزارش و ارائه‌ی ویدیویی فارسی با نقشه‌ی مسیرها، نریشن خودکار و خروجی ویدیو",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

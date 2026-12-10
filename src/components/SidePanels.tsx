@@ -41,6 +41,30 @@ const megabytes = (bytes: number): string => {
 
 const ACCENTS = ['#38e8c8', '#4aa8ff', '#a78bfa', '#ff9f43', '#ff5d8f', '#c9f24d'];
 
+/** صفحه از رایانه‌ی دیگری (مثلاً موبایل) باز شده است؟ */
+export function isRemoteHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  return !(host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '');
+}
+
+/**
+ * هشدارهایی که هنگام تنظیم آدرس سرور روی موبایل یا صفحه‌ی https پیش می‌آید.
+ * ۱۲۷٫۰٫۰٫۱ در گوشی به خود گوشی اشاره می‌کند، و صفحه‌ی https اجازه‌ی
+ * درخواست به سرور http را نمی‌دهد (Mixed Content).
+ */
+export function serverUrlHint(url: string): string | null {
+  if (typeof window === 'undefined') return null;
+  const local = /^(127\.0\.0\.1|localhost)(:|$)/.test(url.replace(/^https?:\/\//, ''));
+  if (local && isRemoteHost()) {
+    return 'این آدرس در گوشی یعنی «خود گوشی». آدرس رایانه در شبکه را بگذارید — مثل http://192.168.1.20:8765 (سرور را با --lan اجرا کنید).';
+  }
+  if (window.location.protocol === 'https:' && url.startsWith('http://')) {
+    return 'صفحه https است و مرورگر درخواست به سرور http را می‌بندد (Mixed Content). سرور را هم از یک تونل https رد کنید یا اپ را با http باز کنید.';
+  }
+  return null;
+}
+
 export function NarrationPanel({
   project,
   info,
@@ -305,6 +329,23 @@ export function NarrationPanel({
                 {checking ? 'در حال بررسی…' : 'بررسی اتصال'}
               </button>
             </div>
+            {isRemoteHost() ? (
+              <button
+                type="button"
+                className="link-btn"
+                title="برای موبایل: آدرس همین رایانه در شبکه را می‌گذارد"
+                onClick={() =>
+                  onChange({ serverUrl: `${window.location.protocol}//${window.location.hostname}:8765` })
+                }
+              >
+                آدرس همین میزبان در شبکه ({window.location.hostname}:8765)
+              </button>
+            ) : null}
+            {serverUrlHint(project.narration.serverUrl ?? DEFAULT_TTS_SERVER) ? (
+              <div className="diacritic-tip" role="status">
+                {serverUrlHint(project.narration.serverUrl ?? DEFAULT_TTS_SERVER)}
+              </div>
+            ) : null}
           </div>
 
           {health ? (

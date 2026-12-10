@@ -15,6 +15,7 @@
     "tiles:build": "node scripts/build-city-tiles.mjs",
     "typecheck": "tsc -b",
     "tts": "python tools/chatterbox/server.py",
+    "tts:lan": "python tools/chatterbox/server.py --lan",
     "build:fa-tts": "vite build --config packages/fa-tts/vite.config.ts && tsc -p packages/fa-tts/tsconfig.build.json"
   },
   "dependencies": {
