@@ -37,7 +37,8 @@ export interface RegionStyle {
 
 export const DEFAULT_REGION_STYLE: RegionStyle = {
   mode: 'box',
-  color: '#38e8c8',
+  /** رنگ خالی = «از لهجه‌ی پوسته» (از ۱٫۹۷٫۰) */
+  color: '',
   opacity: 0.9,
   radius: 14,
   order: 1,

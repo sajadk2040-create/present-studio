@@ -61,8 +61,11 @@ import {
   buildPalette,
   glassStyleFor,
   type GlassStyle,
+  accentHarmony,
   hexToRgba,
+  mixHex,
   readableOn,
+  themeSpec,
   type ThemePalette,
 } from './themes';
 import {
@@ -115,7 +118,7 @@ import { cellRects, normalizeLayoutState } from './layoutGrid';
 import { normalizeBpm } from './beats';
 import { normalizeOrg } from './org';
 import { activeWordIndex, wordsForCue, wordProgress } from './karaoke';
-import { DEFAULT_ANIM, animActive, normalizeAnim, sceneAnimState } from './anim';
+import { DEFAULT_ANIM, animActive, choreoDelay, choreoGate, normalizeAnim, sceneAnimState } from './anim';
 import { frameLayout, normalizeAspect, type AspectId } from './aspect';
 import {
   captionDisplayText,
@@ -650,6 +653,15 @@ function coverRect(
   const sx = Math.min(freeX, Math.max(0, (freeX / 2) * (1 + driftX)));
   const sy = Math.min(freeY, Math.max(0, (freeY / 2) * (1 + driftY)));
   return { sx, sy, sw: w, sh: h };
+}
+
+/**
+ * رنگ نشانگر: اگر رنگ ذخیره‌شده خالی باشد (یعنی «از پوسته») لهجه‌ی صحنه
+ * می‌نشیند؛ رنگ دستی کاربر دست‌نخورده می‌ماند. (۱٫۹۷٫۰)
+ */
+function markerColorOf(marker: MarkerSettings | null, accent: string): MarkerSettings | null {
+  if (!marker) return null;
+  return marker.color ? marker : { ...marker, color: accent };
 }
 
 /**
@@ -1701,7 +1713,7 @@ export class StageRenderer {
           ? { width: 1300, size: 30, lineHeight: 42, maxLines: 3 }
           : { width: 1160, size: 21, lineHeight: 32, maxLines: 2 };
 
-    const accent = project.accent || '#38e8c8';
+    const accent = project.accent || themeSpec(project.theme).accent;
     const pal = buildPalette(project.theme, accent);
     // حس حرکت و گردی گوشه‌ها یک‌بار برای کل این فریم ست می‌شود
     this.motion = normalizeMotion(project.motion ?? null);
@@ -1996,7 +2008,7 @@ export class StageRenderer {
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
     const glow = ctx.createRadialGradient(1180, 210, 40, 1180, 210, 900);
-    const accent = project.accent || '#38e8c8';
+    const accent = project.accent || themeSpec(project.theme).accent;
     glow.addColorStop(0, hexToRgba(accent, pal.dark ? 0.14 : 0.12));
     glow.addColorStop(0.55, hexToRgba(accent, 0.03));
     glow.addColorStop(1, hexToRgba(accent, 0));
@@ -2674,8 +2686,12 @@ export class StageRenderer {
     const x = options.x ?? STAGE_W - 104;
     const y = options.y ?? 150;
     const maxWidth = options.maxWidth ?? 780;
+    // ترتیب اجرا: اگر کاربر عنوان را به نوبت دوم/سوم برده باشد، تا نوبتش
+    // نرسیده رسم نمی‌شود (بدون ترتیب سفارشی همان alpha قبلی می‌ماند).
+    const headingGate = choreoGate(scene.choreo, 'heading', this.localTime);
+    if (headingGate <= 0.001) return;
     ctx.save();
-    ctx.globalAlpha *= alpha;
+    ctx.globalAlpha *= alpha * headingGate;
     const textAlign: CanvasTextAlign = align === 'center' ? 'center' : 'right';
     ctx.textAlign = textAlign;
 
@@ -3798,9 +3814,19 @@ export class StageRenderer {
           ? 1 + 0.18 * u
           : motion === 'zoom-out'
             ? 1.18 - 0.16 * u
-            : 1.06;
+            : motion === 'push'
+              ? 1.3 - 0.24 * this.ease(u)
+              : motion === 'orbit'
+                ? 1.1 + 0.09 * u
+                : 1.06;
       const drift =
-        motion === 'pan-left' ? -0.6 + u * 1.2 : motion === 'pan-right' ? 0.6 - u * 1.2 : 0;
+        motion === 'pan-left'
+          ? -0.6 + u * 1.2
+          : motion === 'pan-right'
+            ? 0.6 - u * 1.2
+            : motion === 'orbit'
+              ? -0.55 + 1.1 * u
+              : 0;
       const tilt = clamp(scene.highlight.tilt) * 0.12;
 
       ctx.save();
@@ -3857,7 +3883,7 @@ export class StageRenderer {
           const bw = box.w * grow;
           const bh = box.h * grow;
           const alpha = regionOpacity(regionStyle) * appear;
-          const color = regionStyle.color;
+          const color = regionStyle.color || accent;
           ctx.save();
           if (regionStyle.mode === 'spotlight') {
             // اطراف ناحیه تیره می‌شود تا نگاه روی همین مستطیل بنشیند
@@ -3910,7 +3936,7 @@ export class StageRenderer {
     ctx.globalAlpha *= alpha;
     ctx.font = font(size, 600);
     const spaceWidth = ctx.measureText(' ').width;
-    const marker = normalizeMarker(scene.marker);
+    const marker = markerColorOf(normalizeMarker(scene.marker), accent);
     const markerDelay = marker ? markerOrderDelay(marker.order) : 0;
     lines.forEach((line, index) => {
       const appear = this.ease(clamp((u - 0.08 - index * 0.055) / 0.22));
@@ -4152,15 +4178,39 @@ export class StageRenderer {
       ctx.fillStyle = shade;
       ctx.fillRect(-w / 2, -h / 2, w, h);
     } else if (image) {
-      const zoom =
-        motion === 'still'
-          ? 1.02
-          : motion === 'pan'
-            ? 1.12
-            : 1.02 + 0.13 * clamp(beatProgress);
-      const drift = motion === 'pan' ? -0.8 + 1.6 * clamp(beatProgress) : 0;
-      const src = coverRect(image, w, h, zoom, drift, drift * 0.5);
-      ctx.drawImage(image, src.sx, src.sy, src.sw, src.sh, -w / 2, -h / 2, w, h * 1.02);
+      // حرکت قاب‌ها (۱٫۹۷٫۰): کن‌برنز، اسکرول، ثابت + سه حالت سینمایی تازه
+      const beat = clamp(beatProgress);
+      let zoom = 1.02 + 0.13 * beat;
+      let driftX = 0;
+      let driftY = 0;
+      let spin = 0;
+      if (motion === 'still') {
+        zoom = 1.02;
+      } else if (motion === 'pan') {
+        zoom = 1.12;
+        driftX = -0.8 + 1.6 * beat;
+        driftY = driftX * 0.5;
+      } else if (motion === 'parallax') {
+        // پارالاکس: زوم ثابت، جابه‌جایی افقی و عمودی متفاوت تا عمق حس شود
+        zoom = 1.16;
+        driftX = 0.7 - 1.4 * beat;
+        driftY = -0.5 + 1 * beat;
+      } else if (motion === 'tilt') {
+        // کج‌شدن: زوم ملایم + چرخش کوچک قاب حول مرکز
+        zoom = 1.1 + 0.05 * Math.sin(beat * Math.PI);
+        spin = (-1.6 + 3.2 * beat) * (Math.PI / 180);
+      } else if (motion === 'punch') {
+        // کوبش: از نزدیک شروع می‌شود و آرام عقب می‌آید
+        zoom = 1.26 - 0.24 * beat;
+      }
+      ctx.save();
+      if (spin) {
+        ctx.rotate(spin);
+        ctx.scale(1.06, 1.06);
+      }
+      const src = coverRect(image, w, h, zoom, driftX, driftY);
+      ctx.drawImage(image, src.sx, src.sy, src.sw, src.sh, -w / 2, -h / 2, w * (spin ? 1.08 : 1), h * (spin ? 1.08 : 1.02));
+      ctx.restore();
       const shade = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
       shade.addColorStop(0, 'rgba(4,7,12,0)');
       shade.addColorStop(1, 'rgba(4,7,12,0.55)');
@@ -4220,16 +4270,19 @@ export class StageRenderer {
     const items = scene.gallery.mediaIds
       .map((id) => media.find((entry) => entry.id === id) ?? null)
       .filter((entry): entry is MediaItem => Boolean(entry));
+    // ترتیب اجرا: اگر «تصویر و رسانه» نوبت دوم/سوم باشد، ساعت رسانه از همان
+    // نوبت شروع می‌شود؛ بدون ترتیب سفارشی همان local قبلی است.
+    const mediaLocal = Math.max(0, local - this.choreoMedia(scene));
     const free = scene.gallery.free;
     if (free) {
-      this.drawGalleryFree(project, scene, free, local, duration, alpha, pal, accent);
+      this.drawGalleryFree(project, scene, free, mediaLocal, duration, alpha, pal, accent);
       return;
     }
 
     const beat = Math.max(0.8, scene.gallery.beat);
     const total = Math.max(items.length, 1);
-    const index = Math.min(total - 1, Math.floor(local / beat));
-    const beatProgress = clamp((local - index * beat) / beat);
+    const index = Math.min(total - 1, Math.floor(mediaLocal / beat));
+    const beatProgress = clamp((mediaLocal - index * beat) / beat);
     const layout = scene.gallery.layout;
     const gap = 22;
     const top = 232;
@@ -4241,7 +4294,7 @@ export class StageRenderer {
       const image = item ? this.imageFor(item) : null;
       const active = itemIndex === index % Math.max(items.length, 1);
       const appearAt = itemIndex * (beat * 0.35);
-      const appear = this.ease(clamp((local - appearAt) / 0.55));
+      const appear = this.ease(clamp((mediaLocal - appearAt) / 0.55));
       this.drawGalleryPane(
         image,
         item,
@@ -4297,7 +4350,7 @@ export class StageRenderer {
       const paneW = 460;
       const paneH = 470;
       const stripY = top + (areaH - paneH) / 2;
-      const scroll = (local / beat) * (paneW + gap);
+      const scroll = (mediaLocal / beat) * (paneW + gap);
       const visible = items.length || 4;
       const totalW = visible * (paneW + gap);
       for (let i = 0; i < visible; i += 1) {
@@ -4593,7 +4646,11 @@ export class StageRenderer {
     };
 
     if (kind === 'donut') {
-      const palette = ['#38e8c8', '#4aa8ff', '#a78bfa', '#ff9f43', '#ff5d8f', '#c9f24d'];
+      // پوسته‌های قدیمی همان پالت ثابت قبلی را نگه می‌دارند تا خروجی‌شان
+      // تغییر نکند؛ پوسته‌های تازه پالت هم‌خانواده‌ی لهجه می‌گیرند. (۱٫۹۷٫۰)
+      const palette = pal.legacy
+        ? ['#38e8c8', '#4aa8ff', '#a78bfa', '#ff9f43', '#ff5d8f', '#c9f24d']
+        : accentHarmony(accent, 6);
       // با ریتم روشن، دونات هم پالت هامونی می‌گیرد؛ وگرنه همان پالت قبلی
       const colorAt = (i: number) =>
         rhythm ? harmonicColor(i, accent) : i === 0 ? accent : palette[i % palette.length];
@@ -6946,7 +7003,7 @@ export class StageRenderer {
     ctx.fillRect(cardX + padX, cardTop + headerH - 12, cardW - padX * 2, 1.5);
 
     /* ردیف‌ها */
-    const itemStart = Math.max(0, Math.min(3, scene.itemStart ?? 0.3));
+    const itemStart = Math.max(0, Math.min(3, scene.itemStart ?? 0.3)) + this.choreoItems(scene);
     const stagger = Math.max(0.03, Math.min(0.6, scene.itemStagger ?? 0.16));
     rows.forEach((row, rowIndex) => {
       const appear = this.ease((local - itemStart - rowIndex * stagger) / 0.4);
@@ -7780,7 +7837,7 @@ export class StageRenderer {
     const maxStart = Math.max(0, cues.length - visible);
     const windowStart = Math.min(maxStart, Math.max(0, active - Math.floor(visible / 2)));
     const phrase = scene.highlightPhrase?.trim() ?? '';
-    const marker = normalizeMarker(scene.marker) ?? {
+    const marker = markerColorOf(normalizeMarker(scene.marker), accent) ?? {
       style: 'band' as const,
       color: accent,
       opacity: 0.32,
@@ -7967,7 +8024,7 @@ export class StageRenderer {
     if (phrase && locatePhrase(data.lead, phrase)) {
       const lines = layoutRichText(ctx, data.lead, phrase, rightW, 20.5, 500);
       // اگر کاربر نشانگر انتخاب نکرده، همان نوار ماژیکی روزنامه رسم می‌شود
-      const leadMarker = normalizeMarker(scene.marker) ?? {
+      const leadMarker = markerColorOf(normalizeMarker(scene.marker), accent) ?? {
         style: 'band' as const,
         color: accent,
         opacity: 0.3,
@@ -8249,10 +8306,10 @@ export class StageRenderer {
     }));
     const bulletsCamera = cardTourCamera(
       bulletAnchors,
-      local - (Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + 0.45),
+      local - ((Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + this.choreoItems(scene)) + 0.45),
       Math.max(
         0.6,
-        scene.duration - (Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + 0.45) - bulletsExitWindow,
+        scene.duration - ((Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + this.choreoItems(scene)) + 0.45) - bulletsExitWindow,
       ),
       scene.cardTour ?? (this.motion.rhythm > 0.01 ? { zoom: 1 + 0.3 * this.motion.rhythm, hold: 0.5 } : null),
     );
@@ -8268,16 +8325,16 @@ export class StageRenderer {
       0.44,
       Math.max(0.06, (rowGap * 0.6) / STAGE_H),
       local,
-      Math.max(0, Math.min(4, scene.itemStart ?? 0.45)),
+      (Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + this.choreoItems(scene)),
       Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.32)),
     );
     const bulletsExitStart = Math.max(1, scene.duration - bulletsExitWindow);
     // زمان‌بندی موردها قابل تنظیم است: تأخیر شروع و فاصله‌ی بین‌شان
-    const itemStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.45));
+    const itemStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + this.choreoItems(scene);
     const stagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.32));
     const phrase = scene.highlightPhrase?.trim() ?? '';
     const highlightColor = scene.highlightColor?.trim() || accent;
-    const marker = normalizeMarker(scene.marker);
+    const marker = markerColorOf(normalizeMarker(scene.marker), accent);
     const speechSpan =
       this.speechSeconds > 0
         ? Math.max(1, this.speechSeconds / Math.max(1, scene.bullets.length))
@@ -8561,6 +8618,21 @@ export class StageRenderer {
   }
 
 
+  /** تأخیر نوبت «کارت‌ها و موردها» از ترتیب اجرا (۱٫۹۷٫۰) */
+  private choreoItems(scene: Scene): number {
+    return choreoDelay(scene.choreo, 'items');
+  }
+
+  /** تأخیر نوبت «المان‌های رویدادی» از ترتیب اجرا */
+  private choreoOverlays(scene: Scene): number {
+    return choreoDelay(scene.choreo, 'overlays');
+  }
+
+  /** تأخیر نوبت «تصویر و رسانه» از ترتیب اجرا */
+  private choreoMedia(scene: Scene): number {
+    return choreoDelay(scene.choreo, 'media');
+  }
+
   /**
    * المان‌های رویدادی (۱٫۹۵٫۰): کالاوت، حلقه‌های درصد، حباب گفتگو، تایمر و
    * ردیف آدمک. بعد از فوکس رسم می‌شوند تا همیشه تیز بمانند — پس‌زمینه می‌تواند
@@ -8575,7 +8647,7 @@ export class StageRenderer {
   ): void {
     const list = scene.overlays ?? [];
     if (!list.length) return;
-    const start = Math.max(0, Math.min(4, scene.itemStart ?? 0.35));
+    const start = Math.max(0, Math.min(4, scene.itemStart ?? 0.35)) + this.choreoOverlays(scene);
     const stagger = Math.max(0.15, Math.min(1.2, scene.itemStagger ?? 0.4));
     const ctx = this.ctx;
     ctx.save();
@@ -8598,16 +8670,16 @@ export class StageRenderer {
     ctx.scale(scale, scale);
     switch (item.kind) {
       case 'callout':
-        this.drawCalloutOverlay(item, t, accent);
+        this.drawCalloutOverlay(item, t, pal, accent);
         break;
       case 'rings':
-        this.drawRingsOverlay(item, t, accent);
+        this.drawRingsOverlay(item, t, pal, accent);
         break;
       case 'chat':
-        this.drawChatOverlay(item, t, accent);
+        this.drawChatOverlay(item, t, pal, accent);
         break;
       case 'timer':
-        this.drawTimerOverlay(item, t, accent);
+        this.drawTimerOverlay(item, t, pal, accent);
         break;
       case 'people':
       default:
@@ -8618,7 +8690,7 @@ export class StageRenderer {
   }
 
   /** کالاوت: نقطه‌ی لنگر، خط راهنما و جعبه‌ی برچسب (مثل موشن‌گرافیک‌ها) */
-  private drawCalloutOverlay(item: OverlayItem, t: number, accent: string): void {
+  private drawCalloutOverlay(item: OverlayItem, t: number, pal: Palette, accent: string): void {
     const ctx = this.ctx;
     const boxW = 262;
     const padX = 15;
@@ -8668,7 +8740,7 @@ export class StageRenderer {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineWidth = 1.6;
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.strokeStyle = pal.dark ? 'rgba(255,255,255,0.92)' : hexToRgba(pal.ink, 0.78);
     ctx.beginPath();
     let remaining = total * grow;
     for (const [x1, y1, x2, y2] of segments) {
@@ -8684,7 +8756,7 @@ export class StageRenderer {
     const dot = this.ease(clamp(t / 0.35));
     ctx.beginPath();
     ctx.arc(0, 0, 9.5 * dot, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillStyle = pal.dark ? 'rgba(255,255,255,0.9)' : hexToRgba(pal.ink, 0.9);
     ctx.fill();
     ctx.beginPath();
     ctx.arc(0, 0, 4.4 * dot, 0, Math.PI * 2);
@@ -8711,8 +8783,10 @@ export class StageRenderer {
     ctx.shadowColor = 'rgba(0,0,0,0.35)';
     ctx.shadowBlur = 18;
     ctx.shadowOffsetY = 6;
+    // جعبه‌ی کالاوت از پوسته پیروی می‌کند (۱٫۹۷٫۰): در پوسته‌ی تیره شیشه‌ی
+    // تیره و در پوسته‌ی روشن کارت با ته‌رنگ همان پوسته، نه سفید خالص.
     rr(ctx, bx, by, boxW, boxH, 9);
-    ctx.fillStyle = 'rgba(250,252,255,0.97)';
+    ctx.fillStyle = pal.dark ? hexToRgba(mixHex(pal.bgFrom, accent, 0.14), 0.94) : pal.panelStrong;
     ctx.fill();
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
@@ -8726,7 +8800,7 @@ export class StageRenderer {
     drawText(ctx, item.title, bx + boxW - padX, cursorY + titleSize * 0.78, {
       size: titleSize,
       weight: 800,
-      color: '#0d1622',
+      color: pal.dark ? pal.ink : readableOn('#ffffff', '#0d1622', 4),
       align: 'right',
       maxWidth: boxW - padX * 2,
       rtl: true,
@@ -8743,7 +8817,7 @@ export class StageRenderer {
       drawText(ctx, item.value, bx + boxW - padX - chipW / 2, cursorY + 11, {
         size: 11.5,
         weight: 800,
-        color: '#062018',
+        color: readableOn(accent, '#062018', 3),
         align: 'center',
         rtl: false,
       });
@@ -8753,7 +8827,7 @@ export class StageRenderer {
       drawText(ctx, line, bx + boxW - padX, cursorY + 10 + index * 18, {
         size: 12.5,
         weight: 500,
-        color: '#425164',
+        color: pal.dark ? pal.inkDim : '#425164',
         align: 'right',
         maxWidth: boxW - padX * 2,
       });
@@ -8762,7 +8836,7 @@ export class StageRenderer {
   }
 
   /** حلقه‌های درصد با عنوان و برچسب (نمونه‌ی «عوامل عملکرد») */
-  private drawRingsOverlay(item: OverlayItem, t: number, accent: string): void {
+  private drawRingsOverlay(item: OverlayItem, t: number, pal: Palette, accent: string): void {
     const ctx = this.ctx;
     const rows = item.rows?.length
       ? item.rows
@@ -8771,7 +8845,8 @@ export class StageRenderer {
           { label: 'تفکر انتقادی', percent: 74 },
           { label: 'مدیریت', percent: 57 },
         ];
-    const palette = [accent, '#f0b24b', '#5cc8ff'];
+    // حلقه‌ها هم با لهجه هم‌خانواده‌اند تا با پوسته جور باشند (۱٫۹۷٫۰)
+    const palette = accentHarmony(accent, 3);
     const colW = 250;
     const gap = 26;
     const totalW = rows.length * colW + gap * (rows.length - 1);
@@ -8785,10 +8860,13 @@ export class StageRenderer {
     ctx.globalAlpha *= head;
     ctx.shadowColor = 'rgba(0,0,0,0.45)';
     ctx.shadowBlur = 14;
+    // این نوشته‌ها روی خود عکس می‌نشینند (نه در کارت)، پس همیشه روشن می‌مانند
+    const inkStrong = '#ffffff';
+    const inkSoft = 'rgba(255,255,255,0.72)';
     drawText(ctx, item.title, 0, -70, {
       size: 30,
       weight: 800,
-      color: '#ffffff',
+      color: inkStrong,
       align: 'center',
       maxWidth: totalW,
     });
@@ -8796,7 +8874,7 @@ export class StageRenderer {
       drawText(ctx, item.body, 0, -38, {
         size: 15,
         weight: 500,
-        color: 'rgba(255,255,255,0.72)',
+        color: inkSoft,
         align: 'center',
       });
     }
@@ -8835,7 +8913,7 @@ export class StageRenderer {
       drawText(ctx, `${toFa(counted)}٪`, 0, 9, {
         size: 30,
         weight: 800,
-        color: '#ffffff',
+        color: inkStrong,
         align: 'center',
         rtl: false,
       });
@@ -8854,7 +8932,7 @@ export class StageRenderer {
   }
 
   /** حباب‌های گفتگو با آواتار و زمان (نمونه‌ی چت‌های روی ویدیو) */
-  private drawChatOverlay(item: OverlayItem, t: number, accent: string): void {
+  private drawChatOverlay(item: OverlayItem, t: number, pal: Palette, accent: string): void {
     const ctx = this.ctx;
     const rows = item.rows?.length
       ? item.rows
@@ -8895,11 +8973,11 @@ export class StageRenderer {
       const ay = y + 16;
       ctx.beginPath();
       ctx.arc(ax, ay, 12, 0, Math.PI * 2);
-      ctx.fillStyle = mine ? hexToRgba(accent, 0.85) : 'rgba(255,255,255,0.92)';
+      ctx.fillStyle = mine ? hexToRgba(accent, 0.85) : hexToRgba(pal.ink, 0.9);
       ctx.fill();
       ctx.beginPath();
       ctx.arc(ax, ay - 3, 3.6, 0, Math.PI * 2);
-      ctx.fillStyle = mine ? 'rgba(3,26,22,0.75)' : 'rgba(30,42,58,0.55)';
+      ctx.fillStyle = mine ? 'rgba(3,26,22,0.75)' : hexToRgba(pal.dark ? '#0a1220' : '#ffffff', 0.75);
       ctx.fill();
       ctx.beginPath();
       ctx.arc(ax, ay + 7, 6, Math.PI, Math.PI * 2);
@@ -8919,7 +8997,8 @@ export class StageRenderer {
       ctx.shadowBlur = 12;
       ctx.shadowOffsetY = 4;
       rr(ctx, x, y, bubbleW, bubbleH, 12);
-      ctx.fillStyle = mine ? hexToRgba(accent, 0.95) : 'rgba(252,253,255,0.97)';
+      // حباب «طرف مقابل» از سطح همان پوسته می‌آید، نه سفید خالص (۱٫۹۷٫۰)
+      ctx.fillStyle = mine ? hexToRgba(accent, 0.95) : pal.panelStrong;
       ctx.fill();
       ctx.shadowColor = 'transparent';
       ctx.shadowBlur = 0;
@@ -8928,7 +9007,7 @@ export class StageRenderer {
         drawText(ctx, line, mine ? x + bubbleW - 14 : x + 14, y + 20 + lineIndex * lineH, {
           size: 14.5,
           weight: 500,
-          color: mine ? '#04211c' : '#1a2634',
+          color: mine ? readableOn(accent, '#04211c', 3) : pal.dark ? pal.ink : '#1a2634',
           align: mine ? 'right' : 'left',
         });
       });
@@ -8941,7 +9020,7 @@ export class StageRenderer {
   }
 
   /** تایمر و کرنومتر با عددهای بزرگ (نمونه‌ی «شمارش زنده») */
-  private drawTimerOverlay(item: OverlayItem, t: number, accent: string): void {
+  private drawTimerOverlay(item: OverlayItem, t: number, pal: Palette, accent: string): void {
     const ctx = this.ctx;
     const rows = item.rows?.length
       ? item.rows
@@ -8961,7 +9040,7 @@ export class StageRenderer {
     drawText(ctx, item.title, 0, -96, {
       size: 26,
       weight: 800,
-      color: '#ffffff',
+      color: pal.dark ? '#ffffff' : pal.ink,
       align: 'center',
     });
     ctx.restore();
@@ -8978,7 +9057,7 @@ export class StageRenderer {
       ctx.shadowBlur = 22;
       ctx.shadowOffsetY = 8;
       rr(ctx, x, y, blockW, 150, 16);
-      ctx.fillStyle = 'rgba(255,255,255,0.1)';
+      ctx.fillStyle = pal.dark ? 'rgba(255,255,255,0.1)' : pal.panel;
       ctx.fill();
       rr(ctx, x, y, blockW, 150, 16);
       ctx.strokeStyle = 'rgba(255,255,255,0.18)';
@@ -8991,14 +9070,14 @@ export class StageRenderer {
       drawText(ctx, row.label, x + blockW / 2, y + 32, {
         size: 16,
         weight: 700,
-        color: 'rgba(255,255,255,0.66)',
+        color: pal.dark ? 'rgba(255,255,255,0.66)' : pal.inkDim,
         align: 'center',
       });
       // رقم‌ها با فاصله‌ی حروف باز
       drawText(ctx, row.value ?? '۰۰:۰۰', x + blockW / 2, y + 92, {
         size: row.value && row.value.length > 6 ? 42 : 44,
         weight: 400,
-        color: '#ffffff',
+        color: pal.dark ? '#ffffff' : pal.ink,
         align: 'center',
         rtl: false,
       });
@@ -9007,19 +9086,19 @@ export class StageRenderer {
       const badgeW = badge === 'زنده' ? 52 : 58;
       const bx = x + blockW / 2 - badgeW / 2;
       rr(ctx, bx, y + 112, badgeW, 20, 10);
-      ctx.fillStyle = index === 0 ? hexToRgba(accent, 0.9) : 'rgba(255,255,255,0.16)';
+      ctx.fillStyle = index === 0 ? hexToRgba(accent, 0.9) : hexToRgba(pal.ink, 0.16);
       ctx.fill();
       if (index === 0) {
         // نقطه‌ی پخش زنده با تپش ملایم
         ctx.beginPath();
         ctx.arc(bx + 11, y + 122, 3.2, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = readableOn(accent, '#ffffff', 3);
         ctx.fill();
       }
       drawText(ctx, badge, bx + badgeW / 2 + (index === 0 ? 4 : 0), y + 126, {
         size: 10.5,
         weight: 700,
-        color: index === 0 ? '#052018' : 'rgba(255,255,255,0.8)',
+        color: index === 0 ? readableOn(accent, '#052018', 3) : pal.inkDim,
         align: 'center',
       });
       ctx.restore();
@@ -9053,7 +9132,7 @@ export class StageRenderer {
     });
     ctx.restore();
 
-    const palette = ['#7b6bff', accent];
+    const palette = accentHarmony(accent, 2).reverse();
     rows.forEach((row, rowIndex) => {
       const appear = this.ease(clamp((t - 0.1 - rowIndex * 0.14) / 0.45));
       if (appear <= 0.01) return;
@@ -9183,7 +9262,7 @@ export class StageRenderer {
     if (!widgets.length) return;
 
     const grid = this.boardGrid(widgets.length);
-    const start = Math.max(0, Math.min(4, scene.itemStart ?? 0.35));
+    const start = Math.max(0, Math.min(4, scene.itemStart ?? 0.35)) + this.choreoItems(scene);
     const stagger = Math.max(0.05, Math.min(1, scene.itemStagger ?? 0.16));
     const tourStart = start + stagger * (widgets.length - 1) + 0.45;
     const per = Math.max(1, (scene.duration - tourStart) / Math.max(1, widgets.length));
@@ -9590,7 +9669,7 @@ export class StageRenderer {
       y: y + cardH / 2,
     }));
     // دوربین بعد از جاافتادن کارت‌ها راه می‌افتد تا با ورودشان قاطی نشود
-    const statStartEarly = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
+    const statStartEarly = Math.max(0, Math.min(4, scene.itemStart ?? 0.4)) + this.choreoItems(scene);
     const statStaggerEarly = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     const tourDelay = Math.min(2.2, statStartEarly + statStaggerEarly * (anchors.length - 1) + 0.45);
     const camera = cardTourCamera(
@@ -9614,7 +9693,7 @@ export class StageRenderer {
       statStartEarly,
       statStaggerEarly,
     );
-    const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
+    const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4)) + this.choreoItems(scene);
     const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     scene.stats.forEach((stat, index) => {
       const appear = this.ease((local - statStart - index * statStagger) / 0.55);
@@ -9731,7 +9810,7 @@ export class StageRenderer {
       y: y + cardH / 2,
     }));
     // دوربین بعد از جاافتادن کارت‌ها راه می‌افتد تا با ورودشان قاطی نشود
-    const statStartEarly = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
+    const statStartEarly = Math.max(0, Math.min(4, scene.itemStart ?? 0.4)) + this.choreoItems(scene);
     const statStaggerEarly = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     const tourDelay = Math.min(2.2, statStartEarly + statStaggerEarly * (anchors.length - 1) + 0.45);
     /**
@@ -9766,7 +9845,7 @@ export class StageRenderer {
       statStartEarly,
       statStaggerEarly,
     );
-    const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
+    const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4)) + this.choreoItems(scene);
     const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     const drawerAmount = this.motion.drawer;
     const exitStart = Math.max(statStart + 0.5, scene.duration - exitWindow);
@@ -10192,7 +10271,7 @@ export class StageRenderer {
     const width = this.canvas.width;
     const height = this.canvas.height;
     if (!width || !height) return;
-    const accent = project.accent || '#38e8c8';
+    const accent = project.accent || themeSpec(project.theme).accent;
     const pal = buildPalette(project.theme, accent);
     this.motion = normalizeMotion(project.motion ?? null);
     ctx.save();
@@ -10221,7 +10300,7 @@ export class StageRenderer {
     const width = this.canvas.width;
     const height = this.canvas.height;
     if (!width || !height) return;
-    const accent = project.accent || '#38e8c8';
+    const accent = project.accent || themeSpec(project.theme).accent;
     const pal = buildPalette( project.theme, accent);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);

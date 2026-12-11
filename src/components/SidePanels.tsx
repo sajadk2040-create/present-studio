@@ -11,6 +11,7 @@ import {
 } from '../lib/narration';
 import { DiacriticBar } from './DiacriticBar';
 import { ThemeGallery } from './ThemeGallery';
+import { themeSpec } from '../lib/themes';
 import { toFa } from '../lib/timeline';
 import { EASING_LABELS, EASING_ORDER, normalizeMotion, type EasingName } from '../lib/motion';
 import { clearGlobalLexicon, loadGlobalLexicon, saveGlobalLexicon } from '../lib/lexicon';
@@ -948,7 +949,13 @@ export function ProjectPanel({
       <ThemeGallery
         value={project.theme}
         accent={project.accent}
-        onTheme={(theme) => onChange({ theme })}
+        onTheme={(theme) => {
+          // رنگ لهجه اگر دست‌نخورده (همان پیش‌فرض پوسته‌ی قبلی) باشد، با پوسته
+          // عوض می‌شود؛ وگرنه انتخاب دستی کاربر حفظ می‌شود. (۱٫۹۷٫۰)
+          const previous = themeSpec(project.theme).accent.toLowerCase();
+          const custom = project.accent && project.accent.toLowerCase() !== previous;
+          onChange(custom ? { theme } : { theme, accent: themeSpec(theme).accent });
+        }}
         onAccent={(accent) => onChange({ accent })}
       />
 

@@ -36,7 +36,7 @@ export interface ThemeSpec {
  * اعداد پوسته‌های قدیمی دست نمی‌خورند؛ پروژه‌هایی که از قبل با «شبانه/گرافیتی/
  * روشن» ساخته شده‌اند باید دقیقاً همان تصویر قبلی را بدهند.
  */
-const LEGACY: Record<string, Omit<ThemePalette, 'accent' | 'accentSoft' | 'mapFillActive' | 'mapStrokeActive'>> = {
+const LEGACY: Record<string, Omit<ThemePalette, 'accent' | 'accentSoft' | 'mapFillActive' | 'mapStrokeActive' | 'legacy'>> = {
   midnight: {
     bgFrom: '#05080f',
     bgTo: '#0a1424',
@@ -313,6 +313,11 @@ export interface ThemePalette {
   /** زمینه‌ی نقشه‌ی برداری/داخلی (خنثی، با رگه‌ی ملایم از پوسته) */
   mapBase: string;
   dark: boolean;
+  /**
+   * پوسته‌ی قدیمی (شبانه/گرافیتی/شنی)؟ خروجی این پوسته‌ها باید بایت‌به‌بایت
+   * مثل نسخه‌های قبل بماند، پس رنگ‌های ثابت قدیمی برایشان حفظ می‌شود.
+   */
+  legacy: boolean;
 }
 
 /**
@@ -463,6 +468,81 @@ export function mixHex(a: string, b: string, t: number): string {
   );
 }
 
+/** تبدیل RGB به HSL (h بین ۰ تا ۳۶۰) */
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+  else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+  else h = ((rn - gn) / d + 4) / 6;
+  return [h * 360, sat, l];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360 / 360;
+  const sat = Math.max(0, Math.min(1, s));
+  const light = Math.max(0, Math.min(1, l));
+  if (sat === 0) {
+    const v = Math.round(light * 255);
+    return rgbToHex(v, v, v);
+  }
+  const q = light < 0.5 ? light * (1 + sat) : light + sat - light * sat;
+  const p = 2 * light - q;
+  const channel = (t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  return rgbToHex(
+    Math.round(channel(hue + 1 / 3) * 255),
+    Math.round(channel(hue) * 255),
+    Math.round(channel(hue - 1 / 3) * 255),
+  );
+}
+
+/**
+ * چرخش فام رنگ با حفظ روشنایی/اشباع (از ۱٫۹۷٫۰).
+ *
+ * برای ساختن پالت هم‌خانواده از خود رنگ لهجه استفاده می‌شود؛ نتیجه این است که
+ * نمودارها و حلقه‌ها با هر پوسته‌ای که کاربر انتخاب کند هم‌رنگ همان پوسته‌اند.
+ */
+export function shiftHue(hex: string, degrees: number, lightDelta = 0): string {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return hex;
+  const [h, sat, light] = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+  return hslToHex(h + degrees, sat, Math.max(0.08, Math.min(0.92, light + lightDelta)));
+}
+
+/** پالت هم‌خانواده از رنگ لهجه (۶ رنگ قابل تفکیک) */
+export function accentHarmony(hex: string, count = 6): string[] {
+  const steps: Array<[number, number]> = [
+    [0, 0],
+    [36, -0.06],
+    [-32, 0.06],
+    [72, 0.1],
+    [-64, -0.1],
+    [150, 0.04],
+  ];
+  const out: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const [deg, light] = steps[i % steps.length];
+    out.push(i === 0 ? hex : shiftHue(hex, deg, light));
+  }
+  return out;
+}
+
 /** روشنایی نسبی (فرمول WCAG) */
 export function luminance(hex: string): number {
   const rgb = hexToRgb(hex);
@@ -503,8 +583,12 @@ export function readableOn(bg: string, color: string, min = 3): string {
 
 const ACTIVE_DEFAULT = { dark: { fill: 0.08, stroke: 0.4 }, light: { fill: 0.12, stroke: 0.5 } };
 
-function derive(spec: ThemeSpec): Omit<ThemePalette, 'accent' | 'accentSoft' | 'mapFillActive' | 'mapStrokeActive'> {
+function derive(spec: ThemeSpec): Omit<ThemePalette, 'accent' | 'accentSoft' | 'mapFillActive' | 'mapStrokeActive' | 'legacy'> {
   const { ink, dark, bg } = spec;
+  // سطح کارت‌ها از رنگ زمینه‌ی همان پوسته گرفته می‌شود؛ در پوسته‌های روشن
+  // دیگر کارت سفید خالص نمی‌نشیند و ته‌رنگ پوسته را دارد (۱٫۹۷٫۰).
+  const surface = mixHex('#ffffff', bg[1], 0.62);
+  const surfaceStrong = mixHex('#ffffff', bg[1], 0.46);
   return {
     bgFrom: bg[0],
     bgTo: bg[1],
@@ -512,8 +596,8 @@ function derive(spec: ThemeSpec): Omit<ThemePalette, 'accent' | 'accentSoft' | '
     inkDim: hexToRgba(ink, dark ? 0.72 : 0.66),
     inkFaint: hexToRgba(ink, dark ? 0.4 : 0.4),
     // سطح‌ها از رنگ مرکبِ همان پوسته ساخته می‌شوند تا ته‌رنگ هم‌خانواده بماند
-    panel: dark ? hexToRgba(ink, 0.06) : hexToRgba('#ffffff', 0.72),
-    panelStrong: dark ? hexToRgba(bg[1], 0.9) : hexToRgba('#ffffff', 0.9),
+    panel: dark ? hexToRgba(ink, 0.06) : hexToRgba(surface, 0.82),
+    panelStrong: dark ? hexToRgba(bg[1], 0.9) : hexToRgba(surfaceStrong, 0.94),
     border: hexToRgba(ink, dark ? 0.14 : 0.12),
     mapFill: dark ? hexToRgba(ink, 0.07) : hexToRgba(ink, 0.05),
     mapStroke: hexToRgba(ink, dark ? 0.17 : 0.14),
@@ -537,5 +621,6 @@ export function buildPalette(theme: ThemeId | string | undefined, accent?: strin
     accentSoft: hexToRgba(acc, 0.15),
     mapFillActive: hexToRgba(acc, alpha.fill),
     mapStrokeActive: hexToRgba(acc, alpha.stroke),
+    legacy: Boolean(LEGACY[spec.id]),
   };
 }

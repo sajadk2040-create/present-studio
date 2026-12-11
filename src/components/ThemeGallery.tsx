@@ -114,8 +114,14 @@ export function ThemeGallery({
       <div className="field accent-field">
         <span className="field-label">
           رنگ لهجه
-          <span className="field-hint">پیشنهادهای هماهنگ با «{spec.label}»</span>
+          <span className="field-hint">
+            خط مسیر، نوارها، کارت‌ها و المان‌ها از همین رنگ پیروی می‌کنند
+          </span>
         </span>
+        <p className="field-hint">
+          با عوض کردن پوسته، رنگ لهجه هم به رنگ پیشنهادی همان پوسته می‌رود؛ اگر خودتان
+          رنگی انتخاب کنید، همان می‌ماند.
+        </p>
         <div className="swatches">
           {accents.map((color) => (
             <button

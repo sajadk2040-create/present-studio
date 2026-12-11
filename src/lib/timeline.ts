@@ -33,7 +33,7 @@ import type {
   Marker,
 } from '../types';
 import { makeOrgNode, normalizeOrg } from './org';
-import { normalizeSceneAnim } from './anim';
+import { normalizeChoreo, normalizeSceneAnim } from './anim';
 import { normalizeLayoutState } from './layoutGrid';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
@@ -547,6 +547,15 @@ export function duplicateScene(scene: Scene): Scene {
  * قوس شماتیک تبدیل می‌شد و ویرایش‌های کاربر از بین می‌رفت. الان مقادیر پیش‌فرض
  * با داده‌ی ذخیره‌شده ادغام می‌شوند و فقط فیلدهای شناخته‌شده اعتبارسنجی می‌شوند.
  */
+/** حرکت آلبوم: مقدار ناشناخته/قدیمی به کن‌برنز برمی‌گردد */
+export const GALLERY_MOTIONS = ['kenburns', 'pan', 'still', 'parallax', 'tilt', 'punch'] as const;
+
+export function normalizeGalleryMotion(value: unknown): (typeof GALLERY_MOTIONS)[number] {
+  return typeof value === 'string' && (GALLERY_MOTIONS as readonly string[]).includes(value)
+    ? (value as (typeof GALLERY_MOTIONS)[number])
+    : 'kenburns';
+}
+
 /** چیدمان آزاد گالری: داده‌ی خراب یا قدیمی نباید رندر را بشکند */
 export function normalizeFreeLayout(input: unknown): GalleryLayoutData | null {
   if (!input || typeof input !== 'object') return null;
@@ -654,6 +663,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             : undefined,
         // انیمیشن آماده‌ی ورود/خروج: خاموش = هیچ کلیدی ذخیره نمی‌شود تا
         // پروژه‌های قدیمی همان JSON قبلی را بدهند
+        // ترتیب اجرا (۱٫۹۷٫۰): فقط وقتی ذخیره می‌شود که کاربر تعیین کرده باشد
+        choreo: normalizeChoreo(scene.choreo) ?? undefined,
         enter: scene.enter && scene.enter !== 'none' ? normalizeSceneAnim(scene.enter) : undefined,
         exit: scene.exit && scene.exit !== 'none' ? normalizeSceneAnim(scene.exit) : undefined,
         animStrength:
@@ -741,7 +752,11 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               phrase: data.phrase ?? '',
               mediaId: data.mediaId ?? null,
               motion:
-                data.motion === 'zoom-out' || data.motion === 'pan-left' || data.motion === 'pan-right'
+                data.motion === 'zoom-out' ||
+                data.motion === 'pan-left' ||
+                data.motion === 'pan-right' ||
+                data.motion === 'push' ||
+                data.motion === 'orbit'
                   ? data.motion
                   : 'zoom-in',
               tilt: Number.isFinite(data.tilt) ? Math.min(1, Math.max(-1, data.tilt)) : 0,
@@ -768,7 +783,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                 data.layout === 'grid' || data.layout === 'filmstrip' || data.layout === 'hero'
                   ? data.layout
                   : 'split',
-              motion: data.motion === 'pan' || data.motion === 'still' ? data.motion : 'kenburns',
+              motion: normalizeGalleryMotion(data.motion),
               beat: Number.isFinite(data.beat) ? Math.min(6, Math.max(0.8, data.beat)) : 2.4,
               free: normalizeFreeLayout(data.free),
             },

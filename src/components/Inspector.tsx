@@ -1,7 +1,19 @@
 import { useMemo, useRef, useState } from 'react';
 import { LockIcon, MoveIcon, RefreshIcon, StopIcon } from './icons';
 import { isBlockLocked, normalizeSceneLayout, supportsLayout, type LayoutBlock } from '../lib/layout';
-import { DEFAULT_ANIM, SCENE_ANIMS, SCENE_ANIM_LABELS, animActive, normalizeAnim } from '../lib/anim';
+import {
+  CHOREO_LABELS,
+  CHOREO_STEP_MAX,
+  CHOREO_STEP_MIN,
+  DEFAULT_ANIM,
+  DEFAULT_CHOREO,
+  SCENE_ANIMS,
+  SCENE_ANIM_LABELS,
+  animActive,
+  normalizeAnim,
+  normalizeChoreo,
+  type ChoreoPart,
+} from '../lib/anim';
 import { DiacriticBar } from './DiacriticBar';
 import { EmojiBar } from './EmojiBar';
 import { TableEditor } from './TableEditor';
@@ -149,6 +161,7 @@ import {
   Toggle,
   KindIcon,
   KIND_LABEL,
+  IconButton,
 } from './primitives';
 import { CheckIcon, DownIcon, PlusIcon, SwapIcon, TrashIcon, UpIcon, VolumeIcon } from './icons';
 
@@ -465,6 +478,78 @@ export function Inspector({
 
       <div className="divider" />
       <div className="panel-title small">
+        <SparkIcon size={15} /> ترتیب اجرای اجزا
+      </div>
+      {(() => {
+        const choreo = normalizeChoreo(scene.choreo);
+        const move = (index: number, dir: -1 | 1) => {
+          if (!choreo) return;
+          const target = index + dir;
+          if (target < 0 || target >= choreo.order.length) return;
+          const order = [...choreo.order];
+          const temp = order[index];
+          order[index] = order[target];
+          order[target] = temp;
+          patch({ choreo: { ...choreo, order } });
+        };
+        return (
+          <>
+            <p className="field-hint">
+              کدام جزء اول بیاید: عنوان، تصویر، کارت‌ها یا المان‌ها. هر جزء به‌ترتیب
+              نوبتش ظاهر می‌شود؛ با فلش‌ها ترتیب را عوض کنید.
+            </p>
+            <Toggle
+              label="ترتیب سفارشی"
+              checked={Boolean(choreo)}
+              onChange={(on) => patch({ choreo: on ? { ...DEFAULT_CHOREO } : null })}
+            />
+            {choreo ? (
+              <>
+                <div className="board-list">
+                  {choreo.order.map((part, index) => (
+                    <div className="board-row" key={part}>
+                      <div className="board-row-head">
+                        <span className="board-row-name">
+                          {toFa(index + 1)}. {CHOREO_LABELS[part as ChoreoPart]}
+                        </span>
+                        <div className="board-row-actions">
+                          <IconButton
+                            label="بالا"
+                            onClick={() => move(index, -1)}
+                            disabled={index === 0}
+                          >
+                            <UpIcon size={14} />
+                          </IconButton>
+                          <IconButton
+                            label="پایین"
+                            onClick={() => move(index, 1)}
+                            disabled={index === choreo.order.length - 1}
+                          >
+                            <DownIcon size={14} />
+                          </IconButton>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <Slider
+                  label="فاصله‌ی نوبت‌ها"
+                  value={Math.round(choreo.step * 100) / 100}
+                  min={CHOREO_STEP_MIN}
+                  max={CHOREO_STEP_MAX}
+                  step={0.05}
+                  format={(value) => `${toFa(value.toFixed(2)).replace('.', '٫')} ثانیه`}
+                  hint="هر جزء یک نوبت بعد از قبلی وارد می‌شود"
+                  onChange={(value) => patch({ choreo: { ...choreo, step: value } })}
+                />
+              </>
+            ) : null}
+          </>
+        );
+      })()}
+
+      <div className="divider" />
+      <div className="panel-title small">
         <SparkIcon size={15} /> حرکت سینمایی
       </div>
       {scene.kind !== 'map' ? (
@@ -667,7 +752,7 @@ export function Inspector({
                 رنگ نشانگر
                 <input
                   type="color"
-                  value={marker.color}
+                  value={marker.color || project.accent}
                   onChange={(event) => patch({ marker: { ...marker, color: event.target.value } })}
                 />
               </label>
@@ -2097,6 +2182,8 @@ const HIGHLIGHT_MOTIONS: Array<{ value: HighlightScene['highlight']['motion']; l
   { value: 'zoom-out', label: 'زوم خروج' },
   { value: 'pan-left', label: 'اسکرول چپ' },
   { value: 'pan-right', label: 'اسکرول راست' },
+  { value: 'push', label: 'کوبش' },
+  { value: 'orbit', label: 'چرخش نرم' },
 ];
 
 /**
@@ -2374,7 +2461,7 @@ function HighlightFields({
               <RegionPicker
                 src={current.src}
                 region={regionRect}
-                color={regionStyle?.color ?? project.accent}
+                color={regionStyle?.color || project.accent}
                 onChange={(next) => onPatch({ region: next })}
               />
               <Field label="نمایش ناحیه" hint="کادر رنگی، نورافکن یا زیرخط">
@@ -2391,7 +2478,7 @@ function HighlightFields({
                 رنگ ناحیه
                 <input
                   type="color"
-                  value={regionStyle?.color ?? project.accent}
+                  value={regionStyle?.color || project.accent}
                   onChange={(event) =>
                     onPatch({
                       regionStyle: { ...(regionStyle ?? DEFAULT_REGION_STYLE), color: event.target.value },
@@ -2488,6 +2575,9 @@ const GALLERY_LAYOUTS: Array<{ value: GalleryScene['gallery']['layout']; label: 
 const GALLERY_MOTIONS: Array<{ value: GalleryScene['gallery']['motion']; label: string }> = [
   { value: 'kenburns', label: 'کن‌برنز' },
   { value: 'pan', label: 'اسکرول' },
+  { value: 'parallax', label: 'پارالاکس' },
+  { value: 'tilt', label: 'کج‌شدن' },
+  { value: 'punch', label: 'کوبش' },
   { value: 'still', label: 'ثابت' },
 ];
 

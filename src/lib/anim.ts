@@ -18,6 +18,12 @@ export const SCENE_ANIMS = [
   'right',
   'zoom',
   'spin',
+  // حرکات سینمایی تازه (۱٫۹۷٫۰): تنوع بیشتر برای تصاویر و صحنه‌ها
+  'punch',
+  'swing',
+  'drift',
+  'tilt',
+  'rise',
 ] as const;
 
 export type SceneAnim = (typeof SCENE_ANIMS)[number];
@@ -31,6 +37,11 @@ export const SCENE_ANIM_LABELS: Record<SceneAnim, string> = {
   right: 'از راست',
   zoom: 'بزرگ‌شدن',
   spin: 'چرخش ملایم',
+  punch: 'کوبش (از بزرگ به جا)',
+  swing: 'تاب خوردن',
+  drift: 'لغزش مورب',
+  tilt: 'کج شدن سه‌بعدی',
+  rise: 'برخاستن با زوم',
 };
 
 export interface SceneAnimSettings {
@@ -104,6 +115,41 @@ export function animOffset(preset: SceneAnim, progress: number, strength: number
         rotate: rest * 0.07 * s,
         alpha,
       };
+    case 'punch':
+      // از بزرگ به جا می‌آید؛ حس «کوبیده‌شدن» تیتر
+      return { dx: 0, dy: 0, scale: 1 + rest * 0.22 * s, rotate: 0, alpha };
+    case 'swing':
+      return {
+        dx: -rest * 64 * s,
+        dy: rest * 12 * s,
+        scale: 1 - rest * 0.03 * s,
+        rotate: -rest * 0.09 * s,
+        alpha,
+      };
+    case 'drift':
+      return {
+        dx: rest * 74 * s,
+        dy: rest * 52 * s,
+        scale: 1 - rest * 0.04 * s,
+        rotate: 0,
+        alpha,
+      };
+    case 'tilt':
+      return {
+        dx: 0,
+        dy: rest * 30 * s,
+        scale: 1 - rest * 0.08 * s,
+        rotate: rest * 0.035 * s,
+        alpha,
+      };
+    case 'rise':
+      return {
+        dx: 0,
+        dy: rest * 96 * s,
+        scale: 1 - rest * 0.1 * s,
+        rotate: 0,
+        alpha,
+      };
     case 'fade':
     default:
       return { dx: 0, dy: 0, scale: 1, rotate: 0, alpha };
@@ -136,4 +182,98 @@ export function sceneAnimState(
     rotate: enter.rotate + out.rotate,
     alpha: enter.alpha * out.alpha,
   };
+}
+
+/* ---------------- ترتیب اجرای انیمیشن‌ها (۱٫۹۷٫۰) ---------------- */
+
+/**
+ * ترتیب ظاهر شدن اجزای صحنه.
+ *
+ * تا پیش از این همه‌چیز با هم می‌آمد (عنوان، تصویر، کارت‌ها، المان‌ها). حالا
+ * می‌شود گفت کدام اول بیاید: مثلاً «تصویر → عنوان → کارت‌ها». هر جزء یک
+ * «نوبت» می‌گیرد و نوبت‌ها با `step` ثانیه از هم فاصله دارند. اگر صحنه این
+ * فیلد را نداشته باشد (`null`)، رفتار دقیقاً مثل نسخه‌های قبل می‌ماند.
+ */
+export const CHOREO_PARTS = ['heading', 'media', 'items', 'overlays'] as const;
+
+export type ChoreoPart = (typeof CHOREO_PARTS)[number];
+
+export const CHOREO_LABELS: Record<ChoreoPart, string> = {
+  heading: 'عنوان و زیرعنوان',
+  media: 'تصویر و رسانه',
+  items: 'کارت‌ها و موردها',
+  overlays: 'المان‌های رویدادی',
+};
+
+export const CHOREO_HINTS: Record<ChoreoPart, string> = {
+  heading: 'تیتر و نوار لهجه‌ی بالای صحنه',
+  media: 'عکس، آلبوم و ویدیوی صحنه',
+  items: 'کارت آمار، فهرست، جدول و نمودار',
+  overlays: 'کالاوت، حلقه، گفتگو، تایمر و آدمک',
+};
+
+export interface ChoreoOrder {
+  order: ChoreoPart[];
+  /** فاصله‌ی نوبت‌ها به ثانیه */
+  step: number;
+}
+
+export const DEFAULT_CHOREO: ChoreoOrder = {
+  order: ['heading', 'media', 'items', 'overlays'],
+  step: 0.35,
+};
+
+export const CHOREO_STEP_MIN = 0;
+export const CHOREO_STEP_MAX = 1.2;
+
+/** نرمال‌سازی ترتیب: جزءهای ناشناخته و تکراری می‌افتند و جزءهای جامانده آخر می‌آیند */
+export function normalizeChoreo(input: unknown): ChoreoOrder | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Partial<ChoreoOrder>;
+  const list = Array.isArray(raw.order) ? raw.order : [];
+  const picked: ChoreoPart[] = [];
+  list.forEach((entry) => {
+    if (typeof entry !== 'string') return;
+    if (!(CHOREO_PARTS as readonly string[]).includes(entry)) return;
+    const part = entry as ChoreoPart;
+    if (!picked.includes(part)) picked.push(part);
+  });
+  if (!picked.length) return null;
+  CHOREO_PARTS.forEach((part) => {
+    if (!picked.includes(part)) picked.push(part);
+  });
+  const step = Number(raw.step);
+  return {
+    order: picked,
+    step: Number.isFinite(step) ? Math.min(CHOREO_STEP_MAX, Math.max(CHOREO_STEP_MIN, step)) : DEFAULT_CHOREO.step,
+  };
+}
+
+/** جای جزء در ترتیب؛ -۱ یعنی ترتیب سفارشی وجود ندارد */
+export function choreoSlot(order: ChoreoOrder | null | undefined, part: ChoreoPart): number {
+  if (!order) return -1;
+  return order.order.indexOf(part);
+}
+
+/** تأخیر شروع هر جزء به ثانیه (۰ برای جزءهایی که در ترتیب نیستند) */
+export function choreoDelay(order: ChoreoOrder | null | undefined, part: ChoreoPart): number {
+  const slot = choreoSlot(order, part);
+  if (slot <= 0) return 0;
+  return slot * Math.max(0, order ? order.step : 0);
+}
+
+/**
+ * درجه‌ی ظاهر شدن یک جزء در لحظه‌ی `local`؛ بدون ترتیب سفارشی همیشه ۱ است تا
+ * رندر صحنه‌های قدیمی بایت‌به‌بایت همان بماند.
+ */
+export function choreoGate(
+  order: ChoreoOrder | null | undefined,
+  part: ChoreoPart,
+  local: number,
+  span = 0.45,
+): number {
+  if (!order) return 1;
+  const delay = choreoDelay(order, part);
+  const t = (local - delay) / Math.max(0.01, span);
+  return Math.min(1, Math.max(0, t));
 }

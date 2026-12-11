@@ -40,7 +40,11 @@ export interface MarkerSettings {
 
 export const DEFAULT_MARKER: MarkerSettings = {
   style: 'band',
-  color: '#38e8c8',
+  /**
+   * رنگ خالی = «از لهجه‌ی پوسته» (از ۱٫۹۷٫۰). پروژه‌هایی که رنگ دستی دارند
+   * همان رنگ خودشان را نگه می‌دارند و خروجی‌شان تغییر نمی‌کند.
+   */
+  color: '',
   opacity: 0.32,
   radius: 8,
   thickness: 1,

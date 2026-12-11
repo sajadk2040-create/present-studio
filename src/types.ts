@@ -1,7 +1,7 @@
 import type { AspectId } from './lib/aspect';
 import type { NewspaperData } from './lib/newspaper';
 import type { ClipData } from './lib/clip';
-import type { SceneAnim } from './lib/anim';
+import type { ChoreoOrder, SceneAnim } from './lib/anim';
 import type { SpatialData } from './lib/spatial';
 import type { CaptionStyle } from './lib/caption';
 import type { BeatSettings } from './lib/beats';
@@ -159,7 +159,7 @@ export interface HighlightSceneData {
   text: string;
   phrase: string;
   mediaId: string | null;
-  motion: 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right';
+  motion: 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'push' | 'orbit';
   /** زاویه‌ی دوربین/کجی تصویر: -۱ تا ۱ */
   tilt: number;
   /** شدت جلوه‌ها: ۰ تا ۱ */
@@ -213,10 +213,19 @@ export interface GalleryLayoutData {
   captionStyle: 'plain' | 'bar' | 'chip';
 }
 
+/** حرکت دوربین/قاب‌های آلبوم؛ سه حالت سینمایی تازه در ۱٫۹۷٫۰ اضافه شد */
+export type GalleryMotion =
+  | 'kenburns'
+  | 'pan'
+  | 'still'
+  | 'parallax'
+  | 'tilt'
+  | 'punch';
+
 export interface GallerySceneData {
   mediaIds: string[];
   layout: 'split' | 'grid' | 'filmstrip' | 'hero';
-  motion: 'kenburns' | 'pan' | 'still';
+  motion: GalleryMotion;
   /** ثانیه‌ی هر تصویر */
   beat: number;
   /** چیدمان آزاد؛ اگر نباشد همان چهار قالب ثابت قبلی اجرا می‌شود */
@@ -303,6 +312,11 @@ export interface BaseScene {
   exit?: SceneAnim | null;
   /** شدت انیمیشن ورود/خروج (۰ تا ۱) */
   animStrength?: number | null;
+  /**
+   * ترتیب ظاهر شدن اجزای صحنه (از ۱٫۹۷٫۰): عنوان، رسانه، کارت‌ها و المان‌ها.
+   * خالی = رفتار همه‌ی نسخه‌های قبل (همه با هم).
+   */
+  choreo?: ChoreoOrder | null;
   title: string;
   subtitle: string;
   narration: string;
