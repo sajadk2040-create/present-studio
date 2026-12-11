@@ -45,6 +45,8 @@ interface SceneLayersProps {
   /** ذخیره‌ی چیدمان فعلی با نام؛ شناسه‌ی الگوی ذخیره‌شده را برمی‌گرداند */
   onSavePreset?: (name: string, lock: boolean) => string | null;
   onApplyPreset?: (id: string) => void;
+  /** همان الگو روی همه‌ی صحنه‌های هم‌نوع پروژه (۱٫۹۹٫۷) */
+  onApplyPresetToAll?: (id: string) => void;
   onDeletePreset?: (id: string) => void;
 }
 
@@ -71,6 +73,7 @@ export function SceneLayers({
   presets,
   onSavePreset,
   onApplyPreset,
+  onApplyPresetToAll,
   onDeletePreset,
 }: SceneLayersProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);
@@ -259,6 +262,16 @@ export function SceneLayers({
                   title="این چیدمان روی صحنه‌ی فعلی اعمال می‌شود"
                 >
                   <RefreshIcon size={12} /> اعمال
+                </button>
+              ) : null}
+              {pickedPreset && onApplyPresetToAll ? (
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => onApplyPresetToAll(pickedPreset.id)}
+                  title="این چیدمان روی همه‌ی صحنه‌های هم‌نوع این ارائه اعمال می‌شود"
+                >
+                  روی همه‌ی هم‌نوع‌ها
                 </button>
               ) : null}
               {pickedPreset && onDeletePreset ? (

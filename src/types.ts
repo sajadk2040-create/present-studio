@@ -742,6 +742,22 @@ export interface Marker {
   label: string;
 }
 
+/**
+ * یک الگوی چیدمان (از ۱٫۹۹٫۵، نام‌دار از ۱٫۹۹٫۶، داخل فایل پروژه از ۱٫۹۹٫۷).
+ *
+ * `offsets` همان `Scene.itemOffset` است: برای هر آیتم صحنه یک جابه‌جایی دستی
+ * یا `null`. الگو فقط روی صحنه‌ی هم‌نوع اعمال می‌شود و به تعداد آیتم‌های همان
+ * صحنه بریده می‌شود.
+ */
+export interface LayoutPreset {
+  id: string;
+  /** نامی که کاربر داده (خالی = «الگو ۱»، «الگو ۲»، …) */
+  name: string;
+  kind: SceneKind;
+  offsets: ({ x: number; y: number } | null)[];
+  savedAt: number;
+}
+
 export interface Project {
   version: 2;
   title: string;
@@ -765,6 +781,11 @@ export interface Project {
    * زیرنویس رنگی و ایموجی. خالی = زیرنویس ساده‌ی همه‌ی نسخه‌های قبل.
    */
   caption?: CaptionStyle;
+  /**
+   * الگوهای چیدمان (از ۱٫۹۹٫۷). با پروژه ذخیره می‌شوند تا با فایل آن جابه‌جا
+   * شوند؛ خالی = همان رفتار قبل (بدون الگو).
+   */
+  layoutPresets?: LayoutPreset[];
   /** کتابخانه‌ی تصاویر پروژه (آلبوم و هایلایت) */
   media: MediaItem[];
   /**

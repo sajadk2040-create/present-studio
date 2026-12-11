@@ -1,36 +1,22 @@
 /**
- * الگوی چیدمان (از ۱٫۹۹٫۵، چندالگویی از ۱٫۹۹٫۶).
+ * الگوی چیدمان (از ۱٫۹۹٫۵؛ نام‌دار از ۱٫۹۹٫۶؛ داخل فایل پروژه از ۱٫۹۹٫۷).
  *
- * کاربر می‌تواند چیدمان دستی یک صحنه را با یک نام «ذخیره» کند و بعد روی صحنه‌ی
- * دیگری از همان نوع اعمال کند. هر تعداد الگو برای هر نوع صحنه می‌شود نگه داشت؛
- * فهرست هر صحنه فقط الگوهای همان نوع را نشان می‌دهد تا چیدمان نامربوط ننشیند.
- * ذخیره در `localStorage` است (مثل بقیه‌ی حالت‌های رابط) و کلیدش نسخه‌دار است؛
- * الگوی تک‌نفره‌ی نسخه‌ی قبل (v1) یک‌بار به همین فهرست منتقل می‌شود.
+ * کاربر چیدمان دستی یک صحنه را با یک نام ذخیره می‌کند و بعد روی صحنه‌ی دیگری
+ * از همان نوع (یا روی همه‌ی صحنه‌های همان نوع با یک کلیک) می‌نشاند. این فایل
+ * دیگر خودش جایی نمی‌نویسد: فهرست الگوها بخشی از `Project` است، پس با فایل
+ * پروژه جابه‌جا و پشتیبان‌گیری می‌شود. تنها استثنا خواندن یک‌باره‌ی الگوهای
+ * نسخه‌ی قبل است که در `localStorage` جا مانده‌اند.
  */
-import type { SceneKind } from '../types';
-import type { Scene } from '../types';
+import type { LayoutPreset, Project, Scene, SceneKind } from '../types';
 import { hasCustomOffset, lockCustomOffsets, normalizeItemOffset } from './layers';
 
-const KEY = 'present-studio:layout-presets:v2';
-/** کلید نسخه‌ی ۱٫۹۹٫۵؛ فقط برای انتقال یک‌باره خوانده می‌شود */
-const LEGACY_KEY = 'present-studio:layout-preset:v1';
+export type { LayoutPreset };
+
 const MAX_NAME = 40;
-const MIGRATED_NAME = 'الگوی قبلی';
-
-export interface LayoutPreset {
-  id: string;
-  name: string;
-  kind: SceneKind;
-  offsets: ({ x: number; y: number } | null)[];
-  savedAt: number;
-}
-
-interface Store {
-  version: 2;
-  presets: LayoutPreset[];
-}
-
-const EMPTY: Store = { version: 2, presets: [] };
+const MAX_PRESETS = 40;
+/** الگوهای نسخه‌های ۱٫۹۹٫۵ و ۱٫۹۹٫۶ که در مرورگر مانده‌اند */
+const LEGACY_KEY = 'present-studio:layout-presets:v2';
+const LEGACY_KEY_V1 = 'present-studio:layout-preset:v1';
 
 function readRaw(key: string): unknown {
   try {
@@ -41,16 +27,6 @@ function readRaw(key: string): unknown {
   }
 }
 
-function writeStore(store: Store): boolean {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(store));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** یک رکورد ذخیره‌شده را به شکل معتبر تبدیل می‌کند (نامعتبر = null) */
 function toPreset(input: unknown): LayoutPreset | null {
   if (!input || typeof input !== 'object') return null;
   const parsed = input as Partial<LayoutPreset>;
@@ -64,7 +40,7 @@ function toPreset(input: unknown): LayoutPreset | null {
   const name =
     typeof parsed.name === 'string' && parsed.name.trim()
       ? parsed.name.trim().slice(0, MAX_NAME)
-      : MIGRATED_NAME;
+      : 'الگوی قبلی';
   return {
     id,
     name,
@@ -74,52 +50,47 @@ function toPreset(input: unknown): LayoutPreset | null {
   };
 }
 
-/** الگوی تک‌نفره‌ی ۱٫۹۹٫۵ را به فهرست جدید می‌آورد */
-function legacyPreset(): LayoutPreset | null {
-  const parsed = readRaw(LEGACY_KEY);
-  if (!parsed) return null;
-  const preset = toPreset({ ...(parsed as object), id: undefined, name: undefined });
-  return preset;
-}
-
-/** همه‌ی الگوهای ذخیره‌شده (تازه‌ترین اول) */
-export function listLayoutPresets(): LayoutPreset[] {
-  const parsed = readRaw(KEY) as Partial<Store> | null;
-  let presets: LayoutPreset[] = [];
-  if (parsed && Array.isArray(parsed.presets)) {
-    const seen = new Set<string>();
-    for (const entry of parsed.presets) {
-      const preset = toPreset(entry);
-      if (!preset || seen.has(preset.id)) continue;
-      seen.add(preset.id);
-      presets.push(preset);
-    }
+/**
+ * نرمال‌سازی فهرست الگوهای پروژه: رکورد خراب دور ریخته می‌شود، شناسه‌ی تکراری
+ * یکی می‌شود و فهرست خالی `undefined` می‌دهد تا پروژه‌های قدیمی همان JSON قبلی
+ * را داشته باشند.
+ */
+export function normalizeLayoutPresets(input: unknown): LayoutPreset[] | undefined {
+  if (!Array.isArray(input)) return undefined;
+  const out: LayoutPreset[] = [];
+  const seen = new Set<string>();
+  for (const entry of input) {
+    const preset = toPreset(entry);
+    if (!preset || seen.has(preset.id)) continue;
+    seen.add(preset.id);
+    out.push(preset);
+    if (out.length >= MAX_PRESETS) break;
   }
-  if (!presets.length) {
-    const legacy = legacyPreset();
-    if (legacy) {
-      presets = [legacy];
-      writeStore({ version: 2, presets });
-    }
-  }
-  return presets.sort((a, b) => b.savedAt - a.savedAt);
+  return out.length ? out : undefined;
 }
 
-/** الگوهای یک نوع صحنه */
-export function layoutPresetsFor(kind: SceneKind): LayoutPreset[] {
-  return listLayoutPresets().filter((preset) => preset.kind === kind);
-}
-
-/** نام پیشنهادی بعدی برای همین نوع صحنه */
-function nextName(kind: SceneKind, presets: LayoutPreset[]): string {
-  const used = new Set(presets.filter((preset) => preset.kind === kind).map((preset) => preset.name));
-  let cursor = 1;
-  while (used.has(`الگو ${toFaDigits(cursor)}`)) cursor += 1;
-  return `الگو ${toFaDigits(cursor)}`;
+/** الگوهای یک نوع صحنه (تازه‌ترین اول) */
+export function presetsFor(
+  presets: LayoutPreset[] | undefined,
+  kind: SceneKind,
+): LayoutPreset[] {
+  return (presets ?? [])
+    .filter((preset) => preset.kind === kind)
+    .sort((a, b) => b.savedAt - a.savedAt);
 }
 
 function toFaDigits(value: number): string {
   return String(value).replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
+}
+
+/** نام پیشنهادی بعدی برای همین نوع صحنه */
+function nextName(kind: SceneKind, presets: LayoutPreset[]): string {
+  const used = new Set(
+    presets.filter((preset) => preset.kind === kind).map((preset) => preset.name),
+  );
+  let cursor = 1;
+  while (used.has(`الگو ${toFaDigits(cursor)}`)) cursor += 1;
+  return `الگو ${toFaDigits(cursor)}`;
 }
 
 function newId(kind: SceneKind, presets: LayoutPreset[]): string {
@@ -134,37 +105,42 @@ function newId(kind: SceneKind, presets: LayoutPreset[]): string {
 }
 
 /**
- * ذخیره‌ی چیدمان فعلی صحنه به‌عنوان الگو.
- * اگر صحنه چیدمان دستی نداشته باشد `null` برمی‌گرداند. نام تکراری در همان نوع
- * صحنه، الگوی قبلی را به‌روز می‌کند تا فهرست پر از نام‌های یکسان نشود.
+ * ذخیره‌ی چیدمان فعلی صحنه به‌عنوان الگو در همان فهرست پروژه.
+ * صحنه‌ی بدون جابه‌جایی دستی `null` می‌دهد. نام تکراری در همان نوع صحنه،
+ * الگوی قبلی را به‌روز می‌کند تا فهرست پر از نام‌های یکسان نشود.
  */
-export function saveLayoutPreset(scene: Scene, name?: string): LayoutPreset | null {
+export function saveLayoutPreset(
+  presets: LayoutPreset[] | undefined,
+  scene: Scene,
+  name?: string,
+): { presets: LayoutPreset[]; preset: LayoutPreset } | null {
   const offsets = normalizeItemOffset(scene.itemOffset);
   if (!offsets || !hasCustomOffset(scene)) return null;
-  const presets = listLayoutPresets();
+  const list = presets ?? [];
   const clean = (name ?? '').trim().slice(0, MAX_NAME);
   const previous = clean
-    ? presets.find((preset) => preset.kind === scene.kind && preset.name === clean)
+    ? list.find((preset) => preset.kind === scene.kind && preset.name === clean)
     : undefined;
   const preset: LayoutPreset = {
-    id: previous?.id ?? newId(scene.kind, presets),
-    name: clean || nextName(scene.kind, presets),
+    id: previous?.id ?? newId(scene.kind, list),
+    name: clean || nextName(scene.kind, list),
     kind: scene.kind,
     offsets,
     savedAt: Date.now(),
   };
   const next = previous
-    ? presets.map((entry) => (entry.id === preset.id ? preset : entry))
-    : [preset, ...presets];
-  if (!writeStore({ version: 2, presets: next })) return null;
-  return preset;
+    ? list.map((entry) => (entry.id === preset.id ? preset : entry))
+    : [preset, ...list];
+  return { presets: next.slice(0, MAX_PRESETS), preset };
 }
 
-/** حذف یک الگو و برگرداندن فهرست تازه */
-export function deleteLayoutPreset(id: string): LayoutPreset[] {
-  const next = listLayoutPresets().filter((preset) => preset.id !== id);
-  writeStore({ version: 2, presets: next });
-  return next;
+/** حذف یک الگو؛ فهرست خالی `undefined` می‌دهد تا از JSON حذف شود */
+export function deleteLayoutPreset(
+  presets: LayoutPreset[] | undefined,
+  id: string,
+): LayoutPreset[] | undefined {
+  const next = (presets ?? []).filter((preset) => preset.id !== id);
+  return next.length ? next : undefined;
 }
 
 /**
@@ -178,11 +154,59 @@ export function applyLayoutPreset(scene: Scene, preset: LayoutPreset): Scene {
 }
 
 /**
+ * اعمال یک الگو روی **همه‌ی صحنه‌های هم‌نوع** پروژه (از ۱٫۹۹٫۷)؛ برای وقتی
+ * که می‌خواهی یک آرایش را در کل ارائه یک‌دست کنی. تعداد صحنه‌های هم‌نوعی که
+ * دست خوردند برمی‌گردد.
+ */
+export function applyPresetToProject(
+  project: Project,
+  preset: LayoutPreset,
+): { project: Project; applied: number } {
+  let applied = 0;
+  const scenes = project.scenes.map((scene) => {
+    if (scene.kind !== preset.kind) return scene;
+    applied += 1;
+    return applyLayoutPreset(scene, preset);
+  });
+  if (!applied) return { project, applied: 0 };
+  return { project: { ...project, scenes }, applied };
+}
+
+/**
  * قفل‌کردن موقعیت آیتم‌هایی که در همین صحنه جابه‌جایی دستی دارند؛ برای وقتی
  * که کاربر می‌خواهد چیدمان ذخیره‌شده با کشیدن ناخواسته به هم نریزد.
  */
 export function lockPresetPositions(scene: Scene): Scene {
   return lockCustomOffsets(scene);
+}
+
+/**
+ * الگوهایی که نسخه‌ی ۱٫۹۹٫۶ در `localStorage` این مرورگر گذاشته بود؛ فقط
+ * یک‌بار (در بارگذاری اول پروژه) خوانده می‌شوند و بعد کلیدشان پاک می‌شود تا
+ * الگوی حذف‌شده با ری‌لود برنگردد.
+ */
+export function readLegacyPresets(): LayoutPreset[] {
+  const fromV2 = (() => {
+    const parsed = readRaw(LEGACY_KEY) as { presets?: unknown } | null;
+    if (!parsed || !Array.isArray(parsed.presets)) return [];
+    return normalizeLayoutPresets(parsed.presets) ?? [];
+  })();
+  const fromV1 = (() => {
+    const parsed = readRaw(LEGACY_KEY_V1);
+    if (!parsed) return [];
+    const preset = toPreset({ ...(parsed as object), id: undefined, name: undefined });
+    return preset ? [preset] : [];
+  })();
+  if (fromV2.length || fromV1.length) {
+    try {
+      localStorage.removeItem(LEGACY_KEY);
+      localStorage.removeItem(LEGACY_KEY_V1);
+    } catch {
+      /* دسترسی به حافظه ممکن نیست */
+    }
+  }
+  const seen = new Set(fromV2.map((preset) => preset.id));
+  return [...fromV2, ...fromV1.filter((preset) => !seen.has(preset.id))];
 }
 
 /** تعداد آیتم‌های صحنه بدون وابستگی به لایه‌ها (برای بریدن الگو) */

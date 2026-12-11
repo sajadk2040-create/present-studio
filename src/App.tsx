@@ -31,9 +31,11 @@ import { SceneLayers } from './components/SceneLayers';
 import { normalizeSpatial } from './lib/spatial';
 import {
   applyLayoutPreset,
+  applyPresetToProject,
   deleteLayoutPreset,
-  listLayoutPresets,
   lockPresetPositions,
+  presetsFor,
+  readLegacyPresets,
   saveLayoutPreset,
   type LayoutPreset,
 } from './lib/layoutPresets';
@@ -153,7 +155,14 @@ function narrationPieces(project: Project): SpeechPiece[] {
 }
 
 export default function App() {
-  const [initial] = useState(() => loadStoredProject(createDemoProject()));
+  // الگوهای چیدمانِ ۱٫۹۹٫۶ که در مرورگر مانده‌اند، یک‌بار به فایل پروژه می‌آیند
+  const [initial] = useState(() => {
+    const loaded = loadStoredProject(createDemoProject());
+    if (loaded.project.layoutPresets?.length) return loaded;
+    const legacy = readLegacyPresets();
+    if (!legacy.length) return loaded;
+    return { ...loaded, project: { ...loaded.project, layoutPresets: legacy } };
+  });
   const [project, setProject] = useState<Project>(initial.project);
   const [restored] = useState(initial.restored);
   const [selectedId, setSelectedId] = useState(
@@ -534,35 +543,37 @@ export default function App() {
     });
   }, []);
 
-  /** الگوهای چیدمان: چند الگوی نام‌دار برای هر نوع صحنه (۱٫۹۹٫۶) */
-  const [layoutPresets, setLayoutPresets] = useState<LayoutPreset[]>(() => listLayoutPresets());
+  /**
+   * الگوهای چیدمان (۱٫۹۹٫۶ / ۱٫۹۹٫۷): فهرست نام‌دار برای هر نوع صحنه که حالا
+   * بخشی از خود پروژه است، پس با فایل پروژه جابه‌جا و پشتیبان‌گیری می‌شود.
+   */
   const scenePresets = useMemo(
-    () => layoutPresets.filter((preset) => preset.kind === selectedScene.kind),
-    [layoutPresets, selectedScene.kind],
+    () => presetsFor(project.layoutPresets, selectedScene.kind),
+    [project.layoutPresets, selectedScene.kind],
   );
 
   const storeLayoutPreset = useCallback(
     (name: string, lock: boolean): string | null => {
-      const saved = saveLayoutPreset(selectedScene, name);
+      const saved = saveLayoutPreset(project.layoutPresets, selectedScene, name);
       if (!saved) {
         showToast('این صحنه چیدمان دستی ندارد؛ اول یک آیتم را جابه‌جا کن.');
         return null;
       }
-      setLayoutPresets(listLayoutPresets());
+      setProject((current) => ({ ...current, layoutPresets: saved.presets }));
       if (lock) updateScene(lockPresetPositions(selectedScene));
       showToast(
         lock
-          ? `الگوی «${saved.name}» ذخیره شد و موقعیت آیتم‌های جابه‌جاشده قفل شد.`
-          : `الگوی «${saved.name}» ذخیره شد؛ روی صحنه‌ی هم‌نوع اعمالش کن.`,
+          ? `الگوی «${saved.preset.name}» در پروژه ذخیره شد و موقعیت آیتم‌های جابه‌جاشده قفل شد.`
+          : `الگوی «${saved.preset.name}» در پروژه ذخیره شد؛ روی صحنه‌ی هم‌نوع اعمالش کن.`,
       );
-      return saved.id;
+      return saved.preset.id;
     },
-    [selectedScene, showToast, updateScene],
+    [project.layoutPresets, selectedScene, showToast, updateScene],
   );
 
   const applyStoredPreset = useCallback(
     (id: string) => {
-      const preset = layoutPresets.find((entry) => entry.id === id);
+      const preset = project.layoutPresets?.find((entry) => entry.id === id);
       if (!preset) return;
       if (preset.kind !== selectedScene.kind) {
         showToast('این الگو برای نوع دیگری از صحنه است.');
@@ -571,16 +582,37 @@ export default function App() {
       updateScene(applyLayoutPreset(selectedScene, preset));
       showToast(`الگوی «${preset.name}» روی این صحنه اعمال شد.`);
     },
-    [layoutPresets, selectedScene, showToast, updateScene],
+    [project.layoutPresets, selectedScene, showToast, updateScene],
+  );
+
+  /** همان الگو روی همه‌ی صحنه‌های هم‌نوع این پروژه (۱٫۹۹٫۷) */
+  const applyStoredPresetToAll = useCallback(
+    (id: string) => {
+      const preset = project.layoutPresets?.find((entry) => entry.id === id);
+      if (!preset) return;
+      const result = applyPresetToProject(project, preset);
+      if (!result.applied) {
+        showToast('در این پروژه صحنه‌ی هم‌نوعی برای این الگو نیست.');
+        return;
+      }
+      setProject(result.project);
+      showToast(
+        `الگوی «${preset.name}» روی ${toFa(result.applied)} صحنه‌ی هم‌نوع اعمال شد.`,
+      );
+    },
+    [project, showToast],
   );
 
   const deleteStoredPreset = useCallback(
     (id: string) => {
-      const preset = layoutPresets.find((entry) => entry.id === id);
-      setLayoutPresets(deleteLayoutPreset(id));
-      showToast(preset ? `الگوی «${preset.name}» حذف شد.` : 'الگو حذف شد.');
+      const preset = project.layoutPresets?.find((entry) => entry.id === id);
+      setProject((current) => ({
+        ...current,
+        layoutPresets: deleteLayoutPreset(current.layoutPresets, id),
+      }));
+      showToast(preset ? `الگوی «${preset.name}» از پروژه حذف شد.` : 'الگو حذف شد.');
     },
-    [layoutPresets, showToast],
+    [project.layoutPresets, showToast],
   );
 
 
@@ -1982,6 +2014,7 @@ export default function App() {
             presets={scenePresets}
             onSavePreset={storeLayoutPreset}
             onApplyPreset={applyStoredPreset}
+            onApplyPresetToAll={applyStoredPresetToAll}
             onDeletePreset={deleteStoredPreset}
             onChange={updateScene}
             onSeek={(value) => player.seek(value)}
