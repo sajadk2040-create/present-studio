@@ -29,7 +29,14 @@ import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
 import { SceneLayers } from './components/SceneLayers';
 import { normalizeSpatial } from './lib/spatial';
-import { applyLayoutPreset, loadLayoutPreset, saveLayoutPreset, type LayoutPreset } from './lib/layoutPresets';
+import {
+  applyLayoutPreset,
+  deleteLayoutPreset,
+  listLayoutPresets,
+  lockPresetPositions,
+  saveLayoutPreset,
+  type LayoutPreset,
+} from './lib/layoutPresets';
 import {
   isItemLocked,
   layerOffset,
@@ -527,28 +534,54 @@ export default function App() {
     });
   }, []);
 
-  /** الگوی چیدمان: ذخیره و اعمال روی صحنه‌ی هم‌نوع (۱٫۹۹٫۵) */
-  const [layoutPreset, setLayoutPreset] = useState<LayoutPreset | null>(() => loadLayoutPreset());
+  /** الگوهای چیدمان: چند الگوی نام‌دار برای هر نوع صحنه (۱٫۹۹٫۶) */
+  const [layoutPresets, setLayoutPresets] = useState<LayoutPreset[]>(() => listLayoutPresets());
+  const scenePresets = useMemo(
+    () => layoutPresets.filter((preset) => preset.kind === selectedScene.kind),
+    [layoutPresets, selectedScene.kind],
+  );
 
-  const storeLayoutPreset = useCallback(() => {
-    const saved = saveLayoutPreset(selectedScene);
-    if (!saved) {
-      showToast('این صحنه چیدمان دستی ندارد؛ اول یک آیتم را جابه‌جا کن.');
-      return;
-    }
-    setLayoutPreset(saved);
-    showToast('چیدمان این صحنه ذخیره شد؛ روی صحنه‌ی هم‌نوع اعمالش کن.');
-  }, [selectedScene, showToast]);
+  const storeLayoutPreset = useCallback(
+    (name: string, lock: boolean): string | null => {
+      const saved = saveLayoutPreset(selectedScene, name);
+      if (!saved) {
+        showToast('این صحنه چیدمان دستی ندارد؛ اول یک آیتم را جابه‌جا کن.');
+        return null;
+      }
+      setLayoutPresets(listLayoutPresets());
+      if (lock) updateScene(lockPresetPositions(selectedScene));
+      showToast(
+        lock
+          ? `الگوی «${saved.name}» ذخیره شد و موقعیت آیتم‌های جابه‌جاشده قفل شد.`
+          : `الگوی «${saved.name}» ذخیره شد؛ روی صحنه‌ی هم‌نوع اعمالش کن.`,
+      );
+      return saved.id;
+    },
+    [selectedScene, showToast, updateScene],
+  );
 
-  const applyStoredPreset = useCallback(() => {
-    if (!layoutPreset) return;
-    if (layoutPreset.kind !== selectedScene.kind) {
-      showToast('الگوی ذخیره‌شده برای نوع دیگری از صحنه است.');
-      return;
-    }
-    updateScene(applyLayoutPreset(selectedScene, layoutPreset));
-    showToast('چیدمان ذخیره‌شده روی این صحنه اعمال شد.');
-  }, [layoutPreset, selectedScene, showToast, updateScene]);
+  const applyStoredPreset = useCallback(
+    (id: string) => {
+      const preset = layoutPresets.find((entry) => entry.id === id);
+      if (!preset) return;
+      if (preset.kind !== selectedScene.kind) {
+        showToast('این الگو برای نوع دیگری از صحنه است.');
+        return;
+      }
+      updateScene(applyLayoutPreset(selectedScene, preset));
+      showToast(`الگوی «${preset.name}» روی این صحنه اعمال شد.`);
+    },
+    [layoutPresets, selectedScene, showToast, updateScene],
+  );
+
+  const deleteStoredPreset = useCallback(
+    (id: string) => {
+      const preset = layoutPresets.find((entry) => entry.id === id);
+      setLayoutPresets(deleteLayoutPreset(id));
+      showToast(preset ? `الگوی «${preset.name}» حذف شد.` : 'الگو حذف شد.');
+    },
+    [layoutPresets, showToast],
+  );
 
 
   /** لاین صدای جداشده: کشیدن/بریدن روی نوار زمان */
@@ -1946,9 +1979,10 @@ export default function App() {
             onSelectLayers={setSelectedLayers}
             onAlign={alignItems}
             onDistribute={distributeItems}
-            preset={layoutPreset}
+            presets={scenePresets}
             onSavePreset={storeLayoutPreset}
             onApplyPreset={applyStoredPreset}
+            onDeletePreset={deleteStoredPreset}
             onChange={updateScene}
             onSeek={(value) => player.seek(value)}
             bpm={project.beats?.bpm}

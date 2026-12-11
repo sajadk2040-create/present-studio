@@ -375,6 +375,23 @@ export function withItemLock(scene: Scene, index: number, locked: boolean): Scen
   return { ...scene, itemLock: next.length ? next.sort((a, b) => a - b) : null } as Scene;
 }
 
+/**
+ * قفل‌کردن موقعیت همه‌ی آیتم‌هایی که جابه‌جایی دستی دارند (از ۱٫۹۹٫۶).
+ * قفل فقط مکانی است؛ زمان ورود از نوار لایه‌ها همچنان آزاد می‌ماند.
+ */
+export function lockCustomOffsets(scene: Scene): Scene {
+  const offsets = normalizeItemOffset(scene.itemOffset);
+  if (!offsets) return scene;
+  const moved = offsets
+    .map((entry, index) =>
+      entry && (Math.abs(entry.x) > 0.5 || Math.abs(entry.y) > 0.5) ? index : -1,
+    )
+    .filter((index) => index >= 0);
+  if (!moved.length) return scene;
+  const merged = [...new Set([...(scene.itemLock ?? []), ...moved])].sort((a, b) => a - b);
+  return { ...scene, itemLock: merged } as Scene;
+}
+
 /** آیا این صحنه جابه‌جایی دستی دارد؟ */
 export function hasCustomOffset(scene: Scene): boolean {
   return Boolean(

@@ -17,6 +17,7 @@ import {
   withLayerStart,
   type SceneLayer,
 } from '../lib/layers';
+import type { LayoutPreset } from '../lib/layoutPresets';
 import { normalizeSpatial, SPATIAL_ITEM_MOVE } from '../lib/spatial';
 import { toFa } from '../lib/timeline';
 import { RefreshIcon } from './icons';
@@ -39,10 +40,12 @@ interface SceneLayersProps {
   onAlign?: (mode: 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY') => void;
   /** فاصله‌ی برابر بین آیتم‌های انتخاب‌شده */
   onDistribute?: (axis: 'x' | 'y') => void;
-  /** الگوی چیدمان ذخیره‌شده */
-  preset?: { kind: string; offsets: unknown[] } | null;
-  onSavePreset?: () => void;
-  onApplyPreset?: () => void;
+  /** الگوهای چیدمانِ همین نوع صحنه (۱٫۹۹٫۶) */
+  presets?: LayoutPreset[];
+  /** ذخیره‌ی چیدمان فعلی با نام؛ شناسه‌ی الگوی ذخیره‌شده را برمی‌گرداند */
+  onSavePreset?: (name: string, lock: boolean) => string | null;
+  onApplyPreset?: (id: string) => void;
+  onDeletePreset?: (id: string) => void;
 }
 
 /**
@@ -65,12 +68,17 @@ export function SceneLayers({
   bpm,
   onAlign,
   onDistribute,
-  preset,
+  presets,
   onSavePreset,
   onApplyPreset,
+  onDeletePreset,
 }: SceneLayersProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);
   const [open, setOpen] = useState(true);
+  const [presetId, setPresetId] = useState('');
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [presetName, setPresetName] = useState('');
+  const [presetLock, setPresetLock] = useState(false);
   const trackRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const drag = useRef<{
     id: string;
@@ -92,6 +100,12 @@ export function SceneLayers({
     const alive = selectedLayers.filter((id) => layers.some((layer) => layer.id === id));
     if (alive.length !== selectedLayers.length) onSelectLayers(alive);
   }, [layers, selectedLayers, onSelectLayers]);
+
+  // اگر الگوی انتخاب‌شده از فهرست حذف شد یا نوع صحنه عوض شد، انتخاب پاک شود
+  const pickedPreset = presets?.find((entry) => entry.id === presetId) ?? null;
+  useEffect(() => {
+    if (presetId && !presets?.some((entry) => entry.id === presetId)) setPresetId('');
+  }, [presetId, presets]);
 
   const beginDrag = useCallback(
     (event: React.PointerEvent<HTMLElement>, layer: SceneLayer) => {
@@ -219,25 +233,53 @@ export function SceneLayers({
               </button>
             </>
           ) : null}
-          {onApplyPreset && preset && preset.kind === scene.kind ? (
-            <button
-              type="button"
-              className="link-btn"
-              onClick={onApplyPreset}
-              title="چیدمان ذخیره‌شده روی این صحنه اعمال می‌شود"
-            >
-              <RefreshIcon size={12} /> اعمال الگوی چیدمان
-            </button>
-          ) : null}
           {onSavePreset ? (
-            <button
-              type="button"
-              className="link-btn"
-              onClick={onSavePreset}
-              title="چیدمان دستی این صحنه ذخیره می‌شود تا روی صحنه‌ی هم‌نوع اعمال شود"
-            >
-              ذخیره‌ی چیدمان
-            </button>
+            <div className="scene-presets">
+              {presets && presets.length ? (
+                <select
+                  className="scene-presets-pick"
+                  value={presetId}
+                  onChange={(event) => setPresetId(event.target.value)}
+                  title="الگوهای چیدمانِ همین نوع صحنه"
+                  aria-label="الگوی چیدمان"
+                >
+                  <option value="">الگوی چیدمان…</option>
+                  {presets.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              {pickedPreset && onApplyPreset ? (
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => onApplyPreset(pickedPreset.id)}
+                  title="این چیدمان روی صحنه‌ی فعلی اعمال می‌شود"
+                >
+                  <RefreshIcon size={12} /> اعمال
+                </button>
+              ) : null}
+              {pickedPreset && onDeletePreset ? (
+                <button
+                  type="button"
+                  className="link-btn danger"
+                  onClick={() => onDeletePreset(pickedPreset.id)}
+                  title="این الگو از فهرست حذف می‌شود"
+                >
+                  حذف الگو
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setSaveOpen((value) => !value)}
+                title="چیدمان دستی این صحنه با یک نام ذخیره می‌شود تا روی صحنه‌ی هم‌نوع اعمال شود"
+              >
+                {saveOpen ? 'بستن' : 'ذخیره‌ی چیدمان'}
+              </button>
+            </div>
           ) : null}
           {hasCustomOffset(scene) ? (
             <button
@@ -265,6 +307,52 @@ export function SceneLayers({
             <span className="scene-layers-hint">روی نوار هر آیتم بکش تا زمان ورودش عوض شود</span>
           )}
         </div>
+        {saveOpen && onSavePreset ? (
+          <div className="scene-presets-form">
+            <input
+              value={presetName}
+              placeholder={hasCustomOffset(scene) ? 'نام الگو (خالی = شماره‌ی خودکار)' : 'اول یک آیتم را روی بوم جابه‌جا کن'}
+              onChange={(event) => setPresetName(event.target.value)}
+              disabled={!hasCustomOffset(scene)}
+              aria-label="نام الگوی چیدمان"
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return;
+                const id = onSavePreset(presetName, presetLock);
+                if (id) {
+                  setPresetId(id);
+                  setPresetName('');
+                  setSaveOpen(false);
+                }
+              }}
+            />
+            <label className="scene-presets-lock">
+              <input
+                type="checkbox"
+                checked={presetLock}
+                onChange={(event) => setPresetLock(event.target.checked)}
+              />
+              <span>قفل موقعیت آیتم‌ها</span>
+            </label>
+            <button
+              type="button"
+              className="chip-btn"
+              disabled={!hasCustomOffset(scene)}
+              onClick={() => {
+                const id = onSavePreset(presetName, presetLock);
+                if (id) {
+                  setPresetId(id);
+                  setPresetName('');
+                  setSaveOpen(false);
+                }
+              }}
+            >
+              ذخیره
+            </button>
+            <span className="scene-layers-hint">
+              این الگو فقط در صحنه‌های همین نوع در فهرست می‌آید.
+            </span>
+          </div>
+        ) : null}
       </header>
 
       {open ? (

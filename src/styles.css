@@ -7451,11 +7451,82 @@ input[type='time'] {
   align-items: center;
   gap: 10px;
   min-height: 20px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .scene-layers-hint {
   font-size: var(--fs-xs);
   color: var(--faint);
+}
+
+/* الگوهای چیدمان نام‌دار (۱٫۹۹٫۶) */
+.scene-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scene-presets-pick {
+  max-width: 190px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.scene-presets-pick:hover {
+  border-color: rgba(56, 232, 200, 0.35);
+}
+
+.scene-presets-pick:disabled {
+  color: var(--faint);
+  cursor: not-allowed;
+}
+
+.scene-presets-form {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.scene-presets-form input[type='text'],
+.scene-presets-form input:not([type]) {
+  flex: 1 1 220px;
+  min-width: 160px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.scene-presets-form input:disabled {
+  color: var(--faint);
+  cursor: not-allowed;
+}
+
+.scene-presets-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.scene-presets-lock input {
+  accent-color: var(--accent);
 }
 
 .scene-layers-body {
