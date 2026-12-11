@@ -1358,6 +1358,42 @@ export class StageRenderer {
     tileCache.onLoad(() => {
       this.revision += 1;
     });
+    this.trackState(ctx);
+  }
+
+  /**
+   * عمق save/restore بوم (از ۱٫۹۷٫۱). اگر یک شاخه‌ی رسم، save را بی‌restore
+   * رها کند — مثلاً به‌خاطر یک return زودهنگام یا خطای وسط رسم یک عکس — آن
+   * کلیپ/ترانسفورم به فریم بعد و حتی صحنه‌های بعدی نشت می‌کرد و تصویر و ارائه
+   * را خراب می‌کرد. با شمردن عمق، در آغاز هر فریم stateهای جامانده بسته می‌شوند
+   * تا رندر هر لحظه تماماً مستقل از تاریخچه‌ی قبل/بعد باشد.
+   */
+  private stateDepth = 0;
+  private countedCtx: CanvasRenderingContext2D | null = null;
+
+  private trackState(ctx: CanvasRenderingContext2D): void {
+    if (this.countedCtx === ctx) return;
+    const rawSave = ctx.save.bind(ctx);
+    const rawRestore = ctx.restore.bind(ctx);
+    ctx.save = () => {
+      this.stateDepth += 1;
+      rawSave();
+    };
+    ctx.restore = () => {
+      if (this.stateDepth > 0) this.stateDepth -= 1;
+      rawRestore();
+    };
+    this.countedCtx = ctx;
+  }
+
+  /** بستن saveهای جامانده‌ی فریم قبلی (۱٫۹۷٫۱) */
+  private drainState(): void {
+    let guard = 0;
+    while (this.stateDepth > 0 && guard < 128) {
+      this.ctx.restore();
+      guard += 1;
+    }
+    this.stateDepth = 0;
   }
 
   /**
@@ -1563,6 +1599,28 @@ export class StageRenderer {
   }
 
   /**
+   * بیشترین زومی که یک بلوک محتوا را (با حاشیه‌ی امن) داخل کادر نگه می‌دارد
+   * (۱٫۹۷٫۱). برای دوربین‌هایی که روی کل یک ستون/بلوک می‌نشینند، نه روی یک
+   * کارت کوچک، تا متن از لبه‌ی صحنه بیرون نزند.
+   */
+  private fitCameraZoom(
+    zoom: number,
+    box: { left: number; right: number; top: number; bottom: number },
+    pivotX: number,
+    pivotY: number,
+    margin = 26,
+  ): number {
+    // فاصله‌ی هر لبه‌ی جعبه از محورِ زوم، سقف بزرگ‌نمایی را تعیین می‌کند تا لبه
+    // دقیقاً روی حاشیه‌ی امن بنشیند (نه بیرون‌تر).
+    const left = pivotX > box.left ? (pivotX - margin) / (pivotX - box.left) : Infinity;
+    const right = box.right > pivotX ? (STAGE_W - margin - pivotX) / (box.right - pivotX) : Infinity;
+    const top = box.bottom > pivotY ? (pivotY - margin) / Math.max(1, pivotY - box.top) : Infinity;
+    const bottom = box.bottom > pivotY ? (STAGE_H - margin - pivotY) / Math.max(1, box.bottom - pivotY) : Infinity;
+    const fit = Math.min(left, right, top, bottom);
+    return Math.max(1, Math.min(zoom, fit));
+  }
+
+  /**
    * حس حرکت پروژه. همه‌ی انیمیشن‌های صحنه از همین تابع رد می‌شوند تا با یک
    * انتخاب («نرم»، «تند»، «سینمایی»…) کل ارائه یک‌دست حرکت کند.
    */
@@ -1680,6 +1738,9 @@ export class StageRenderer {
     const k = frame.k;
     const offsetX = frame.x;
     const offsetY = frame.y;
+    // پیش از هر چیز، stateهای جامانده‌ی فریم قبل بسته می‌شوند تا کلیپ یا
+    // مقیاسِ نیمه‌کاره به این فریم نشت نکند (۱٫۹۷٫۱)
+    this.drainState();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#04070c';
     ctx.fillRect(0, 0, cw, ch);
@@ -7621,8 +7682,8 @@ export class StageRenderer {
         ctx.restore();
       }
     });
-
-    ctx.restore();
+    // نکته (۱٫۹۷٫۱): این‌جا restore اضافه نباشد؛ هر کارت save/restore خودش را
+    // بسته است و یک restore بیشتر، ترانسفورم فریم را از بین می‌برد.
   }
 
   /**
@@ -8299,11 +8360,38 @@ export class StageRenderer {
      * موردها با ease جمع می‌شوند و از چپ بیرون می‌روند.
      */
     const bulletsExitWindow = Math.min(1.15, Math.max(0.55, scene.duration * 0.18));
-    // لنگر افقی وسط ستون متن است تا زوم، متن را از کادر بیرون نبرد
+    /**
+     * جعبه‌ی ستون فهرست (از ۱٫۹۷٫۱): زوم دوربین نباید متن یا شماره‌ها را از
+     * کادر بیرون ببرد. ستون تقریباً تمام عرض صحنه را می‌گیرد، پس سقف زوم از
+     * همین جعبه حساب می‌شود و لنگر هم وسط خودِ ستون می‌نشیند — نه وسط صحنه.
+     * (قبلاً زوم ۱٫۳ حول مرکز صحنه، لبه‌ی راستِ سطرها را بیرون می‌انداخت.)
+     */
+    const colBox = {
+      left: Math.max(24, STAGE_W - 198 - 940),
+      right: STAGE_W - 118,
+      top: startY - 34,
+      bottom: startY + Math.max(0, scene.bullets.length - 1) * rowGap + 62,
+    };
+    const columnCenterX = (colBox.left + colBox.right) / 2;
     const bulletAnchors = scene.bullets.map((_, index) => ({
-      x: STAGE_W / 2,
+      x: columnCenterX,
       y: startY + index * rowGap + 8,
     }));
+    // سقف زوم برای هر سطر حساب می‌شود؛ تنگ‌ترین سطر تعیین‌کننده است
+    const requestedZoom = scene.cardTour?.zoom ?? (this.motion.rhythm > 0.01 ? 1 + 0.3 * this.motion.rhythm : 1);
+    const fitZoom = Math.max(
+      1,
+      Math.min(...bulletAnchors.map((anchor) => this.fitCameraZoom(Infinity, colBox, anchor.x, anchor.y))),
+      // اگر فهرست خالی بود، همین زوم درخواستی بماند
+    );
+    /**
+     * سقف نهایی ۱٫۰۶: فهرست تقریباً تمام عرض صحنه را می‌گیرد و حتی با زومِ
+     * «جا شده» هم چسبیدن به لبه‌ها، متن را بریده نشان می‌داد. یک تکان آرام
+     * کافی است؛ حرکت اصلی صحنه از ورود سطرها و بلور فوکس می‌آید.
+     */
+    const bulletsZoom = Math.max(1, Math.min(requestedZoom, fitZoom, 1.06));
+    const bulletTour =
+      scene.cardTour ?? (this.motion.rhythm > 0.01 ? { zoom: 1 + 0.3 * this.motion.rhythm, hold: 0.5 } : null);
     const bulletsCamera = cardTourCamera(
       bulletAnchors,
       local - ((Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + this.choreoItems(scene)) + 0.45),
@@ -8311,10 +8399,15 @@ export class StageRenderer {
         0.6,
         scene.duration - ((Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + this.choreoItems(scene)) + 0.45) - bulletsExitWindow,
       ),
-      scene.cardTour ?? (this.motion.rhythm > 0.01 ? { zoom: 1 + 0.3 * this.motion.rhythm, hold: 0.5 } : null),
+      bulletTour ? { ...bulletTour, zoom: bulletsZoom } : null,
     );
     if (bulletsCamera && bulletsCamera.scale > 1.0005) {
-      ctx.translate(STAGE_W / 2, STAGE_H / 2);
+      /**
+       * زوم حول خودِ همان سطر (۱٫۹۷٫۱): قبلاً سطر فعال به وسط صحنه منتقل
+       * می‌شد و سطرهای بالایی روی تیتر می‌افتادند — روی موبایل تصویر خراب
+       * دیده می‌شد. حالا سطر فعال سر جایش می‌ماند و فقط کمی بزرگ می‌شود.
+       */
+      ctx.translate(bulletsCamera.x, bulletsCamera.y);
       ctx.scale(bulletsCamera.scale, bulletsCamera.scale);
       ctx.translate(-bulletsCamera.x, -bulletsCamera.y);
     }
@@ -9941,6 +10034,10 @@ export class StageRenderer {
         color: pal.inkDim,
         maxWidth: cardW - 60,
       });
+      // بدنه‌ی کارت
+      ctx.restore();
+      // ترانسفورم کارت — هر کارت باید هر سه save خودش را ببندد، وگرنه
+      // کلیپ/مقیاس به فریم‌های بعدی (و صحنه‌های بعد) نشت می‌کند. (۱٫۹۷٫۱)
       ctx.restore();
     });
     ctx.restore();
