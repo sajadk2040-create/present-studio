@@ -7579,9 +7579,63 @@ input[type='time'] {
   background: #05090d;
 }
 
+.preset-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 20px;
+}
+
 .preset-card-name {
   font-size: var(--fs-sm);
   font-weight: 600;
+  cursor: text;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preset-card-rename {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid rgba(56, 232, 200, 0.45);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.preset-card-moves {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.preset-move-btn {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1;
+}
+
+.preset-move-btn:hover {
+  color: var(--text);
+  border-color: rgba(56, 232, 200, 0.4);
+}
+
+.scene-presets-preview {
+  flex-basis: 100%;
+  font-size: var(--fs-xs);
+  color: var(--accent);
 }
 
 .preset-card-meta {

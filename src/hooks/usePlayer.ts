@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Project, SceneSpan } from '../types';
-import { spanIndexAt, totalDuration } from '../lib/timeline';
+import type { Project, Scene, SceneSpan } from '../types';
+import { sceneSpans, spanIndexAt, totalDuration, withSceneOverride } from '../lib/timeline';
 import type { StageRenderer } from '../lib/renderer';
 import { hasSpeechOverride, narrator, sceneSpeechText } from '../lib/narration';
 import { localTts } from '../lib/localTts';
@@ -13,6 +13,11 @@ interface PlayerOptions {
   onSceneChange?: (index: number) => void;
   /** ناحیه‌ی تکرار A/B؛ پخش مدام همین بازه را تکرار می‌کند */
   loop?: LoopRegion | null;
+  /**
+   * صحنه‌ی جایگزین برای پیش‌نمایش زنده (از ۱٫۹۹٫۹): همین صحنه با نسخه‌ی
+   * موقت کشیده می‌شود، ولی زمان‌بندی و نریشن دست‌نخورده می‌مانند.
+   */
+  preview?: Scene | null;
 }
 
 export interface PlayerApi {
@@ -41,6 +46,7 @@ export function usePlayer({
   rendererRef,
   onSceneChange,
   loop,
+  preview,
 }: PlayerOptions): PlayerApi {
   const [playing, setPlaying] = useState(false);
   const [uiTime, setUiTime] = useState(0);
@@ -53,6 +59,7 @@ export function usePlayer({
   const restartRef = useRef(0);
   const onChangeRef = useRef(onSceneChange);
   const loopRef = useRef<LoopRegion | null>(loop ?? null);
+  const previewRef = useRef<Scene | null>(preview ?? null);
 
   const total = useMemo(() => totalDuration(spans), [spans]);
 
@@ -60,10 +67,16 @@ export function usePlayer({
   spansRef.current = spans;
   onChangeRef.current = onSceneChange;
   loopRef.current = loop ?? null;
+  previewRef.current = preview ?? null;
 
   useEffect(() => {
     dirtyRef.current = true;
   }, [project, spans]);
+
+  // شروع و پایان پیش‌نمایش یک فریم تازه می‌خواهد
+  useEffect(() => {
+    dirtyRef.current = true;
+  }, [preview]);
 
   const setTime = useCallback((value: number) => {
     const max = totalDuration(spansRef.current);
@@ -187,7 +200,13 @@ export function usePlayer({
         rendererRef.current.setSpeechCursor(
           playingRef.current ? narrator.getCursor()?.ratio ?? null : null,
         );
-        rendererRef.current.draw(currentProject, spansNow, timeRef.current);
+        // پیش‌نمایش زنده‌ی الگو: فقط رسم از نسخه‌ی موقت می‌آید
+        const drawProject = previewRef.current
+          ? withSceneOverride(currentProject, previewRef.current)
+          : currentProject;
+        const drawSpans =
+          drawProject === currentProject ? spansNow : sceneSpans(drawProject);
+        rendererRef.current.draw(drawProject, drawSpans, timeRef.current);
         dirtyRef.current = false;
       }
 

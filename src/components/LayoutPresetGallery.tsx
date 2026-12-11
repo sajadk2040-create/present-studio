@@ -6,7 +6,7 @@
  * می‌نشینند. الگوها فقط برای صحنه‌های «فهرست» و «آمار» ساخته می‌شوند، یعنی
  * صحنه‌های بدون مدیا؛ پس این پیش‌نمایش نه مدیا می‌خواند و نه منتظر شبکه است.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LayoutPreset, Project, Scene } from '../types';
 import { applyLayoutPreset } from '../lib/layoutPresets';
 import { StageRenderer } from '../lib/renderer';
@@ -21,6 +21,12 @@ interface LayoutPresetGalleryProps {
   onApply: (id: string) => void;
   onApplyToAll: (id: string) => void;
   onDelete: (id: string) => void;
+  /** تغییر نام الگو (از ۱٫۹۹٫۹) */
+  onRename?: (id: string, name: string) => void;
+  /** جابه‌جایی الگو در فهرست دلخواه */
+  onMove?: (id: string, direction: 'up' | 'down') => void;
+  /** پیش‌نمایش زنده روی بوم با هاور/فوکوس روی کارت (null = پایان) */
+  onPreview?: (id: string | null) => void;
 }
 
 /** بندانگشتی چیدمان: صحنه‌ی فعلی با آرایش همان الگو */
@@ -76,24 +82,100 @@ export function LayoutPresetGallery({
   onApply,
   onApplyToAll,
   onDelete,
+  onRename,
+  onMove,
+  onPreview,
 }: LayoutPresetGalleryProps) {
+  const [editing, setEditing] = useState<string>('');
+  const [draft, setDraft] = useState('');
+
   if (!presets.length) return null;
+
+  const commit = (id: string) => {
+    onRename?.(id, draft);
+    setEditing('');
+  };
+
   return (
     <div className="preset-gallery" role="list" aria-label="گالری الگوهای چیدمان">
       {presets.map((preset) => {
         const active = preset.id === selectedId;
+        const isEditing = editing === preset.id;
+        const moved = preset.offsets.filter(
+          (entry) => entry && (Math.abs(entry.x) > 0.5 || Math.abs(entry.y) > 0.5),
+        ).length;
         return (
-          <div key={preset.id} className={`preset-card${active ? ' is-active' : ''}`} role="listitem">
+          <div
+            key={preset.id}
+            className={`preset-card${active ? ' is-active' : ''}`}
+            role="listitem"
+            // پیش‌نمایش زنده: تا وقتی اشاره‌گر روی کارت است، بوم همان آرایش را می‌کشد
+            onMouseEnter={() => onPreview?.(preset.id)}
+            onMouseLeave={() => onPreview?.(null)}
+            onFocus={() => onPreview?.(preset.id)}
+            onBlur={() => onPreview?.(null)}
+          >
             <button
               type="button"
               className="preset-card-pick"
               onClick={() => onSelect(preset.id)}
-              title={`انتخاب الگوی «${preset.name}»`}
+              title={`انتخاب الگوی «${preset.name}» — با نگه‌داشتن اشاره‌گر، روی بوم پیش‌نمایش می‌شود`}
             >
               <PresetThumb scene={scene} project={project} preset={preset} />
-              <span className="preset-card-name">{preset.name}</span>
-              <span className="preset-card-meta">{toFa(preset.offsets.length)} آیتم</span>
             </button>
+            <div className="preset-card-head">
+              {isEditing ? (
+                <input
+                  className="preset-card-rename"
+                  value={draft}
+                  autoFocus
+                  aria-label="نام تازه‌ی الگو"
+                  onChange={(event) => setDraft(event.target.value)}
+                  onBlur={() => commit(preset.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') commit(preset.id);
+                    if (event.key === 'Escape') setEditing('');
+                  }}
+                />
+              ) : (
+                <span
+                  className="preset-card-name"
+                  title="دوبار کلیک برای تغییر نام"
+                  onDoubleClick={() => {
+                    if (!onRename) return;
+                    setDraft(preset.name);
+                    setEditing(preset.id);
+                  }}
+                >
+                  {preset.name}
+                </span>
+              )}
+              {onMove ? (
+                <span className="preset-card-moves">
+                  <button
+                    type="button"
+                    className="preset-move-btn"
+                    onClick={() => onMove(preset.id, 'up')}
+                    aria-label="بالا"
+                    title="یک پله بالاتر"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="preset-move-btn"
+                    onClick={() => onMove(preset.id, 'down')}
+                    aria-label="پایین"
+                    title="یک پله پایین‌تر"
+                  >
+                    ↓
+                  </button>
+                </span>
+              ) : null}
+            </div>
+            <span className="preset-card-meta">
+              {toFa(preset.offsets.length)} آیتم · {toFa(moved)} جابه‌جاشده
+            </span>
             <div className="preset-card-actions">
               <button
                 type="button"

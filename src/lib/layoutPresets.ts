@@ -69,14 +69,70 @@ export function normalizeLayoutPresets(input: unknown): LayoutPreset[] | undefin
   return out.length ? out : undefined;
 }
 
-/** الگوهای یک نوع صحنه (تازه‌ترین اول) */
+/**
+ * الگوهای یک نوع صحنه، به همان ترتیبی که در پروژه ذخیره شده‌اند.
+ * (تا ۱٫۹۹٫۸ اینجا بر اساس `savedAt` مرتب می‌شد؛ از ۱٫۹۹٫۹ ترتیب دلخواه
+ * کاربر حفظ می‌شود و الگوی تازه اول فهرست می‌آید.)
+ */
 export function presetsFor(
   presets: LayoutPreset[] | undefined,
   kind: SceneKind,
 ): LayoutPreset[] {
-  return (presets ?? [])
-    .filter((preset) => preset.kind === kind)
-    .sort((a, b) => b.savedAt - a.savedAt);
+  return (presets ?? []).filter((preset) => preset.kind === kind);
+}
+
+/**
+ * تغییر نام یک الگو (از ۱٫۹۹٫۹). نام خالی نادیده گرفته می‌شود؛ اگر نام روی
+ * الگوی دیگری از همان نوع بیفتد، شماره می‌گیرد تا دو الگوی هم‌نام نداشته
+ * باشیم (چون ذخیره‌ی نام تکراری همان الگو را به‌روز می‌کند).
+ */
+export function renameLayoutPreset(
+  presets: LayoutPreset[] | undefined,
+  id: string,
+  name: string,
+): LayoutPreset[] | undefined {
+  const list = presets ?? [];
+  const target = list.find((preset) => preset.id === id);
+  if (!target) return presets;
+  const clean = name.trim().slice(0, MAX_NAME);
+  if (!clean || clean === target.name) return presets;
+  const used = new Set(
+    list
+      .filter((preset) => preset.kind === target.kind && preset.id !== id)
+      .map((preset) => preset.name),
+  );
+  let next = clean;
+  let cursor = 2;
+  while (used.has(next)) {
+    next = `${clean} ${toFaDigits(cursor)}`.slice(0, MAX_NAME);
+    cursor += 1;
+  }
+  return list.map((preset) => (preset.id === id ? { ...preset, name: next } : preset));
+}
+
+/**
+ * جابه‌جایی یک الگو در فهرست دلخواه (از ۱٫۹۹٫۹) — فقط با هم‌نوع‌های خودش
+ * عوض می‌شود تا الگوهای نوع‌های دیگر جابه‌جا نشوند.
+ */
+export function moveLayoutPreset(
+  presets: LayoutPreset[] | undefined,
+  id: string,
+  direction: 'up' | 'down',
+): LayoutPreset[] | undefined {
+  const list = presets ?? [];
+  const target = list.find((preset) => preset.id === id);
+  if (!target) return presets;
+  const sameKind = list
+    .map((preset, index) => ({ preset, index }))
+    .filter((entry) => entry.preset.kind === target.kind);
+  const at = sameKind.findIndex((entry) => entry.preset.id === id);
+  const other = at + (direction === 'up' ? -1 : 1);
+  if (at < 0 || other < 0 || other >= sameKind.length) return presets;
+  const a = sameKind[at].index;
+  const b = sameKind[other].index;
+  const next = list.slice();
+  [next[a], next[b]] = [next[b], next[a]];
+  return next;
 }
 
 function toFaDigits(value: number): string {

@@ -34,8 +34,10 @@ import {
   applyPresetToProject,
   createPresetInProject,
   deleteLayoutPreset,
+  moveLayoutPreset,
   presetsFor,
   readLegacyPresets,
+  renameLayoutPreset,
   type LayoutPreset,
 } from './lib/layoutPresets';
 import {
@@ -239,12 +241,28 @@ export default function App() {
 
   const [loop, setLoop] = useState<LoopRegion | null>(null);
 
+  /** پیش‌نمایش زنده‌ی الگو: آرایش موقت روی بوم، بدون تغییر پروژه (۱٫۹۹٫۹) */
+  const [previewPresetId, setPreviewPresetId] = useState<string | null>(null);
+  const previewPreset = useMemo(
+    () =>
+      previewPresetId
+        ? (project.layoutPresets ?? []).find((preset) => preset.id === previewPresetId) ?? null
+        : null,
+    [previewPresetId, project.layoutPresets],
+  );
+  const previewScene = useMemo(() => {
+    if (!previewPreset) return null;
+    const candidate = applyLayoutPreset(selectedScene, previewPreset);
+    return candidate === selectedScene ? null : candidate;
+  }, [previewPreset, selectedScene]);
+
   const player = usePlayer({
     project,
     spans,
     rendererRef,
     onSceneChange: handleSceneChange,
     loop,
+    preview: previewScene,
   });
 
   /** نشانگرهای نوار زمان در خود پروژه ذخیره می‌شوند */
@@ -612,6 +630,25 @@ export default function App() {
     },
     [project.layoutPresets, showToast],
   );
+
+  /** تغییر نام الگو با دوبار کلیک روی نامش (۱٫۹۹٫۹) */
+  const renameStoredPreset = useCallback(
+    (id: string, name: string) => {
+      setProject((current) => ({
+        ...current,
+        layoutPresets: renameLayoutPreset(current.layoutPresets, id, name),
+      }));
+    },
+    [],
+  );
+
+  /** جابه‌جایی الگو در فهرست دلخواه؛ فقط با هم‌نوع‌های خودش عوض می‌شود */
+  const moveStoredPreset = useCallback((id: string, direction: 'up' | 'down') => {
+    setProject((current) => ({
+      ...current,
+      layoutPresets: moveLayoutPreset(current.layoutPresets, id, direction),
+    }));
+  }, []);
 
 
   /** لاین صدای جداشده: کشیدن/بریدن روی نوار زمان */
@@ -2015,6 +2052,10 @@ export default function App() {
             onApplyPreset={applyStoredPreset}
             onApplyPresetToAll={applyStoredPresetToAll}
             onDeletePreset={deleteStoredPreset}
+            onRenamePreset={renameStoredPreset}
+            onMovePreset={moveStoredPreset}
+            onPreviewPreset={setPreviewPresetId}
+            previewPresetName={previewScene ? previewPreset?.name ?? null : null}
             onChange={updateScene}
             onSeek={(value) => player.seek(value)}
             bpm={project.beats?.bpm}

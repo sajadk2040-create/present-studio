@@ -51,6 +51,14 @@ interface SceneLayersProps {
   /** همان الگو روی همه‌ی صحنه‌های هم‌نوع پروژه (۱٫۹۹٫۷) */
   onApplyPresetToAll?: (id: string) => void;
   onDeletePreset?: (id: string) => void;
+  /** تغییر نام الگو با دوبار کلیک روی نام (۱٫۹۹٫۹) */
+  onRenamePreset?: (id: string, name: string) => void;
+  /** جابه‌جایی الگو در فهرست دلخواه */
+  onMovePreset?: (id: string, direction: 'up' | 'down') => void;
+  /** پیش‌نمایش زنده روی بوم با هاور روی کارت گالری */
+  onPreviewPreset?: (id: string | null) => void;
+  /** نام الگویی که همین حالا روی بوم پیش‌نمایش می‌شود */
+  previewPresetName?: string | null;
 }
 
 /**
@@ -79,6 +87,10 @@ export function SceneLayers({
   onApplyPreset,
   onApplyPresetToAll,
   onDeletePreset,
+  onRenamePreset,
+  onMovePreset,
+  onPreviewPreset,
+  previewPresetName,
 }: SceneLayersProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);
   const [open, setOpen] = useState(true);
@@ -337,6 +349,11 @@ export function SceneLayers({
             <span className="scene-layers-hint">روی نوار هر آیتم بکش تا زمان ورودش عوض شود</span>
           )}
         </div>
+        {previewPresetName ? (
+          <span className="scene-presets-preview">
+            پیش‌نمایش روی بوم: «{previewPresetName}» — برای ماندن، «اعمال» را بزن
+          </span>
+        ) : null}
         {saveOpen && onSavePreset ? (
           <div className="scene-presets-form">
             <input

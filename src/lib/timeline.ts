@@ -136,6 +136,20 @@ export function autoDuration(text: string, rate = 1): number {
   return Math.max(4, Math.ceil((speech + 1.6) * 2) / 2);
 }
 
+/**
+ * پروژه‌ای که یکی از صحنه‌هایش با نسخه‌ی جایگزین عوض شده (از ۱٫۹۹٫۹).
+ * برای پیش‌نمایش زنده‌ی الگوی چیدمان روی بوم: بدون دست‌زدن به state پروژه،
+ * فقط همان یک صحنه با آرایش الگو کشیده می‌شود.
+ */
+export function withSceneOverride(project: Project, scene: Scene | null | undefined): Project {
+  if (!scene) return project;
+  if (!project.scenes.some((entry) => entry.id === scene.id)) return project;
+  return {
+    ...project,
+    scenes: project.scenes.map((entry) => (entry.id === scene.id ? scene : entry)),
+  };
+}
+
 export function sceneSpans(project: Project): SceneSpan[] {
   let cursor = 0;
   return project.scenes.map((scene, index) => {
