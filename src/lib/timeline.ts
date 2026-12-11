@@ -31,6 +31,7 @@ import type {
   Marker,
 } from '../types';
 import { makeOrgNode, normalizeOrg } from './org';
+import { normalizeSceneAnim } from './anim';
 import { normalizeLayoutState } from './layoutGrid';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
@@ -616,6 +617,14 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         layout: hasLayout(normalizeSceneLayout(scene.layout, kind))
           ? normalizeSceneLayout(scene.layout, kind)
           : undefined,
+        // انیمیشن آماده‌ی ورود/خروج: خاموش = هیچ کلیدی ذخیره نمی‌شود تا
+        // پروژه‌های قدیمی همان JSON قبلی را بدهند
+        enter: scene.enter && scene.enter !== 'none' ? normalizeSceneAnim(scene.enter) : undefined,
+        exit: scene.exit && scene.exit !== 'none' ? normalizeSceneAnim(scene.exit) : undefined,
+        animStrength:
+          typeof scene.animStrength === 'number' && Number.isFinite(scene.animStrength)
+            ? Math.min(1, Math.max(0, scene.animStrength))
+            : undefined,
       };
       switch (kind) {
         case 'map': {

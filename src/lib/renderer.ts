@@ -110,6 +110,7 @@ import { normalizeSceneLayout } from './layout';
 import { cellRects, normalizeLayoutState } from './layoutGrid';
 import { normalizeBpm } from './beats';
 import { normalizeOrg } from './org';
+import { DEFAULT_ANIM, animActive, normalizeAnim, sceneAnimState } from './anim';
 import { frameLayout, normalizeAspect, type AspectId } from './aspect';
 import {
   captionDisplayText,
@@ -1757,6 +1758,28 @@ export class StageRenderer {
       ctx.save();
       ctx.translate(layout.body.x, layout.body.y);
     }
+    /**
+     * انیمیشن آماده‌ی ورود/خروج (از ۱٫۸۶٫۰): یک حرکت واحد روی همه‌ی اجزای
+     * صحنه. اگر خاموش باشد هیچ تبدیلی اعمال نمی‌شود تا خروجی پروژه‌های قدیمی
+     * بیت‌به‌بیت همان قبل بماند.
+     */
+    const animSettings = normalizeAnim({
+      enter: span.scene.enter ?? 'none',
+      exit: span.scene.exit ?? 'none',
+      strength: span.scene.animStrength ?? DEFAULT_ANIM.strength,
+    });
+    const animOn = animActive(animSettings);
+    if (animOn) {
+      const state = sceneAnimState(animSettings, local, span.duration);
+      ctx.save();
+      ctx.globalAlpha *= state.alpha;
+      if (state.dx !== 0 || state.dy !== 0 || state.scale !== 1 || state.rotate !== 0) {
+        ctx.translate(STAGE_W / 2 + state.dx, STAGE_H / 2 + state.dy);
+        ctx.rotate(state.rotate);
+        ctx.scale(state.scale, state.scale);
+        ctx.translate(-STAGE_W / 2, -STAGE_H / 2);
+      }
+    }
     switch (span.scene.kind) {
       case 'map':
         this.drawMapScene(
@@ -1820,6 +1843,7 @@ export class StageRenderer {
       default:
         break;
     }
+    if (animOn) ctx.restore();
     if (bodyShift) ctx.restore();
     if (scaleBody) this.uiScaleDepth -= 1;
     ctx.restore();

@@ -1,6 +1,7 @@
 import type { AspectId } from './lib/aspect';
 import type { NewspaperData } from './lib/newspaper';
 import type { ClipData } from './lib/clip';
+import type { SceneAnim } from './lib/anim';
 import type { SpatialData } from './lib/spatial';
 import type { CaptionStyle } from './lib/caption';
 import type { BeatSettings } from './lib/beats';
@@ -295,6 +296,12 @@ export interface StatItem {
 export interface BaseScene {
   id: string;
   kind: SceneKind;
+  /** انیمیشن آماده‌ی ورود صحنه (از ۱٫۸۶٫۰). خالی = همان رفتار قبلی. */
+  enter?: SceneAnim | null;
+  /** انیمیشن آماده‌ی خروج صحنه. خالی = همان رفتار قبلی. */
+  exit?: SceneAnim | null;
+  /** شدت انیمیشن ورود/خروج (۰ تا ۱) */
+  animStrength?: number | null;
   title: string;
   subtitle: string;
   narration: string;

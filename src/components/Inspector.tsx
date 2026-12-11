@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { MoveIcon, RefreshIcon, StopIcon } from './icons';
 import { normalizeSceneLayout, supportsLayout } from '../lib/layout';
+import { DEFAULT_ANIM, SCENE_ANIMS, SCENE_ANIM_LABELS, animActive, normalizeAnim } from '../lib/anim';
 import { DiacriticBar } from './DiacriticBar';
 import { EmojiBar } from './EmojiBar';
 import { TableEditor } from './TableEditor';
@@ -379,6 +380,65 @@ export function Inspector({
           </p>
         </>
       ) : null}
+
+      <div className="divider" />
+      <div className="panel-title small">
+        <SparkIcon size={15} /> انیمیشن ورود و خروج
+      </div>
+      {(() => {
+        const anim = normalizeAnim({
+          enter: scene.enter ?? 'none',
+          exit: scene.exit ?? 'none',
+          strength: scene.animStrength ?? DEFAULT_ANIM.strength,
+        });
+        return (
+          <>
+            <p className="field-hint">
+              یک حرکت آماده روی همه‌ی اجزای همین صحنه (کارت‌ها، متن، تصویر) با هم.
+            </p>
+            <Field label="ورود">
+              <Select
+                value={anim.enter}
+                onChange={(event) =>
+                  patch({ enter: event.target.value as (typeof SCENE_ANIMS)[number] })
+                }
+              >
+                {SCENE_ANIMS.map((value) => (
+                  <option key={value} value={value}>
+                    {SCENE_ANIM_LABELS[value]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="خروج">
+              <Select
+                value={anim.exit}
+                onChange={(event) =>
+                  patch({ exit: event.target.value as (typeof SCENE_ANIMS)[number] })
+                }
+              >
+                {SCENE_ANIMS.map((value) => (
+                  <option key={value} value={value}>
+                    {SCENE_ANIM_LABELS[value]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {animActive(anim) ? (
+              <Slider
+                label="شدت حرکت"
+                value={Math.round(anim.strength * 100)}
+                min={0}
+                max={100}
+                step={5}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) => patch({ animStrength: value / 100 })}
+                hint="در ۰٪ حرکت به محو ساده تبدیل می‌شود"
+              />
+            ) : null}
+          </>
+        );
+      })()}
 
       <div className="divider" />
       <div className="panel-title small">
