@@ -37,7 +37,9 @@ import type {
   TrailScene,
   TitleScene,
   TravelMode,
+  LayoutState,
 } from '../types';
+import { LAYOUT_PRESETS, cellRects, makeCell, stateFromPreset } from '../lib/layoutGrid';
 import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
 import {
@@ -2370,6 +2372,303 @@ const GALLERY_MOTIONS: Array<{ value: GalleryScene['gallery']['motion']; label: 
   { value: 'still', label: 'ثابت' },
 ];
 
+
+function FreeLayoutFieldsInner({
+  scene,
+  project,
+  onPatch,
+}: {
+  scene: GalleryScene;
+  project: Project;
+  onPatch: (patch: Partial<GalleryScene['gallery']>) => void;
+}) {
+  const free = scene.gallery.free ?? null;
+  const media = project.media ?? [];
+  const [editing, setEditing] = useState<'a' | 'b'>('a');
+  const [cellId, setCellId] = useState<string | null>(null);
+  const state: LayoutState | null = free ? (editing === 'b' && free.b ? free.b : free.a) : null;
+  const cell = state?.cells.find((entry) => entry.id === cellId) ?? state?.cells[0] ?? null;
+  const activeCell = state?.cells.find((entry) => entry.id === cellId) ?? null;
+
+  const patchFree = (patch: Partial<NonNullable<GalleryScene['gallery']['free']>>) => {
+    if (!free) return;
+    onPatch({ free: { ...free, ...patch } });
+  };
+  const patchState = (next: LayoutState) => {
+    if (!free) return;
+    if (editing === 'b') patchFree({ b: next });
+    else patchFree({ a: next });
+  };
+  const patchCell = (id: string, patch: Partial<LayoutState['cells'][number]>) => {
+    if (!state) return;
+    patchState({
+      ...state,
+      cells: state.cells.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
+    });
+  };
+
+  return (
+    <div className="free-layout">
+      <div className="free-head">
+        <div>
+          <strong>چیدمان آزاد</strong>
+          <p className="field-hint">
+            هر تعداد قاب با هر شکل؛ عکس و ویدیو در یک صحنه، و تبدیل نرم به چیدمان دوم.
+          </p>
+        </div>
+        <Toggle
+          label="فعال"
+          checked={Boolean(free)}
+          onChange={(value) => {
+            if (!value) {
+              onPatch({ free: null });
+              return;
+            }
+            const preset = LAYOUT_PRESETS[0];
+            const ids = scene.gallery.mediaIds;
+            onPatch({
+              free: {
+                a: stateFromPreset(preset.a, ids),
+                b: preset.b ? stateFromPreset(preset.b, ids) : null,
+                morphAt: 0.5,
+                pulse: 0.35,
+                bpm: 100,
+                showCaptions: false,
+                captionStyle: 'plain',
+              },
+            });
+            setEditing('a');
+            setCellId(null);
+          }}
+        />
+      </div>
+
+      {free && state ? (
+        <>
+          <div className="field">
+            <span className="field-label">
+              قالب آماده
+              <span className="field-hint">قالب را روی همین حالت می‌نشاند</span>
+            </span>
+            <div className="layout-chips">
+              {LAYOUT_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="layout-chip"
+                  title={preset.hint}
+                  onClick={() => {
+                    const ids = (state.cells.map((entry) => entry.mediaId) as Array<string | null>).filter(
+                      (id): id is string => Boolean(id),
+                    );
+                    const next = stateFromPreset(preset.a, ids);
+                    patchState(next);
+                    setCellId(next.cells[0]?.id ?? null);
+                  }}
+                >
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <Field label="کدام حالت را ویرایش می‌کنم">
+            <Segmented
+              options={[
+                { value: 'a', label: 'حالت اول' },
+                { value: 'b', label: `حالت دوم${free.b ? '' : ' (خالی)'}` },
+              ]}
+              value={editing}
+              onChange={(value) => {
+                setEditing(value);
+                setCellId(null);
+                if (value === 'b' && !free.b) {
+                  patchFree({ b: { cols: 2, rows: 2, cells: [] } });
+                }
+              }}
+            />
+          </Field>
+
+          <Slider
+            label="ستون‌ها"
+            value={state.cols}
+            min={1}
+            max={4}
+            step={1}
+            format={(value) => toFa(value)}
+            onChange={(cols) => patchState({ ...state, cols })}
+          />
+          <Slider
+            label="ردیف‌ها"
+            value={state.rows}
+            min={1}
+            max={4}
+            step={1}
+            format={(value) => toFa(value)}
+            onChange={(rows) => patchState({ ...state, rows })}
+          />
+
+          <div
+            className="layout-grid"
+            style={{
+              gridTemplateColumns: `repeat(${state.cols}, 1fr)`,
+              gridTemplateRows: `repeat(${state.rows}, 1fr)`,
+            }}
+          >
+            {state.cells.map((entry, index) => {
+              const item = media.find((m) => m.id === entry.mediaId) ?? null;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`layout-cell${activeCell?.id === entry.id ? ' is-active' : ''}`}
+                  style={{
+                    gridColumn: `${entry.col + 1} / span ${entry.colSpan}`,
+                    gridRow: `${entry.row + 1} / span ${entry.rowSpan}`,
+                  }}
+                  onClick={() => setCellId(entry.id)}
+                  title={item?.name ?? 'قاب خالی'}
+                >
+                  {item ? <img src={item.src} alt={item.name} /> : <span>{toFa(index + 1)}</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="free-actions">
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={() => {
+                if (state.cells.length >= 12) return;
+                const next = makeCell([[0, 0, 1, 1]], 0, media[state.cells.length]?.id ?? null);
+                patchState({ ...state, cells: [...state.cells, next] });
+                setCellId(next.id);
+              }}
+            >
+              افزودن قاب
+            </button>
+            <button
+              type="button"
+              className="ghost-button"
+              disabled={!activeCell}
+              onClick={() => {
+                if (!activeCell) return;
+                patchState({ ...state, cells: state.cells.filter((e) => e.id !== activeCell.id) });
+                setCellId(null);
+              }}
+            >
+              حذف قاب انتخابی
+            </button>
+          </div>
+
+          {cell ? (
+            <div className="cell-inspector">
+              <span className="field-label">قاب انتخاب‌شده</span>
+              <Select
+                value={cell.mediaId ?? ''}
+                onChange={(event) =>
+                  patchCell(cell.id, { mediaId: event.target.value ? event.target.value : null })
+                }
+              >
+                <option value="">— بدون رسانه —</option>
+                {media.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.kind === 'video' ? '🎬 ' : ''}
+                    {item.name}
+                  </option>
+                ))}
+              </Select>
+              <div className="cell-spans">
+                <label>
+                  عرض
+                  <Select
+                    value={String(cell.colSpan)}
+                    onChange={(event) => patchCell(cell.id, { colSpan: Number(event.target.value) })}
+                  >
+                    {[1, 2, 3, 4].map((value) => (
+                      <option key={value} value={value}>
+                        {toFa(value)}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+                <label>
+                  ارتفاع
+                  <Select
+                    value={String(cell.rowSpan)}
+                    onChange={(event) => patchCell(cell.id, { rowSpan: Number(event.target.value) })}
+                  >
+                    {[1, 2, 3, 4].map((value) => (
+                      <option key={value} value={value}>
+                        {toFa(value)}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              </div>
+              <TextInput
+                value={cell.caption}
+                placeholder="زیرنویس این قاب (اختیاری)"
+                onChange={(event) => patchCell(cell.id, { caption: event.target.value })}
+              />
+            </div>
+          ) : null}
+
+          <Slider
+            label="ضربان ظهور قاب‌ها"
+            value={free.pulse}
+            min={0}
+            max={1.5}
+            step={0.05}
+            format={(value) => `${toFa(value.toFixed(2))} ضرب`}
+            onChange={(pulse) => patchFree({ pulse })}
+            hint="هر قاب به‌اندازه‌ی این مقدار روی ضرب‌های آهنگ ظاهر می‌شود"
+          />
+          <div className="field">
+            <span className="field-label">
+              تمپو
+              <span className="field-hint">
+                {toFa(project.beats?.bpm ?? free.bpm)} ضرب در دقیقه — از تایم‌لاین ← ریتم
+              </span>
+            </span>
+          </div>
+          <Slider
+            label="زمان تبدیل به حالت دوم"
+            value={free.morphAt}
+            min={0.1}
+            max={0.9}
+            step={0.05}
+            format={(value) => `${toFa(Math.round(value * 100))}٪`}
+            onChange={(morphAt) => patchFree({ morphAt })}
+            hint="وسط صحنه، قاب‌ها نرم به چیدمان دوم تبدیل می‌شوند"
+          />
+          <Field label="زیرنویس قاب‌ها">
+            <Toggle
+              label="نمایش"
+              checked={free.showCaptions}
+              onChange={(showCaptions) => patchFree({ showCaptions })}
+            />
+          </Field>
+          {free.showCaptions ? (
+            <Field label="شکل زیرنویس">
+              <Segmented
+                options={[
+                  { value: 'plain', label: 'ساده' },
+                  { value: 'bar', label: 'نوار' },
+                  { value: 'chip', label: 'چیپ' },
+                ]}
+                value={free.captionStyle}
+                onChange={(captionStyle) => patchFree({ captionStyle })}
+              />
+            </Field>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function GalleryFields({
   scene,
   project,
@@ -2431,6 +2730,7 @@ function GalleryFields({
         onChange={(beat) => onPatch({ beat })}
         hint="با ریتم نریشن هماهنگ کنید"
       />
+      <FreeLayoutFieldsInner scene={scene} project={project} onPatch={onPatch} />
     </>
   );
 }

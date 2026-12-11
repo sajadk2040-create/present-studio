@@ -176,12 +176,48 @@ export interface HighlightSceneData {
   } | null;
 }
 
+/** یک قاب در چیدمان آزاد: می‌تواند چند ستون/ردیف بگیرد و عکس یا ویدیو باشد */
+export interface LayoutCell {
+  id: string;
+  mediaId: string | null;
+  /** ستون ۰ = سمت راست */
+  col: number;
+  row: number;
+  colSpan: number;
+  rowSpan: number;
+  caption: string;
+}
+
+export interface LayoutState {
+  cols: number;
+  rows: number;
+  cells: LayoutCell[];
+}
+
+/**
+ * چیدمان دلخواه صحنه‌ی گالری (از ۱٫۸۰٫۰): هر تعداد قاب با هر شکل، و دو حالت
+ * A/B که وسط صحنه با محوشدگی به هم تبدیل می‌شوند.
+ */
+export interface GalleryLayoutData {
+  a: LayoutState;
+  b: LayoutState | null;
+  /** کجای صحنه (۰ تا ۱) به چیدمان B برویم */
+  morphAt: number;
+  /** فاصله‌ی ظهور قاب‌ها روی ضرب (میلی‌ثانیه نیست، ثانیه) */
+  pulse: number;
+  bpm: number;
+  showCaptions: boolean;
+  captionStyle: 'plain' | 'bar' | 'chip';
+}
+
 export interface GallerySceneData {
   mediaIds: string[];
   layout: 'split' | 'grid' | 'filmstrip' | 'hero';
   motion: 'kenburns' | 'pan' | 'still';
   /** ثانیه‌ی هر تصویر */
   beat: number;
+  /** چیدمان آزاد؛ اگر نباشد همان چهار قالب ثابت قبلی اجرا می‌شود */
+  free?: GalleryLayoutData | null;
 }
 
 export interface ChartSceneData {

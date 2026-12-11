@@ -24,6 +24,8 @@ import type {
   SpatialScene,
   TitleScene,
   TravelMode,
+  LayoutCell,
+  LayoutState,
 } from '../types';
 import {
   type BBox,
@@ -103,6 +105,8 @@ import {
   type ReportData,
 } from './report';
 import { normalizeSceneLayout } from './layout';
+import { cellRects, normalizeLayoutState } from './layoutGrid';
+import { normalizeBpm } from './beats';
 import { frameLayout, normalizeAspect, type AspectId } from './aspect';
 import {
   captionDisplayText,
@@ -1295,6 +1299,7 @@ export class StageRenderer {
   private videos = new Map<string, HTMLVideoElement>();
   /** آخرین منبع ویدیوی کشیده‌شده، برای هم‌گام‌سازی پخش */
   private clipState: { key: string; time: number } = { key: '', time: 0 };
+  private cellState: { key: string; time: number } = { key: '', time: 0 };
   private revision = 0;
   /**
    * حالت کاشی: `plain` فقط برای بوم پیش‌نمایش روی صفحه (بدون crossOrigin، هیچ
@@ -1766,7 +1771,7 @@ export class StageRenderer {
         this.drawHighlightScene(project, span.scene, local, alpha, pal, sceneAccent);
         break;
       case 'gallery':
-        this.drawGalleryScene(project, span.scene, local, alpha, pal, sceneAccent);
+        this.drawGalleryScene(project, span.scene, local, alpha, pal, sceneAccent, span.duration);
         break;
       case 'chart':
         this.drawChartScene(span.scene, local, alpha, pal, sceneAccent);
@@ -3987,6 +3992,7 @@ export class StageRenderer {
     accent: string,
     index: number,
     alpha: number,
+    video?: HTMLVideoElement | null,
   ): void {
     const ctx = this.ctx;
     if (appear <= 0) return;
@@ -4006,7 +4012,19 @@ export class StageRenderer {
     ctx.save();
     rr(ctx, -w / 2, -h / 2, w, h, 22);
     ctx.clip();
-    if (image) {
+    if (video) {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const scale = Math.max(w / vw, h / vh);
+      const dw = vw * scale;
+      const dh = vh * scale;
+      ctx.drawImage(video, -dw / 2, -dh / 2, dw, dh);
+      const shade = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+      shade.addColorStop(0, 'rgba(4,7,12,0)');
+      shade.addColorStop(1, 'rgba(4,7,12,0.5)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+    } else if (image) {
       const zoom =
         motion === 'still'
           ? 1.02
@@ -4065,6 +4083,7 @@ export class StageRenderer {
     alpha: number,
     pal: Palette,
     accent: string,
+    duration = 6,
   ): void {
     const ctx = this.ctx;
     const scenePal: Palette = { ...pal, accent };
@@ -4074,6 +4093,12 @@ export class StageRenderer {
     const items = scene.gallery.mediaIds
       .map((id) => media.find((entry) => entry.id === id) ?? null)
       .filter((entry): entry is MediaItem => Boolean(entry));
+    const free = scene.gallery.free;
+    if (free) {
+      this.drawGalleryFree(project, scene, free, local, duration, alpha, pal, accent);
+      return;
+    }
+
     const beat = Math.max(0.8, scene.gallery.beat);
     const total = Math.max(items.length, 1);
     const index = Math.min(total - 1, Math.floor(local / beat));
@@ -4169,6 +4194,147 @@ export class StageRenderer {
       ctx.fill();
     }
     ctx.restore();
+  }
+
+  /**
+   * چیدمان آزاد: هر تعداد قاب با هر شکل و هر نوع رسانه (عکس یا ویدیو).
+   * دو حالت A/B با محوشدگی نرم به هم تبدیل می‌شوند و قاب‌ها روی ضرب ظاهر
+   * می‌شوند؛ همان چیزی که برای اسلایدر ریتمیک چندصفحه‌ای لازم است.
+   */
+  private drawGalleryFree(
+    project: Project,
+    scene: GalleryScene,
+    free: NonNullable<GalleryScene['gallery']['free']>,
+    local: number,
+    duration: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const media = project.media ?? [];
+    const total = Math.max(2, duration);
+    const span: Rect = { x: 96, y: 232, w: STAGE_W - 192, h: 660 - 232 };
+    // تمپو از شبکه‌ی ضرب تایم‌لاین می‌آید؛ `free.bpm` فقط پشتیبان داده‌ی قدیمی است
+    const bpm = normalizeBpm(project.beats?.bpm ?? free.bpm);
+    const beatLen = 60 / bpm;
+    const pulse = Math.max(0, Math.min(2, free.pulse ?? 0.35));
+    const morphAt = Math.max(0.05, Math.min(0.95, free.morphAt ?? 0.5));
+    const morphStart = morphAt * total;
+    const morphSpan = Math.min(0.9, Math.max(0.25, total * 0.18));
+
+    const a = normalizeLayoutState(free.a);
+    const b = free.b ? normalizeLayoutState(free.b) : null;
+    const toB = b && local >= morphStart ? clamp((local - morphStart) / morphSpan) : 0;
+    const easedB = this.ease(toB);
+
+    const drawState = (state: LayoutState, weight: number, shift: number) => {
+      if (weight <= 0.001) return;
+      const rects = cellRects(state, span, 20);
+      rects.forEach((entry, order) => {
+        const item =
+          (entry.cell.mediaId ? media.find((m) => m.id === entry.cell.mediaId) : null) ??
+          media[order % Math.max(1, media.length)] ??
+          null;
+        const image = item ? this.imageFor(item) : null;
+        const video = this.videoFrame(item, local + shift, `${scene.id}:${entry.cell.id}`);
+        const appearAt = order * pulse * beatLen;
+        const appear = this.ease(clamp((local - appearAt) / 0.5));
+        if (appear <= 0) return;
+        this.drawGalleryPane(
+          image,
+          item,
+          { x: entry.x, y: entry.y, w: entry.w, h: entry.h },
+          appear * weight,
+          scene.gallery.motion,
+          clamp((local / Math.max(beatLen, 0.001)) % 1),
+          pal,
+          accent,
+          order,
+          alpha,
+          video,
+        );
+        if (free.showCaptions && entry.cell.caption) {
+          this.drawCellCaption(entry, free.captionStyle, alpha * appear * weight, pal, accent);
+        }
+      });
+    };
+
+    if (toB > 0) {
+      drawState(a, 1 - easedB, 0);
+      drawState(b as LayoutState, easedB, 0.4);
+    } else {
+      drawState(a, 1, 0);
+    }
+  }
+
+  private drawCellCaption(
+    entry: Rect & { cell: LayoutCell; index: number },
+    style: 'plain' | 'bar' | 'chip',
+    weight: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const text = entry.cell.caption.trim();
+    if (!text) return;
+    ctx.save();
+    ctx.globalAlpha *= weight;
+    const boxH = style === 'bar' ? 34 : 30;
+    const y = entry.y + entry.h - boxH - 8;
+    if (style === 'chip') {
+      ctx.font = '600 17px Vazirmatn, sans-serif';
+      const w = Math.min(entry.w - 16, ctx.measureText(text).width + 26);
+      rr(ctx, entry.x + entry.w - w - 10, y, w, 26, 13);
+      ctx.fillStyle = hexToRgba(pal.panel, 0.86);
+      ctx.fill();
+      ctx.fillStyle = pal.ink;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, entry.x + entry.w - 23, y + 13, w - 26);
+    } else {
+      if (style === 'bar') {
+        rr(ctx, entry.x + 10, y, entry.w - 20, boxH, 8);
+        ctx.fillStyle = hexToRgba(pal.ink, 0.55);
+        ctx.fill();
+      }
+      ctx.font = '600 18px Vazirmatn, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = pal.panel;
+      ctx.fillText(text, entry.x + entry.w - 18, y + boxH / 2, entry.w - 36);
+    }
+    ctx.restore();
+  }
+
+  /** فریم ویدیو هم‌زمان با زمان صحنه، برای قاب‌های گالری */
+  private videoFrame(
+    item: MediaItem | null,
+    time: number,
+    key: string,
+  ): HTMLVideoElement | null {
+    if (!item || (item.kind !== 'video' && !/\.(mp4|webm|mov|m4v)$/i.test(item.src))) return null;
+    const video = this.videoFor(item);
+    if (!video || video.readyState < 2 || video.videoWidth <= 0) return null;
+    const wanted = Math.max(0, time % Math.max(0.1, video.duration || 1));
+    if (this.cellState.key !== key) {
+      this.cellState = { key, time: wanted };
+      try {
+        video.currentTime = wanted;
+      } catch {
+        /* متادیتا آماده نشده */
+      }
+      video.muted = true;
+      void video.play().catch(() => undefined);
+    } else if (Math.abs(video.currentTime - wanted) > 0.45) {
+      try {
+        video.currentTime = wanted;
+      } catch {
+        /* ignore */
+      }
+    }
+    video.muted = true;
+    return video;
   }
 
   /* ---------------- نمودار ---------------- */

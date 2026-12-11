@@ -26,7 +26,9 @@ import type {
   SpatialScene,
   TitleScene,
   TravelMode,
+  GalleryLayoutData,
 } from '../types';
+import { normalizeLayoutState } from './layoutGrid';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
 import { isThemeId } from './themes';
@@ -488,6 +490,28 @@ export function duplicateScene(scene: Scene): Scene {
  * قوس شماتیک تبدیل می‌شد و ویرایش‌های کاربر از بین می‌رفت. الان مقادیر پیش‌فرض
  * با داده‌ی ذخیره‌شده ادغام می‌شوند و فقط فیلدهای شناخته‌شده اعتبارسنجی می‌شوند.
  */
+/** چیدمان آزاد گالری: داده‌ی خراب یا قدیمی نباید رندر را بشکند */
+export function normalizeFreeLayout(input: unknown): GalleryLayoutData | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Partial<GalleryLayoutData>;
+  if (!raw.a) return null;
+  const a = normalizeLayoutState(raw.a);
+  if (!a.cells.length) return null;
+  const b = raw.b ? normalizeLayoutState(raw.b) : null;
+  const num = (value: unknown, fallback: number, min: number, max: number) =>
+    Number.isFinite(Number(value)) ? Math.min(max, Math.max(min, Number(value))) : fallback;
+  return {
+    a,
+    b,
+    morphAt: num(raw.morphAt, 0.5, 0.1, 0.9),
+    pulse: num(raw.pulse, 0.35, 0, 1.5),
+    bpm: num(raw.bpm, 100, 40, 220),
+    showCaptions: Boolean(raw.showCaptions),
+    captionStyle:
+      raw.captionStyle === 'bar' || raw.captionStyle === 'chip' ? raw.captionStyle : 'plain',
+  };
+}
+
 export function normalizeProject(raw: unknown, fallback: Project): Project {
   if (!raw || typeof raw !== 'object') return fallback;
   const input = raw as Partial<Project>;
@@ -655,6 +679,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                   : 'split',
               motion: data.motion === 'pan' || data.motion === 'still' ? data.motion : 'kenburns',
               beat: Number.isFinite(data.beat) ? Math.min(6, Math.max(0.8, data.beat)) : 2.4,
+              free: normalizeFreeLayout(data.free),
             },
           } as GalleryScene;
         }

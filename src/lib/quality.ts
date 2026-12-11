@@ -586,6 +586,22 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
             push('error', `gallery-missing-${index}`, index, where, 'تصویر در کتابخانه نیست', `${toFa(missing.length)} تصویر از کتابخانه حذف شده است؛ دوباره اضافه کنید.`);
           }
         }
+        {
+          const free = scene.gallery.free;
+          if (free) {
+            const empty = [...free.a.cells, ...(free.b ? free.b.cells : [])].filter((cell) => !cell.mediaId).length;
+            if (empty) {
+              push('warn', `gallery-free-empty-${index}`, index, where, 'قاب بدون رسانه در چیدمان آزاد', `${toFa(empty)} قاب خالی در چیدمان آزاد مانده است؛ کادر بی‌تصویر در خروجی دیده می‌شود.`);
+            }
+            const known = new Set(library);
+            const gone = [...free.a.cells, ...(free.b ? free.b.cells : [])].filter(
+              (cell) => cell.mediaId && !known.has(cell.mediaId),
+            ).length;
+            if (gone) {
+              push('error', `gallery-free-missing-${index}`, index, where, 'رسانه‌ی قاب‌ها حذف شده', `${toFa(gone)} قاب به رسانه‌ای اشاره می‌کند که در کتابخانه نیست.`);
+            }
+          }
+        }
         break;
       }
       case 'focus': {
