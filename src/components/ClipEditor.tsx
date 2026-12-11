@@ -456,6 +456,21 @@ export function ClipEditor({ data, media, duration, serverUrl, onChange, onUpdat
       </div>
       {notice ? <p className="table-editor-notice">{notice}</p> : null}
 
+      <div className="karaoke-box">
+        <Toggle
+          label="هایلایت کلمه‌به‌کلمه (هم‌گام با صدا)"
+          checked={Boolean(value.karaoke)}
+          onChange={(karaoke) => patch({ karaoke })}
+          hint="زمان هر جمله بین کلمه‌هایش پخش می‌شود؛ کلمه‌ی در حال خواندن روشن و خط‌کشیده می‌شود"
+        />
+        {value.karaoke ? (
+          <p className="field-hint">
+            تقریبی ولی هم‌گام است: کلمه‌های کوتاه سریع‌تر و کلمه‌های بلند بیشتر وقت
+            می‌گیرند. متن و زمان جمله‌ها دست نمی‌خورد.
+          </p>
+        ) : null}
+      </div>
+
       <div className="clip-cues">
         {value.cues.map((cue, index) => (
           <div className="clip-cue" key={`cue-${index}`}>

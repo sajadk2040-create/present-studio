@@ -110,6 +110,7 @@ import { normalizeSceneLayout } from './layout';
 import { cellRects, normalizeLayoutState } from './layoutGrid';
 import { normalizeBpm } from './beats';
 import { normalizeOrg } from './org';
+import { activeWordIndex, wordsForCue, wordProgress } from './karaoke';
 import { DEFAULT_ANIM, animActive, normalizeAnim, sceneAnimState } from './anim';
 import { frameLayout, normalizeAspect, type AspectId } from './aspect';
 import {
@@ -4016,6 +4017,61 @@ export class StageRenderer {
 
   /* ---------------- آلبوم تصاویر (مولتی‌اسکرین) ---------------- */
 
+  /**
+   * یک جمله را کلمه‌به‌کلمه می‌چیند: کلمه‌های خوانده‌شده روشن، کلمه‌ی جاری با
+   * هاله‌ی لهجه و خط زیرِ پیشرفت، کلمه‌های بعدی کم‌رنگ. راست‌به‌چپ و با شکستن
+   * خط در همان عرض پنل.
+   */
+  private drawKaraokeLine(
+    words: ReturnType<typeof wordsForCue>,
+    time: number,
+    right: number,
+    top: number,
+    maxWidth: number,
+    lineHeight: number,
+    size: number,
+    pal: Palette,
+    accent: string,
+    maxLines = 2,
+  ): void {
+    if (!words.length) return;
+    const ctx = this.ctx;
+    const active = activeWordIndex(words, time);
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `500 ${size}px Vazirmatn, sans-serif`;
+    const space = ctx.measureText(' ').width || size * 0.28;
+    let x = right;
+    let line = 0;
+    for (let index = 0; index < words.length; index += 1) {
+      const word = words[index];
+      const isActive = index === active;
+      const spoken = index < active;
+      ctx.font = `${isActive ? 700 : 500} ${size}px Vazirmatn, sans-serif`;
+      const width = ctx.measureText(word.text).width;
+      if (x - width < right - maxWidth) {
+        if (line + 1 >= maxLines) break;
+        line += 1;
+        x = right;
+      }
+      const y = top + line * lineHeight;
+      if (isActive) {
+        const progress = wordProgress(word, time);
+        rr(ctx, x - width - 5, y - size * 0.86, width + 10, size * 1.16, 6);
+        ctx.fillStyle = hexToRgba(accent, 0.16 + 0.14 * progress);
+        ctx.fill();
+        // پیشرفت خواندن کلمه، از راست به چپ
+        ctx.fillStyle = accent;
+        ctx.fillRect(x - width * progress, y + 4, Math.max(1, width * progress), 2);
+      }
+      ctx.fillStyle = isActive ? pal.ink : spoken ? pal.ink : hexToRgba(pal.inkDim, 0.6);
+      ctx.fillText(word.text, x, y);
+      x -= width + space;
+    }
+    ctx.restore();
+  }
+
   private drawGalleryPane(
     image: HTMLImageElement | null,
     item: MediaItem | null,
@@ -7669,7 +7725,20 @@ export class StageRenderer {
         ctx.fillStyle = accent;
         ctx.fillRect(panelX + 6, y - 2, 3, lineH - 12);
       }
-      if (isActive && phrase && locatePhrase(cue.text, phrase)) {
+      if (isActive && data.karaoke) {
+        // تایپوگرافی هم‌گام با صدا: کلمه‌ی در حال خواندن روشن و خط‌کشیده
+        this.drawKaraokeLine(
+          wordsForCue(cue),
+          time,
+          panelX + panelW - 24,
+          y + 28,
+          panelW - 56,
+          28,
+          19,
+          pal,
+          accent,
+        );
+      } else if (isActive && phrase && locatePhrase(cue.text, phrase)) {
         const lines = layoutRichText(ctx, cue.text, phrase, panelW - 56, 19, 500);
         drawRichParagraph(ctx, lines, panelX + panelW - 24, y + 6, {
           size: 19,

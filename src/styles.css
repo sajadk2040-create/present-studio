@@ -6967,3 +6967,14 @@ textarea:focus-visible,
 .timeline-track.has-lanes .timeline-content {
   height: auto;
 }
+
+/* ---------- هایلایت کلمه‌به‌کلمه‌ی کلیپ (۱٫۸۷٫۰) ---------- */
+
+.karaoke-box {
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}

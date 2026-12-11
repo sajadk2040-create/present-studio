@@ -70,6 +70,8 @@ export interface ClipData {
   cues: ClipCue[];
   /** لاین صدای جدا (اختیاری) */
   audioTrack?: ClipAudioTrack | null;
+  /** هایلایت کلمه‌به‌کلمه‌ی متن، هم‌گام با صدا (از ۱٫۸۷٫۰) */
+  karaoke?: boolean | null;
 }
 
 export const LIMITS = {
@@ -102,6 +104,7 @@ export const DEFAULT_CLIP: ClipData = {
   offset: 0,
   audio: false,
   audioTrack: { ...DEFAULT_AUDIO_TRACK },
+  karaoke: false,
   cues: [
     { text: 'خیابان‌های مرکزی شهر تا پایان سال دو خط اضافه می‌گیرند.', start: 0, end: 4 },
     { text: 'خط یک مترو از هفته‌ی آینده به ایستگاه بازار می‌رسد.', start: 4, end: 8 },
@@ -166,6 +169,7 @@ export function normalizeClip(input: unknown): ClipData {
     audio: Boolean(raw.audio),
     cues: cues.length ? cues : DEFAULT_CLIP.cues.map((cue) => ({ ...cue })),
     audioTrack: normalizeAudioTrack(raw.audioTrack),
+    karaoke: raw.karaoke === true,
   };
 }
 
