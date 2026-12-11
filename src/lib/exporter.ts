@@ -8,6 +8,7 @@ import { spanIndexAt, splitSentences } from './timeline';
 import { synthesize } from './ttsServer';
 import { sceneSpeechText } from './narration';
 import { localTts } from './localTts';
+import { audioWindow, normalizeAudioTrack } from './clip';
 
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -105,19 +106,32 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
    * ویدیو خوانده و با آفست خودِ کلیپ در استریم ضبط میکس می‌شود.
    */
   type ClipAudio = { start: number; offset: number; duration: number; buffer: AudioBuffer; gain: number };
-  const clipSources: Array<{ span: SceneSpan; src: string; offset: number; length: number; gain: number }> = [];
+  const clipSources: Array<{
+    span: SceneSpan;
+    src: string;
+    offset: number;
+    /** ثانیه‌ی شروع روی خط زمان (با تأخیر لاین صدا) */
+    start: number;
+    length: number;
+    gain: number;
+  }> = [];
   spans.forEach((span) => {
     if (span.scene.kind !== 'clip') return;
     const clip = span.scene.clip;
-    if (!clip.audio || !clip.mediaId) return;
+    const track = normalizeAudioTrack(clip.audioTrack);
+    // صدای جدا‌شده هم پخش می‌شود؛ فقط پنجره‌اش از لاین صدا می‌آید
+    if ((!clip.audio && !track.detached) || !clip.mediaId) return;
     const media = (project.media ?? []).find((item) => item.id === clip.mediaId);
     if (!media || media.kind !== 'video') return;
+    const window = audioWindow(clip, span.end - span.start);
+    if (window.duration <= 0) return;
     clipSources.push({
       span,
       src: media.src,
-      offset: Math.max(0, clip.offset ?? 0),
-      length: Math.max(0.2, span.end - span.start),
-      gain: 1,
+      offset: Math.max(0, clip.offset ?? 0) + window.offset,
+      start: span.start + window.start,
+      length: window.duration,
+      gain: window.gain,
     });
   });
 
@@ -164,7 +178,7 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
             const data = await response.arrayBuffer();
             const buffer = await audioCtx.decodeAudioData(data);
             clipAudio.push({
-              start: source.span.start,
+              start: source.start,
               offset: source.offset,
               duration: source.length,
               buffer,

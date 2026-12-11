@@ -16,6 +16,38 @@ export interface ClipCue {
   end: number;
 }
 
+/**
+ * لاین صدای جدا از تصویر (از ۱٫۸۲٫۰).
+ *
+ * صدای ویدیو می‌تواند از قاب تصویر جدا شود و مثل یک لاین مستقل تنظیم شود:
+ * از کجای فایل شروع شود، چه طولی داشته باشد و با چه تأخیری نسبت به شروع
+ * صحنه بیاید. «ثبت» آخرین تنظیم‌ها را قفل می‌کند و میکس خروجی از همان
+ * مقدارهای ثبت‌شده می‌خواند تا نتیجه‌ی شنیده‌شده با خروجی یکی باشد.
+ */
+export interface ClipAudioTrack {
+  /** صدا از تصویر جدا شده است */
+  detached: boolean;
+  /** شروع صدا داخل فایل ویدیو (ثانیه) */
+  offset: number;
+  /** طول پخش (ثانیه)؛ صفر یعنی هم‌اندازه‌ی تصویر */
+  duration: number;
+  /** تأخیر نسبت به شروع صحنه (ثانیه) */
+  delay: number;
+  /** بلندی صدا (۰ تا ۱٫۵) */
+  gain: number;
+  /** تنظیم‌های ثبت‌شده؛ میکس از این می‌خواند */
+  committed: { offset: number; duration: number; delay: number; gain: number } | null;
+}
+
+export const DEFAULT_AUDIO_TRACK: ClipAudioTrack = {
+  detached: false,
+  offset: 0,
+  duration: 0,
+  delay: 0,
+  gain: 1,
+  committed: null,
+};
+
 export interface ClipData {
   /** شناسه‌ی ویدیو در کتابخانه‌ی پروژه */
   mediaId: string | null;
@@ -31,6 +63,8 @@ export interface ClipData {
   audio: boolean;
   /** متن گفتار با زمان‌بندی */
   cues: ClipCue[];
+  /** لاین صدای جدا (اختیاری) */
+  audioTrack?: ClipAudioTrack | null;
 }
 
 export const LIMITS = {
@@ -62,12 +96,34 @@ export const DEFAULT_CLIP: ClipData = {
   source: 'منبع: خبرگزاری شهر',
   offset: 0,
   audio: false,
+  audioTrack: { ...DEFAULT_AUDIO_TRACK },
   cues: [
     { text: 'خیابان‌های مرکزی شهر تا پایان سال دو خط اضافه می‌گیرند.', start: 0, end: 4 },
     { text: 'خط یک مترو از هفته‌ی آینده به ایستگاه بازار می‌رسد.', start: 4, end: 8 },
     { text: 'برای رفت‌وآمد روزانه، کمتر از سی دقیقه در نظر گرفته شده است.', start: 8, end: 12 },
   ],
 };
+
+export function normalizeAudioTrack(input: unknown): ClipAudioTrack {
+  if (!input || typeof input !== 'object') return { ...DEFAULT_AUDIO_TRACK };
+  const raw = input as Partial<ClipAudioTrack>;
+  const commit = raw.committed && typeof raw.committed === 'object' ? raw.committed : null;
+  return {
+    detached: raw.detached === true,
+    offset: clampNumber(raw.offset, 0, 0, LIMITS.offsetMax),
+    duration: clampNumber(raw.duration, 0, 0, LIMITS.cueMax),
+    delay: clampNumber(raw.delay, 0, 0, LIMITS.cueMax),
+    gain: clampNumber(raw.gain, 1, 0, 1.5),
+    committed: commit
+      ? {
+          offset: clampNumber(commit.offset, 0, 0, LIMITS.offsetMax),
+          duration: clampNumber(commit.duration, 0, 0, LIMITS.cueMax),
+          delay: clampNumber(commit.delay, 0, 0, LIMITS.cueMax),
+          gain: clampNumber(commit.gain, 1, 0, 1.5),
+        }
+      : null,
+  };
+}
 
 /** نرمال‌سازی امن؛ ترتیب زمانی حفظ و جمله‌های هم‌پوشان اصلاح می‌شوند */
 export function normalizeClip(input: unknown): ClipData {
@@ -103,6 +159,7 @@ export function normalizeClip(input: unknown): ClipData {
     offset: clampNumber(raw.offset, 0, 0, LIMITS.offsetMax),
     audio: Boolean(raw.audio),
     cues: cues.length ? cues : DEFAULT_CLIP.cues.map((cue) => ({ ...cue })),
+    audioTrack: normalizeAudioTrack(raw.audioTrack),
   };
 }
 
@@ -180,4 +237,48 @@ export function cueLengthHint(cue: ClipCue): string {
   const label = `${(Math.round(seconds * 10) / 10).toLocaleString('fa-IR')} ثانیه`;
   if (rate > 22) return `${label} — برای این متن کوتاه است؛ زمان را بیشتر کنید`;
   return label;
+}
+
+/**
+ * پنجره‌ی پخش صدا در زمان صحنه. میکس خروجی و رسم لاین تایم‌لاین هر دو از
+ * همین تابع می‌خوانند تا نمایش و صدا همیشه یکی باشند.
+ *
+ * - `start`: ثانیه‌ی شروع نسبت به ابتدای صحنه (تأخیر)
+ * - `offset`: ثانیه‌ی شروع داخل فایل صدا
+ * - `duration`: طول پخش؛ هرگز از صحنه بیرون نمی‌زند
+ * - `gain`: بلندی
+ */
+export interface ClipAudioWindow {
+  start: number;
+  offset: number;
+  duration: number;
+  gain: number;
+}
+
+export function audioWindow(data: ClipData, sceneDuration: number): ClipAudioWindow {
+  const scene = Math.max(0.2, sceneDuration);
+  const track = normalizeAudioTrack(data.audioTrack);
+  const source = track.committed ?? track;
+  const start = Math.min(scene, Math.max(0, source.delay));
+  const wanted = source.duration > 0 ? source.duration : scene - start;
+  const duration = Math.max(0.2, Math.min(wanted, scene - start));
+  return {
+    start,
+    offset: Math.max(0, source.offset),
+    duration,
+    gain: Math.max(0, Math.min(1.5, source.gain)),
+  };
+}
+
+/** آیا لاین صدا با تنظیم‌های فعلی با مقدار ثبت‌شده فرق دارد؟ */
+export function audioTrackDirty(data: ClipData): boolean {
+  const track = normalizeAudioTrack(data.audioTrack);
+  if (!track.committed) return true;
+  const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  return !(
+    same(track.offset, track.committed.offset) &&
+    same(track.duration, track.committed.duration) &&
+    same(track.delay, track.committed.delay) &&
+    same(track.gain, track.committed.gain)
+  );
 }

@@ -52,6 +52,7 @@ import { StreetPicker, type PickedPoint } from './components/StreetPicker';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CITIES, CITY_MAP } from './data/cities';
 import { toFa } from './lib/timeline';
+import { normalizeAudioTrack, normalizeClip, type ClipAudioTrack } from './lib/clip';
 import type { FocusScene, MapScene, MediaItem } from './types';
 import { KIND_LABEL, KindIcon } from './components/primitives';
 import {
@@ -314,6 +315,24 @@ export default function App() {
         ...current,
         scenes: current.scenes.map((item) =>
           item.id === normalized.id ? normalized : item,
+        ),
+      };
+    });
+  }, []);
+
+  /** لاین صدای جداشده: کشیدن/بریدن روی نوار زمان */
+  const changeClipAudio = useCallback((index: number, patch: Partial<ClipAudioTrack>) => {
+    setProject((current) => {
+      const scene = current.scenes[index];
+      if (!scene || scene.kind !== 'clip') return current;
+      const clip = normalizeClip({
+        ...scene.clip,
+        audioTrack: { ...normalizeAudioTrack(scene.clip.audioTrack), ...patch },
+      });
+      return {
+        ...current,
+        scenes: current.scenes.map((item, position) =>
+          position === index ? { ...scene, clip } : item,
         ),
       };
     });
@@ -1295,6 +1314,7 @@ export default function App() {
             beats={beats}
             onBeatsChange={changeBeats}
             onAlignScenes={alignScenesToBars}
+            onAudioChange={changeClipAudio}
           />
         </main>
 

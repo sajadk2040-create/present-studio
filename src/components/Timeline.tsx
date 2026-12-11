@@ -14,6 +14,7 @@ import {
   type BeatSettings,
 } from '../lib/beats';
 import { MetronomeIcon } from './icons';
+import { audioWindow, normalizeAudioTrack, type ClipAudioTrack } from '../lib/clip';
 
 interface TimelineProps {
   spans: SceneSpan[];
@@ -27,6 +28,8 @@ interface TimelineProps {
   onBeatsChange: (patch: Partial<BeatSettings>) => void;
   /** گرد کردن مدت صحنه‌ها به نزدیک‌ترین میزان */
   onAlignScenes?: () => void;
+  /** تغییر لاین صدای جداشده‌ی یک صحنه‌ی کلیپ (کشیدن/بریدن روی نوار) */
+  onAudioChange?: (index: number, patch: Partial<ClipAudioTrack>) => void;
 }
 
 export function Timeline({
@@ -39,6 +42,7 @@ export function Timeline({
   beats,
   onBeatsChange,
   onAlignScenes,
+  onAudioChange,
 }: TimelineProps) {
   const [open, setOpen] = useState(false);
   const settings = normalizeBeats(beats);
@@ -53,6 +57,78 @@ export function Timeline({
   const tempo = useMemo(() => autoTempo(durations, settings.beatsPerBar), [durations, settings.beatsPerBar]);
   const trackRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
+  /** کشیدن لاین صدا: جابه‌جایی یا برش از دو طرف */
+  const audioDrag = useRef<{
+    index: number;
+    mode: 'move' | 'start' | 'end';
+    startX: number;
+    cellW: number;
+    sceneDur: number;
+    start: number;
+    length: number;
+  } | null>(null);
+
+  const startAudioDrag = (
+    event: React.PointerEvent<HTMLElement>,
+    index: number,
+    mode: 'move' | 'start' | 'end',
+    sceneDur: number,
+  ) => {
+    if (!onAudioChange) return;
+    const span = spans[index];
+    if (!span || span.scene.kind !== 'clip') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const lane = (event.currentTarget as HTMLElement).closest('.timeline-lane');
+    const cellW = lane ? lane.getBoundingClientRect().width : 1;
+    const window = audioWindow(span.scene.clip, sceneDur);
+    audioDrag.current = {
+      index,
+      mode,
+      startX: event.clientX,
+      cellW: Math.max(1, cellW),
+      sceneDur,
+      start: window.start,
+      length: window.duration,
+    };
+    try {
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    } catch {
+      /* بی‌اثر */
+    }
+  };
+
+  const moveAudioDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = audioDrag.current;
+    if (!drag || !onAudioChange) return;
+    // محور زمان راست‌به‌چپ است: کشیدن به چپ یعنی جلو رفتن در زمان
+    const delta = -((event.clientX - drag.startX) / drag.cellW) * drag.sceneDur;
+    if (drag.mode === 'move') {
+      const start = Math.min(drag.sceneDur - drag.length, Math.max(0, drag.start + delta));
+      onAudioChange(drag.index, { delay: start });
+      return;
+    }
+    if (drag.mode === 'start') {
+      const start = Math.min(
+        drag.start + drag.length - 0.1,
+        Math.max(0, drag.start + delta),
+      );
+      onAudioChange(drag.index, {
+        delay: start,
+        duration: Math.max(0.2, drag.start + drag.length - start),
+      });
+      return;
+    }
+    const length = Math.min(
+      drag.sceneDur - drag.start,
+      Math.max(0.2, drag.length + delta),
+    );
+    onAudioChange(drag.index, { duration: length });
+  };
+
+  const endAudioDrag = () => {
+    audioDrag.current = null;
+  };
 
   const seekFromEvent = useCallback(
     (clientX: number) => {
@@ -90,6 +166,10 @@ export function Timeline({
   };
 
   const ratio = total > 0 ? Math.min(1, time / total) : 0;
+  const audioLanes = spans.map((span) =>
+    span.scene.kind === 'clip' ? normalizeAudioTrack(span.scene.clip.audioTrack) : null,
+  );
+  const hasAudioLane = audioLanes.some((track) => track?.detached);
 
   return (
     <div className="timeline">
@@ -183,7 +263,7 @@ export function Timeline({
         </div>
       ) : null}
       <div
-        className="timeline-track"
+        className={`timeline-track${hasAudioLane ? ' has-lanes' : ''}`}
         ref={trackRef}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -229,6 +309,58 @@ export function Timeline({
             </button>
           ))}
         </div>
+        {hasAudioLane ? (
+          <div
+            className="timeline-lanes"
+            onPointerMove={moveAudioDrag}
+            onPointerUp={endAudioDrag}
+            onPointerCancel={endAudioDrag}
+          >
+            {spans.map((span, index) => {
+              const track = audioLanes[index];
+              if (!track) {
+                return <div key={span.scene.id} className="timeline-lane" style={{ flexGrow: span.duration }} />;
+              }
+              const clip = span.scene.kind === 'clip' ? span.scene.clip : null;
+              if (!clip) {
+                return <div key={span.scene.id} className="timeline-lane" style={{ flexGrow: span.duration }} />;
+              }
+              const window = audioWindow(clip, span.duration);
+              const leftPercent = (window.start / Math.max(0.1, span.duration)) * 100;
+              const widthPercent = (window.duration / Math.max(0.1, span.duration)) * 100;
+              return (
+                <div
+                  key={span.scene.id}
+                  className="timeline-lane"
+                  style={{ flexGrow: span.duration }}
+                  title={
+                    track.detached
+                      ? `لاین صدا: ${toFa(window.start.toFixed(2))}s تأخیر، ${toFa(window.duration.toFixed(2))}s طول`
+                      : undefined
+                  }
+                >
+                  {track.detached ? (
+                    <div
+                      className="lane-audio"
+                      style={{ right: `${leftPercent}%`, width: `${widthPercent}%` }}
+                      onPointerDown={(event) => startAudioDrag(event, index, 'move', span.duration)}
+                    >
+                      <span
+                        className="lane-handle is-start"
+                        onPointerDown={(event) => startAudioDrag(event, index, 'start', span.duration)}
+                      />
+                      <span className="lane-audio-text">صدا</span>
+                      <span
+                        className="lane-handle is-end"
+                        onPointerDown={(event) => startAudioDrag(event, index, 'end', span.duration)}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
         <div className="timeline-playhead" style={{ right: `${ratio * 100}%` }}>
           <span className="timeline-playhead-handle" />
         </div>

@@ -6620,3 +6620,140 @@ textarea:focus-visible,
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
+
+/* ---------- لاین صدای جدا در تایم‌لاین (۱٫۸۲٫۰) ---------- */
+
+.timeline-track.has-lanes {
+  height: auto;
+}
+
+.timeline-track.has-lanes .timeline-blocks {
+  height: 40px;
+}
+
+.timeline-lanes {
+  display: flex;
+  gap: 5px;
+  height: 20px;
+  margin-top: 4px;
+}
+
+.timeline-lane {
+  position: relative;
+  flex-basis: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  overflow: hidden;
+}
+
+.lane-audio {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 5px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 55%, transparent),
+    color-mix(in srgb, var(--accent) 30%, transparent)
+  );
+  border: 1px solid color-mix(in srgb, var(--accent) 75%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  min-width: 6px;
+}
+
+.lane-audio:active {
+  cursor: grabbing;
+}
+
+.lane-audio-text {
+  font-size: 9px;
+  color: var(--ink);
+  opacity: 0.85;
+  pointer-events: none;
+  user-select: none;
+}
+
+.lane-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: ew-resize;
+  background: color-mix(in srgb, var(--accent) 85%, transparent);
+}
+
+.lane-handle.is-start {
+  right: 0;
+  border-radius: 5px 0 0 5px;
+}
+
+.lane-handle.is-end {
+  left: 0;
+  border-radius: 0 5px 5px 0;
+}
+
+.audio-lane-box {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+}
+
+.audio-lane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.audio-lane-head strong {
+  font-size: 13px;
+}
+
+.audio-lane-state {
+  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.audio-lane-state.is-dirty {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  color: var(--accent);
+}
+
+.audio-lane-state.is-committed {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+  opacity: 0.85;
+}
+
+.audio-lane-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.audio-lane-actions .ghost-button {
+  flex: 1;
+  min-width: 90px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 9px;
+  padding: 7px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.audio-lane-actions .ghost-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

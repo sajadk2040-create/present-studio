@@ -5,6 +5,7 @@ import { captionHasKeyword, normalizeCaptionStyle } from './caption';
 import { autoTempo, barSeconds, beatPhaseForStarts, effectiveBpm, normalizeBeats } from './beats';
 import { formatJDate, rangeDays } from './report';
 import { spatialTiming } from './spatial';
+import { audioTrackDirty, audioWindow, normalizeAudioTrack } from './clip';
 import type { MapScene, Project, Scene, SceneSpan } from '../types';
 
 /**
@@ -458,6 +459,40 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         }
         if (!data.cues.length) {
           push('warn', `clip-cues-${index}`, index, where, 'متن گفتار خالی است', 'بدون رونویس، پنل کنار کلیپ خالی می‌ماند.');
+        }
+        {
+          const track = normalizeAudioTrack(data.audioTrack);
+          const window = audioWindow(data, scene.duration);
+          if (track.detached && !data.audio) {
+            push(
+              'warn',
+              `clip-detached-muted-${index}`,
+              index,
+              where,
+              'صدای جدا‌شده خاموش است',
+              'صدا روی لاین خودش نشسته ولی «صدای کلیپ» خاموش است؛ در خروجی شنیده نمی‌شود.',
+            );
+          }
+          if (track.detached && window.start + window.duration > scene.duration + 0.05) {
+            push(
+              'info',
+              `clip-audio-overflow-${index}`,
+              index,
+              where,
+              'صدای جدا از صحنه بیرون می‌زند',
+              'انتهای لاین صدا بعد از پایان صحنه است؛ میکس تا پایان صحنه بریده می‌شود.',
+            );
+          }
+          if (track.detached && audioTrackDirty(data)) {
+            push(
+              'info',
+              `clip-audio-dirty-${index}`,
+              index,
+              where,
+              'لاین صدا ثبت نشده',
+              'تنظیم‌های تازه‌ی صدا با مقدار ثبت‌شده فرق دارند؛ دکمه‌ی «ثبت صدا» را بزنید.',
+            );
+          }
         }
         const short = data.cues.filter((cue) => cue.text.length / Math.max(0.2, cue.end - cue.start) > 22);
         if (short.length) {

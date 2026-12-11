@@ -14,6 +14,8 @@ import {
   cuesFromText,
   equalSplitCues,
   formatCueTime,
+  audioTrackDirty,
+  audioWindow,
   normalizeClip,
   type ClipData,
 } from '../lib/clip';
@@ -28,7 +30,7 @@ import {
 } from '../lib/transcribe';
 import type { MediaItem } from '../types';
 import { CloseIcon, PlusIcon } from './icons';
-import { Field, Select, TextArea, TextInput, Toggle } from './primitives';
+import { Field, Select, Slider, TextArea, TextInput, Toggle } from './primitives';
 
 interface ClipEditorProps {
   data: ClipData;
@@ -236,7 +238,136 @@ export function ClipEditor({ data, media, duration, serverUrl, onChange, onUpdat
         />
       </div>
 
-            <div className="stt-box">
+            {(() => {
+        const track = value.audioTrack!;
+        const window = audioWindow(value, duration);
+        const dirty = audioTrackDirty(value);
+        const setTrack = (partial: Partial<typeof track>) =>
+          patch({ audioTrack: { ...track, ...partial } });
+        return (
+          <div className="audio-lane-box">
+            <div className="audio-lane-head">
+              <strong>لاین صدا</strong>
+              <span className={`audio-lane-state${track.detached ? (dirty ? ' is-dirty' : ' is-committed') : ''}`}>
+                {track.detached ? (dirty ? 'تغییرات ثبت‌نشده' : 'ثبت شده') : 'هم‌راه تصویر'}
+              </span>
+            </div>
+            <Toggle
+              label="جدا کردن صدا از تصویر"
+              checked={track.detached}
+              onChange={(detached) =>
+                patch({
+                  audioTrack: {
+                    ...track,
+                    detached,
+                    ...(detached && !track.committed
+                      ? { committed: { offset: track.offset, duration: track.duration, delay: track.delay, gain: track.gain } }
+                      : {}),
+                  },
+                  ...(detached ? { audio: true } : {}),
+                })
+              }
+              hint="صدا روی لاین مستقل می‌نشیند؛ در تایم‌لاین می‌شود کشید و برید"
+            />
+            {track.detached ? (
+              <>
+                <Slider
+                  label="تأخیر نسبت به تصویر"
+                  value={track.delay}
+                  min={0}
+                  max={Math.max(1, duration)}
+                  step={0.05}
+                  format={(v) => `${toFa(v.toFixed(2))} ثانیه`}
+                  onChange={(delay) => setTrack({ delay })}
+                  hint="صدا دیرتر از تصویر شروع می‌شود"
+                />
+                <Slider
+                  label="شروع داخل فایل"
+                  value={track.offset}
+                  min={0}
+                  max={Math.max(1, Math.min(LIMITS.offsetMax, value.offset + duration + track.offset))}
+                  step={0.05}
+                  format={(v) => `${toFa(v.toFixed(2))} ثانیه`}
+                  onChange={(offset) => setTrack({ offset })}
+                />
+                <Slider
+                  label="طول صدا"
+                  value={window.duration}
+                  min={0.2}
+                  max={Math.max(0.3, duration)}
+                  step={0.05}
+                  format={(v) => `${toFa(v.toFixed(2))} ثانیه`}
+                  onChange={(v) => setTrack({ duration: v })}
+                  hint="برای برگشت به اندازه‌ی تصویر، دکمه‌ی کنار را بزنید"
+                />
+                <div className="audio-lane-actions">
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    onClick={() => setTrack({ duration: Math.max(0.2, duration - track.delay) })}
+                  >
+                    هم‌اندازه‌ی تصویر
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    disabled={!dirty}
+                    onClick={() =>
+                      setTrack({
+                        committed: {
+                          offset: track.offset,
+                          duration: track.duration,
+                          delay: track.delay,
+                          gain: track.gain,
+                        },
+                      })
+                    }
+                  >
+                    ثبت صدا
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    disabled={!track.committed}
+                    onClick={() =>
+                      track.committed
+                        ? setTrack({
+                            offset: track.committed.offset,
+                            duration: track.committed.duration,
+                            delay: track.committed.delay,
+                            gain: track.committed.gain,
+                          })
+                        : undefined
+                    }
+                  >
+                    بازگردانی
+                  </button>
+                </div>
+                <Slider
+                  label="بلندی صدا"
+                  value={track.gain}
+                  min={0}
+                  max={1.5}
+                  step={0.05}
+                  format={(v) => `${toFa(Math.round(v * 100))}٪`}
+                  onChange={(gain) => setTrack({ gain })}
+                />
+                <p className="field-hint">
+                  در پیش‌نمایش صدای خود کلیپ پخش می‌شود؛ تأخیر و برش دقیق روی ویدیوی
+                  خروجی اعمال می‌شوند.
+                </p>
+                <p className="field-hint">
+                  میکس خروجی از مقدار ثبت‌شده می‌خواند: از ثانیه‌ی{' '}
+                  {toFa(window.offset.toFixed(2))} فایل، {toFa(window.duration.toFixed(2))} ثانیه،
+                  با {toFa(window.start.toFixed(2))} ثانیه تأخیر.
+                </p>
+              </>
+            ) : null}
+          </div>
+        );
+      })()}
+
+      <div className="stt-box">
         <div className="stt-head">
           <strong>متن از صدا</strong>
           <span className="notes-field-hint">متن زمان‌دار می‌شود؛ هایلایت و ویرایش سر جای خودش می‌ماند</span>
