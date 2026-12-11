@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Scene } from '../types';
 import {
+  clearLayerOffsets,
   clearLayerTiming,
+  hasCustomOffset,
   customStart,
   hasCustomTiming,
   ITEM_TIMING_MAX,
@@ -125,6 +127,16 @@ export function SceneLayers({
           <span className="scene-layers-count">{toFa(layers.length)} لایه</span>
         </button>
         <div className="scene-layers-actions">
+          {hasCustomOffset(scene) ? (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => onChange(clearLayerOffsets(scene))}
+              title="همه‌ی آیتم‌های جابه‌جاشده‌ی این صحنه به جای خودکار برمی‌گردند"
+            >
+              <RefreshIcon size={12} /> جای خودکار همه
+            </button>
+          ) : null}
           {hasCustomTiming(scene) ? (
             <button
               type="button"
@@ -135,7 +147,7 @@ export function SceneLayers({
               }}
               title="همه‌ی زمان‌های دستی این صحنه پاک می‌شود و چیدمان خودکار برمی‌گردد"
             >
-              <RefreshIcon size={12} /> چیدمان خودکار
+              <RefreshIcon size={12} /> زمان خودکار همه
             </button>
           ) : (
             <span className="scene-layers-hint">روی نوار هر آیتم بکش تا زمان ورودش عوض شود</span>

@@ -35,8 +35,11 @@ export interface SceneLayer {
   hint?: string;
 }
 
-/** بازه‌ی جابه‌جایی هر آیتم در پیکسل صحنه (هم‌اندازه‌ی بلوک بدنه) */
-export const ITEM_OFFSET_LIMITS = { x: 260, y: { min: -220, max: 180 } } as const;
+/**
+ * بازه‌ی جابه‌جایی هر آیتم در پیکسل صحنه. پهن‌تر از بلوک «بدنه» است چون
+ * جابه‌جایی یک کارت تا آن‌سوی صحنه هم معنا دارد.
+ */
+export const ITEM_OFFSET_LIMITS = { x: 780, y: { min: -280, max: 280 } } as const;
 
 /** جابه‌جایی دستی یک آیتم (۰٬۰ یعنی جای خودکار) */
 export function layerOffset(scene: Scene, index: number): { x: number; y: number } {
@@ -346,6 +349,20 @@ export function withLayerStart(scene: Scene, layer: SceneLayer, start: number | 
     start === null ? null : Math.round(Math.min(ITEM_TIMING_MAX, Math.max(ITEM_TIMING_MIN, start)) * 100) / 100;
   const next = { ...scene, itemTiming: list.some((entry) => entry !== null) ? list : null };
   return next as Scene;
+}
+
+/** آیا این صحنه جابه‌جایی دستی دارد؟ */
+export function hasCustomOffset(scene: Scene): boolean {
+  return Boolean(
+    scene.itemOffset?.some(
+      (entry) => entry && (Math.abs(entry.x) > 0.5 || Math.abs(entry.y) > 0.5),
+    ),
+  );
+}
+
+/** پاک‌کردن همه‌ی جابه‌جایی‌های دستی این صحنه */
+export function clearLayerOffsets(scene: Scene): Scene {
+  return { ...scene, itemOffset: null } as Scene;
 }
 
 /** پاک‌کردن همه‌ی زمان‌های دستی این صحنه */

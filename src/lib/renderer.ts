@@ -1595,6 +1595,16 @@ export class StageRenderer {
     };
   }
 
+  /** معکوس نگاشت مدل→صفحه (برای تست و راهنما) */
+  modelToScenePoint(point: { x: number; y: number }): { x: number; y: number } {
+    const map = this.contentMap;
+    if (!map || Math.abs(map.scale - 1) < 1e-4) return point;
+    return {
+      x: map.px + (point.x - map.ox) * map.scale,
+      y: map.py + (point.y - map.oy) * map.scale,
+    };
+  }
+
   /** بزرگ‌نمایی دوربین محتوا در آخرین فریم (۱ = بدون زوم) */
   contentScale(): number {
     return this.contentMap?.scale ?? 1;
@@ -1657,7 +1667,11 @@ export class StageRenderer {
     index: number;
     modelStart: { x: number; y: number };
     startOffset: { x: number; y: number };
+    /** جعبه‌ی آیتم در لحظه‌ی شروع کشیدن (مختصات مدل) */
+    box: { x: number; y: number; w: number; h: number } | null;
   } | null = null;
+  /** خطوط راهنمای چسبیدن در طول جابه‌جایی (۱٫۹۹٫۳) */
+  private guides: Array<{ axis: 'x' | 'y'; position: number }> = [];
 
   beginOffsetDrag(
     hitId: string,
@@ -1666,11 +1680,14 @@ export class StageRenderer {
   ): boolean {
     const match = /^item-(\d+)$/.exec(hitId);
     if (!match) return false;
+    const box = this.hits.find((hit) => hit.id === hitId) ?? null;
     this.offsetDrag = {
       index: Number(match[1]),
       modelStart: this.toModel(point),
       startOffset: { x: offset.x, y: offset.y },
+      box: box ? { x: box.x, y: box.y, w: box.w, h: box.h } : null,
     };
+    this.guides = [];
     this.revision += 1;
     return true;
   }
@@ -1679,15 +1696,86 @@ export class StageRenderer {
     const drag = this.offsetDrag;
     if (!drag) return null;
     const model = this.toModel(point);
-    return {
-      index: drag.index,
-      x: drag.startOffset.x + (model.x - drag.modelStart.x),
-      y: drag.startOffset.y + (model.y - drag.modelStart.y),
+    let x = drag.startOffset.x + (model.x - drag.modelStart.x);
+    let y = drag.startOffset.y + (model.y - drag.modelStart.y);
+    this.guides = [];
+    if (!drag.box) return { index: drag.index, x, y };
+
+    /**
+     * چسبیدن به خطوط راهنما (۱٫۹۹٫۳): لبه‌های چپ/راست، مرکز و بالا/پایین
+     * کارت‌های دیگر، به‌علاوه‌ی مرکز و حاشیه‌های خود صحنه. اگر تا ۷ پیکسل
+     * به یکی نزدیک باشد، دقیقاً رویش می‌نشیند و خط راهنما کشیده می‌شود.
+     */
+    const box = drag.box;
+    const left = box.x + x - drag.startOffset.x;
+    const top = box.y + y - drag.startOffset.y;
+    const right = left + box.w;
+    const bottom = top + box.h;
+    const cx = left + box.w / 2;
+    const cy = top + box.h / 2;
+    const SNAP = 7;
+    const others = this.hits.filter(
+      (hit) => hit.id !== `item-${drag.index}` && hit.id.startsWith('item-'),
+    );
+    const xTargets: number[] = [96, STAGE_W / 2, STAGE_W - 96];
+    const yTargets: number[] = [236, STAGE_H / 2, 664];
+    others.forEach((hit) => {
+      xTargets.push(hit.x, hit.x + hit.w / 2, hit.x + hit.w);
+      yTargets.push(hit.y, hit.y + hit.h / 2, hit.y + hit.h);
+    });
+    const snapAxis = (
+      anchors: Array<{ value: number; edge: number }>,
+      targets: number[],
+      axis: 'x' | 'y',
+    ): number => {
+      const best = { delta: 0, position: 0, found: false };
+      anchors.forEach((anchor) => {
+        targets.forEach((target) => {
+          const delta = target - anchor.value;
+          if (Math.abs(delta) > SNAP) return;
+          if (!best.found || Math.abs(delta) < Math.abs(best.delta)) {
+            best.delta = delta;
+            best.position = target;
+            best.found = true;
+          }
+        });
+      });
+      if (!best.found) return 0;
+      this.guides.push({ axis, position: best.position });
+      return best.delta;
     };
+    const dx = snapAxis(
+      [
+        { value: left, edge: 0 },
+        { value: cx, edge: 1 },
+        { value: right, edge: 2 },
+      ],
+      xTargets,
+      'x',
+    );
+    const dy = snapAxis(
+      [
+        { value: top, edge: 0 },
+        { value: cy, edge: 1 },
+        { value: bottom, edge: 2 },
+      ],
+      yTargets,
+      'y',
+    );
+    x += dx;
+    y += dy;
+    return { index: drag.index, x, y };
   }
 
   endOffsetDrag(): void {
     this.offsetDrag = null;
+    this.guides = [];
+    this.revision += 1;
+  }
+
+  /** خطوط راهنمای فعال (برای تست) */
+  activeGuides(): Array<{ axis: 'x' | 'y'; position: number }> {
+    return this.guides.map((guide) => ({ ...guide }));
   }
 
   /** آیا کارتی که کشیده می‌شود همان کارت فوکوس (وسط‌قاب) است؟ */
@@ -2192,12 +2280,40 @@ export class StageRenderer {
       this.drawProgress(spans, index, local, pal, sceneAccent);
     }
 
+    // خطوط راهنمای چسبیدن، بالای همه‌ی لایه‌ها (۱٫۹۹٫۳)
+    if (this.guides.length) {
+      ctx.setTransform(k, 0, 0, k, offsetX, offsetY);
+      this.drawGuides(sceneAccent);
+    }
+
     // نشانگر ضرب: یک ردیف نقطه که با موسیقی می‌تپد (اختیاری)
     const beats = normalizeBeats(project.beats);
     if (beats.enabled && beats.indicator) {
       ctx.setTransform(k, 0, 0, k, offsetX, frame.bottomY);
       this.drawBeatIndicator(spans, t, beats, pal, sceneAccent);
     }
+  }
+
+  /** خطوط راهنمای تراز در طول کشیدن آیتم‌ها (۱٫۹۹٫۳) */
+  private drawGuides(accent: string): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.strokeStyle = hexToRgba(accent, 0.75);
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([7, 7]);
+    this.guides.forEach((guide) => {
+      ctx.beginPath();
+      if (guide.axis === 'x') {
+        ctx.moveTo(guide.position, 214);
+        ctx.lineTo(guide.position, 700);
+      } else {
+        ctx.moveTo(80, guide.position);
+        ctx.lineTo(STAGE_W - 80, guide.position);
+      }
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 
   /**
