@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import type { Marker, Project, SceneSpan } from '../types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Marker, MediaItem, Project, SceneSpan } from '../types';
 import { formatClock, toFa } from '../lib/timeline';
 import { KIND_LABEL, KindIcon, Select, Slider, Toggle } from './primitives';
 import { CloseIcon, PlusIcon, TargetIcon } from './icons';
@@ -17,6 +17,7 @@ import {
 import { MetronomeIcon } from './icons';
 import { audioWindow, normalizeAudioTrack, type ClipAudioTrack } from '../lib/clip';
 import { normalizeLoop, type LoopRegion } from '../lib/loop';
+import { Waveform } from './Waveform';
 
 interface TimelineProps {
   spans: SceneSpan[];
@@ -40,6 +41,8 @@ interface TimelineProps {
   /** ناحیه‌ی تکرار A/B */
   loop?: LoopRegion | null;
   onLoopChange?: (loop: LoopRegion | null) => void;
+  /** کتابخانه‌ی رسانه، برای خواندن فایل صوتی و کشیدن شکل موج */
+  media?: MediaItem[];
 }
 
 export function Timeline({
@@ -58,9 +61,12 @@ export function Timeline({
   onMarkersChange,
   loop = null,
   onLoopChange,
+  media = [],
 }: TimelineProps) {
   const [open, setOpen] = useState(false);
   const [marksOpen, setMarksOpen] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const contentRef = useRef<HTMLDivElement>(null);
   /** نقطه‌ی A که هنوز B نگرفته */
   const [pendingA, setPendingA] = useState<number | null>(null);
   const settings = normalizeBeats(beats);
@@ -196,7 +202,7 @@ export function Timeline({
 
   const seekFromEvent = useCallback(
     (clientX: number) => {
-      const element = trackRef.current;
+      const element = contentRef.current ?? trackRef.current;
       if (!element) return;
       const rect = element.getBoundingClientRect();
       const ratio = 1 - (clientX - rect.left) / rect.width;
@@ -230,6 +236,18 @@ export function Timeline({
   };
 
   const ratio = total > 0 ? Math.min(1, time / total) : 0;
+
+  // در حالت بزرگ‌نمایی، نشانگر پخش را در دید نگه می‌داریم
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || zoom <= 1) return;
+    const width = track.scrollWidth;
+    const fromRight = ratio * width;
+    const visible = -track.scrollLeft;
+    if (fromRight < visible + 40 || fromRight > visible + track.clientWidth - 40) {
+      track.scrollLeft = -(fromRight - track.clientWidth / 2);
+    }
+  }, [ratio, zoom]);
   const audioLanes = spans.map((span) =>
     span.scene.kind === 'clip' ? normalizeAudioTrack(span.scene.clip.audioTrack) : null,
   );
@@ -255,6 +273,19 @@ export function Timeline({
           <MetronomeIcon size={14} />
           ضرب
         </button>
+        <span className="timeline-zoom" role="group" aria-label="بزرگ‌نمایی نوار زمان">
+          {[1, 2, 4].map((level) => (
+            <button
+              key={level}
+              type="button"
+              className={zoom === level ? 'is-active' : ''}
+              onClick={() => setZoom(level)}
+              title={level === 1 ? 'نمای کامل' : `بزرگ‌نمایی ${toFa(level)} برابر`}
+            >
+              {level === 1 ? 'کامل' : `${toFa(level)}×`}
+            </button>
+          ))}
+        </span>
         <button
           type="button"
           className={`timeline-beat-btn${marksOpen || markers.length ? ' is-on' : ''}`}
@@ -438,7 +469,7 @@ export function Timeline({
       ) : null}
 
       <div
-        className={`timeline-track${hasAudioLane ? ' has-lanes' : ''}`}
+        className={`timeline-track${hasAudioLane ? ' has-lanes' : ''}${zoom > 1 ? ' is-zoomed' : ''}`}
         ref={trackRef}
         onPointerDown={onPointerDown}
         onPointerMove={(event) => {
@@ -454,6 +485,11 @@ export function Timeline({
           endTrim();
         }}
       >
+        <div
+          className="timeline-content"
+          ref={contentRef}
+          style={{ width: `${zoom * 100}%` }}
+        >
         {loop ? (
           <div
             className="timeline-loop-band"
@@ -546,6 +582,10 @@ export function Timeline({
                 return <div key={span.scene.id} className="timeline-lane" style={{ flexGrow: span.duration }} />;
               }
               const window = audioWindow(clip, span.duration);
+              const source = clip.mediaId
+                ? media.find((item) => item.id === clip.mediaId)?.src ?? ''
+                : '';
+              const waveFrom = Math.max(0, (clip.offset ?? 0) + window.offset);
               const leftPercent = (window.start / Math.max(0.1, span.duration)) * 100;
               const widthPercent = (window.duration / Math.max(0.1, span.duration)) * 100;
               return (
@@ -565,6 +605,14 @@ export function Timeline({
                       style={{ right: `${leftPercent}%`, width: `${widthPercent}%` }}
                       onPointerDown={(event) => startAudioDrag(event, index, 'move', span.duration)}
                     >
+                      {source ? (
+                        <Waveform
+                          src={source}
+                          from={waveFrom}
+                          to={waveFrom + window.duration}
+                          height={16}
+                        />
+                      ) : null}
                       <span
                         className="lane-handle is-start"
                         onPointerDown={(event) => startAudioDrag(event, index, 'start', span.duration)}
@@ -581,8 +629,9 @@ export function Timeline({
             })}
           </div>
         ) : null}
-        <div className="timeline-playhead" style={{ right: `${ratio * 100}%` }}>
-          <span className="timeline-playhead-handle" />
+          <div className="timeline-playhead" style={{ right: `${ratio * 100}%` }}>
+            <span className="timeline-playhead-handle" />
+          </div>
         </div>
       </div>
     </div>

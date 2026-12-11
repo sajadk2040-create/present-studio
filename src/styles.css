@@ -6908,3 +6908,62 @@ textarea:focus-visible,
   place-items: center;
   cursor: pointer;
 }
+
+/* ---------- شکل موج روی لاین صدا (۱٫۸۵٫۰) ---------- */
+
+.lane-audio canvas {
+  position: absolute;
+  inset: 1px;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px) !important;
+  opacity: 0.8;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+
+.lane-audio-text {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- بزرگ‌نمایی نوار زمان (۱٫۸۵٫۰) ---------- */
+
+.timeline-zoom {
+  display: inline-flex;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px;
+  margin-inline-start: auto;
+}
+
+.timeline-zoom button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+  border-radius: 6px;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+
+.timeline-zoom button.is-active {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+
+.timeline-track.is-zoomed {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.timeline-content {
+  position: relative;
+  height: 100%;
+  min-width: 100%;
+}
+
+.timeline-track.has-lanes .timeline-content {
+  height: auto;
+}

@@ -1337,6 +1337,7 @@ export default function App() {
             onAlignScenes={alignScenesToBars}
             onAudioChange={changeClipAudio}
             onResizeScene={resizeSceneDuration}
+            media={project.media ?? []}
             markers={project.markers ?? []}
             onMarkersChange={changeMarkers}
             loop={loop}
