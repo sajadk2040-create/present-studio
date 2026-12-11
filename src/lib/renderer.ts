@@ -767,6 +767,11 @@ function drawRichParagraph(
     marker?: MarkerSettings | null;
     /** پیشرفت رسم نشانگر (۰ تا ۱)؛ پیش‌فرض همان sweep */
     markerReveal?: number;
+    /**
+     * خط زیرِ واژه‌ی در حال خواندن (پیش‌فرض روشن). زیرنویس از ۱٫۹۲٫۰ فقط
+     * با تغییر رنگ پیش می‌رود، بدون زیرخط.
+     */
+    underline?: boolean;
   },
 ): number {
   const size = options.size;
@@ -842,7 +847,7 @@ function drawRichParagraph(
       ) {
         // زیرخط/کادر نشانگر، بعد از متن رسم می‌شود تا روی واژه‌ها بیاید
         drawMarkerShape(ctx, hlLeft, hlRight, cursorY, size, marker, reveal);
-      } else if (!marker) {
+      } else if (!marker && options.underline !== false) {
         ctx.fillStyle = hexToRgba(accent, 0.55);
         ctx.fillRect(hlLeft, cursorY + size * 1.12, width * sweep, 2);
       }
@@ -8844,6 +8849,7 @@ export class StageRenderer {
     // روی پوسته‌های روشن/پاستیلی، رنگ لهجه‌ی روشن در زیرنویس محو می‌شود؛
     // فقط برای متن، تیره‌ترش می‌کنیم تا خوانا بماند (نوار کنار دست‌نخورده).
     const accentText = readableOn(pal.dark ? pal.bgTo : '#ffffff', accent, 3);
+    // از ۱٫۹۲٫۰: واژه‌ی خوانده‌شده فقط رنگ می‌گیرد؛ زیرخط برداشته شد.
     drawRichParagraph(ctx, shown, x + width - 40, cursor, {
       size,
       weight: 500,
@@ -8852,6 +8858,7 @@ export class StageRenderer {
       lineHeight,
       sweep: wordProgress,
       maxLines,
+      underline: false,
     });
     ctx.restore();
   }

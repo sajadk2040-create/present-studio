@@ -18,6 +18,11 @@ interface MenuBox {
 
 const MENU_HEIGHT = 300;
 const MENU_MIN_WIDTH = 250;
+/**
+ * شهری که فهرست با آن باز می‌شود (از ۱٫۹۲٫۰): شیراز، چون بیشترین کاربرد را
+ * دارد؛ با Enter هم همان انتخاب می‌شود و کاربر لازم نیست اول تایپ کند.
+ */
+const DEFAULT_FOCUS_CITY = 'shiraz';
 
 const Chevron = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -48,21 +53,32 @@ export function CityPicker({ value, onChange, placeholder = 'انتخاب شهر
   const city = CITY_MAP[value];
   const results = useMemo(() => searchCities(query, 60), [query]);
 
-  const openMenu = () => {
+  const placement = () => {
     const trigger = triggerRef.current;
-    if (!trigger) return;
+    if (!trigger) return null;
     const rect = trigger.getBoundingClientRect();
     const width = Math.max(MENU_MIN_WIDTH, rect.width);
     const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width));
     const spaceBelow = window.innerHeight - rect.bottom;
     const openUp = spaceBelow < MENU_HEIGHT + 16 && rect.top > spaceBelow;
     const height = Math.min(MENU_HEIGHT, openUp ? rect.top - 16 : spaceBelow - 16);
-    setBox({
+    return {
       top: openUp ? Math.max(8, rect.top - Math.min(MENU_HEIGHT, height) - 6) : rect.bottom + 6,
       left,
       width,
       height: Math.max(180, height),
-    });
+    } satisfies MenuBox;
+  };
+
+  const openMenu = () => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const placed = placement();
+    if (!placed) return;
+    setBox(placed);
+    // فوکوس پیش‌فرض روی شیراز تا با Enter مستقیم انتخاب شود
+    const shirazIndex = searchCities('', 60).findIndex((item) => item.id === DEFAULT_FOCUS_CITY);
+    setCursor(shirazIndex >= 0 ? shirazIndex : 0);
     setOpen(true);
   };
 
@@ -74,13 +90,32 @@ export function CityPicker({ value, onChange, placeholder = 'انتخاب شهر
       setOpen(false);
     };
     const close = () => setOpen(false);
+    /**
+     * اشکال ۱٫۹۱٫۰: بستن با هر اسکرول (حتی اسکرول خود فهرست یا اسکرولِ
+     * خودکار فوکوس) باعث می‌شد فهرست همان لحظه بسته شود و انتخاب یا تایپ
+     * ممکن نباشد. حالا فقط جای فهرست با اسکرول به‌روز می‌شود و خودش بسته
+     * نمی‌شود.
+     */
+    let frame = 0;
+    const follow = (event: Event) => {
+      if (menuRef.current && event.target instanceof Node && menuRef.current.contains(event.target)) {
+        return;
+      }
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const placed = placement();
+        if (placed) setBox(placed);
+      });
+    };
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('scroll', follow, true);
     return () => {
+      if (frame) window.cancelAnimationFrame(frame);
       document.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', follow, true);
     };
   }, [open]);
 

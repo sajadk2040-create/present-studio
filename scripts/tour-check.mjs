@@ -18,6 +18,9 @@ const KINDS = [
 ];
 
 const project = JSON.parse(readFileSync(FILE, 'utf8'));
+// همان تور در گالری قالب‌ها از public خوانده می‌شود؛ دو نسخه نباید از هم جدا شوند.
+const PUBLIC_FILE = 'public/tour-17.json';
+const publicCopy = JSON.parse(readFileSync(PUBLIC_FILE, 'utf8'));
 const scenes = Array.isArray(project.scenes) ? project.scenes : [];
 const kinds = scenes.map((scene) => scene.kind);
 const missing = KINDS.filter((kind) => !kinds.includes(kind));
@@ -67,6 +70,12 @@ add(
     ].filter(Boolean);
     return ids.every((id) => media.some((item) => item.id === id));
   }),
+);
+
+add(
+  'نسخه‌ی public با فایل مرجع یکی است',
+  JSON.stringify(publicCopy) === JSON.stringify(project),
+  PUBLIC_FILE,
 );
 
 const failed = checks.filter((check) => !check.ok);

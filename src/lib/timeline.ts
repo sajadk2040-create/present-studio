@@ -883,18 +883,19 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
 /**
  * تنظیم‌های نریشن + مهاجرت پروژه‌های قدیمی.
  *
- * تا نسخه‌ی ۱٫۲۶، «اعراب‌گذاری خودکار» برای همه روشن ذخیره می‌شد. اندازه‌گیری
- * روی فونم‌های eSpeak (موتور مدل درون‌مرورگر و صداهای سیستم) نشان داد این اعراب
- * به تلفظ آسیب می‌زند؛ پس اگر کاربر خودش دستی تنظیمش نکرده باشد، برای موتورهای
- * غیرسرور به پیش‌فرض موتور (خاموش) برمی‌گردد.
+ * تا نسخه‌ی ۱٫۲۶، «اعراب‌گذاری خودکار» برای همه روشن ذخیره می‌شد و از ۱٫۲۷ تا
+ * ۱٫۹۱ برای موتورهای غیرسرور خاموش بود. از ۱٫۹۲٫۰ دوباره پیش‌فرض روشن است
+ * (خواست کاربر)؛ فقط کسره‌ی اضافه برای eSpeak کنار گذاشته می‌شود.
  */
 function normalizeNarration(
   input: Partial<NarrationSettings> | undefined,
   fallback: NarrationSettings,
 ): NarrationSettings {
   const merged = { ...fallback, ...(input ?? {}) } as NarrationSettings;
+  // از ۱٫۹۲٫۰ اعراب‌گذاری خودکار پیش‌فرض روشن است و سر جایش می‌ماند؛ فقط
+  // کسره‌ی اضافه برای موتورهای غیرسرور دست‌نخورده می‌ماند (اگر کاربر خودش
+  // تنظیمش نکرده باشد) چون eSpeak آن را با صدای «ه» ادا می‌کند.
   if (!merged.diacriticsTouched && merged.engine !== 'server') {
-    delete merged.diacritize;
     delete merged.ezafe;
   }
   return merged;

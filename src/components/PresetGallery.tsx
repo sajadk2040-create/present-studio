@@ -14,16 +14,24 @@ import type { Scene } from '../types';
 
 /**
  * گالری قالب‌های آماده: جست‌وجو و دسته‌بندی، بعد درج با یک کلیک.
- * قالب‌ها فقط صحنه می‌سازند؛ پروژه‌ی فعلی دست‌نخورده می‌ماند.
+ *
+ * همه‌ی قالب‌ها فقط صحنه می‌سازند و پروژه‌ی فعلی دست‌نخورده می‌ماند؛ تنها
+ * استثنا «تور ۱۷ صحنه‌ای» است (از ۱٫۹۲٫۰) که یک پروژه‌ی کامل با نشانگر،
+ * حلقه، شبکه‌ی ضرب و زیرنویس رنگی را جایگزین می‌کند تا همه‌ی امکانات یک‌جا
+ * چک شوند.
  */
 export function PresetGallery({
   open,
   onClose,
   onApply,
+  onLoadTour,
+  tourLoading = false,
 }: {
   open: boolean;
   onClose: () => void;
   onApply: (scenes: Scene[], preset: Preset) => void;
+  onLoadTour?: () => void;
+  tourLoading?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<PresetCategory | 'all'>('all');
@@ -56,7 +64,10 @@ export function PresetGallery({
         <header className="modal-head">
           <div>
             <h2>قالب‌های آماده</h2>
-            <p>صحنه‌های قالب، بعد از صحنه‌ی انتخاب‌شده درج می‌شوند و پروژه‌ی فعلی دست نمی‌خورد.</p>
+            <p>
+              صحنه‌های قالب بعد از صحنه‌ی انتخاب‌شده درج می‌شوند و پروژه‌ی فعلی دست نمی‌خورد؛
+              فقط «تور ۱۷ صحنه‌ای» کل پروژه را جایگزین می‌کند.
+            </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="بستن">
             <CloseIcon size={18} />
@@ -91,6 +102,34 @@ export function PresetGallery({
               ))}
             </div>
           </div>
+
+          {onLoadTour && (category === 'all' || category === 'report') ? (
+            <button
+              type="button"
+              className="preset-card preset-card-tour"
+              onClick={onLoadTour}
+              disabled={tourLoading}
+            >
+              <span className="preset-icon kind-spatial">
+                <SparkIcon size={18} />
+              </span>
+              <span className="preset-text">
+                <span className="preset-name">
+                  تور ۱۷ صحنه‌ای — همه‌ی امکانات
+                  <span className="preset-badge">پیشنهادی</span>
+                </span>
+                <span className="preset-desc">
+                  {tourLoading
+                    ? 'در حال بارگذاری تور…'
+                    : 'یک پروژه‌ی کامل با ۱۷ صحنه (نقشه، جدول، روزنامه، سازمانی، گفت‌وگو، شبکه‌ی سه‌بعدی و…) همراه نشانگر، حلقه، شبکه‌ی ضرب و زیرنویس رنگی؛ برای چک سریع همه‌ی امکانات'}
+                </span>
+                <span className="preset-meta">
+                  <span>تور کامل</span>
+                  <span className="preset-count">{toFa(17)} صحنه</span>
+                </span>
+              </span>
+            </button>
+          ) : null}
 
           {list.length ? (
             <div className="preset-grid">

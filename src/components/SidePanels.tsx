@@ -86,6 +86,7 @@ export function NarrationPanel({
   currentNarration,
   onTest,
   onPrepare,
+  onSyncDurations,
   onCancelPrepare,
   onCaptionChange,
 }: {
@@ -100,6 +101,7 @@ export function NarrationPanel({
   currentNarration?: string;
   onTest: () => void;
   onPrepare: () => void;
+  onSyncDurations: () => void;
   onCancelPrepare: () => void;
   /** تغییر سبک زیرنویس (رنگ‌واژه‌ها و ایموجی) */
   onCaptionChange: (patch: Partial<CaptionStyle>) => void;
@@ -205,6 +207,24 @@ export function NarrationPanel({
       </Field>
 
       {(localMode || serverMode) ? (
+        <Toggle
+          label="پیش‌پردازش خودکار صدا"
+          checked={project.narration.prewarm !== false}
+          onChange={(prewarm) => onChange({ prewarm })}
+          hint="صداهای همه‌ی صحنه‌ها پیش از پخش ساخته می‌شوند؛ پخش بدون توقف و هم‌گام با تصویر و زیرنویس شروع می‌شود"
+        />
+      ) : null}
+
+      {(localMode || serverMode) ? (
+        <Toggle
+          label="هم‌گام‌سازی مدت صحنه با صدا"
+          checked={project.narration.autoSync !== false}
+          onChange={(autoSync) => onChange({ autoSync })}
+          hint="پس از ساخت صدا، صحنه‌های «مدت خودکار» روی طول واقعی صدا تنظیم می‌شوند تا جمله بریده نشود"
+        />
+      ) : null}
+
+      {(localMode || serverMode) ? (
         <div className="progress-block">
           <div className="server-url-row">
             <button
@@ -214,6 +234,15 @@ export function NarrationPanel({
               disabled={info.preparing}
             >
               {info.preparing ? 'در حال پیش‌ساخت…' : 'پیش‌ساخت صدا'}
+            </button>
+            <button
+              type="button"
+              className="soft-btn"
+              onClick={onSyncDurations}
+              disabled={info.preparing}
+              title="مدت صحنه‌ها روی طول واقعی صدای ساخته‌شده تنظیم می‌شود تا تصویر، صدا و زیرنویس هم‌گام بمانند"
+            >
+              هم‌گام‌سازی با صدا
             </button>
             {info.preparing ? (
               <button type="button" className="soft-btn danger" onClick={onCancelPrepare}>
@@ -641,7 +670,7 @@ export function NarrationPanel({
         hint={
           project.narration.engine === 'server'
             ? 'سرور Chatterbox با متن اعراب‌دار بهتر می‌خوانَد'
-            : 'برای مدل درون‌مرورگر و صداهای سیستم پیش‌فرض خاموش است: اعراب، تکیه و پایان «ه» را خراب می‌کند؛ اصلاح‌های دستی و واژگان تلفظ همیشه اعمال می‌شوند'
+            : 'پیش‌فرض روشن است؛ اگر پایان واژه‌ها را «ه» شنیدی خاموشش کن. اصلاح‌های دستی و واژگان تلفظ همیشه اعمال می‌شوند'
         }
       />
       <Toggle

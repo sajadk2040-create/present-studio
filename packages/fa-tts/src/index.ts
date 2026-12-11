@@ -117,7 +117,8 @@ export interface FaTts {
   clearModel(): Promise<void>;
 }
 
-const DEFAULT_VOICE: PiperVoiceId = 'fa_IR-amir-medium';
+/** صدای پیش‌فرض مدل درون‌مرورگر: «گرو» (از ۱٫۹۲٫۰) */
+const DEFAULT_VOICE: PiperVoiceId = 'fa_IR-gyro-medium';
 
 /**
  * ساخت یک نمونه‌ی گفتار فارسی که بدون هیچ سروری کار می‌کند.

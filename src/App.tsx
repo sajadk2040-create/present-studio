@@ -59,6 +59,7 @@ import { StreetPicker, type PickedPoint } from './components/StreetPicker';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CITIES, CITY_MAP } from './data/cities';
 import { toFa } from './lib/timeline';
+import { localTts } from './lib/localTts';
 import { normalizeAudioTrack, normalizeClip, type ClipAudioTrack } from './lib/clip';
 import type { LoopRegion } from './lib/loop';
 import type { FocusScene, MapScene, MediaItem } from './types';
@@ -98,6 +99,14 @@ const TAB_LABELS: Record<Tab, string> = {
  * قطعه‌های نریشن پروژه (از ۱٫۷۸٫۰): صحنه‌هایی که متن دستیِ صدا دارند بدون
  * پیش‌پردازش و دقیقاً همان‌طور که کاربر نوشته خوانده می‌شوند؛ بقیه مثل قبل.
  */
+/**
+ * موتور مدل درون‌مرورگر انتخاب شده ولی مدلش هنوز ذخیره نشده است؟ (۱٫۹۲٫۰)
+ * پیش‌پردازش خودکار نباید دانلود ۶۳ مگابایتی را بی‌اجازه شروع کند.
+ */
+function needsLocalModel(project: Project): boolean {
+  return project.narration.engine === 'local' && !localTts.getInfo().prepared;
+}
+
 function narrationPieces(project: Project): SpeechPiece[] {
   return project.scenes.map((scene) =>
     hasSpeechOverride(scene)
@@ -831,17 +840,26 @@ export default function App() {
         return;
       }
     }
-    // پیش‌پردازش صدا: پیش از شروع پخش، نریشن در پس‌زمینه ساخته می‌شود تا
-    // برنامه وسط پخش منتظر ساخت صدا نماند.
+    /**
+     * پیش‌پردازش صدا (از ۱٫۹۲٫۰): اگر «پیش‌پردازش خودکار» روشن باشد و صدا
+     * هنوز آماده نباشد، اول ساخته می‌شود و بعد پخش شروع می‌شود؛ همین کار
+     * توقف‌های پیاپی و ناهم‌گامی تصویر و صدا را از بین می‌برد. اگر کاربر
+     * وسط آماده‌سازی دوباره بزند، پخش فوراً شروع می‌شود.
+     */
     if (
       !player.playing &&
-      project.narration.enabled &&
-      (project.narration.engine === 'server' || project.narration.engine === 'local')
+      narrationNeedsPrep(project) &&
+      project.narration.prewarm !== false
     ) {
       const texts = narrationPieces(project);
       const info = narrator.getInfo();
       if (!info.preparing && !narrator.isPrepared(texts, project.narration)) {
-        void narrator.prepare(texts, project.narration);
+        if (needsLocalModel(project)) {
+          showToast('مدل گفتار درون‌مرورگر آماده نیست؛ در تب «نریشن» دکمه‌ی «آماده‌سازی مدل» را بزن.');
+        } else {
+          void narrator.prepare(texts, project.narration).then(() => player.toggle());
+          return;
+        }
       }
     }
     if (!player.playing && narrator.getInfo().voiceCount === 0) {
@@ -853,6 +871,93 @@ export default function App() {
     }
     player.toggle();
   }, [player, showToast, preloadState.running, project, spans, runPreload]);
+
+  /**
+   * آیا این پروژه صدا را باید پیش از پخش بسازد؟ فقط موتورهای درون‌مرورگر و
+   * سرور می‌توانند صدا را از پیش بسازند؛ گفتار مرورگر (Web Speech) نمونه‌ی
+   * صوتی نمی‌دهد.
+   */
+  const narrationNeedsPrep = useCallback(
+    (target: Project) =>
+      target.narration.enabled &&
+      (target.narration.engine === 'server' ||
+        (target.narration.engine === 'local' && localTts.getInfo().prepared)) &&
+      narrationPieces(target).length > 0,
+    [],
+  );
+
+  /**
+   * هم‌گام‌سازی مدت صحنه‌ها با صدای واقعی (از ۱٫۹۲٫۰).
+   *
+   * حالت «خودکار» فقط صحنه‌هایی را تغییر می‌دهد که «مدت خودکار» دارند (همان
+   * صحنه‌هایی که مدتشان از روی متن تخمین زده شده بود). حالت «دستی» همان کار
+   * را برای همه‌ی صحنه‌های دارای نریشن انجام می‌دهد و از پنل نریشن زده می‌شود.
+   */
+  const syncSceneDurations = useCallback(
+    async (mode: 'auto' | 'manual') => {
+      const narration = project.narration;
+      if (narration.engine === 'browser') return 0;
+      const pieces = project.scenes.map((scene) => ({
+        id: scene.id,
+        text: hasSpeechOverride(scene)
+          ? (scene.speechOverride ?? '').trim()
+          : scene.narration ?? '',
+        raw: hasSpeechOverride(scene),
+        auto: Boolean(scene.autoDuration),
+        hasNarration: (scene.narration ?? '').trim().length > 0 || hasSpeechOverride(scene),
+      }));
+      const measured = await narrator.measureScenes(
+        pieces.filter((piece) => piece.hasNarration),
+        narration,
+      );
+      if (!measured.size) return 0;
+      let changed = 0;
+      const next = project.scenes.map((scene) => {
+        const seconds = measured.get(scene.id);
+        if (!seconds) return scene;
+        const piece = pieces.find((item) => item.id === scene.id);
+        if (!piece) return scene;
+        if (mode === 'auto' && !piece.auto) return scene;
+        // ۰٫۳ ثانیه حاشیه: جمله‌ی آخر نباید روی برش صحنه بیفتد
+        const duration = Math.max(2, Math.round((seconds + 0.3) * 10) / 10);
+        if (Math.abs(duration - scene.duration) < 0.2) return scene;
+        changed += 1;
+        return { ...scene, duration };
+      });
+      if (!changed) return 0;
+      const byId = new Map(next.map((scene) => [scene.id, scene]));
+      setProject((current) => ({
+        ...current,
+        scenes: current.scenes.map((scene) => byId.get(scene.id) ?? scene),
+      }));
+      return changed;
+    },
+    [project, narrator],
+  );
+
+  /**
+   * پیش‌گرم خودکار: پس از هر تغییر (با کمی تأخیر) صداهای همه‌ی صحنه‌ها در
+   * پس‌زمینه ساخته می‌شوند تا وقتی دکمه‌ی پخش زده می‌شود، چیزی نمانده باشد.
+   */
+  useEffect(() => {
+    if (project.narration.prewarm === false) return;
+    // وسط پخش پیش‌گرم شروع نمی‌شود؛ هم CPU را می‌گیرد هم صف صدا را به هم می‌زند.
+    if (player.playing) return;
+    if (!narrationNeedsPrep(project)) return;
+    const timer = window.setTimeout(() => {
+      const texts = narrationPieces(project);
+      const info = narrator.getInfo();
+      if (info.preparing || info.paused) return;
+      if (!narrator.isPrepared(texts, project.narration)) {
+        void narrator.prepare(texts, project.narration).then(() => {
+          if (project.narration.autoSync !== false) void syncSceneDurations('auto');
+        });
+        return;
+      }
+      if (project.narration.autoSync !== false) void syncSceneDurations('auto');
+    }, 1400);
+    return () => window.clearTimeout(timer);
+  }, [project, player.playing, narrationNeedsPrep, syncSceneDurations]);
 
   /** پیش‌ساخت صدا برای همه‌ی صحنه‌ها (پخش بدون معطلی) */
   const prepareNarration = useCallback(() => {
@@ -1035,6 +1140,35 @@ export default function App() {
     showToast('نمونه‌ی نمایشی بارگذاری شد.');
   }, [player, showToast]);
 
+  /**
+   * بارگذاری «تور ۱۷ صحنه‌ای» از گالری قالب‌ها (از ۱٫۹۲٫۰). فایل تور در
+   * `public/tour-17.json` است تا باندل سنگین نشود؛ محتوایش همان
+   * `docs/demo-panel-tour.json` است.
+   */
+  const [tourLoading, setTourLoading] = useState(false);
+  const loadTour = useCallback(() => {
+    if (!window.confirm('پروژه‌ی فعلی با تور ۱۷ صحنه‌ای جایگزین شود؟')) return;
+    setTourLoading(true);
+    player.pause();
+    void fetch('tour-17.json')
+      .then((response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        return response.json() as Promise<unknown>;
+      })
+      .then((parsed) => {
+        const next = normalizeProject(parsed, createDemoProject());
+        setProject(next);
+        setSelectedId(next.scenes[0]?.id ?? '');
+        player.restart();
+        setPresetsOpen(false);
+        showToast(`تور ${toFa(next.scenes.length)} صحنه‌ای بارگذاری شد.`);
+      })
+      .catch(() => {
+        showToast('بارگذاری تور ناموفق بود؛ اتصال یا فایل public/tour-17.json را بررسی کنید.');
+      })
+      .finally(() => setTourLoading(false));
+  }, [player, showToast]);
+
   const resetStorage = useCallback(() => {
     if (!window.confirm('ذخیره‌ی محلی پاک شود و نمونه‌ی اولیه بازگردد؟')) return;
     clearStoredProject();
@@ -1214,6 +1348,27 @@ export default function App() {
               renderer.setHover(inside ? renderer.pointerToScene(clientX, clientY) : null);
             }}
           />
+          {info.preparing ? (
+            <div className="prep-chip" role="status">
+              <span className="prep-chip-dot" />
+              <span className="prep-chip-text">
+                {info.prepareMessage ?? 'آماده‌سازی صدا…'}
+                {info.prepareTotal
+                  ? ` — ${toFa(info.prepareDone)} از ${toFa(info.prepareTotal)}`
+                  : ''}
+              </span>
+              <button
+                type="button"
+                className="prep-chip-btn"
+                onClick={() => {
+                  narrator.cancelPrepare();
+                  showToast('آماده‌سازی صدا متوقف شد؛ پخش با ساخت تدریجی صدا ادامه می‌یابد.');
+                }}
+              >
+                توقف
+              </button>
+            </div>
+          ) : null}
           <Transport
             project={project}
             sceneLabel={selectedScene?.title ?? ''}
@@ -1454,6 +1609,15 @@ export default function App() {
                 currentNarration={selectedScene?.narration ?? ''}
                 onTest={() => narrator.test(project.narration)}
                 onPrepare={prepareNarration}
+                onSyncDurations={() => {
+                  void syncSceneDurations('manual').then((changed) => {
+                    showToast(
+                      changed
+                        ? `مدت ${toFa(changed)} صحنه با صدای واقعی هم‌گام شد.`
+                        : 'مدت صحنه‌ها از قبل با صدا هم‌گام بود.',
+                    );
+                  });
+                }}
                 onCancelPrepare={cancelPrepare}
                 onCaptionChange={changeCaption}
               />
@@ -1578,6 +1742,8 @@ export default function App() {
           setPresetsOpen(false);
           showToast(`قالب «${preset.name}» درج شد.`);
         }}
+        onLoadTour={loadTour}
+        tourLoading={tourLoading}
       />
       <ImportTextModal
         open={importOpen}

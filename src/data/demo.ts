@@ -1,5 +1,6 @@
 import type { Project, Scene } from '../types';
 import { autoDuration } from '../lib/timeline';
+import { DEFAULT_CAPTION_STYLE } from '../lib/caption';
 
 function withAutoDuration(rate: number, scenes: Scene[]): Scene[] {
   return scenes.map((scene) => ({
@@ -200,6 +201,9 @@ export const DEMO_PROJECT: Project = {
   // قبلی بدون این فیلد همان ظاهر قبل را دارند (پیش‌فرض ۰ است).
   motion: { easing: 'smooth', radius: 1, cardZoom: 0.7 },
   showProgress: true,
+  // زیرنویس رنگی از ۱٫۹۲٫۰ پیش‌فرض روشن است (پروژه‌های قدیمی بدون این کلید
+  // همان زیرنویس ساده‌ی قبل را می‌گیرند)
+  caption: { ...DEFAULT_CAPTION_STYLE, colorize: true, autoEmoji: true },
   watermark: true,
   media: [
     { id: 'truck', name: 'جاده و ناوگان', src: '/media/truck.jpg' },
@@ -208,7 +212,8 @@ export const DEMO_PROJECT: Project = {
   ],
   narration: {
     enabled: true,
-    engine: 'browser',
+    // از ۱٫۹۲٫۰: مدل درون‌مرورگر (بدون سرور) پیش‌فرض است
+    engine: 'local',
     serverUrl: 'http://127.0.0.1:8765',
     serverVoice: null,
     exaggeration: 0.45,
@@ -218,6 +223,8 @@ export const DEMO_PROJECT: Project = {
     pitch: 1,
     volume: 1,
     captions: true,
+    diacritize: true,
+    prewarm: true,
     speechPrep: true,
     tone: 'natural',
     smartPauses: true,

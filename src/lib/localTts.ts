@@ -18,7 +18,7 @@ import type { FaTts } from 'fa-tts';
 
 export const LOCAL_TTS_VOICES = [
   { id: 'fa_IR-amir-medium', label: 'صدای مرد (امیر)' },
-  { id: 'fa_IR-gyro-medium', label: 'صدای دوم (گیرو)' },
+  { id: 'fa_IR-gyro-medium', label: 'گرو (پیش‌فرض از ۱٫۹۲٫۰)' },
 ] as const;
 
 export type LocalVoiceId = (typeof LOCAL_TTS_VOICES)[number]['id'];

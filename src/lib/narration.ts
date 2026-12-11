@@ -5,6 +5,42 @@ import { localTts } from './localTts';
 import { applyLexiconWords, diacritize, getReadingMode, prepareForSpeech } from 'fa-tts';
 import { stripEmoji } from './caption';
 
+/** فاصله‌ی کوتاه بین جمله‌ها در پخش (برای اندازه‌گیری مدت صحنه) */
+const SENTENCE_GAP = 0.14;
+
+/**
+ * مدت یک نمونه‌ی صوتی (ثانیه) بدون پخش آن. مرورگر با `loadedmetadata`
+ * مدت فایل را می‌دهد؛ نمونه‌ای که مدت ندارد خطا می‌دهد.
+ */
+function audioSeconds(blob: Blob): Promise<number> {
+  return new Promise((resolve, reject) => {
+    if (typeof Audio === 'undefined') {
+      reject(new Error('مرورگر صدا را پشتیبانی نمی‌کند'));
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio();
+    const cleanup = () => {
+      audio.onloadedmetadata = null;
+      audio.onerror = null;
+      audio.removeAttribute('src');
+      URL.revokeObjectURL(url);
+    };
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => {
+      const seconds = audio.duration;
+      cleanup();
+      if (Number.isFinite(seconds) && seconds > 0) resolve(seconds);
+      else reject(new Error('مدت صدا معلوم نشد'));
+    };
+    audio.onerror = () => {
+      cleanup();
+      reject(new Error('نمونه‌ی صدا خوانده نشد'));
+    };
+    audio.src = url;
+  });
+}
+
 export interface NarratorInfo {
   supported: boolean;
   voices: SpeechSynthesisVoice[];
@@ -50,8 +86,10 @@ type Listener = (info: NarratorInfo) => void;
  * اصلاح‌های دستی و «واژگان تلفظ» در هر حالت اعمال می‌شوند.
  */
 export function autoDiacriticsEnabled(settings: NarrationSettings): boolean {
+  // پیش‌فرض از ۱٫۹۲٫۰ روشن است (خواست کاربر)؛ اگر پایان واژه‌ها «ه» شنیده شد
+  // می‌توان از پنل نریشن خاموشش کرد.
   if (settings.diacritize !== undefined) return settings.diacritize;
-  return settings.engine === 'server';
+  return true;
 }
 
 export function ezafeEnabled(settings: NarrationSettings): boolean {
@@ -1015,6 +1053,16 @@ export class Narrator {
     }
     if (!sentences.length) return { done: 0, total: 0, failed: 0 };
 
+    // مدل درون‌مرورگر فقط با «آماده‌سازی مدل» (با اجازه‌ی کاربر) دانلود
+    // می‌شود؛ پیش‌پردازش خودکار نباید ۶۳ مگابایت را بی‌صدا بگیرد.
+    if (engine === 'local' && !localTts.getInfo().prepared) {
+      this.preparing = false;
+      this.prepareMessage =
+        'مدل گفتار درون‌مرورگر آماده نیست؛ در پنل نریشن «آماده‌سازی مدل» را بزن.';
+      this.emit();
+      return { done: 0, total: 0, failed: 0 };
+    }
+
     this.prepareToken += 1;
     const token = this.prepareToken;
     this.preparing = true;
@@ -1082,6 +1130,53 @@ export class Narrator {
   }
 
   /** آیا صداهای این متن‌ها (تقریباً) آماده‌اند؟ */
+  /**
+   * اندازه‌گیری مدت واقعی صدای هر صحنه از نمونه‌های ساخته‌شده (از ۱٫۹۲٫۰).
+   *
+   * چرا لازم است: مدت صحنه از روی تخمین نویسه‌ها حساب می‌شد، ولی صدای واقعی
+   * کوتاه‌تر یا بلندتر درمی‌آید؛ نتیجه، بریده‌شدن جمله یا عقب‌افتادن تصویر و
+   * زیرنویس از صدا بود. با این اندازه‌گیری، مدت صحنه‌ها روی صدای واقعی می‌نشیند.
+   *
+   * اگر جمله‌ای ساخته نشده باشد، آن صحنه اندازه‌گیری نمی‌شود (مدل بی‌اجازه
+   * دانلود نمی‌شود).
+   */
+  async measureScenes(
+    scenes: Array<{ id: string; text: string; raw?: boolean }>,
+    settings: NarrationSettings,
+  ): Promise<Map<string, number>> {
+    const engine = settings.engine === 'local' ? 'local' : 'server';
+    const measured = new Map<string, number>();
+    for (const scene of scenes) {
+      const sentences = splitSentences(scene.text ?? '');
+      if (!sentences.length) continue;
+      let total = 0;
+      let complete = true;
+      for (const sentence of sentences) {
+        const prepared = scene.raw ? sentence : speechText(sentence, settings);
+        try {
+          if (engine === 'local' && !localTts.has(prepared)) {
+            complete = false;
+            break;
+          }
+          const blob =
+            engine === 'local'
+              ? await localTts.synthesize(prepared)
+              : await synthesize(settings.serverUrl, prepared, {
+                  voice: settings.serverVoice,
+                  exaggeration: settings.exaggeration,
+                  temperature: settings.temperature,
+                });
+          total += (await audioSeconds(blob)) + SENTENCE_GAP;
+        } catch {
+          complete = false;
+          break;
+        }
+      }
+      if (complete && total > 0) measured.set(scene.id, total);
+    }
+    return measured;
+  }
+
   isPrepared(texts: SpeechPiece[], settings: NarrationSettings): boolean {
     const engine = settings.engine === 'local' ? 'local' : 'server';
     for (const piece of texts) {
