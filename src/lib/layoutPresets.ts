@@ -173,6 +173,41 @@ export function applyPresetToProject(
 }
 
 /**
+ * ذخیره‌ی الگو از این صحنه + (اختیاری) اعمال فوری روی همه‌ی هم‌نوع‌ها +
+ * (اختیاری) قفل‌کردن موقعیت آیتم‌های همین صحنه، همه در یک به‌روزرسانی پروژه
+ * (از ۱٫۹۹٫۸). یک‌جا حساب می‌شود تا قفل و اعمال گروهی روی هم نیفتند.
+ */
+export function createPresetInProject(
+  project: Project,
+  scene: Scene,
+  name: string,
+  options: { lock?: boolean; applyAll?: boolean } = {},
+): { project: Project; preset: LayoutPreset; applied: number; locked: boolean } | null {
+  const saved = saveLayoutPreset(project.layoutPresets, scene, name);
+  if (!saved) return null;
+  let next: Project = { ...project, layoutPresets: saved.presets };
+  let applied = 0;
+  if (options.applyAll) {
+    const result = applyPresetToProject(next, saved.preset);
+    next = result.project;
+    applied = result.applied;
+  }
+  let locked = false;
+  if (options.lock) {
+    next = {
+      ...next,
+      scenes: next.scenes.map((entry) => {
+        if (entry.id !== scene.id) return entry;
+        const patched = lockCustomOffsets(entry);
+        if (patched !== entry) locked = true;
+        return patched;
+      }),
+    };
+  }
+  return { project: next, preset: saved.preset, applied, locked };
+}
+
+/**
  * قفل‌کردن موقعیت آیتم‌هایی که در همین صحنه جابه‌جایی دستی دارند؛ برای وقتی
  * که کاربر می‌خواهد چیدمان ذخیره‌شده با کشیدن ناخواسته به هم نریزد.
  */

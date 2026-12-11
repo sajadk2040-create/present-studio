@@ -17,13 +17,16 @@ import {
   withLayerStart,
   type SceneLayer,
 } from '../lib/layers';
-import type { LayoutPreset } from '../lib/layoutPresets';
+import type { LayoutPreset, Project } from '../types';
+import { LayoutPresetGallery } from './LayoutPresetGallery';
 import { normalizeSpatial, SPATIAL_ITEM_MOVE } from '../lib/spatial';
 import { toFa } from '../lib/timeline';
 import { RefreshIcon } from './icons';
 
 interface SceneLayersProps {
   scene: Scene;
+  /** کل پروژه؛ فقط برای پیش‌نمایش بندانگشتی الگوها */
+  project?: Project;
   /** زمان شروع صحنه روی خط زمان کل پروژه */
   sceneStart: number;
   duration: number;
@@ -43,7 +46,7 @@ interface SceneLayersProps {
   /** الگوهای چیدمانِ همین نوع صحنه (۱٫۹۹٫۶) */
   presets?: LayoutPreset[];
   /** ذخیره‌ی چیدمان فعلی با نام؛ شناسه‌ی الگوی ذخیره‌شده را برمی‌گرداند */
-  onSavePreset?: (name: string, lock: boolean) => string | null;
+  onSavePreset?: (name: string, lock: boolean, applyAll: boolean) => string | null;
   onApplyPreset?: (id: string) => void;
   /** همان الگو روی همه‌ی صحنه‌های هم‌نوع پروژه (۱٫۹۹٫۷) */
   onApplyPresetToAll?: (id: string) => void;
@@ -60,6 +63,7 @@ interface SceneLayersProps {
  */
 export function SceneLayers({
   scene,
+  project,
   sceneStart,
   duration,
   time,
@@ -82,6 +86,8 @@ export function SceneLayers({
   const [saveOpen, setSaveOpen] = useState(false);
   const [presetName, setPresetName] = useState('');
   const [presetLock, setPresetLock] = useState(false);
+  const [presetAll, setPresetAll] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const trackRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const drag = useRef<{
     id: string;
@@ -292,6 +298,17 @@ export function SceneLayers({
               >
                 {saveOpen ? 'بستن' : 'ذخیره‌ی چیدمان'}
               </button>
+              {presets && presets.length ? (
+                <button
+                  type="button"
+                  className={`link-btn${galleryOpen ? ' is-on' : ''}`}
+                  onClick={() => setGalleryOpen((value) => !value)}
+                  aria-expanded={galleryOpen}
+                  title="همه‌ی الگوها با پیش‌نمایش چیدمان"
+                >
+                  گالری الگوها
+                </button>
+              ) : null}
             </div>
           ) : null}
           {hasCustomOffset(scene) ? (
@@ -330,7 +347,7 @@ export function SceneLayers({
               aria-label="نام الگوی چیدمان"
               onKeyDown={(event) => {
                 if (event.key !== 'Enter') return;
-                const id = onSavePreset(presetName, presetLock);
+                const id = onSavePreset(presetName, presetLock, presetAll);
                 if (id) {
                   setPresetId(id);
                   setPresetName('');
@@ -346,12 +363,20 @@ export function SceneLayers({
               />
               <span>قفل موقعیت آیتم‌ها</span>
             </label>
+            <label className="scene-presets-lock">
+              <input
+                type="checkbox"
+                checked={presetAll}
+                onChange={(event) => setPresetAll(event.target.checked)}
+              />
+              <span>روی همه‌ی هم‌نوع‌ها هم اعمال شود</span>
+            </label>
             <button
               type="button"
               className="chip-btn"
               disabled={!hasCustomOffset(scene)}
               onClick={() => {
-                const id = onSavePreset(presetName, presetLock);
+                const id = onSavePreset(presetName, presetLock, presetAll);
                 if (id) {
                   setPresetId(id);
                   setPresetName('');
@@ -375,6 +400,23 @@ export function SceneLayers({
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
         >
+          {galleryOpen && project && presets && presets.length ? (
+            <div className="scene-layers-gallery">
+              <LayoutPresetGallery
+                scene={scene}
+                project={project}
+                presets={presets}
+                selectedId={presetId}
+                onSelect={setPresetId}
+                onApply={(id) => onApplyPreset?.(id)}
+                onApplyToAll={(id) => onApplyPresetToAll?.(id)}
+                onDelete={(id) => {
+                  onDeletePreset?.(id);
+                  setPresetId('');
+                }}
+              />
+            </div>
+          ) : null}
           <div className="scene-layers-rows">
             {layers.map((layer) => {
               const percent = Math.max(0, Math.min(100, (layer.start / safeDur) * 100));

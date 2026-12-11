@@ -32,11 +32,10 @@ import { normalizeSpatial } from './lib/spatial';
 import {
   applyLayoutPreset,
   applyPresetToProject,
+  createPresetInProject,
   deleteLayoutPreset,
-  lockPresetPositions,
   presetsFor,
   readLegacyPresets,
-  saveLayoutPreset,
   type LayoutPreset,
 } from './lib/layoutPresets';
 import {
@@ -553,22 +552,21 @@ export default function App() {
   );
 
   const storeLayoutPreset = useCallback(
-    (name: string, lock: boolean): string | null => {
-      const saved = saveLayoutPreset(project.layoutPresets, selectedScene, name);
-      if (!saved) {
+    (name: string, lock: boolean, applyAll = false): string | null => {
+      // ذخیره + اعمال فوری روی هم‌نوع‌ها + قفل، همه در یک به‌روزرسانی پروژه
+      const result = createPresetInProject(project, selectedScene, name, { lock, applyAll });
+      if (!result) {
         showToast('این صحنه چیدمان دستی ندارد؛ اول یک آیتم را جابه‌جا کن.');
         return null;
       }
-      setProject((current) => ({ ...current, layoutPresets: saved.presets }));
-      if (lock) updateScene(lockPresetPositions(selectedScene));
-      showToast(
-        lock
-          ? `الگوی «${saved.preset.name}» در پروژه ذخیره شد و موقعیت آیتم‌های جابه‌جاشده قفل شد.`
-          : `الگوی «${saved.preset.name}» در پروژه ذخیره شد؛ روی صحنه‌ی هم‌نوع اعمالش کن.`,
-      );
-      return saved.preset.id;
+      setProject(result.project);
+      const parts = [`الگوی «${result.preset.name}» در پروژه ذخیره شد`];
+      if (result.applied) parts.push(`روی ${toFa(result.applied)} صحنه‌ی هم‌نوع اعمال شد`);
+      if (result.locked) parts.push('موقعیت آیتم‌های جابه‌جاشده قفل شد');
+      showToast(`${parts.join('؛ ')}.`);
+      return result.preset.id;
     },
-    [project.layoutPresets, selectedScene, showToast, updateScene],
+    [project, selectedScene, showToast],
   );
 
   const applyStoredPreset = useCallback(
@@ -2004,6 +2002,7 @@ export default function App() {
           ) : null}
           <SceneLayers
             scene={selectedScene}
+            project={project}
             sceneStart={spans[selectedIndex]?.start ?? 0}
             duration={spans[selectedIndex]?.duration ?? selectedScene.duration}
             time={player.time}

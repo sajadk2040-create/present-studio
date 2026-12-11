@@ -7529,6 +7529,77 @@ input[type='time'] {
   accent-color: var(--accent);
 }
 
+/* گالری الگوهای چیدمان با پیش‌نمایش (۱٫۹۹٫۸) */
+.scene-layers-gallery {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.preset-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 10px;
+  max-height: 250px;
+  overflow-y: auto;
+  padding-inline-end: 2px;
+}
+
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.preset-card.is-active {
+  border-color: rgba(56, 232, 200, 0.45);
+  background: var(--accent-soft);
+}
+
+.preset-card-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+}
+
+.preset-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #05090d;
+}
+
+.preset-card-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.preset-card-meta {
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+}
+
+.preset-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.preset-card-actions .chip-btn {
+  padding: 3px 8px;
+}
+
 .scene-layers-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(240px, 330px);
