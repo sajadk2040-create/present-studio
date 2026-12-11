@@ -402,6 +402,16 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
       }
       case 'clip': {
         const data = scene.clip;
+        if (data.audio && data.cues.length < 2) {
+          push(
+            'info',
+            `clip-few-cues-${index}`,
+            index,
+            where,
+            'صدای کلیپ بدون متن کافی',
+            'صدای کلیپ پخش می‌شود ولی متن زمان‌دار ندارد؛ از «متن از صدا» (فایل زیرنویس یا سرور) متن را اضافه کنید.',
+          );
+        }
         const video = (project.media ?? []).find((item) => item.id === data.mediaId);
         if (!video) {
           push(

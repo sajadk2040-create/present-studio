@@ -742,6 +742,7 @@ export function Inspector({
           data={(scene as ClipScene).clip}
           media={project.media ?? []}
           duration={scene.duration}
+          serverUrl={project.narration.serverUrl}
           onChange={(clip) => onChange({ ...scene, clip } as ClipScene)}
           onUpdateMedia={onUpdateMedia}
         />

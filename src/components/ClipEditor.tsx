@@ -18,6 +18,14 @@ import {
   type ClipData,
 } from '../lib/clip';
 import { isVideoFile, videoMedia } from '../lib/media';
+import {
+  normalizeTranscript,
+  parseSubtitle,
+  sttStatus,
+  transcribeWithServer,
+  transcriptToClipCues,
+  type TranscriptCue,
+} from '../lib/transcribe';
 import type { MediaItem } from '../types';
 import { CloseIcon, PlusIcon } from './icons';
 import { Field, Select, TextArea, TextInput, Toggle } from './primitives';
@@ -26,14 +34,18 @@ interface ClipEditorProps {
   data: ClipData;
   media: MediaItem[];
   duration: number;
+  /** آدرس سرور محلی گفتار (برای «متن از صدا») */
+  serverUrl?: string;
   onChange: (data: ClipData) => void;
   onUpdateMedia: (items: MediaItem[]) => void;
 }
 
-export function ClipEditor({ data, media, duration, onChange, onUpdateMedia }: ClipEditorProps) {
+export function ClipEditor({ data, media, duration, serverUrl, onChange, onUpdateMedia }: ClipEditorProps) {
   const value = normalizeClip(data);
   const [bulk, setBulk] = useState('');
   const [notice, setNotice] = useState('');
+  const [sttBusy, setSttBusy] = useState(false);
+  const [sttMessage, setSttMessage] = useState('');
   const patch = (partial: Partial<ClipData>) => onChange(normalizeClip({ ...value, ...partial }));
 
   const videos = media.filter((item) => item.kind === 'video');
@@ -62,6 +74,58 @@ export function ClipEditor({ data, media, duration, onChange, onUpdateMedia }: C
     patch({ cues });
     setNotice(`${toFa(cues.length)} جمله با زمان مساوی ساخته شد.`);
     window.setTimeout(() => setNotice(''), 2600);
+  };
+
+  const applyTranscript = (cues: TranscriptCue[], source: string) => {
+    if (!cues.length) {
+      setSttMessage(`${source}: متنی پیدا نشد.`);
+      return;
+    }
+    const clipCues = transcriptToClipCues(cues, LIMITS.cues);
+    patch({ cues: clipCues });
+    const last = clipCues[clipCues.length - 1];
+    setSttMessage(
+      `${source}: ${toFa(clipCues.length)} جمله تا ${formatCueTime(last?.end ?? 0)} ساخته شد. متن را همان‌جا می‌توانید ویرایش یا هایلایت کنید.`,
+    );
+    window.setTimeout(() => setSttMessage(''), 6000);
+  };
+
+  const importSubtitle = async (file: File) => {
+    try {
+      const text = await file.text();
+      applyTranscript(parseSubtitle(text), 'فایل زیرنویس');
+    } catch {
+      setSttMessage('خواندن فایل زیرنویس ناموفق بود.');
+    }
+  };
+
+  const extractWithServer = async () => {
+    const mediaItem = media.find((item) => item.id === value.mediaId);
+    if (!mediaItem) {
+      setSttMessage('اول یک کلیپ انتخاب کنید تا صدایش را بشنویم.');
+      return;
+    }
+    setSttBusy(true);
+    setSttMessage('در حال بررسی سرور گفتار…');
+    try {
+      const status = await sttStatus(serverUrl);
+      if (!status.ready) {
+        setSttMessage(status.message);
+        return;
+      }
+      setSttMessage('در حال شنیدن صدای کلیپ… (بسته به طول، چند دقیقه طول می‌کشد)');
+      const response = await fetch(mediaItem.src);
+      const blob = await response.blob();
+      const cues = await transcribeWithServer(blob, {
+        baseUrl: serverUrl,
+        filename: mediaItem.name || 'clip.mp4',
+      });
+      applyTranscript(cues, 'سرور گفتار');
+    } catch (error) {
+      setSttMessage(error instanceof Error ? error.message : 'تبدیل گفتار ناموفق بود.');
+    } finally {
+      setSttBusy(false);
+    }
   };
 
   return (
@@ -172,7 +236,45 @@ export function ClipEditor({ data, media, duration, onChange, onUpdateMedia }: C
         />
       </div>
 
-      <Field label="چسباندن متن گفتار" hint="هر جمله در یک خط؛ زمان‌ها مساوی تقسیم می‌شوند و بعد قابل ویرایش‌اند">
+            <div className="stt-box">
+        <div className="stt-head">
+          <strong>متن از صدا</strong>
+          <span className="notes-field-hint">متن زمان‌دار می‌شود؛ هایلایت و ویرایش سر جای خودش می‌ماند</span>
+        </div>
+        <div className="stt-actions">
+          <label className="soft-btn upload-btn">
+            افزودن فایل زیرنویس (SRT/VTT)
+            <input
+              type="file"
+              accept=".srt,.vtt,.txt,text/plain"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null;
+                event.target.value = '';
+                if (file) void importSubtitle(file);
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className="soft-btn"
+            disabled={sttBusy}
+            onClick={() => void extractWithServer()}
+            title="صدای کلیپ به سرور محلی (faster-whisper) فرستاده می‌شود"
+          >
+            {sttBusy ? 'در حال تبدیل…' : 'استخراج خودکار از صدای کلیپ'}
+          </button>
+        </div>
+        {sttMessage ? <p className="stt-message">{sttMessage}</p> : null}
+        <p className="stt-hint">
+          استخراج خودکار به سرور محلی با مدل گفتار-به-متن نیاز دارد
+          (<code>pip install faster-whisper</code>). اگر سرور ندارید، فایل زیرنویس یا
+          چسباندن متن خام هم همان نتیجه را می‌دهد؛ در هر سه حالت، متن و صدا در ویدیوی
+          خروجی هستند.
+        </p>
+      </div>
+
+<Field label="چسباندن متن گفتار" hint="هر جمله در یک خط؛ زمان‌ها مساوی تقسیم می‌شوند و بعد قابل ویرایش‌اند">
         <TextArea
           rows={4}
           value={bulk}

@@ -21,6 +21,9 @@
 from __future__ import annotations
 
 import io
+import os
+import shutil
+import tempfile
 import threading
 from pathlib import Path
 from typing import List, Optional
@@ -35,7 +38,7 @@ try:
 except Exception:  # noqa: BLE001
     sf = None  # type: ignore[assignment]
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 
 try:  # جایگزین سبک گفتار (بدون torch)
     import espeak_fallback as _espeak
@@ -378,6 +381,75 @@ def _startup() -> None:
     threading.Thread(target=load_model, daemon=True).start()
 
 
+# ---------------------------------------------------------------------------
+# گفتار به متن (از ۱٫۷۹٫۰) — اختیاری
+#
+# اگر faster-whisper نصب باشد، فایل صدا/ویدیوی کلیپ را می‌شنود و متن زمان‌دار
+# می‌دهد. اگر نصب نباشد، /stt با کد ۵۰۱ و توضیح فارسی جواب می‌دهد و برنامه
+# مسیر «فایل زیرنویس» را پیشنهاد می‌کند.
+# ---------------------------------------------------------------------------
+
+_STT: dict = {"model": None, "error": None, "tried": False}
+
+
+def _stt_model():
+    if _STT["tried"]:
+        return _STT["model"]
+    _STT["tried"] = True
+    try:
+        from faster_whisper import WhisperModel  # type: ignore
+
+        size = os.environ.get("STT_MODEL", "small")
+        device = os.environ.get("STT_DEVICE", "auto")
+        _STT["model"] = WhisperModel(size, device=device, compute_type="int8")
+        print(f"[chatterbox] stt model ready: {size}", flush=True)
+    except Exception as exc:  # noqa: BLE001
+        _STT["error"] = str(exc)
+        print(f"[chatterbox] stt disabled: {exc}", flush=True)
+    return _STT["model"]
+
+
+@app.post("/stt")
+async def stt(file: UploadFile = File(...), language: str = Form("fa")) -> dict:
+    model = _stt_model()
+    if model is None:
+        raise HTTPException(
+            status_code=501,
+            detail="مدل گفتار-به-متن نصب نیست؛ pip install faster-whisper",
+        )
+    suffix = Path(file.filename or "clip.mp4").suffix or ".mp4"
+    temporary = Path(tempfile.mkdtemp(prefix="stt-")) / f"input{suffix}"
+    try:
+        with temporary.open("wb") as handle:
+            shutil.copyfileobj(file.file, handle)
+        segments, info = model.transcribe(
+            str(temporary),
+            language=(language or "fa"),
+            vad_filter=True,
+            beam_size=5,
+        )
+        cues = []
+        for segment in segments:
+            text = (segment.text or "").strip()
+            if not text:
+                continue
+            cues.append(
+                {
+                    "start": round(float(segment.start), 3),
+                    "end": round(float(segment.end), 3),
+                    "text": text,
+                }
+            )
+        return {
+            "ok": True,
+            "cues": cues,
+            "language": getattr(info, "language", language),
+            "duration": round(float(getattr(info, "duration", 0) or 0), 3),
+        }
+    finally:
+        shutil.rmtree(temporary.parent, ignore_errors=True)
+
+
 @app.get("/health")
 def health() -> dict:
     return {
@@ -391,6 +463,9 @@ def health() -> dict:
         "fallback": _espeak.status() if _espeak else None,
         "edge": _edge.available() if _edge else False,
         "espeak": _espeak.available() if _espeak else False,
+        "stt": _stt_model() is not None,
+        "stt_model": os.environ.get("STT_MODEL", "small") if _STT["model"] is not None else None,
+        "stt_error": _STT["error"],
     }
 
 

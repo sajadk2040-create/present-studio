@@ -6317,3 +6317,57 @@ textarea:focus-visible,
   font-size: 12px;
   line-height: 1.9;
 }
+
+/* ---------------- متن از صدا در پنل کلیپ (از ۱٫۷۹٫۰) ---------------- */
+
+.stt-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(74, 168, 255, 0.05);
+}
+
+.stt-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.stt-head span {
+  font-weight: 500;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.stt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stt-message {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.7;
+  color: var(--accent);
+}
+
+.stt-hint {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--faint);
+}
+
+.stt-hint code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 9.5px;
+}
