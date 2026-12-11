@@ -1284,3 +1284,182 @@ export function drawPlaceLabels(
   });
   ctx.restore();
 }
+
+/* ---------------------------------------------------------------------------
+ * نام محله/میدان/خیابان در نمای شهر (از ۲٫۰٫۳)
+ *
+ * ایراد کاربر: «نام شهرها آمده اما محلات و خیابان‌ها و معابر نه». در نمای شهر
+ * (کل شهر در یک قاب) کاشیِ OpenStreetMap هیچ نام معبری ندارد — نام‌ها از زوم
+ * ۱۳ به بعد می‌آیند — و بافتِ شماتیک هم از همین نما بی‌نام بود. این لایه دقیقاً
+ * همان بازه را پر می‌کند: نام محله، میدان و شریان‌های همان شهر، از استخر بومی
+ * خودش، روی یک شبکه‌ی جهانیِ پایدار (با پن/زوم نمی‌لرزند و عوض نمی‌شوند)، با
+ * هاله‌ی خوانا روی هر پس‌زمینه‌ای و پرهیز از کارت مسیر/عنوان/نشانگرها.
+ * ------------------------------------------------------------------------- */
+
+export interface CityNameChipsOptions extends VectorBasemapOptions {
+  /** پس‌زمینهٔ روشن است (کاشی OSM)؛ برای انتخاب رنگ هاله */
+  lightBase?: boolean;
+}
+
+/**
+ * لایهٔ نام در نمای شهر. از زوم شهر (mpp≈۱۴۰) روشن می‌شود و از زوم خیابان
+ * (mpp≈۳۰) کنار می‌رود، چون از آن پایین‌تر نام‌ها داخل خودِ نقشه/بافت است.
+ */
+export function drawCityNameChips(
+  ctx: CanvasRenderingContext2D,
+  options: CityNameChipsOptions,
+): LabelRect[] {
+  const { camera, pal, width, height, scale, cityId } = options;
+  const alpha = options.alpha ?? 1;
+  const boxes: LabelRect[] = [];
+  if (alpha <= 0.02 || !(width > 0) || !(height > 0)) return boxes;
+  const lat = latFromWorldY(camera.y);
+  const mpp = metersPerPixel(scale, lat);
+  /**
+   * پنجره‌ی روشن/خاموش این لایه (از ۲٫۰٫۳).
+   * فقط «نمای شهر» را پر می‌کند: از زوم کشور (mpp≈۱۵۰) محو می‌شود و از زوم
+   * ۱۳٫۵ به بعد هم کنار می‌رود، چون از آن پایین‌تر نام‌ها داخل خودِ کاشیِ
+   * OpenStreetMap یا بافتِ خیابان است و دو بار نوشتن، نقشه را شلوغ می‌کند.
+   */
+  const band = (
+    hiFrom: number,
+    hiTo: number,
+    loFrom: number,
+    loTo: number,
+  ): number =>
+    // بالا: از زوم کشور محو می‌شود · پایین: از زوم ۱۳٫۵ به بعد کنار می‌رود
+    Math.min(labelRamp(mpp, hiFrom, hiTo), 1 - labelRamp(mpp, loFrom, loTo));
+  const hood = band(150, 60, 22, 14);
+  const street = band(100, 50, 20, 13);
+  if (hood <= 0.015 && street <= 0.015) return boxes;
+
+  const set = nameSetFor(cityId);
+  const salt = cityKeySalt(cityId);
+  const light = Boolean(options.lightBase);
+  const used = new Set<string>();
+  const avoid = options.avoid ?? [];
+  const base = Math.min(1, ctx.globalAlpha || 1);
+
+  const cellPx = 300;
+  const cellWorld = cellPx / scale;
+  const sx = (wx: number) => (wx - camera.x) * scale + width / 2;
+  const sy = (wy: number) => (wy - camera.y) * scale + height / 2;
+  const left = camera.x - width / 2 / scale;
+  const top = camera.y - height / 2 / scale;
+  const i0 = Math.floor(left / cellWorld);
+  const j0 = Math.floor(top / cellWorld);
+  const i1 = i0 + Math.ceil(width / cellPx) + 1;
+  const j1 = j0 + Math.ceil(height / cellPx) + 1;
+
+  const spots: Array<{ x: number; y: number; text: string; size: number; weight: number; strength: number }> = [];
+  const collide = (box: LabelRect) =>
+    boxes.some(
+      (b) =>
+        b.x < box.x + box.w + 10 &&
+        box.x < b.x + b.w + 10 &&
+        b.y < box.y + box.h + 8 &&
+        box.y < b.y + b.h + 8,
+    );
+
+  /**
+   * انتخاب نام‌ها با اولویتِ پایدار (۲٫۰٫۴).
+   * نسخه‌ی اول هر خانه را با یک هش به یک نام می‌بست و اگر آن نام قبلاً روی
+   * صفحه بود، خانه را رها می‌کرد؛ نتیجه این بود که از استخرِ هشت‌نامیِ محله‌ها
+   * فقط یکی-دو نام می‌ماند. حالا خانه‌ها به ترتیبِ هش (نه ترتیب پیمایش که با
+   * پن عوض می‌شود) اولویت می‌گیرند و هر خانه اولین نامِ آزادِ استخر را
+   * برمی‌دارد؛ پس نام‌ها پر می‌شوند و با جابه‌جایی دوربین هم جابه‌جا نمی‌شوند.
+   */
+  interface Candidate {
+    i: number;
+    j: number;
+    kind: 'hood' | 'square' | 'street';
+    strength: number;
+    priority: number;
+  }
+  const candidates: Candidate[] = [];
+  for (let i = i0; i <= i1; i += 1) {
+    for (let j = j0; j <= j1; j += 1) {
+      const roll = blockHash(i, j, 137 + salt);
+      if (roll > 0.82) continue;
+      const kindRoll = blockHash(i, j, 139 + salt);
+      const kind: 'hood' | 'square' | 'street' =
+        kindRoll < 0.46 ? 'hood' : kindRoll < 0.6 ? 'square' : 'street';
+      const strength = kind === 'hood' ? hood : kind === 'square' ? hood : street;
+      if (strength <= 0.02) continue;
+      candidates.push({ i, j, kind, strength, priority: blockHash(i, j, 151 + salt) });
+    }
+  }
+  candidates.sort((a, b) => a.priority - b.priority);
+
+  for (const cand of candidates) {
+    const { i, j, kind, strength } = cand;
+    const pool =
+      kind === 'hood' ? set.neighborhoods : kind === 'square' ? set.squares : set.streets;
+    const startAt = Math.floor(blockHash(i, j, 149 + salt) * pool.length) % pool.length;
+    let name = '';
+    for (let t = 0; t < pool.length; t += 1) {
+      const candName = pool[(startAt + t) % pool.length];
+      if (!used.has(candName)) {
+        name = candName;
+        break;
+      }
+    }
+    if (!name) continue;
+    const jitterX = (blockHash(i, j, 141 + salt) - 0.5) * cellPx * 0.5;
+    const jitterY = (blockHash(i, j, 143 + salt) - 0.5) * cellPx * 0.36;
+    const x = sx((i + 0.5) * cellWorld) + jitterX;
+    const y = sy((j + 0.5) * cellWorld) + jitterY;
+    const text =
+      kind === 'hood' ? `محله‌ی ${name}` : kind === 'square' ? `میدان ${name}` : `خیابان ${name}`;
+    const size = kind === 'hood' ? 21 : 16;
+    const weight = kind === 'hood' ? 700 : 600;
+    const bw = textBoxWidth(text, size);
+    const bh = size * 1.7;
+    if (x - bw / 2 < 26 || x + bw / 2 > width - 26) continue;
+    if (y - bh / 2 < 66 || y + bh / 2 > height - 96) continue;
+    const box: LabelRect = { x: x - bw / 2 - 8, y: y - bh / 2 - 4, w: bw + 16, h: bh + 8 };
+    if (
+      avoid.some(
+        (rect) =>
+          box.x < rect.x + rect.w + 10 &&
+          rect.x < box.x + box.w + 10 &&
+          box.y < rect.y + rect.h + 10 &&
+          rect.y < box.y + box.h + 10,
+      )
+    ) {
+      continue;
+    }
+    if ((options.avoidPoints ?? []).some((point) => Math.hypot(point.x - x, point.y - y) < point.r)) {
+      continue;
+    }
+    if (collide(box)) continue;
+    used.add(name);
+    boxes.push(box);
+    spots.push({ x, y, text, size, weight, strength });
+  }
+
+  if (!spots.length) return boxes;
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  // نام محله اول (درشت‌تر) تا خیابان‌ها دور آن بچینند
+  spots.sort((a, b) => b.size - a.size);
+  spots.forEach((spot) => {
+    ctx.save();
+    ctx.translate(spot.x, spot.y);
+    ctx.font = `${spot.weight} ${spot.size}px Vazirmatn, Tahoma, sans-serif`;
+    // هاله‌ی روشن روی نقشه‌ی روشن و هاله‌ی تیره روی نقشه‌ی تیره؛ متن همیشه خوانا
+    ctx.strokeStyle = light ? 'rgba(255,255,255,0.92)' : 'rgba(5,10,18,0.82)';
+    ctx.lineWidth = spot.size * 0.5;
+    ctx.globalAlpha = base * alpha * spot.strength * 0.95;
+    ctx.strokeText(spot.text, 0, 0);
+    ctx.fillStyle = light ? '#16202c' : pal.ink;
+    ctx.globalAlpha = base * alpha * spot.strength;
+    ctx.fillText(spot.text, 0, 0);
+    ctx.restore();
+  });
+  ctx.restore();
+  return boxes;
+}

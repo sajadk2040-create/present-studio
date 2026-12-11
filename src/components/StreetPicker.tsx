@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { createPortal } from 'react-dom';
 import { clearStoredTiles, exportTilePack, importTilePack } from '../lib/tileStore';
 import { project } from '../lib/geo';
-import { drawVectorBasemap } from '../lib/basemap';
+import { drawCityNameChips, drawVectorBasemap } from '../lib/basemap';
 import {
   defaultTileIndex,
   getCustomTileTemplate,
@@ -395,6 +395,26 @@ export function StreetPicker({
       }
 
       ctx.globalAlpha = 1;
+      /**
+       * نام محله/خیابان در نمای شهر (۲٫۰٫۳): کاشیِ OSM در زوم شهر نام معبر
+       * ندارد؛ همان لایهٔ بومِ ارائه در پنجره هم می‌آید تا انتخاب نقطه کور نباشد.
+       */
+      drawCityNameChips(ctx, {
+        camera: { x: center.x, y: center.y, z: zoom },
+        pal: {
+          ink: surface.dark ? palette.ink : '#16202c',
+          inkDim: surface.dark ? palette.inkDim : 'rgba(22,32,44,0.7)',
+          inkFaint: surface.dark ? palette.inkFaint : 'rgba(22,32,44,0.5)',
+          accent,
+          dark: surface.dark,
+        },
+        width: size.w,
+        height: size.h,
+        scale,
+        accent,
+        cityId: nearestCity?.id,
+        lightBase: look === 'raw',
+      });
       /**
        * لایه‌ی نامِ جدای نقشه — فقط برای منبعی که لایه‌ی برچسب دارد (esri).
        * روی OSM و بسته‌ی محلی، نام‌ها خودشان داخل کاشی‌اند و نامِ ساختگی

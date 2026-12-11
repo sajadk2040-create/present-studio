@@ -56,7 +56,7 @@ import {
   smoothstep,
   expandBBox,
 } from './geo';
-import { drawStreetLabels, drawVectorBasemap } from './basemap';
+import { drawCityNameChips, drawStreetLabels, drawVectorBasemap } from './basemap';
 import {
   MAX_MAP_ZOOM,
   MIN_MAP_ZOOM,
@@ -3919,7 +3919,25 @@ export class StageRenderer {
     let basemapFallback = basemapMode === 'vector';
     if (detailZoom) {
       if (basemapMode === 'tiles') {
-        const tileDrawn = this.drawStreetBase(camera, scenePal, alpha);
+        /**
+         * بافتِ شماتیک **زیر** کاشی‌ها (۲٫۰٫۴). بسته‌ی محلی همه‌ی شهر را
+         * پوشش نمی‌دهد؛ پیش‌تر جاهای بی‌کاشی یک کادرِ تیره با شبکه‌ی محو
+         * می‌شد و نقشه «سوراخ» داشت. حالا آن جاها بافتِ شماتیک با نام‌هایش
+         * را نشان می‌دهد و کاشی‌ها رویش می‌نشینند.
+         */
+        drawVectorBasemap(ctx, {
+          camera,
+          pal: scenePal,
+          width: STAGE_W,
+          height: STAGE_H,
+          scale: streetScale,
+          alpha,
+          accent,
+          avoid: MAP_LABEL_ZONES,
+          cityId: cityHere,
+          avoidPoints: markerSpots,
+        });
+        const tileDrawn = this.drawStreetBase(camera, scenePal, alpha, true);
         /**
          * روی کاشیِ واقعی هیچ نامِ ساختگی نمی‌نویسیم (۲٫۰٫۳).
          * ایراد واقعی: نام‌های تولیدی (که برای بافتِ برداری ساخته شده بودند)
@@ -3931,19 +3949,8 @@ export class StageRenderer {
          * «شماتیک» مشخص می‌شود.
          */
         if (tileDrawn === 0 && this.tileMissFrames > 40) {
+          // هیچ کاشی‌ای نرسید: همان بافتِ زیرین نقشه است، فقط برچسب می‌خورد
           basemapFallback = true;
-          drawVectorBasemap(ctx, {
-            camera,
-            pal: scenePal,
-            width: STAGE_W,
-            height: STAGE_H,
-            scale: streetScale,
-            alpha,
-            accent,
-            avoid: MAP_LABEL_ZONES,
-            cityId: cityHere,
-            avoidPoints: markerSpots,
-          });
         }
       } else {
         drawVectorBasemap(ctx, {
@@ -3959,6 +3966,36 @@ export class StageRenderer {
           avoidPoints: markerSpots,
         });
       }
+      /**
+       * نام محله/میدان/خیابان در نمای شهر (۲٫۰٫۳).
+       * کاشیِ OSM تا زوم ۱۳ نام معبر ندارد و بافتِ شماتیک هم از این نما
+       * بی‌نام بود؛ پس کاربر فقط نام شهرها را می‌دید. این لایه همان بازه را
+       * با نام‌های بومیِ همان شهر پر می‌کند (پایدار، با هاله‌ی خوانا).
+       */
+      drawCityNameChips(ctx, {
+        camera,
+        pal: scenePal,
+        width: STAGE_W,
+        height: STAGE_H,
+        scale: streetScale,
+        alpha,
+        accent,
+        /**
+         * کادرهای پرهیز، دقیقاً همان چیزهایی که روی بوم نوشته دارند: کارت
+         * مسیر، سرصفحه، نوار بالا-چپ و (اگر باشد) نوار زیرنویس. اگر همان
+         * `MAP_LABEL_ZONES` کامل داده شود، نوار پایینِ ۲۳۲پیکسلی تمام عرض
+         * را می‌بندد و در قاب ۱۶:۹ فقط یکی-دو نام جا می‌شد (۲٫۰٫۴).
+         */
+        avoid: [
+          { x: STAGE_W - 560, y: 216, w: 520, h: 274 },
+          { x: STAGE_W - 620, y: 0, w: 620, h: 208 },
+          { x: 0, y: 0, w: 330, h: 200 },
+          ...(scene.subtitle ? [{ x: 0, y: STAGE_H - 150, w: STAGE_W, h: 150 }] : []),
+        ],
+        cityId: cityHere,
+        avoidPoints: markerSpots,
+        lightBase: basemapMode === 'tiles' && !basemapFallback ? this.mapIsLight : false,
+      });
       this.drawCityAnchor(cityHere, camera, scenePal, alpha, [fromPoint, toPoint]);
       if (basemapFallback) {
         // صادقانه: این بافت ساخته شده است و نقشه‌ی واقعی نیست (۲٫۰٫۳)
@@ -4292,7 +4329,13 @@ export class StageRenderer {
 
 
   /** کاشی‌های نقشه‌ی خیابانی؛ اگر تصویری نرسیده باشد، جای آن را خالی می‌گذارد */
-  private drawStreetBase(camera: Camera, pal: Palette, alpha: number): number {
+  /**
+   * کاشی‌های خیابان. با `underlay` هیچ پس‌زمینه‌ای نمی‌کشد، چون قرار است
+   * بافتِ شماتیک از پیش زیرش کشیده شده باشد (۲٫۰٫۴): جاهایی که کاشی نداریم
+   * (بیرون از بسته‌ی محلی و بی‌اینترنت) نقشه‌ی شماتیک با نام‌هایش می‌ماند،
+   * نه یک کادرِ تیره‌ی خالی.
+   */
+  private drawStreetBase(camera: Camera, pal: Palette, alpha: number, underlay = false): number {
     const ctx = this.ctx;
     const scale = cameraScale(camera, STAGE_W, STAGE_H);
     /**
@@ -4323,18 +4366,20 @@ export class StageRenderer {
 
     ctx.save();
     ctx.globalAlpha *= alpha;
-    // پیش از رسیدن کاشی‌ها هرگز رنگ تم (که ممکن است قهوه‌ای/کرم باشد) روی
-    // کادر نقشه نمی‌نشیند؛ یک خاکستریِ خنثی مثل «نقشه‌ی در حال بارگذاری».
-    ctx.fillStyle = pal.mapBase;
-    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
-    // بلوک‌های شهری؛ پیش از رسیدن کاشی‌ها پس‌زمینه را پر می‌کنند
-    const gridGap = Math.max(64, Math.min(220, tileScreen / 4));
-    const offX = ((camera.x * scale) % gridGap + gridGap) % gridGap;
-    const offY = ((camera.y * scale) % gridGap + gridGap) % gridGap;
-    ctx.fillStyle = hexToRgba(pal.ink, 0.025);
-    for (let x = -offX; x < STAGE_W; x += gridGap) {
-      for (let y = -offY; y < STAGE_H; y += gridGap) {
-        ctx.fillRect(x + 6, y + 6, gridGap - 12, gridGap - 12);
+    if (!underlay) {
+      // پیش از رسیدن کاشی‌ها هرگز رنگ تم (که ممکن است قهوه‌ای/کرم باشد) روی
+      // کادر نقشه نمی‌نشیند؛ یک خاکستریِ خنثی مثل «نقشه‌ی در حال بارگذاری».
+      ctx.fillStyle = pal.mapBase;
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+      // بلوک‌های شهری؛ پیش از رسیدن کاشی‌ها پس‌زمینه را پر می‌کنند
+      const gridGap = Math.max(64, Math.min(220, tileScreen / 4));
+      const offX = ((camera.x * scale) % gridGap + gridGap) % gridGap;
+      const offY = ((camera.y * scale) % gridGap + gridGap) % gridGap;
+      ctx.fillStyle = hexToRgba(pal.ink, 0.025);
+      for (let x = -offX; x < STAGE_W; x += gridGap) {
+        for (let y = -offY; y < STAGE_H; y += gridGap) {
+          ctx.fillRect(x + 6, y + 6, gridGap - 12, gridGap - 12);
+        }
       }
     }
     let drawn = 0;
@@ -4388,7 +4433,7 @@ export class StageRenderer {
              */
             drawn += 1;
           }
-          if (!filled) {
+          if (!filled && !underlay) {
             ctx.fillStyle = darkMap ? 'rgba(255,255,255,0.05)' : hexToRgba(pal.ink, 0.035);
             ctx.fillRect(sx, sy, tileScreen, tileScreen);
           }
@@ -4441,7 +4486,7 @@ export class StageRenderer {
     // زبان بصری نقشه‌ی کشور: زمینه‌ی تیره، خطوط محو، برچسب‌های کم‌رنگ.
     if (drawn > 0) this.tileMissFrames = 0;
     else this.tileMissFrames += 1;
-    if (!drawn) {
+    if (!drawn && !underlay) {
       this.drawInternalBasemap(camera, pal, left, top, right, bottom, scale);
     }
     /**
@@ -4502,21 +4547,18 @@ export class StageRenderer {
       // نام معابر/محله از استخر همان شهرِ صحنه (۲٫۰٫۲)
       const focusCity = this.cityAtCamera(camera, scene.focus.cityId);
       if ((scene.focus.basemap ?? 'vector') === 'tiles') {
-        const tileDrawn = this.drawStreetBase(camera, scenePal, alpha);
-        // روی کاشی واقعی نام ساختگی نمی‌نویسیم (۲٫۰٫۳)
-        if (tileDrawn === 0 && this.tileMissFrames > 40) {
-          // هیچ کاشی‌ای نرسید: بافت برداری به‌جای نقشه‌ی خالی
-          drawVectorBasemap(ctx, {
-            camera,
-            pal: scenePal,
-            width: STAGE_W,
-            height: STAGE_H,
-            scale,
-            alpha,
-            accent,
-            cityId: focusCity,
-          });
-        }
+        // بافتِ شماتیک زیر کاشی‌ها، تا جای بی‌کاشی نقشه بماند (۲٫۰٫۴)
+        drawVectorBasemap(ctx, {
+          camera,
+          pal: scenePal,
+          width: STAGE_W,
+          height: STAGE_H,
+          scale,
+          alpha,
+          accent,
+          cityId: focusCity,
+        });
+        this.drawStreetBase(camera, scenePal, alpha, true);
       } else {
         drawVectorBasemap(ctx, {
           camera,
@@ -4529,6 +4571,18 @@ export class StageRenderer {
           cityId: focusCity,
         });
       }
+      // نام محله/خیابان در نمای شهر (۲٫۰٫۳) — همان لایهٔ بومِ ارائه
+      drawCityNameChips(ctx, {
+        camera,
+        pal: scenePal,
+        width: STAGE_W,
+        height: STAGE_H,
+        scale,
+        alpha,
+        accent,
+        cityId: focusCity,
+        lightBase: (scene.focus.basemap ?? 'vector') === 'tiles' ? this.mapIsLight : false,
+      });
     } else {
       this.drawGraticule(camera, scenePal);
       this.drawProvinces(camera, scenePal, new Set(), alpha, true);
