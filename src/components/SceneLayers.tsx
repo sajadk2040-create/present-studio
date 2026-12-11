@@ -65,6 +65,8 @@ interface SceneLayersProps {
   /** برون‌بری/درون‌بری الگوها به فایل (۱٫۹۹٫۱۲) */
   onExportPresets?: () => void;
   onImportPresets?: () => void;
+  /** پاک‌کردن همه‌ی الگوهای این نوع صحنه (۱٫۹۹٫۱۳) */
+  onClearPresets?: () => void;
   /** نام الگویی که همین حالا روی بوم پیش‌نمایش می‌شود */
   previewPresetName?: string | null;
 }
@@ -102,6 +104,7 @@ export function SceneLayers({
   onResetSameKind,
   onExportPresets,
   onImportPresets,
+  onClearPresets,
   previewPresetName,
 }: SceneLayersProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);

@@ -35,6 +35,7 @@ import {
   builtinPresetsFor,
   createPresetInProject,
   adoptPresetIntoProject,
+  clearPresetsForKind,
   deleteLayoutPreset,
   exportPresetsJson,
   importPresetsJson,
@@ -697,6 +698,20 @@ export default function App() {
     },
     [project.layoutPresets, showToast],
   );
+
+  /** پاک‌کردن همه‌ی الگوهای همین نوع صحنه (۱٫۹۹٫۱۳) */
+  const clearPresetsForSceneKind = useCallback(() => {
+    const result = clearPresetsForKind(project.layoutPresets, selectedScene.kind);
+    if (!result.cleared) {
+      showToast('برای این نوع صحنه الگویی ذخیره نکرده‌ای.');
+      return;
+    }
+    setProject((current) => ({ ...current, layoutPresets: result.presets }));
+    if (previewPresetId && !result.presets?.some((preset) => preset.id === previewPresetId)) {
+      setPreviewPresetId(null);
+    }
+    showToast(`${toFa(result.cleared)} الگوی این نوع صحنه پاک شد.`);
+  }, [previewPresetId, project.layoutPresets, selectedScene.kind, showToast]);
 
   /** برداشتن چیدمان آماده به فهرست الگوهای خود کاربر (۱٫۹۹٫۱۱) */
   const adoptPreset = useCallback(
@@ -2156,6 +2171,7 @@ export default function App() {
             onResetSameKind={resetSameKind}
             onExportPresets={exportPresets}
             onImportPresets={() => presetFileRef.current?.click()}
+            onClearPresets={clearPresetsForSceneKind}
             previewPresetName={previewScene ? previewPreset?.name ?? null : null}
             onChange={updateScene}
             onSeek={(value) => player.seek(value)}

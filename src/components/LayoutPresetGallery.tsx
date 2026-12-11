@@ -8,7 +8,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { LayoutPreset, Project, Scene } from '../types';
-import { applyLayoutPreset } from '../lib/layoutPresets';
+import { applyLayoutPreset, sortPresetsFor, type PresetSort } from '../lib/layoutPresets';
 import { RefreshIcon } from './icons';
 import { StageRenderer } from '../lib/renderer';
 import { sceneSpans, toFa } from '../lib/timeline';
@@ -40,6 +40,8 @@ interface LayoutPresetGalleryProps {
   onExport?: () => void;
   /** درون‌بری الگوها از فایل */
   onImport?: () => void;
+  /** پاک‌کردن همه‌ی الگوهای این نوع (۱٫۹۹٫۱۳) */
+  onClearKind?: () => void;
 }
 
 /** بندانگشتی چیدمان: صحنه‌ی فعلی با آرایش همان الگو */
@@ -104,15 +106,20 @@ export function LayoutPresetGallery({
   canResetScene,
   onExport,
   onImport,
+  onClearKind,
 }: LayoutPresetGalleryProps) {
   const [editing, setEditing] = useState<string>('');
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<PresetSort>('manual');
+  const [confirmClear, setConfirmClear] = useState(false);
 
   if (!presets.length) return null;
 
   const needle = query.trim();
-  const visible = needle ? presets.filter((preset) => preset.name.includes(needle)) : presets;
+  const sorted = sortPresetsFor(presets, sort);
+  const visible = needle ? sorted.filter((preset) => preset.name.includes(needle)) : sorted;
+  const ownCount = presets.filter((preset) => !preset.builtin).length;
 
   const commit = (id: string) => {
     onRename?.(id, draft);
@@ -143,6 +150,18 @@ export function LayoutPresetGallery({
             <RefreshIcon size={12} /> جای خودکار همه‌ی هم‌نوع‌ها
           </button>
         ) : null}
+        <label className="preset-sort">
+          <span>ترتیب:</span>
+          <select
+            value={sort}
+            onChange={(event) => setSort(event.target.value as PresetSort)}
+            aria-label="ترتیب نمایش الگوها"
+          >
+            <option value="manual">دستی</option>
+            <option value="name">نام</option>
+            <option value="recent">تازه‌ترین</option>
+          </select>
+        </label>
         {presets.length >= 6 ? (
           <input
             className="preset-search"
@@ -170,6 +189,29 @@ export function LayoutPresetGallery({
             title="الگوهای یک فایل JSON به این پروژه اضافه می‌شود"
           >
             درون‌بری از فایل
+          </button>
+        ) : null}
+        {onClearKind && ownCount ? (
+          <button
+            type="button"
+            className={`link-btn${confirmClear ? ' danger is-on' : ''}`}
+            onClick={() => {
+              if (!confirmClear) {
+                setConfirmClear(true);
+                return;
+              }
+              onClearKind();
+              setConfirmClear(false);
+            }}
+            title={
+              confirmClear
+                ? 'یک کلیک دیگر و همه‌ی الگوهای این نوع پاک می‌شوند'
+                : 'همه‌ی الگوهای ساخته‌شده برای این نوع صحنه پاک می‌شوند'
+            }
+          >
+            {confirmClear
+              ? `مطمئنی؟ پاک‌کردن ${toFa(ownCount)} الگو`
+              : `پاک‌کردن الگوهای این نوع`}
           </button>
         ) : null}
       </div>
@@ -228,7 +270,7 @@ export function LayoutPresetGallery({
                 </span>
               )}
               {builtin ? <span className="preset-card-badge">آماده</span> : null}
-              {onMove && !builtin ? (
+              {onMove && !builtin && sort === 'manual' ? (
                 <span className="preset-card-moves">
                   <button
                     type="button"

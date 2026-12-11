@@ -115,6 +115,43 @@ export function renameLayoutPreset(
   return list.map((preset) => (preset.id === id ? { ...preset, name: next } : preset));
 }
 
+/** حالت‌های نمایش فهرست الگوها (از ۱٫۹۹٫۱۳) */
+export type PresetSort = 'manual' | 'name' | 'recent';
+
+/**
+ * مرتب‌سازی نمایشی فهرست الگوها (از ۱٫۹۹٫۱۳).
+ *
+ * `manual` همان ترتیب دلخواه پروژه است، `name` الفبایی فارسی و `recent`
+ * تازه‌ترین ذخیره اول (آماده‌های داخلی `savedAt: 0` دارند و آخر می‌آیند).
+ * این تابع فقط برای نمایش است و ترتیب ذخیره‌شده را عوض نمی‌کند.
+ */
+export function sortPresetsFor(presets: LayoutPreset[], sort: PresetSort): LayoutPreset[] {
+  if (sort === 'manual') return presets;
+  const list = presets.slice();
+  if (sort === 'name') {
+    list.sort((a, b) => a.name.localeCompare(b.name, 'fa'));
+  } else {
+    list.sort((a, b) => b.savedAt - a.savedAt);
+  }
+  return list;
+}
+
+/**
+ * پاک‌کردن همه‌ی الگوهای یک نوع صحنه (از ۱٫۹۹٫۱۳)؛ آماده‌های داخلی در
+ * فهرست پروژه نیستند، پس دست‌نخورده می‌مانند. فهرست خالی `undefined` می‌دهد.
+ */
+export function clearPresetsForKind(
+  presets: LayoutPreset[] | undefined,
+  kind: SceneKind,
+): { presets: LayoutPreset[] | undefined; cleared: number } {
+  const list = presets ?? [];
+  // آماده‌های داخلی در فهرست پروژه نیستند؛ اگر هم بودند پاک نمی‌شوند
+  const kept = list.filter((preset) => preset.kind !== kind || preset.builtin);
+  const cleared = list.length - kept.length;
+  if (!cleared) return { presets, cleared: 0 };
+  return { presets: kept.length ? kept : undefined, cleared };
+}
+
 /**
  * جابه‌جایی یک الگو در فهرست دلخواه (از ۱٫۹۹٫۹) — فقط با هم‌نوع‌های خودش
  * عوض می‌شود تا الگوهای نوع‌های دیگر جابه‌جا نشوند.
