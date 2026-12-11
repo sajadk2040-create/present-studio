@@ -34,7 +34,7 @@ interface StageProps {
    * کلیک روی یک آیتم صحنه (از ۱٫۹۹٫۰): اگر آیتمی زیر اشاره‌گر باشد `true`
    * برمی‌گرداند تا کلیک به پخش/توقف تبدیل نشود.
    */
-  onPickItem?: (clientX: number, clientY: number) => boolean;
+  onPickItem?: (clientX: number, clientY: number, shiftKey: boolean) => boolean;
   /** شروع/پایان کشیدن یک آیتم روی بوم (۱٫۹۹٫۱) */
   onPointerDownStage?: (clientX: number, clientY: number) => void;
   onPointerUpStage?: (clientX: number, clientY: number) => void;
@@ -85,7 +85,7 @@ export function Stage({
       ref={frameRef}
       id="stage-frame"
       onClick={(event) => {
-        if (onPickItem?.(event.clientX, event.clientY)) return;
+        if (onPickItem?.(event.clientX, event.clientY, event.shiftKey)) return;
         onToggle();
       }}
       onPointerDown={(event) => onPointerDownStage?.(event.clientX, event.clientY)}

@@ -1773,6 +1773,55 @@ export class StageRenderer {
     this.revision += 1;
   }
 
+  /**
+   * اختلاف لازم برای هم‌ترازکردن چند آیتم (۱٫۹۹٫۴). ورودی شماره‌ی آیتم‌ها و
+   * خروجی جابه‌جایی هر کدام است؛ صفر یعنی همین‌جا درست است.
+   */
+  alignDeltas(
+    indices: number[],
+    mode: 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY',
+  ): Array<{ index: number; dx: number; dy: number }> {
+    const boxes = indices
+      .map((index) => {
+        const hit = this.hits.find((entry) => entry.id === `item-${index}`);
+        return hit ? { index, box: hit } : null;
+      })
+      .filter((entry) => entry !== null)
+      .map((entry) => ({ index: entry.index, box: entry.box }))
+      .map(({ index, box }) => ({
+        index,
+        left: box.x,
+        right: box.x + box.w,
+        top: box.y,
+        bottom: box.y + box.h,
+        cx: box.x + box.w / 2,
+        cy: box.y + box.h / 2,
+      }));
+    if (boxes.length < 2) return [];
+    if (mode === 'right') {
+      const target = Math.max(...boxes.map((box) => box.right));
+      return boxes.map((box) => ({ index: box.index, dx: target - box.right, dy: 0 }));
+    }
+    if (mode === 'left') {
+      const target = Math.min(...boxes.map((box) => box.left));
+      return boxes.map((box) => ({ index: box.index, dx: target - box.left, dy: 0 }));
+    }
+    if (mode === 'centerX') {
+      const target = boxes.reduce((sum, box) => sum + box.cx, 0) / boxes.length;
+      return boxes.map((box) => ({ index: box.index, dx: target - box.cx, dy: 0 }));
+    }
+    if (mode === 'top') {
+      const target = Math.min(...boxes.map((box) => box.top));
+      return boxes.map((box) => ({ index: box.index, dx: 0, dy: target - box.top }));
+    }
+    if (mode === 'bottom') {
+      const target = Math.max(...boxes.map((box) => box.bottom));
+      return boxes.map((box) => ({ index: box.index, dx: 0, dy: target - box.bottom }));
+    }
+    const target = boxes.reduce((sum, box) => sum + box.cy, 0) / boxes.length;
+    return boxes.map((box) => ({ index: box.index, dx: 0, dy: target - box.cy }));
+  }
+
   /** خطوط راهنمای فعال (برای تست) */
   activeGuides(): Array<{ axis: 'x' | 'y'; position: number }> {
     return this.guides.map((guide) => ({ ...guide }));

@@ -29,7 +29,13 @@ import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
 import { SceneLayers } from './components/SceneLayers';
 import { normalizeSpatial } from './lib/spatial';
-import { layerOffset, MOVABLE_ITEM_KINDS, withLayerOffset, type SceneLayer } from './lib/layers';
+import {
+  isItemLocked,
+  layerOffset,
+  MOVABLE_ITEM_KINDS,
+  withLayerOffset,
+  type SceneLayer,
+} from './lib/layers';
 import { SceneList } from './components/SceneList';
 import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
@@ -175,13 +181,15 @@ export default function App() {
 
   const spans = useMemo(() => sceneSpans(project), [project]);
   /** لایه‌ی انتخاب‌شده در تایم‌لاین همان صحنه (۱٫۹۹٫۰) */
-  const [selectedLayer, setSelectedLayer] = useState<string | null>(null);
+  const [selectedLayers, setSelectedLayers] = useState<string[]>([]);
   /** کشیدن مستقیم یک آیتم سه‌بعدی روی بوم (۱٫۹۹٫۱) */
   const itemDrag = useRef<{
     id: string;
     mode: 'spatial' | 'offset';
     moved: boolean;
     frame: number;
+    /** مختصات پایه‌ی همه‌ی آیتم‌های انتخاب‌شده، برای جابه‌جایی گروهی */
+    group: Array<{ index: number; base: { x: number; y: number } }>;
   } | null>(null);
   const justDragged = useRef(false);
   const focusDragHint = useRef(false);
@@ -196,7 +204,7 @@ export default function App() {
 
   // با عوض شدن صحنه، انتخاب لایه هم پاک می‌شود (هر صحنه لایه‌های خودش را دارد)
   useEffect(() => {
-    setSelectedLayer(null);
+    setSelectedLayers([]);
   }, [selectedScene?.id]);
 
   const showToast = useCallback((message: string) => {
@@ -397,6 +405,70 @@ export default function App() {
       }),
     }));
   }, []);
+
+  /** اعمال جابه‌جایی روی چند آیتم (کشیدن گروهی) */
+  const moveItemOffsets = useCallback(
+    (patches: Array<{ index: number; x: number; y: number }>) => {
+      setProject((current) => ({
+        ...current,
+        scenes: current.scenes.map((scene) => {
+          if (scene.id !== selectedIdRef.current) return scene;
+          let next = scene;
+          patches.forEach((patch) => {
+            const layer: SceneLayer = {
+              id: `item-${patch.index}`,
+              kind: 'item',
+              index: patch.index,
+              label: '',
+              start: 0,
+              editable: true,
+            };
+            next = withLayerOffset(next, layer, { x: patch.x, y: patch.y });
+          });
+          return next;
+        }),
+      }));
+    },
+    [],
+  );
+
+  /** هم‌ترازکردن آیتم‌های انتخاب‌شده (۱٫۹۹٫۴) */
+  const alignItems = useCallback(
+    (mode: 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY') => {
+      const renderer = rendererRef.current;
+      if (!renderer) return;
+      const indices = selectedLayers
+        .map((id) => Number(id.replace('item-', '')))
+        .filter((value) => Number.isInteger(value));
+      if (indices.length < 2) return;
+      const deltas = renderer.alignDeltas(indices, mode);
+      if (!deltas.length) return;
+      setProject((current) => ({
+        ...current,
+        scenes: current.scenes.map((scene) => {
+          if (scene.id !== selectedIdRef.current) return scene;
+          let next = scene;
+          deltas.forEach((delta) => {
+            const base = layerOffset(next, delta.index);
+            next = withLayerOffset(
+              next,
+              {
+                id: `item-${delta.index}`,
+                kind: 'item',
+                index: delta.index,
+                label: '',
+                start: 0,
+                editable: true,
+              },
+              { x: base.x + delta.dx, y: base.y + delta.dy },
+            );
+          });
+          return next;
+        }),
+      }));
+    },
+    [selectedLayers],
+  );
 
   const updateScene = useCallback((scene: Scene) => {
     setProject((current) => {
@@ -1534,12 +1606,33 @@ export default function App() {
               const hit = renderer.hitTest(clientX, clientY);
               if (!hit) return;
               const index = Number(hit.replace('item-', ''));
+              // آیتم قفل‌شده با کشیدن جابه‌جا نمی‌شود
+              if (isItemLocked(selectedScene, index)) {
+                setSelectedLayers((current) =>
+                  current.includes(hit) ? current : [hit],
+                );
+                showToast('این آیتم قفل است؛ اول از ویرایشگر لایه بازش کن.');
+                return;
+              }
               // سطر فهرست و کارت آمار: جابه‌جایی روی صحنه
               if (selectedScene.kind !== 'spatial' && MOVABLE_ITEM_KINDS.has(selectedScene.kind)) {
                 const offset = layerOffset(selectedScene, index);
                 if (renderer.beginOffsetDrag(hit, point, offset)) {
-                  itemDrag.current = { id: hit, mode: 'offset', moved: false, frame: 0 };
-                  setSelectedLayer(hit);
+                  /**
+                   * اگر آیتم کشیده‌شده بین انتخاب‌شده‌ها باشد، همه‌ی آن‌ها
+                   * با هم جابه‌جا می‌شوند (کشیدن گروهی).
+                   */
+                  const picked = selectedLayers.includes(hit)
+                    ? selectedLayers
+                        .map((id) => Number(id.replace('item-', '')))
+                        .filter((value) => Number.isInteger(value) && !isItemLocked(selectedScene, value))
+                    : [index];
+                  const group = picked.map((value) => ({
+                    index: value,
+                    base: layerOffset(selectedScene, value),
+                  }));
+                  itemDrag.current = { id: hit, mode: 'offset', moved: false, frame: 0, group };
+                  if (!selectedLayers.includes(hit)) setSelectedLayers([hit]);
                 }
                 return;
               }
@@ -1547,8 +1640,8 @@ export default function App() {
               const item = normalizeSpatial(selectedScene.spatial).items[index];
               if (!item) return;
               if (renderer.beginSpatialDrag(hit, point, item.x ?? 0, item.y ?? 0)) {
-                itemDrag.current = { id: hit, mode: 'spatial', moved: false, frame: 0 };
-                setSelectedLayer(hit);
+                itemDrag.current = { id: hit, mode: 'spatial', moved: false, frame: 0, group: [] };
+                setSelectedLayers([hit]);
                 /**
                  * کارت فعال را دوربین همیشه وسط قاب نگه می‌دارد؛ یک‌بار
                  * توضیح می‌دهیم تا کاربر فکر نکند کشیدن کار نمی‌کند.
@@ -1567,7 +1660,7 @@ export default function App() {
               justDragged.current = Boolean(itemDrag.current?.moved);
               itemDrag.current = null;
             }}
-            onPickItem={(clientX, clientY) => {
+            onPickItem={(clientX, clientY, shiftKey) => {
               if (justDragged.current) {
                 justDragged.current = false;
                 return true;
@@ -1579,8 +1672,16 @@ export default function App() {
                */
               const renderer = rendererRef.current;
               const hit = renderer?.hitTest(clientX, clientY) ?? null;
-              if (!hit || hit === selectedLayer) return false;
-              setSelectedLayer(hit);
+              const active = selectedLayers[selectedLayers.length - 1] ?? null;
+              if (!hit || (!shiftKey && hit === active && selectedLayers.length === 1)) return false;
+              setSelectedLayers((current) => {
+                if (shiftKey) {
+                  return current.includes(hit)
+                    ? current.filter((id) => id !== hit)
+                    : [...current, hit];
+                }
+                return [hit];
+              });
               return true;
             }}
             onPointerStage={(clientX, clientY, inside) => {
@@ -1600,9 +1701,19 @@ export default function App() {
                     // سه‌بعدی در واحد فضا (۰٬۰۱) و روی صحنه در پیکسل (۱)
                     const x = mode === 'spatial' ? Math.round(next.x * 100) / 100 : Math.round(next.x);
                     const y = mode === 'spatial' ? Math.round(next.y * 100) / 100 : Math.round(next.y);
+                    // اختلاف نسبت به جای پایه‌ی همان آیتم، برای همه‌ی گروه
+                    const anchor = drag.group.find((entry) => entry.index === index);
+                    const gx = anchor ? x - anchor.base.x : 0;
+                    const gy = anchor ? y - anchor.base.y : 0;
+                    const group = drag.group.map((entry) => ({
+                      index: entry.index,
+                      x: entry.base.x + gx,
+                      y: entry.base.y + gy,
+                    }));
                     if (drag.frame) window.cancelAnimationFrame(drag.frame);
                     drag.frame = window.requestAnimationFrame(() => {
                       if (mode === 'spatial') moveSpatialItem(index, { x, y });
+                      else if (group.length > 1) moveItemOffsets(group);
                       else moveItemOffset(index, x, y);
                     });
                   }
@@ -1768,8 +1879,9 @@ export default function App() {
             sceneStart={spans[selectedIndex]?.start ?? 0}
             duration={spans[selectedIndex]?.duration ?? selectedScene.duration}
             time={player.time}
-            selectedLayer={selectedLayer}
-            onSelectLayer={setSelectedLayer}
+            selectedLayers={selectedLayers}
+            onSelectLayers={setSelectedLayers}
+            onAlign={alignItems}
             onChange={updateScene}
             onSeek={(value) => player.seek(value)}
             bpm={project.beats?.bpm}

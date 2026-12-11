@@ -6,6 +6,8 @@ import {
   hasCustomOffset,
   customStart,
   hasCustomTiming,
+  isItemLocked,
+  withItemLock,
   ITEM_TIMING_MAX,
   layerOffset,
   MOVABLE_ITEM_KINDS,
@@ -26,12 +28,15 @@ interface SceneLayersProps {
   duration: number;
   /** زمان پخش کل پروژه */
   time: number;
-  selectedLayer: string | null;
-  onSelectLayer: (id: string | null) => void;
+  /** لایه‌های انتخاب‌شده (آخری، لایه‌ی فعال ویرایشگر است) */
+  selectedLayers: string[];
+  onSelectLayers: (ids: string[]) => void;
   onChange: (scene: Scene) => void;
   onSeek: (time: number) => void;
   /** ضرب پروژه؛ زمان‌بندی قاب‌های گالری از آن می‌آید */
   bpm?: number;
+  /** هم‌ترازکردن آیتم‌های انتخاب‌شده */
+  onAlign?: (mode: 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY') => void;
 }
 
 /**
@@ -47,11 +52,12 @@ export function SceneLayers({
   sceneStart,
   duration,
   time,
-  selectedLayer,
-  onSelectLayer,
+  selectedLayers,
+  onSelectLayers,
   onChange,
   onSeek,
   bpm,
+  onAlign,
 }: SceneLayersProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);
   const [open, setOpen] = useState(true);
@@ -64,14 +70,18 @@ export function SceneLayers({
     moved: boolean;
   } | null>(null);
 
-  const selected = layers.find((layer) => layer.id === selectedLayer) ?? null;
+  const activeId = selectedLayers[selectedLayers.length - 1] ?? null;
+  const selected = layers.find((layer) => layer.id === activeId) ?? null;
+  const selectedSet = useMemo(() => new Set(selectedLayers), [selectedLayers]);
+  const pickedItems = layers.filter((layer) => layer.kind === 'item' && selectedSet.has(layer.id));
   const local = Math.max(0, Math.min(duration, time - sceneStart));
   const safeDur = Math.max(0.4, duration);
 
   useEffect(() => {
-    if (!selectedLayer) return;
-    if (!layers.some((layer) => layer.id === selectedLayer)) onSelectLayer(null);
-  }, [layers, selectedLayer, onSelectLayer]);
+    if (!selectedLayers.length) return;
+    const alive = selectedLayers.filter((id) => layers.some((layer) => layer.id === id));
+    if (alive.length !== selectedLayers.length) onSelectLayers(alive);
+  }, [layers, selectedLayers, onSelectLayers]);
 
   const beginDrag = useCallback(
     (event: React.PointerEvent<HTMLElement>, layer: SceneLayer) => {
@@ -82,6 +92,7 @@ export function SceneLayers({
       event.stopPropagation();
       const width = track.getBoundingClientRect().width || 1;
       drag.current = { id: layer.id, start: layer.start, x: event.clientX, width, moved: false };
+      if (!selectedSet.has(layer.id)) onSelectLayers([layer.id]);
       try {
         (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
       } catch {
@@ -127,6 +138,61 @@ export function SceneLayers({
           <span className="scene-layers-count">{toFa(layers.length)} لایه</span>
         </button>
         <div className="scene-layers-actions">
+          {pickedItems.length > 1 ? (
+            <>
+              <span className="scene-layers-count">{toFa(pickedItems.length)} لایه انتخاب شده</span>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  let next = scene;
+                  pickedItems.forEach((layer) => {
+                    next = withLayerOffset(next, layer, null);
+                  });
+                  onChange(next);
+                }}
+                title="جای دستی آیتم‌های انتخاب‌شده پاک می‌شود"
+              >
+                <RefreshIcon size={12} /> جای خودکار انتخاب‌شده‌ها
+              </button>
+              {onAlign
+                ? ([
+                    ['right', 'راست'],
+                    ['centerX', 'وسط افقی'],
+                    ['left', 'چپ'],
+                    ['top', 'بالا'],
+                    ['centerY', 'وسط عمودی'],
+                    ['bottom', 'پایین'],
+                  ] as const).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => onAlign(mode)}
+                      title={`همه‌ی آیتم‌های انتخاب‌شده هم‌تراز «${label}» می‌شوند`}
+                    >
+                      {label}
+                    </button>
+                  ))
+                : null}
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  const allLocked = pickedItems.every((layer) => isItemLocked(scene, layer.index));
+                  let next = scene;
+                  pickedItems.forEach((layer) => {
+                    next = withItemLock(next, layer.index, !allLocked);
+                  });
+                  onChange(next);
+                }}
+              >
+                {pickedItems.every((layer) => isItemLocked(scene, layer.index))
+                  ? 'بازکردن قفل'
+                  : 'قفل‌کردن'}
+              </button>
+            </>
+          ) : null}
           {hasCustomOffset(scene) ? (
             <button
               type="button"
@@ -143,7 +209,7 @@ export function SceneLayers({
               className="link-btn"
               onClick={() => {
                 onChange(clearLayerTiming(scene));
-                onSelectLayer(null);
+                onSelectLayers([]);
               }}
               title="همه‌ی زمان‌های دستی این صحنه پاک می‌شود و چیدمان خودکار برمی‌گردد"
             >
@@ -166,7 +232,7 @@ export function SceneLayers({
             {layers.map((layer) => {
               const percent = Math.max(0, Math.min(100, (layer.start / safeDur) * 100));
               const width = Math.max(2, 100 - percent);
-              const active = layer.id === selectedLayer;
+              const active = selectedSet.has(layer.id);
               const playing = local >= layer.start && local < layer.start + 1.2;
               return (
                 <div
@@ -178,13 +244,26 @@ export function SceneLayers({
                   <button
                     type="button"
                     className="scene-layer-name"
-                    onClick={() => {
-                      onSelectLayer(layer.id);
+                    onClick={(event) => {
+                      if (event.shiftKey) {
+                        onSelectLayers(
+                          selectedSet.has(layer.id)
+                            ? selectedLayers.filter((id) => id !== layer.id)
+                            : [...selectedLayers, layer.id],
+                        );
+                        return;
+                      }
+                      onSelectLayers([layer.id]);
                       onSeek(sceneStart + layer.start + 0.02);
                     }}
                     title={layer.hint}
                   >
                     <span className={`scene-layer-dot kind-${layer.kind}`} aria-hidden="true" />
+                    {layer.kind === 'item' && isItemLocked(scene, layer.index) ? (
+                      <span className="scene-layer-lock" title="قفل است؛ با کشیدن جابه‌جا نمی‌شود">
+                        🔒
+                      </span>
+                    ) : null}
                     <span className="scene-layer-label">{layer.label}</span>
                   </button>
                   <div
@@ -290,6 +369,16 @@ function LayerEditor({
             title="جابه‌جایی دستی این آیتم روی صحنه پاک می‌شود"
           >
             جای خودکار
+          </button>
+        ) : null}
+        {layer.kind === 'item' ? (
+          <button
+            type="button"
+            className={`link-btn${isItemLocked(scene, layer.index) ? ' is-on' : ''}`}
+            onClick={() => onChange(withItemLock(scene, layer.index, !isItemLocked(scene, layer.index)))}
+            title="آیتم قفل روی بوم کشیده نمی‌شود (زمانش از نوار همچنان قابل تغییر است)"
+          >
+            {isItemLocked(scene, layer.index) ? 'بازکردن قفل' : 'قفل آیتم'}
           </button>
         ) : null}
       </div>

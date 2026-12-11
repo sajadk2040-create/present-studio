@@ -7717,3 +7717,13 @@ input[type='time'] {
   color: var(--faint);
   line-height: 1.7;
 }
+
+.scene-layer-lock {
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+.link-btn.is-on {
+  color: #38e8c8;
+}

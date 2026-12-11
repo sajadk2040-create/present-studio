@@ -351,6 +351,30 @@ export function withLayerStart(scene: Scene, layer: SceneLayer, start: number | 
   return next as Scene;
 }
 
+/** نرمال‌سازی فهرست آیتم‌های قفل‌شده */
+export function normalizeItemLock(input: unknown, count = Infinity): number[] | null {
+  if (!Array.isArray(input)) return null;
+  const out: number[] = [];
+  input.forEach((entry) => {
+    const value = Number(entry);
+    if (!Number.isInteger(value) || value < 0 || value >= count) return;
+    if (!out.includes(value)) out.push(value);
+  });
+  return out.length ? out.sort((a, b) => a - b) : null;
+}
+
+/** آیا این آیتم روی بوم قفل است؟ */
+export function isItemLocked(scene: Scene, index: number): boolean {
+  return Boolean(scene.itemLock?.includes(index));
+}
+
+/** قفل/بازکردن یک آیتم */
+export function withItemLock(scene: Scene, index: number, locked: boolean): Scene {
+  const current = (scene.itemLock ?? []).filter((entry) => entry !== index);
+  const next = locked ? [...current, index] : current;
+  return { ...scene, itemLock: next.length ? next.sort((a, b) => a - b) : null } as Scene;
+}
+
 /** آیا این صحنه جابه‌جایی دستی دارد؟ */
 export function hasCustomOffset(scene: Scene): boolean {
   return Boolean(

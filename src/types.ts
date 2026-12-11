@@ -328,6 +328,11 @@ export interface BaseScene {
    * آرایه‌ای هم‌اندازه‌ی آیتم‌ها؛ `null` = جای خودکار.
    */
   itemOffset?: ({ x: number; y: number } | null)[] | null;
+  /**
+   * آیتم‌های قفل‌شده‌ی همین صحنه (از ۱٫۹۹٫۴): شماره‌ی آیتم‌هایی که با کشیدن
+   * روی بوم جابه‌جا نمی‌شوند.
+   */
+  itemLock?: number[] | null;
   title: string;
   subtitle: string;
   narration: string;

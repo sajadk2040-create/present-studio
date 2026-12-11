@@ -34,7 +34,7 @@ import type {
 } from '../types';
 import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeChoreo, normalizeSceneAnim } from './anim';
-import { normalizeItemOffset, normalizeItemTiming } from './layers';
+import { normalizeItemLock, normalizeItemOffset, normalizeItemTiming } from './layers';
 import { normalizeLayoutState } from './layoutGrid';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
@@ -670,6 +670,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         // زمان آیتم‌ها (۱٫۹۹٫۰): فقط وقتی کاربر جابه‌جا کرده باشد ذخیره می‌شود
         itemTiming: normalizeItemTiming(scene.itemTiming) ?? undefined,
         itemOffset: normalizeItemOffset(scene.itemOffset) ?? undefined,
+        itemLock: normalizeItemLock(scene.itemLock, 64) ?? undefined,
         enter: scene.enter && scene.enter !== 'none' ? normalizeSceneAnim(scene.enter) : undefined,
         exit: scene.exit && scene.exit !== 'none' ? normalizeSceneAnim(scene.exit) : undefined,
         animStrength:
