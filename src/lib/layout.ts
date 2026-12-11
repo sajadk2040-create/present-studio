@@ -17,6 +17,12 @@ export interface Offset {
 export interface SceneLayout {
   heading: Offset;
   body: Offset;
+  /**
+   * بلوک‌های قفل‌شده (از ۱٫۸۸٫۰). بلوک قفل با درگ جابه‌جا نمی‌شود تا
+   * چیدمانِ تنظیم‌شده با یک کشیدنِ اشتباهی به هم نریزد. اگر هیچ بلوکی قفل
+   * نباشد این کلید اصلاً ذخیره نمی‌شود.
+   */
+  locked?: LayoutBlock[];
 }
 
 export type LayoutBlock = 'heading' | 'body';
@@ -46,6 +52,19 @@ export const LAYOUT_LIMITS: Record<LayoutBlock, { x: LayoutRange; y: LayoutRange
 
 export const NO_LAYOUT: SceneLayout = { heading: { x: 0, y: 0 }, body: { x: 0, y: 0 } };
 
+export const LAYOUT_BLOCKS: LayoutBlock[] = ['heading', 'body'];
+
+/** فهرست بلوک‌های قفل‌شده: فقط مقادیر شناخته‌شده، بدون تکرار */
+export function normalizeLocked(value: unknown): LayoutBlock[] {
+  if (!Array.isArray(value)) return [];
+  const out: LayoutBlock[] = [];
+  for (const item of value) {
+    if (item !== 'heading' && item !== 'body') continue;
+    if (!out.includes(item)) out.push(item);
+  }
+  return LAYOUT_BLOCKS.filter((block) => out.includes(block));
+}
+
 const axis = (value: unknown, range: LayoutRange): number => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return 0;
@@ -57,6 +76,7 @@ export function normalizeSceneLayout(
   kind?: SceneKind,
 ): SceneLayout {
   if (kind && !supportsLayout(kind)) return { heading: { x: 0, y: 0 }, body: { x: 0, y: 0 } };
+  const locked = normalizeLocked(value?.locked);
   return {
     heading: {
       x: axis(value?.heading?.x, LAYOUT_LIMITS.heading.x),
@@ -66,7 +86,31 @@ export function normalizeSceneLayout(
       x: axis(value?.body?.x, LAYOUT_LIMITS.body.x),
       y: axis(value?.body?.y, LAYOUT_LIMITS.body.y),
     },
+    ...(locked.length ? { locked } : {}),
   };
+}
+
+export function isBlockLocked(layout: SceneLayout | null | undefined, block: LayoutBlock): boolean {
+  return normalizeLocked(layout?.locked).includes(block);
+}
+
+/** قفل/بازکردن یک بلوک؛ بقیه‌ی چیدمان دست نمی‌خورد */
+export function toggleBlockLock(
+  layout: SceneLayout | null | undefined,
+  block: LayoutBlock,
+  kind?: SceneKind,
+): SceneLayout {
+  const base = normalizeSceneLayout(layout, kind);
+  const locked = normalizeLocked(base.locked);
+  const next = locked.includes(block)
+    ? locked.filter((item) => item !== block)
+    : [...locked, block];
+  return normalizeSceneLayout({ ...base, locked: next }, kind);
+}
+
+/** آیا چیدمان چیزی برای ذخیره دارد؟ (جابه‌جایی یا قفل) */
+export function hasLocks(layout?: SceneLayout | null): boolean {
+  return normalizeLocked(layout?.locked).length > 0;
 }
 
 export function hasLayout(layout?: SceneLayout | null): boolean {

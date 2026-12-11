@@ -6978,3 +6978,31 @@ textarea:focus-visible,
   padding: 9px 11px;
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
+
+/* ---------- قفل لایه‌های چیدمان (۱٫۸۸٫۰) ---------- */
+
+.layout-grip.is-locked {
+  border-style: dashed;
+  opacity: 0.86;
+  cursor: not-allowed;
+}
+.layout-grip-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: 4px;
+  padding: 1px 3px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.layout-grip-lock:hover,
+.layout-grip-lock:focus-visible {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.layout-bar-values .is-locked {
+  color: var(--accent);
+}
+.layout-reset-btn.is-active {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  color: var(--accent);
+}

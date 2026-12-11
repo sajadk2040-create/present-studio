@@ -410,3 +410,19 @@ export const ImageIcon = (props: IconProps) => (
     <path d="m4 17 5-4.6 4 3.4 3-2.6 4 3.8" />
   </Base>
 );
+
+/** قفل لایه — بدنه‌ی قفل با یک قوس بالا (۱٫۸۸٫۰) */
+export const LockIcon = (props: IconProps) => (
+  <Base {...props}>
+    <rect x="4.5" y="10.5" width="15" height="9.5" rx="2.6" />
+    <path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5" />
+  </Base>
+);
+
+/** قفل باز — برای حالت «قفل نیست» */
+export const UnlockIcon = (props: IconProps) => (
+  <Base {...props}>
+    <rect x="4.5" y="10.5" width="15" height="9.5" rx="2.6" />
+    <path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.4-1.2" />
+  </Base>
+);

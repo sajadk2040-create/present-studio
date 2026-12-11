@@ -1,6 +1,12 @@
 import { useRef, useState } from 'react';
-import { CheckIcon, MoveIcon, RefreshIcon } from './icons';
-import { LAYOUT_LIMITS, type LayoutBlock, type Offset, type SceneLayout } from '../lib/layout';
+import { CheckIcon, LockIcon, MoveIcon, RefreshIcon, UnlockIcon } from './icons';
+import {
+  LAYOUT_LIMITS,
+  isBlockLocked,
+  type LayoutBlock,
+  type Offset,
+  type SceneLayout,
+} from '../lib/layout';
 import { toFa } from '../lib/timeline';
 
 const BLOCK_LABEL: Record<LayoutBlock, string> = {
@@ -31,11 +37,13 @@ export function LayoutHandles({
   layout,
   onChange,
   onReset,
+  onToggleLock,
   onClose,
 }: {
   layout: SceneLayout;
   onChange: (block: LayoutBlock, offset: Offset) => void;
   onReset: () => void;
+  onToggleLock?: (block: LayoutBlock) => void;
   onClose: () => void;
 }) {
   const layerRef = useRef<HTMLDivElement | null>(null);
@@ -43,6 +51,8 @@ export function LayoutHandles({
 
   const begin = (block: LayoutBlock) => (event: React.PointerEvent<HTMLButtonElement>) => {
     event.stopPropagation();
+    // بلوک قفل‌شده با درگ جابه‌جا نمی‌شود (قفل لایه‌ها، از ۱٫۸۸٫۰)
+    if (isBlockLocked(layout, block)) return;
     const rect = layerRef.current?.getBoundingClientRect();
     if (!rect || !rect.width || !rect.height) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -86,8 +96,15 @@ export function LayoutHandles({
         </span>
         <span className="layout-bar-values">
           {(['heading', 'body'] as LayoutBlock[]).map((block) => (
-            <span key={block} className={layout[block].x || layout[block].y ? 'is-moved' : ''}>
-              {BLOCK_LABEL[block]}: {toFa(Math.round(layout[block].x))}، {toFa(Math.round(layout[block].y))}
+            <span
+              key={block}
+              className={`${layout[block].x || layout[block].y ? 'is-moved' : ''}${
+                isBlockLocked(layout, block) ? ' is-locked' : ''
+              }`}
+            >
+              {BLOCK_LABEL[block]}: {toFa(Math.round(layout[block].x))}،{' '}
+              {toFa(Math.round(layout[block].y))}
+              {isBlockLocked(layout, block) ? ' 🔒' : ''}
             </span>
           ))}
         </span>
@@ -104,28 +121,60 @@ export function LayoutHandles({
         const left = anchor.left + (layout[block].x / 1600) * 100;
         const top = anchor.top + (layout[block].y / 900) * 100;
         const active = drag?.block === block;
+        const locked = isBlockLocked(layout, block);
         return (
           <button
             key={block}
             type="button"
-            className={`layout-grip is-${block}${active ? ' is-dragging' : ''}`}
+            className={`layout-grip is-${block}${active ? ' is-dragging' : ''}${
+              locked ? ' is-locked' : ''
+            }`}
             style={{ left: `${left}%`, top: `${top}%` }}
             onPointerDown={begin(block)}
             onDoubleClick={(event) => {
               event.stopPropagation();
+              if (locked) return;
               onChange(block, { x: 0, y: 0 });
             }}
-            title="بکشید تا جابه‌جا شود؛ دوبار کلیک = بازگشت"
+            title={
+              locked
+                ? 'این لایه قفل است؛ برای جابه‌جایی اول قفل را باز کنید'
+                : 'بکشید تا جابه‌جا شود؛ دوبار کلیک = بازگشت'
+            }
             aria-label={`جابه‌جایی ${BLOCK_LABEL[block]}`}
           >
             <span className="layout-grip-dot" />
             {BLOCK_LABEL[block]}
+            {locked ? <LockIcon size={13} /> : null}
+            {onToggleLock ? (
+              <span
+                role="button"
+                tabIndex={0}
+                className="layout-grip-lock"
+                title={locked ? 'بازکردن قفل این لایه' : 'قفل‌کردن این لایه'}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggleLock(block);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onToggleLock(block);
+                  }
+                }}
+              >
+                {locked ? <LockIcon size={12} /> : <UnlockIcon size={12} />}
+              </span>
+            ) : null}
           </button>
         );
       })}
 
       <span className="layout-hint">
-        دوبار کلیک روی دستگیره آن را به جای اول برمی‌گرداند — صحنه‌های نقشه و زوم، چیدمان دستی ندارند
+        دوبار کلیک روی دستگیره آن را به جای اول برمی‌گرداند — قفل هر لایه با آیکن
+        قفل روی خودش باز و بسته می‌شود
       </span>
     </div>
   );

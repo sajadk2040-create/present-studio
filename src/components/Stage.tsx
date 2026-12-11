@@ -23,6 +23,8 @@ interface StageProps {
   onToggleLayoutEdit?: () => void;
   onMoveLayoutBlock?: (block: LayoutBlock, offset: Offset) => void;
   onResetLayout?: () => void;
+  /** قفل/بازکردن یک لایه (از ۱٫۸۸٫۰) */
+  onToggleLayerLock?: (block: LayoutBlock) => void;
   /**
    * حرکت اشاره‌گر روی بوم (از ۱٫۷۲٫۰). `inside=false` یعنی از قاب بیرون رفت؛
    * مختصات خام مرورگر است و تبدیل به مختصات صحنه کار رندرر است.
@@ -46,6 +48,7 @@ export function Stage({
   onToggleLayoutEdit,
   onMoveLayoutBlock,
   onResetLayout,
+  onToggleLayerLock,
   onPointerStage,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -136,6 +139,7 @@ export function Stage({
           layout={layout}
           onChange={onMoveLayoutBlock}
           onReset={onResetLayout}
+          onToggleLock={onToggleLayerLock}
           onClose={() => onToggleLayoutEdit?.()}
         />
       ) : null}

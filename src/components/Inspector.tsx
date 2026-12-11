@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { MoveIcon, RefreshIcon, StopIcon } from './icons';
-import { normalizeSceneLayout, supportsLayout } from '../lib/layout';
+import { LockIcon, MoveIcon, RefreshIcon, StopIcon } from './icons';
+import { isBlockLocked, normalizeSceneLayout, supportsLayout, type LayoutBlock } from '../lib/layout';
 import { DEFAULT_ANIM, SCENE_ANIMS, SCENE_ANIM_LABELS, animActive, normalizeAnim } from '../lib/anim';
 import { DiacriticBar } from './DiacriticBar';
 import { EmojiBar } from './EmojiBar';
@@ -215,6 +215,8 @@ interface InspectorProps {
   onResetLayout?: () => void;
   /** روشن/خاموش کردن حالت جابه‌جایی روی پیش‌نمایش */
   onEditLayout?: () => void;
+  /** قفل/بازکردن لایه (از ۱٫۸۸٫۰) */
+  onToggleLayerLock?: (block: LayoutBlock) => void;
   /** حالت جابه‌جایی روشن است */
   layoutEditing?: boolean;
 }
@@ -278,6 +280,7 @@ export function Inspector({
   onStopNarration,
   onResetLayout,
   onEditLayout,
+  onToggleLayerLock,
   layoutEditing = false,
 }: InspectorProps) {
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
@@ -358,6 +361,26 @@ export function Inspector({
               <MoveIcon size={14} />
               {layoutEditing ? 'در حال جابه‌جایی…' : 'جابه‌جایی روی پیش‌نمایش'}
             </button>
+            {(['heading', 'body'] as LayoutBlock[]).map((block) => {
+              const locked = isBlockLocked(scene.layout, block);
+              return (
+                <button
+                  key={block}
+                  type="button"
+                  className={`layout-reset-btn${locked ? ' is-active' : ''}`}
+                  onClick={() => onToggleLayerLock?.(block)}
+                  title={
+                    locked
+                      ? 'قفل این لایه باز شود تا با درگ جابه‌جا شود'
+                      : 'قفل‌کردن لایه تا با یک درگ اشتباهی جابه‌جا نشود'
+                  }
+                >
+                  <LockIcon size={13} />
+                  {block === 'heading' ? 'قفل عنوان' : 'قفل محتوا'}
+                  {locked ? ' ✓' : ''}
+                </button>
+              );
+            })}
             {(() => {
               const layout = normalizeSceneLayout(scene.layout, scene.kind);
               const moved = Boolean(layout.heading.x || layout.heading.y || layout.body.x || layout.body.y);

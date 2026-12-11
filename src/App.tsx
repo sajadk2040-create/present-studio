@@ -36,7 +36,14 @@ import { PresenterPanel } from './components/PresenterPanel';
 import { CoverModal } from './components/CoverModal';
 import { presenterState, upcomingScenes } from './lib/presenter';
 import { auditProject, qualityToText } from './lib/quality';
-import { moveBlock, normalizeSceneLayout, supportsLayout, type LayoutBlock, type Offset } from './lib/layout';
+import {
+  moveBlock,
+  normalizeSceneLayout,
+  supportsLayout,
+  toggleBlockLock,
+  type LayoutBlock,
+  type Offset,
+} from './lib/layout';
 import { aspectDef, normalizeAspect, type AspectId } from './lib/aspect';
 import { normalizeCaptionStyle, type CaptionStyle } from './lib/caption';
 import {
@@ -481,6 +488,16 @@ export default function App() {
       if (!scene || !supportsLayout(scene.kind)) return;
       const base = normalizeSceneLayout(scene.layout, scene.kind);
       updateScene({ ...scene, layout: moveBlock(base, block, offset, scene.kind) });
+    },
+    [selectedScene, updateScene],
+  );
+
+  const toggleLayerLock = useCallback(
+    (block: LayoutBlock) => {
+      const scene = selectedScene;
+      if (!scene || !supportsLayout(scene.kind)) return;
+      const base = normalizeSceneLayout(scene.layout, scene.kind);
+      updateScene({ ...scene, layout: toggleBlockLock(base, block, scene.kind) });
     },
     [selectedScene, updateScene],
   );
@@ -1189,6 +1206,7 @@ export default function App() {
             onToggleLayoutEdit={toggleLayoutEdit}
             onMoveLayoutBlock={moveLayoutBlock}
             onResetLayout={resetLayout}
+            onToggleLayerLock={toggleLayerLock}
             onPointerStage={(clientX, clientY, inside) => {
               // هاور روی بوم: ردیف جدول / کارت / تصویر زیر موس روشن می‌شود
               const renderer = rendererRef.current;
@@ -1397,6 +1415,10 @@ export default function App() {
                   saveGlobalLexicon(next);
                   showToast(`تلفظ «${word}» ذخیره شد.`);
                 }}
+                onEditLayout={toggleLayoutEdit}
+                layoutEditing={layoutEdit && !player.playing}
+                onResetLayout={resetLayout}
+                onToggleLayerLock={toggleLayerLock}
                 onUpdateMedia={(media: MediaItem[]) => updateProject({ media })}
                 onPick={(mode) => {
                   setPicking({ mode, sceneId: selectedScene.id });
