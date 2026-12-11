@@ -46,8 +46,22 @@ export interface SpatialItem {
   z?: number;
 }
 
+/**
+ * چیدمان آیتم‌ها (از ۱٫۹۰٫۰): شبکه‌ای مثل قبل، یا «استک» که آیتم‌ها روی هم
+ * می‌نشینند و فاصله‌ی لایه‌هاست که عمق می‌سازد.
+ */
+export type SpatialLayout = 'grid' | 'stack';
+
 export interface SpatialData {
   items: SpatialItem[];
+  /** چیدمان آیتم‌ها؛ پیش‌فرض شبکه‌ای تا خروجی نسخه‌های قبل همان بماند */
+  layout?: SpatialLayout;
+  /** فاصله‌ی عمق هر لایه در حالت استک (۲۰ تا ۵۰۰) */
+  stackGap?: number;
+  /** بادبزنی‌شدن استک: ۰ = کاملاً روی هم، ۱ = بیشترین پراکندگی (۰ تا ۱) */
+  stackFan?: number;
+  /** آیتم فعال همیشه وسط قاب بیاید (حالت استک) */
+  centerFocus?: boolean;
   /** بازشدگی چیدمان (۰٫۴ تا ۱٫۸) */
   spread: number;
   /** عمق: آیتم‌ها در چند لایه‌ی جلو/عقب می‌نشینند (۰ تا ۱) */
@@ -78,6 +92,8 @@ export interface SpatialData {
 
 export const SPATIAL_LIMITS = {
   items: 8,
+  stackGapMin: 20,
+  stackGapMax: 500,
   titleChars: 46,
   noteChars: 90,
   valueChars: 16,
@@ -111,6 +127,10 @@ export const DEFAULT_SPATIAL_ITEMS: SpatialItem[] = [
 
 export const DEFAULT_SPATIAL: SpatialData = {
   items: DEFAULT_SPATIAL_ITEMS,
+  layout: 'grid',
+  stackGap: 150,
+  stackFan: 0.35,
+  centerFocus: true,
   spread: 1.02,
   depth: 0.78,
   tiltX: -0.3,
@@ -159,6 +179,10 @@ export function normalizeSpatial(input: unknown): SpatialData {
     })
     .filter((item) => item.title.length > 0);
   return {
+    layout: raw.layout === 'stack' ? 'stack' : 'grid',
+    stackGap: clampNumber(raw.stackGap, DEFAULT_SPATIAL.stackGap ?? 150, SPATIAL_LIMITS.stackGapMin, SPATIAL_LIMITS.stackGapMax),
+    stackFan: clampNumber(raw.stackFan, DEFAULT_SPATIAL.stackFan ?? 0.35, 0, 1),
+    centerFocus: raw.centerFocus !== false,
     items: normalizedItems.length
       ? normalizedItems
       : DEFAULT_SPATIAL_ITEMS.map((item) => ({ ...item })),
@@ -209,6 +233,7 @@ export const SPATIAL_FOCAL = 1200;
  * لایه‌ای متفاوت بنشیند، بدون تصادف.
  */
 export function spatialPositions(items: SpatialItem[], data: SpatialData): SpatialWorldPoint[] {
+  if (data.layout === 'stack') return spatialStackPositions(items, data);
   const count = Math.max(1, items.length);
   const columns = count <= 4 ? 2 : 3;
   const rows = Math.ceil(count / columns);
@@ -227,7 +252,29 @@ export function spatialPositions(items: SpatialItem[], data: SpatialData): Spati
   });
 }
 
-/** چرخش نقطه حول محورهای X و Y (همان صفحات کج روزنامه‌ای) */
+/**
+ * چیدمان استک: همه‌ی آیتم‌ها روی یک محور، هر کدام یک لایه عقب‌تر. آیتم آخر
+ * (که تازه وارد شده) جلویی‌ترین لایه است تا همان که فوکوس دارد خوانده شود؛
+ * لایه‌های عقب با بادبزن کمی بیرون می‌زنند تا دیده شوند.
+ */
+export function spatialStackPositions(items: SpatialItem[], data: SpatialData): SpatialWorldPoint[] {
+  const count = Math.max(1, items.length);
+  const gap = data.stackGap ?? 150;
+  const fan = data.stackFan ?? 0;
+  const middle = (count - 1) / 2;
+  return items.map((item, index) => {
+    // آخرین آیتم جلوترین لایه (z کمتر = نزدیک‌تر به دوربین)
+    const layer = count - 1 - index;
+    const spreadFromCenter = index - middle;
+    return {
+      x: spreadFromCenter * 92 * fan,
+      y: spreadFromCenter * -54 * fan,
+      z: layer * gap + (item.z ?? 0) * 300,
+    };
+  });
+}
+
+/** چرخش نقطه حول محورهای X و Y (همان صفحات کج روزنامه‌ای) *//** چرخش نقطه حول محورهای X و Y (همان صفحات کج روزنامه‌ای) */
 export function spatialRotate(
   point: SpatialWorldPoint,
   tiltX: number,

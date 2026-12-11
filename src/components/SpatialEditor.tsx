@@ -290,6 +290,57 @@ export function SpatialEditor({ data, duration, media, onChange }: SpatialEditor
           {value.reverse ? 'زوم این (از دور به نزدیک)' : 'زوم اوت (از نزدیک به دور)'}
         </span>
       </div>
+      <Field
+        label="چیدمان آیتم‌ها"
+        hint="شبکه‌ای = آیتم‌ها کنار هم؛ استک = روی هم با فاصله‌ی عمق، آیتم فعال جلوی دسته"
+      >
+        <div className="segmented">
+          <button
+            type="button"
+            className={(value.layout ?? 'grid') === 'grid' ? 'is-active' : ''}
+            onClick={() => patch({ layout: 'grid' })}
+          >
+            شبکه‌ای
+          </button>
+          <button
+            type="button"
+            className={value.layout === 'stack' ? 'is-active' : ''}
+            onClick={() => patch({ layout: 'stack' })}
+          >
+            استک
+          </button>
+        </div>
+      </Field>
+      {value.layout === 'stack' ? (
+        <>
+          <Slider
+            label="فاصله‌ی لایه‌های استک"
+            value={Math.round(value.stackGap ?? 150)}
+            min={SPATIAL_LIMITS.stackGapMin}
+            max={SPATIAL_LIMITS.stackGapMax}
+            step={10}
+            format={(v) => `${toFa(Math.round(v))} واحد عمق`}
+            hint="هر لایه چقدر عقب‌تر بنشیند؛ بیشتر = دسته‌ی عمیق‌تر"
+            onChange={(v) => patch({ stackGap: v })}
+          />
+          <Slider
+            label="بادبزنی استک"
+            value={Math.round((value.stackFan ?? 0.35) * 100)}
+            min={0}
+            max={100}
+            step={5}
+            format={(v) => (v === 0 ? 'کاملاً روی هم' : `${toFa(Math.round(v))}٪`)}
+            hint="۰ یعنی همه‌ی لایه‌ها دقیقاً روی هم؛ بیشتر = لبه‌ها بیرون می‌زنند"
+            onChange={(v) => patch({ stackFan: v / 100 })}
+          />
+          <Toggle
+            label="مرکز کردن آیتم فعال"
+            checked={value.centerFocus !== false}
+            onChange={(centerFocus) => patch({ centerFocus })}
+            hint="دوربین در هر زومی همان آیتمی را که خوانده می‌شود وسط قاب نگه می‌دارد"
+          />
+        </>
+      ) : null}
       <Slider
         label="بازشدگی چیدمان"
         value={Math.round(value.spread * 100)}
@@ -306,7 +357,11 @@ export function SpatialEditor({ data, duration, media, onChange }: SpatialEditor
         max={100}
         step={2}
         format={(v) => (v ? `${toFa(Math.round(v))}٪` : 'هم‌صفحه')}
-        hint="آیتم‌ها در چند لایه‌ی جلو/عقب می‌نشینند؛ ۰ یعنی همه روی یک صفحه"
+        hint={
+          value.layout === 'stack'
+            ? 'در حالت استک عمق از «فاصله‌ی لایه‌ها» می‌آید؛ این مقدار فقط روی چیدمان شبکه‌ای اثر دارد'
+            : 'آیتم‌ها در چند لایه‌ی جلو/عقب می‌نشینند؛ ۰ یعنی همه روی یک صفحه'
+        }
         onChange={(v) => patch({ depth: v / 100 })}
       />
       <Slider

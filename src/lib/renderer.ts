@@ -4065,7 +4065,8 @@ export class StageRenderer {
         ctx.fillStyle = accent;
         ctx.fillRect(x - width * progress, y + 4, Math.max(1, width * progress), 2);
       }
-      ctx.fillStyle = isActive ? pal.ink : spoken ? pal.ink : hexToRgba(pal.inkDim, 0.6);
+      // خوانده‌شده‌ها روشن، کلمه‌ی جاری با هاله، بقیه کم‌رنگ ولی خوانا
+      ctx.fillStyle = spoken || isActive ? pal.ink : pal.inkDim;
       ctx.fillText(word.text, x, y);
       x -= width + space;
     }
@@ -7186,9 +7187,16 @@ export class StageRenderer {
     const closeness = Math.min(1, Math.max(0, (zoom - Math.min(data.zoomStart, data.zoomEnd)) / zoomSpan));
     const focusWorld = worlds[Math.max(0, focus)] ?? { x: 0, y: 0, z: 0 };
     const focusFlat = spatialProject(focusWorld, { tiltX, tiltY, zoom, centerY });
-    const panX = (800 - focusFlat.x) * closeness + Math.sin(local * 0.5) * 18 * drift;
+    /**
+     * حالت استک (از ۱٫۹۰٫۰): آیتم‌ها روی هم نشسته‌اند، پس دوربین باید همان
+     * آیتم فعال را — در هر زومی، نه فقط نمای نزدیک — وسط قاب نگه دارد.
+     * در چیدمان شبکه‌ای همان رفتار قبلی حفظ می‌شود.
+     */
+    const stackMode = data.layout === 'stack';
+    const focusPull = stackMode && data.centerFocus !== false ? 1 : closeness;
+    const panX = (800 - focusFlat.x) * focusPull + Math.sin(local * 0.5) * 18 * drift;
     // عمودی فقط ۵۵٪ لنگر می‌شود؛ وگرنه در زوم نزدیک، کارت‌ها روی سرصفحه می‌افتند
-    const panY = (centerY - focusFlat.y) * closeness * 0.8;
+    const panY = (centerY - focusFlat.y) * focusPull * (stackMode ? 1 : 0.8);
 
     const cardW = 336;
     const cardH = 200;
@@ -7219,7 +7227,7 @@ export class StageRenderer {
 
     // ردیف نقطه‌های عمق: صفحه‌ی سه‌بعدی را «زمین» می‌کند
     ctx.save();
-    ctx.globalAlpha *= alpha * 0.5;
+    ctx.globalAlpha *= alpha * (data.layout === 'stack' ? 0.26 : 0.5);
     for (let gx = -2; gx <= 2; gx += 1) {
       for (let gy = -1; gy <= 2; gy += 1) {
         const point = spatialProject(
@@ -7252,7 +7260,12 @@ export class StageRenderer {
       // در نمای نزدیک، آیتم‌های دیگر بیشتر محو می‌شوند تا کارت‌های بزرگ
       // اطراف کادر، صحنه را شلوغ نکنند
       // در نمای نزدیک، آیتم‌های دیگر تقریباً کنار می‌روند تا فقط فوکوس بماند
-      const itemAlpha = isFocus ? 1 : Math.max(0.06, dimFloor * (1 - 0.88 * closeness));
+      // در استک، لایه‌های عقب عمداً کم‌رنگ‌تر می‌مانند تا دسته شلوغ نشود
+      const itemAlpha = isFocus
+        ? 1
+        : stackMode
+          ? Math.max(0.06, dimFloor * 0.5 * (1 - 0.6 * closeness))
+          : Math.max(0.06, dimFloor * (1 - 0.88 * closeness));
       // آیتم فوکوس‌دار کمی بزرگ‌تر است تا لایه‌ی جلو را حس کند
       const enterScale = (0.86 + 0.14 * appear) * (isFocus ? 1.02 : 1);
       // آیتمی که محو شده یا کامل از کادر بیرون افتاده، رسم نمی‌شود
@@ -7284,6 +7297,11 @@ export class StageRenderer {
       ctx.shadowOffsetY = 14;
       ctx.fillStyle = isFocus ? pal.panelStrong : pal.panel;
       ctx.fill();
+      /**
+       * در حالت استک کارت‌ها روی هم می‌افتند و پنل نیمه‌شفاف است؛ کارت فعال
+       * دو بار پر می‌شود تا محتوای لایه‌های عقب از داخلش دیده نشود.
+       */
+      if (stackMode && isFocus) ctx.fill();
       ctx.shadowColor = 'transparent';
       ctx.shadowBlur = 0;
       ctx.shadowOffsetY = 0;
@@ -7308,6 +7326,17 @@ export class StageRenderer {
       rr(ctx, cardW - 26 - barW, 26, barW, 4, 2);
       ctx.fillStyle = isFocus ? accent : hexToRgba(accent, 0.45);
       ctx.fill();
+
+      /**
+       * در استک، لایه‌های عقب مثل کارت‌های بسته‌ی یک دسته رسم می‌شوند: بدنه و
+       * قاب و شماره، بدون متن؛ وگرنه متن چند کارت روی هم می‌افتد و خواندنِ
+       * کارت جلویی سخت می‌شود.
+       */
+      if (stackMode && !isFocus) {
+        // شماره‌ی لایه‌های عقب در همان حلقه‌ی نشانگرها رسم می‌شود
+        ctx.restore();
+        return;
+      }
 
       // محتوا: کارت عددی، عکس، نمودار کوچک یا متن بزرگ (از ۱٫۷۸٫۰)
       const innerRight = cardW - 26;
@@ -7696,7 +7725,8 @@ export class StageRenderer {
 
     const cues = data.cues;
     const active = activeCueIndex(data, time);
-    const lineH = 52;
+    // در حالت کارائوکه جمله‌ی فعال دو خط می‌شود؛ ردیف‌ها کمی بلندتر می‌شوند
+    const lineH = data.karaoke ? 56 : 52;
     const visible = Math.max(3, Math.floor((panelH - 84) / lineH));
     // پنجره‌ی متن حول جمله‌ی فعال می‌لغزد (مثل تله‌پرامپتر)
     const maxStart = Math.max(0, cues.length - visible);
@@ -7731,10 +7761,10 @@ export class StageRenderer {
           wordsForCue(cue),
           time,
           panelX + panelW - 24,
-          y + 28,
+          y + 22,
           panelW - 56,
-          28,
-          19,
+          24,
+          18,
           pal,
           accent,
         );
