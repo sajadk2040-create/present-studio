@@ -1,8 +1,8 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
-import { MoveIcon, PlayIcon, WarningIcon } from './icons';
+import { PlayIcon, WarningIcon } from './icons';
 import { LayoutHandles } from './LayoutHandles';
 import type { LayoutBlock, Offset, SceneLayout } from '../lib/layout';
-import { ASPECTS, aspectDef, type AspectId } from '../lib/aspect';
+import { aspectDef, type AspectId } from '../lib/aspect';
 import { pinchMetrics, pinchZoomDelta } from '../lib/mapView';
 
 interface StageProps {
@@ -13,14 +13,14 @@ interface StageProps {
   atStart: boolean;
   onToggle: () => void;
   present: boolean;
-  /** نسبت تصویر فعلی پروژه */
+  /** نسبت تصویر فعلی پروژه (برای قاب و نام کلاس) */
   aspect?: AspectId;
-  onAspectChange?: (aspect: AspectId) => void;
   /** صحنه‌ی فعلی چیدمان دستی می‌گیرد؟ */
   canEditLayout?: boolean;
   /** حالت جابه‌جایی روشن است */
   editingLayout?: boolean;
   layout?: SceneLayout;
+  /** بستن حالت جابه‌جایی از خودِ دستگیره‌ها روی بوم */
   onToggleLayoutEdit?: () => void;
   onMoveLayoutBlock?: (block: LayoutBlock, offset: Offset) => void;
   onResetLayout?: () => void;
@@ -47,6 +47,8 @@ interface StageProps {
   onMapZoomAt?: (clientX: number, clientY: number, deltaZoom: number) => void;
   onMapPanBy?: (dxPx: number, dyPx: number) => void;
   onMapResetView?: () => void;
+  /** لایه‌ی روی بوم (ویرایشگر آیتم) داخل قاب صحنه رندر می‌شود (۲٫۰٫۰) */
+  overlay?: React.ReactNode;
 }
 
 export function Stage({
@@ -58,7 +60,6 @@ export function Stage({
   onToggle,
   present,
   aspect = 'wide',
-  onAspectChange,
   canEditLayout = false,
   editingLayout = false,
   layout,
@@ -74,6 +75,7 @@ export function Stage({
   onMapZoomAt,
   onMapPanBy,
   onMapResetView,
+  overlay,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<{
@@ -243,43 +245,6 @@ export function Stage({
           <p>{error}</p>
         </div>
       ) : null}
-      {!present && onAspectChange ? (
-        <div
-          className="stage-aspect"
-          onClick={(event) => event.stopPropagation()}
-          role="group"
-          aria-label="نسبت تصویر"
-        >
-          {ASPECTS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={item.id === def.id ? 'is-active' : ''}
-              onClick={(event) => {
-                event.stopPropagation();
-                onAspectChange(item.id);
-              }}
-              title={item.note}
-              aria-pressed={item.id === def.id}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {!present && canEditLayout && onToggleLayoutEdit ? (
-        <button
-          type="button"
-          className={`stage-layout-btn${editingLayout ? ' is-active' : ''}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleLayoutEdit();
-          }}
-        >
-          <MoveIcon size={14} />
-          {editingLayout ? 'پایان جابه‌جایی' : 'جابه‌جایی چیدمان'}
-        </button>
-      ) : null}
       {editingLayout && canEditLayout && layout && onMoveLayoutBlock && onResetLayout ? (
         <LayoutHandles
           layout={layout}
@@ -297,6 +262,7 @@ export function Stage({
           <span>برای پخش کلیک کنید</span>
         </div>
       ) : null}
+      {overlay}
     </div>
   );
 }

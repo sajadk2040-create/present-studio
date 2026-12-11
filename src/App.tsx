@@ -56,9 +56,12 @@ import {
   isItemLocked,
   layerOffset,
   MOVABLE_ITEM_KINDS,
+  sceneLayers,
   withLayerOffset,
   type SceneLayer,
 } from './lib/layers';
+import { StageToolbar } from './components/StageToolbar';
+import { StageItemEditor, type ItemBox } from './components/StageItemEditor';
 import { SceneList } from './components/SceneList';
 import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
@@ -213,6 +216,8 @@ export default function App() {
   const spans = useMemo(() => sceneSpans(project), [project]);
   /** لایه‌ی انتخاب‌شده در تایم‌لاین همان صحنه (۱٫۹۹٫۰) */
   const [selectedLayers, setSelectedLayers] = useState<string[]>([]);
+  /** ویرایش محتوای آیتم روی خود بوم (۲٫۰٫۰) */
+  const [canvasEdit, setCanvasEdit] = useState(true);
   /** کشیدن مستقیم یک آیتم سه‌بعدی روی بوم (۱٫۹۹٫۱) */
   const itemDrag = useRef<{
     id: string;
@@ -968,6 +973,61 @@ export default function App() {
     () => normalizeSceneLayout(selectedScene?.layout, selectedScene?.kind ?? 'title'),
     [selectedScene?.layout, selectedScene?.kind],
   );
+
+  /** لایه‌های همین صحنه؛ هم نوار زمان و هم ویرایشگر روی بوم از همین می‌خوانند */
+  const selectedSceneLayers = useMemo(
+    () => (selectedScene ? sceneLayers(selectedScene, { bpm: project.beats?.bpm }) : []),
+    [selectedScene, project.beats?.bpm],
+  );
+
+  /**
+   * ویرایشگرِ روی بوم (۲٫۰٫۰): فقط وقتی یک آیتم انتخاب شده، پخش متوقف است و
+   * حالت چیدمان روشن نیست. جای کارت از کادر واقعیِ همان آیتم در آخرین فریم
+   * می‌آید تا کنار خودش بنشیند، نه گوشه‌ی صفحه.
+   */
+  const activeItemLayer = useMemo(() => {
+    if (!canvasEdit || player.playing || present || layoutEdit) return null;
+    const id = selectedLayers[selectedLayers.length - 1] ?? null;
+    if (!id) return null;
+    return selectedSceneLayers.find((layer) => layer.id === id && layer.kind === 'item') ?? null;
+  }, [canvasEdit, player.playing, present, layoutEdit, selectedLayers, selectedSceneLayers]);
+
+  const [itemBox, setItemBox] = useState<ItemBox | null>(null);
+  const activeItemId = activeItemLayer?.id ?? null;
+
+  useEffect(() => {
+    if (!activeItemId) {
+      setItemBox(null);
+      return;
+    }
+    let alive = true;
+    let frame = 0;
+    let last = '';
+    const tick = () => {
+      if (!alive) return;
+      const hit =
+        rendererRef.current?.hitBoxes().find((entry) => entry.id === activeItemId) ?? null;
+      const box = hit
+        ? {
+            x: Math.round(hit.x),
+            y: Math.round(hit.y),
+            w: Math.round(hit.w),
+            h: Math.round(hit.h),
+          }
+        : null;
+      const key = box ? `${box.x},${box.y},${box.w},${box.h}` : 'none';
+      if (key !== last) {
+        last = key;
+        setItemBox(box);
+      }
+      frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => {
+      alive = false;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [activeItemId]);
 
   const moveLayoutBlock = useCallback(
     (block: LayoutBlock, offset: Offset) => {
@@ -1983,6 +2043,23 @@ export default function App() {
             else addWidget(widget);
           }}
         >
+          {!present ? (
+            <StageToolbar
+              aspect={aspect}
+              onAspectChange={changeAspect}
+              canEditLayout={canEditLayout}
+              editingLayout={layoutEdit && !player.playing}
+              onToggleLayoutEdit={toggleLayoutEdit}
+              canvasEdit={canvasEdit}
+              onToggleCanvasEdit={() => {
+                setCanvasEdit((value) => {
+                  if (value) setSelectedLayers([]);
+                  return !value;
+                });
+              }}
+              selectedLabel={activeItemLayer?.label ?? null}
+            />
+          ) : null}
           <Stage
             canvasRef={canvasRef}
             loading={!provinces && !mapError}
@@ -1992,7 +2069,6 @@ export default function App() {
             onToggle={togglePlayback}
             present={present}
             aspect={aspect}
-            onAspectChange={changeAspect}
             canEditLayout={canEditLayout}
             editingLayout={layoutEdit && !player.playing}
             layout={sceneLayout}
@@ -2022,6 +2098,18 @@ export default function App() {
               renderer.resetMapView();
               showToast('زوم نقشه به حالت خودکار صحنه برگشت.');
             }}
+            overlay={
+              activeItemLayer && selectedScene ? (
+                <StageItemEditor
+                  scene={selectedScene}
+                  layer={activeItemLayer}
+                  duration={spans[selectedIndex]?.duration ?? selectedScene.duration}
+                  box={itemBox}
+                  onChange={updateScene}
+                  onClose={() => setSelectedLayers([])}
+                />
+              ) : null
+            }
             onPointerDownStage={(clientX, clientY) => {
               /**
                * اگر روی یک کارت سه‌بعدی کلیک شده باشد، کشیدن شروع می‌شود و
@@ -2101,7 +2189,18 @@ export default function App() {
               const renderer = rendererRef.current;
               const hit = renderer?.hitTest(clientX, clientY) ?? null;
               const active = selectedLayers[selectedLayers.length - 1] ?? null;
-              if (!hit || (!shiftKey && hit === active && selectedLayers.length === 1)) return false;
+              /**
+               * کلیک روی فضای خالیِ بوم وقتی آیتمی انتخاب شده است، انتخاب را
+               * برمی‌دارد (حس «بوم ویرایشگر»، ۲٫۰٫۰) نه اینکه پخش را عوض کند.
+               */
+              if (!hit) {
+                if (canvasEdit && !player.playing && selectedLayers.length) {
+                  setSelectedLayers([]);
+                  return true;
+                }
+                return false;
+              }
+              if (!shiftKey && hit === active && selectedLayers.length === 1) return false;
               setSelectedLayers((current) => {
                 if (shiftKey) {
                   return current.includes(hit)
@@ -2349,6 +2448,10 @@ export default function App() {
             onMarkersChange={changeMarkers}
             loop={loop}
             onLoopChange={setLoop}
+            onSceneChange={updateScene}
+            selectedLayers={selectedLayers}
+            onSelectLayers={setSelectedLayers}
+            sceneBpm={project.beats?.bpm}
           />
         </main>
 

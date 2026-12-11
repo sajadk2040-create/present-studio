@@ -18,6 +18,8 @@ import { MetronomeIcon } from './icons';
 import { audioWindow, normalizeAudioTrack, type ClipAudioTrack } from '../lib/clip';
 import { normalizeLoop, type LoopRegion } from '../lib/loop';
 import { Waveform } from './Waveform';
+import { SceneTimeline } from './SceneTimeline';
+import type { Scene } from '../types';
 
 interface TimelineProps {
   spans: SceneSpan[];
@@ -43,6 +45,12 @@ interface TimelineProps {
   onLoopChange?: (loop: LoopRegion | null) => void;
   /** کتابخانه‌ی رسانه، برای خواندن فایل صوتی و کشیدن شکل موج */
   media?: MediaItem[];
+  /** ویرایش صحنه از داخل نوار زمان آیتم‌ها (۲٫۰٫۰) */
+  onSceneChange?: (scene: Scene) => void;
+  selectedLayers?: string[];
+  onSelectLayers?: (ids: string[]) => void;
+  /** ضرب پروژه برای زمان‌بندی قاب‌های گالری در تایم‌لاین آیتم‌ها */
+  sceneBpm?: number;
 }
 
 export function Timeline({
@@ -62,7 +70,18 @@ export function Timeline({
   loop = null,
   onLoopChange,
   media = [],
+  onSceneChange,
+  selectedLayers = [],
+  onSelectLayers,
+  sceneBpm,
 }: TimelineProps) {
+  /**
+   * حالت نوار زمان (از ۲٫۰٫۰): «آیتم‌های این صحنه» یک ردیف برای هر چیزی که
+   * روی صحنه‌ی انتخاب‌شده نشسته است، و «صحنه‌ها» همان نمای کل پروژه. پیش‌تر
+   * ردیف‌های آیتم‌ها فقط داخل پنل «لایه‌ها» بود و کاربر برای هر تغییر باید
+   * آن پنل را باز می‌کرد.
+   */
+  const [mode, setMode] = useState<'items' | 'scenes'>('items');
   const [open, setOpen] = useState(false);
   const [marksOpen, setMarksOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -248,6 +267,7 @@ export function Timeline({
       track.scrollLeft = -(fromRight - track.clientWidth / 2);
     }
   }, [ratio, zoom]);
+  const selectedSpan = spans[selectedIndex] ?? spans[0] ?? null;
   const audioLanes = spans.map((span) =>
     span.scene.kind === 'clip' ? normalizeAudioTrack(span.scene.clip.audioTrack) : null,
   );
@@ -257,6 +277,24 @@ export function Timeline({
     <div className="timeline">
       <div className="timeline-head">
         <span className="timeline-title">نوار زمان</span>
+        <span className="timeline-mode" role="group" aria-label="نمای نوار زمان">
+          <button
+            type="button"
+            className={mode === 'items' ? 'is-active' : ''}
+            onClick={() => setMode('items')}
+            title="یک ردیف برای هر آیتم همین صحنه"
+          >
+            آیتم‌های این صحنه
+          </button>
+          <button
+            type="button"
+            className={mode === 'scenes' ? 'is-active' : ''}
+            onClick={() => setMode('scenes')}
+            title="همه‌ی صحنه‌های پروژه روی یک خط"
+          >
+            صحنه‌ها
+          </button>
+        </span>
         {settings.enabled ? (
           <span className="timeline-beat-meta">
             {toFa(bpm)} ضرب · {toFa(settings.beatsPerBar)}/میزان
@@ -468,8 +506,22 @@ export function Timeline({
         </div>
       ) : null}
 
+      {mode === 'items' && onSceneChange && onSelectLayers && selectedSpan ? (
+        <SceneTimeline
+          scene={selectedSpan.scene}
+          sceneStart={selectedSpan.start}
+          duration={selectedSpan.duration}
+          time={time}
+          selectedLayers={selectedLayers}
+          onSelectLayers={onSelectLayers}
+          onChange={onSceneChange}
+          onSeek={onSeek}
+          bpm={sceneBpm}
+        />
+      ) : null}
       <div
         className={`timeline-track${hasAudioLane ? ' has-lanes' : ''}${zoom > 1 ? ' is-zoomed' : ''}`}
+        style={mode === 'items' ? { display: 'none' } : undefined}
         ref={trackRef}
         onPointerDown={onPointerDown}
         onPointerMove={(event) => {
