@@ -7535,6 +7535,20 @@ input[type='time'] {
   min-width: 0;
 }
 
+.preset-gallery-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.preset-gallery-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .preset-gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));

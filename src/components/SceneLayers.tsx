@@ -58,6 +58,10 @@ interface SceneLayersProps {
   onMovePreset?: (id: string, direction: 'up' | 'down') => void;
   /** پیش‌نمایش زنده روی بوم با هاور روی کارت گالری */
   onPreviewPreset?: (id: string | null) => void;
+  /** برداشتن چیدمان آماده به فهرست الگوهای کاربر (۱٫۹۹٫۱۱) */
+  onAdoptPreset?: (id: string, lock?: boolean) => void;
+  /** بازگشت همه‌ی صحنه‌های هم‌نوع به چیدمان خودکار */
+  onResetSameKind?: () => void;
   /** نام الگویی که همین حالا روی بوم پیش‌نمایش می‌شود */
   previewPresetName?: string | null;
 }
@@ -91,6 +95,8 @@ export function SceneLayers({
   onRenamePreset,
   onMovePreset,
   onPreviewPreset,
+  onAdoptPreset,
+  onResetSameKind,
   previewPresetName,
 }: SceneLayersProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);

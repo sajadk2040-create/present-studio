@@ -8,7 +8,12 @@
  * نسخه‌ی قبل است که در `localStorage` جا مانده‌اند.
  */
 import type { LayoutPreset, Project, Scene, SceneKind } from '../types';
-import { hasCustomOffset, lockCustomOffsets, normalizeItemOffset } from './layers';
+import {
+  clearLayerOffsets,
+  hasCustomOffset,
+  lockCustomOffsets,
+  normalizeItemOffset,
+} from './layers';
 
 export type { LayoutPreset };
 
@@ -365,6 +370,55 @@ export function createPresetInProject(
     };
   }
   return { project: next, preset: saved.preset, applied, locked };
+}
+
+/**
+ * برداشتن یک چیدمان آماده به فهرست الگوهای خودِ کاربر (از ۱٫۹۹٫۱۱): همان
+ * آرایش روی صحنه‌ی جاری می‌نشیند، هم‌زمان به‌عنوان یک الگوی نام‌دار در پروژه
+ * ذخیره می‌شود و (اختیاری) موقعیت آیتم‌ها قفل می‌شود. همه در یک به‌روزرسانی.
+ */
+export function adoptPresetIntoProject(
+  project: Project,
+  scene: Scene,
+  preset: LayoutPreset,
+  options: { lock?: boolean } = {},
+): { project: Project; preset: LayoutPreset; locked: boolean } | null {
+  if (scene.kind !== preset.kind) return null;
+  const saved = saveLayoutPreset(
+    project.layoutPresets,
+    { ...scene, itemOffset: preset.offsets } as Scene,
+    preset.name,
+  );
+  if (!saved) return null;
+  const applied = applyLayoutPreset(scene, preset);
+  const next = options.lock ? lockCustomOffsets(applied) : applied;
+  return {
+    project: {
+      ...project,
+      layoutPresets: saved.presets,
+      scenes: project.scenes.map((entry) => (entry.id === scene.id ? next : entry)),
+    },
+    preset: saved.preset,
+    locked: next !== applied,
+  };
+}
+
+/**
+ * پاک‌کردن جابه‌جایی‌های دستی همه‌ی صحنه‌های یک نوع (از ۱٫۹۹٫۱۱) — جفتِ
+ * «اعمال روی همه‌ی هم‌نوع‌ها» تا با یک کلیک به چیدمان خودکار برگردند.
+ */
+export function resetOffsetsForKind(
+  project: Project,
+  kind: SceneKind,
+): { project: Project; cleared: number } {
+  let cleared = 0;
+  const scenes = project.scenes.map((scene) => {
+    if (scene.kind !== kind || !hasCustomOffset(scene)) return scene;
+    cleared += 1;
+    return clearLayerOffsets(scene);
+  });
+  if (!cleared) return { project, cleared: 0 };
+  return { project: { ...project, scenes }, cleared };
 }
 
 /**

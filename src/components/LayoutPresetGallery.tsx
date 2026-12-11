@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LayoutPreset, Project, Scene } from '../types';
 import { applyLayoutPreset } from '../lib/layoutPresets';
+import { RefreshIcon } from './icons';
 import { StageRenderer } from '../lib/renderer';
 import { sceneSpans, toFa } from '../lib/timeline';
 
@@ -27,6 +28,14 @@ interface LayoutPresetGalleryProps {
   onMove?: (id: string, direction: 'up' | 'down') => void;
   /** پیش‌نمایش زنده روی بوم با هاور/فوکوس روی کارت (null = پایان) */
   onPreview?: (id: string | null) => void;
+  /** برداشتن چیدمان آماده به فهرست الگوهای کاربر (۱٫۹۹٫۱۱) */
+  onAdopt?: (id: string) => void;
+  /** بازگشت این صحنه به چیدمان خودکار از داخل گالری */
+  onResetScene?: () => void;
+  /** بازگشت همه‌ی صحنه‌های هم‌نوع به چیدمان خودکار */
+  onResetKind?: () => void;
+  /** آیا این صحنه جابه‌جایی دستی دارد؟ (برای نمایش دکمه‌ی بازگشت) */
+  canResetScene?: boolean;
 }
 
 /** بندانگشتی چیدمان: صحنه‌ی فعلی با آرایش همان الگو */
@@ -85,6 +94,10 @@ export function LayoutPresetGallery({
   onRename,
   onMove,
   onPreview,
+  onAdopt,
+  onResetScene,
+  onResetKind,
+  canResetScene,
 }: LayoutPresetGalleryProps) {
   const [editing, setEditing] = useState<string>('');
   const [draft, setDraft] = useState('');
@@ -97,7 +110,31 @@ export function LayoutPresetGallery({
   };
 
   return (
-    <div className="preset-gallery" role="list" aria-label="گالری الگوهای چیدمان">
+    <div className="preset-gallery-wrap">
+      <div className="preset-gallery-head">
+        <span className="preset-card-meta">{toFa(presets.length)} الگو برای این نوع صحنه</span>
+        {canResetScene && onResetScene ? (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={onResetScene}
+            title="جابه‌جایی دستی همه‌ی آیتم‌های این صحنه پاک می‌شود"
+          >
+            <RefreshIcon size={12} /> جای خودکار این صحنه
+          </button>
+        ) : null}
+        {onResetKind ? (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={onResetKind}
+            title="همه‌ی صحنه‌های هم‌نوع این ارائه به چیدمان خودکار برمی‌گردند"
+          >
+            <RefreshIcon size={12} /> جای خودکار همه‌ی هم‌نوع‌ها
+          </button>
+        ) : null}
+      </div>
+      <div className="preset-gallery" role="list" aria-label="گالری الگوهای چیدمان">
       {presets.map((preset) => {
         const active = preset.id === selectedId;
         const isEditing = editing === preset.id;
@@ -200,7 +237,18 @@ export function LayoutPresetGallery({
               >
                 همه
               </button>
-              {builtin ? null : (
+              {builtin ? (
+                onAdopt ? (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => onAdopt(preset.id)}
+                    title="این آرایش روی صحنه می‌نشیند و در فهرست الگوهای شما ذخیره می‌شود"
+                  >
+                    ذخیره در فهرست من
+                  </button>
+                ) : null
+              ) : (
                 <button
                   type="button"
                   className="link-btn danger"
@@ -213,6 +261,7 @@ export function LayoutPresetGallery({
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

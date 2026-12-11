@@ -35,6 +35,7 @@ import {
   builtinPresetsFor,
   createPresetInProject,
   deleteLayoutPreset,
+  adoptPresetIntoProject,
   isBuiltinPreset,
   itemCountOf,
   lockPresetPositions,
@@ -42,6 +43,7 @@ import {
   presetsFor,
   readLegacyPresets,
   renameLayoutPreset,
+  resetOffsetsForKind,
   type LayoutPreset,
 } from './lib/layoutPresets';
 import {
@@ -651,6 +653,36 @@ export default function App() {
     },
     [project.layoutPresets, showToast],
   );
+
+  /** برداشتن چیدمان آماده به فهرست الگوهای خود کاربر (۱٫۹۹٫۱۱) */
+  const adoptPreset = useCallback(
+    (id: string, lock = false) => {
+      const preset = findPreset(id);
+      if (!preset) return;
+      const result = adoptPresetIntoProject(project, selectedScene, preset, { lock });
+      if (!result) {
+        showToast('این چیدمان برای این صحنه نیست یا جابه‌جایی ندارد.');
+        return;
+      }
+      setProject(result.project);
+      showToast(
+        `«${result.preset.name}» روی صحنه نشست و در فهرست الگوهای شما ذخیره شد` +
+          (result.locked ? ' (موقعیت قفل شد).' : '.'),
+      );
+    },
+    [findPreset, project, selectedScene, showToast],
+  );
+
+  /** بازگشت همه‌ی صحنه‌های هم‌نوع به چیدمان خودکار (۱٫۹۹٫۱۱) */
+  const resetSameKind = useCallback(() => {
+    const result = resetOffsetsForKind(project, selectedScene.kind);
+    if (!result.cleared) {
+      showToast('این صحنه‌ها چیدمان دستی ندارند.');
+      return;
+    }
+    setProject(result.project);
+    showToast(`${toFa(result.cleared)} صحنه‌ی هم‌نوع به چیدمان خودکار برگشت.`);
+  }, [project, selectedScene.kind, showToast]);
 
   /** تغییر نام الگو با دوبار کلیک روی نامش (۱٫۹۹٫۹) */
   const renameStoredPreset = useCallback(
@@ -2076,6 +2108,8 @@ export default function App() {
             onRenamePreset={renameStoredPreset}
             onMovePreset={moveStoredPreset}
             onPreviewPreset={setPreviewPresetId}
+            onAdoptPreset={adoptPreset}
+            onResetSameKind={resetSameKind}
             previewPresetName={previewScene ? previewPreset?.name ?? null : null}
             onChange={updateScene}
             onSeek={(value) => player.seek(value)}
