@@ -297,7 +297,8 @@ export default function App() {
       const manifest = await loadTileBundle();
       if (!alive || !manifest) return;
       installBundleSource();
-      const requests = rendererRef.current?.mapTileRequests(project, spans, 3) ?? [];
+      const requests =
+        rendererRef.current?.mapTileRequests(project, spans, 3, isDarkTheme(project.theme)) ?? [];
       if (!requests.length) return;
       void preloadTiles(requests.slice(0, 160), {
         dark: isDarkTheme(project.theme),
@@ -1094,6 +1095,7 @@ export default function App() {
           },
         };
         updateScene(next);
+        setWarmNonce((value) => value + 1);
         showToast('مسیر درون‌شهری تنظیم شد.');
       } else if (scene && scene.kind === 'focus' && points.length >= 1) {
         const next: FocusScene = {
@@ -1343,7 +1345,7 @@ export default function App() {
   const saveOffline = useCallback(async () => {
     const renderer = rendererRef.current;
     if (!renderer || preloadState.running) return;
-    const requests = renderer.mapTileRequests(project, spans, 7);
+    const requests = renderer.mapTileRequests(project, spans, 7, isDarkTheme(project.theme));
     if (!requests.length) {
       showToast('صحنه‌ی نقشه‌ای برای ذخیره نیست.');
       return;
@@ -1368,7 +1370,7 @@ export default function App() {
   const runPreload = useCallback(async () => {
     const renderer = rendererRef.current;
     if (!renderer || preloadState.running) return;
-    const requests = renderer.mapTileRequests(project, spans, 7);
+    const requests = renderer.mapTileRequests(project, spans, 7, isDarkTheme(project.theme));
     if (!requests.length) {
       showToast('صحنه‌ی نقشه‌ی خیابانی برای پیش‌بارگذاری نیست.');
       return;
@@ -1388,11 +1390,79 @@ export default function App() {
 
   /** یک بار پیش از نمایش، کاشی‌های نقشه آماده می‌شوند (اینترنت کند) */
   const warmedRef = useRef(false);
+  /**
+   * اثر انگشت صحنه‌های نقشه (از ۱٫۹۹٫۱۵). پیش‌تر «پیش‌بارگذاری» فقط یک‌بار در
+   * عمر صفحه انجام می‌شد؛ اگر کاربر بعد از پخش، مبدأ/مقصد را روی نقشه انتخاب
+   * می‌کرد، کاشی‌های مسیر تازه هرگز پیش‌بارگذاری نمی‌شد و در پخش لود نمی‌شد.
+   * حالا هر تغییر مبدأ/مقصد/نقطه/زوم، پیش‌بارگذاری را باطل می‌کند و بعد از
+   * انتخاب نقطه هم خودکار برای همان صحنه انجام می‌شود.
+   */
+  const mapWarmKey = useMemo(
+    () =>
+      project.scenes
+        .filter((scene) => scene.kind === 'map')
+        .map((scene) => {
+          const map = scene.map;
+          return [
+            scene.id,
+            map.from,
+            map.to,
+            map.fromPoint?.lat ?? '',
+            map.fromPoint?.lon ?? '',
+            map.toPoint?.lat ?? '',
+            map.toPoint?.lon ?? '',
+            map.street ? 1 : 0,
+            map.follow ?? '',
+            map.speed ?? '',
+            map.zoomBias ?? '',
+          ].join(',');
+        })
+        .join('|'),
+    [project.scenes],
+  );
+
+  useEffect(() => {
+    warmedRef.current = false;
+  }, [mapWarmKey]);
+
+  /** درخواست گرم‌کردن کاشی‌های صحنه‌ی نقشه، بلافاصله بعد از انتخاب نقطه */
+  const [warmNonce, setWarmNonce] = useState(0);
+
+  useEffect(() => {
+    if (!warmNonce) return;
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    const requests = renderer.mapTileRequests(project, spans, 7, isDarkTheme(project.theme));
+    if (!requests.length) return;
+    let cancelled = false;
+    setPreloadState({ running: true, done: 0, total: requests.length });
+    void preloadTiles(requests, {
+      dark: isDarkTheme(project.theme),
+      mode: 'plain',
+      onProgress: (done, total) => {
+        if (!cancelled) setPreloadState({ running: true, done, total });
+      },
+    }).then((result) => {
+      if (cancelled) return;
+      setPreloadState({ running: false, done: result.done, total: result.total });
+      warmedRef.current = true;
+      showToast(
+        result.loaded
+          ? `نقشه‌ی این صحنه برای پخش آماده شد (${toFa(result.loaded)} کاشی).`
+          : 'کاشی‌های نقشه نرسید؛ در پنجره‌ی انتخاب نقطه «آزمایش دسترسی» یا «ذخیره‌ی آفلاین» را بزنید.',
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warmNonce]);
 
   const togglePlayback = useCallback(() => {
     narrator.unlock();
     if (!player.playing && !warmedRef.current && !preloadState.running) {
-      const requests = rendererRef.current?.mapTileRequests(project, spans, 7) ?? [];
+      const requests =
+        rendererRef.current?.mapTileRequests(project, spans, 7, isDarkTheme(project.theme)) ?? [];
       if (requests.length) {
         warmedRef.current = true;
         void runPreload().then(() => player.toggle());
@@ -1930,6 +2000,28 @@ export default function App() {
             onMoveLayoutBlock={moveLayoutBlock}
             onResetLayout={resetLayout}
             onToggleLayerLock={toggleLayerLock}
+            mapGestures={spans[sceneIndexAtTime]?.scene.kind === 'map'}
+            onMapZoomAt={(clientX, clientY, deltaZoom) => {
+              const renderer = rendererRef.current;
+              if (!renderer) return;
+              const point = renderer.pointerToScene(clientX, clientY);
+              if (!point) return;
+              renderer.mapZoomAt(point.x, point.y, deltaZoom);
+            }}
+            onMapPanBy={(dxPx, dyPx) => {
+              const renderer = rendererRef.current;
+              if (!renderer) return;
+              const from = renderer.pointerToScene(0, 0);
+              const to = renderer.pointerToScene(dxPx, dyPx);
+              if (!from || !to) return;
+              renderer.mapPanBy(to.x - from.x, to.y - from.y);
+            }}
+            onMapResetView={() => {
+              const renderer = rendererRef.current;
+              if (!renderer) return;
+              renderer.resetMapView();
+              showToast('زوم نقشه به حالت خودکار صحنه برگشت.');
+            }}
             onPointerDownStage={(clientX, clientY) => {
               /**
                * اگر روی یک کارت سه‌بعدی کلیک شده باشد، کشیدن شروع می‌شود و

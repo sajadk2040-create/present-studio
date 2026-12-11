@@ -526,21 +526,54 @@ export function drawVectorBasemap(
  * شهرک و نام کوچه‌ها از زوم محله با ورود نرم می‌آید و در حین زوم یک‌باره
  * ظاهر/ناپدید نمی‌شود.
  */
-export function drawStreetLabels(
-  ctx: CanvasRenderingContext2D,
-  options: VectorBasemapOptions,
-): void {
-  const { camera, pal, width, height, scale } = options;
-  const accent = options.accent ?? pal.accent;
-  const alpha = options.alpha ?? 1;
-  if (alpha <= 0.02) return;
-  const colors = fabricColors(pal.dark, accent);
+/** یک نامِ آمادهٔ نقشه‌گذاری (خروجی برنامه‌ریزِ نام معابر) */
+export interface StreetLabelSpot {
+  x: number;
+  y: number;
+  text: string;
+  vertical: boolean;
+  arterial: boolean;
+  /** شدت ورود لایه (۰ تا ۱)؛ در زوم کم برای محو شدن نرم */
+  strength: number;
+  size: number;
+}
+
+export interface StreetLabelPlan {
+  spots: StreetLabelSpot[];
+  /** نام شریان‌ها وارد لایه شده است؟ */
+  arterialVisible: boolean;
+  /** نام کوچه‌ها وارد لایه شده است؟ */
+  alleyVisible: boolean;
+}
+
+/**
+ * برنامه‌ی نام معابر، بدون هیچ رسمی (از ۱٫۹۹٫۱۵).
+ *
+ * دو ایراد واقعی که این بازنویسی حل می‌کند:
+ *  ۱) تا پیش از این، نام شریان‌ها و کوچه‌ها در یک گذر انتخاب می‌شدند و چون
+ *     کوچه‌ها عددی چند برابر شریان‌ها هستند، فاصله‌ی ۳۰۰پیکسلیِ شریان‌ها
+ *     همیشه با یک کوچه‌ی نزدیک پر می‌شد؛ نتیجه: هیچ «خیابان …»ی روی نقشه
+ *     دیده نمی‌شد. الان اول شریان‌ها جا می‌گیرند، بعد کوچه‌ها فاصله‌ی خالی
+ *     را پر می‌کنند.
+ *  ۲) فاصله‌ها ثابت بودند؛ روی پنجره‌ی کوچک انتخاب نقطه (۸۸۰ پیکسل) فقط یک
+ *     نام جا می‌شد. حالا آستانه‌ها با عرض کادر هم‌مقیاس می‌شوند.
+ */
+export function planStreetLabels(options: {
+  camera: Camera;
+  width: number;
+  height: number;
+  scale: number;
+}): StreetLabelPlan {
+  const { camera, width, height, scale } = options;
   const lat = latFromWorldY(camera.y);
   const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
   const mpp = metersPerPixel(scale, lat);
   const arterialNames = labelRamp(mpp, 14, 6);
   const alleyNames = labelRamp(mpp, 5, 2.4);
-  if (arterialNames <= 0.015) return;
+  const spots: StreetLabelSpot[] = [];
+  if (arterialNames <= 0.015 || !(width > 0) || !(height > 0)) {
+    return { spots, arterialVisible: false, alleyVisible: false };
+  }
 
   const blockMeters = blockMetersFor(mpp);
   const cellPx = blockMeters / mpp;
@@ -556,17 +589,19 @@ export function drawStreetLabels(
   const jitterAxis = (index: number) => (blockHash(index, 0, 61) - 0.5) * cellPx * 0.22;
   const gx = (i: number) => sx(i * cellW) + jitterAxis(i);
   const gy = (j: number) => sy(j * cellW) + jitterAxis(j);
-  const baseAlpha = Math.min(1, ctx.globalAlpha || 1);
 
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  const labeled: Array<{ x: number; y: number }> = [];
-  const tooClose = (x: number, y: number, min: number) =>
-    labeled.some((spot) => Math.abs(spot.x - x) < min && Math.abs(spot.y - y) < min * 0.55);
+  // فاصله‌ها با عرض کادر هم‌مقیاس می‌شوند تا در پنجره‌ی کوچک هم چند نام بیاید
+  const arterialGap = Math.max(120, Math.min(300, width * 0.34));
+  const alleyGap = Math.max(96, Math.min(205, width * 0.22));
+  const placed: Array<{ x: number; y: number; arterial: boolean }> = [];
+  const tooClose = (x: number, y: number, min: number, arterial: boolean) =>
+    placed.some((spot) => {
+      // نام شریان فقط با شریان‌های دیگر فاصله می‌گیرد؛ کوچه‌ها بعداً جا می‌گیرند
+      if (arterial && !spot.arterial) return false;
+      return Math.abs(spot.x - x) < min && Math.abs(spot.y - y) < min * 0.55;
+    });
 
-  const nameOnStreet = (vertical: boolean, at: number, index: number, arterial: boolean): void => {
+  const place = (vertical: boolean, index: number, arterial: boolean): void => {
     const strength = arterial ? arterialNames : alleyNames;
     if (strength <= 0.015) return;
     // معبر محلی همه‌جا نام نمی‌گیرد؛ فقط بخشی از آن‌ها تا نقشه شلوغ نشود
@@ -574,36 +609,75 @@ export function drawStreetLabels(
     // نام‌های عمودی هم بیش از نیمی از معبرها نمی‌گیرند
     if (vertical && blockHash(index, 0, 74) > 0.62) return;
     const along = 0.14 + blockHash(index, 0, 73) * 0.72;
+    const at = vertical ? gx(index) : gy(index);
     const x = vertical ? at : width * along;
     const y = vertical ? height * along : at;
     const size = arterial ? 19 : 16;
     if (x < size * 4 || x > width - size * 4 || y < 34 || y > height - 30) return;
-    // فاصله‌ی بیشتر بین نام‌ها تا متن روی متن نیفتد (۱٫۹۸٫۰)
-    if (tooClose(x, y, arterial ? 300 : 205)) return;
-    labeled.push({ x, y });
-    ctx.font = `700 ${size}px Vazirmatn, Tahoma, sans-serif`;
-    const label = streetName(index, vertical ? 21 : 22, arterial);
+    if (tooClose(x, y, arterial ? arterialGap : alleyGap, arterial)) return;
+    placed.push({ x, y, arterial });
+    spots.push({
+      x,
+      y,
+      text: streetName(index, vertical ? 21 : 22, arterial),
+      vertical,
+      arterial,
+      strength,
+      size,
+    });
+  };
+
+  // ۱) شریان‌ها اول؛ تا فاصله‌شان را کوچه‌های ریز نگیرند
+  for (let i = i0; i <= i1; i += 1) if (isArterialStreet(i)) place(true, i, true);
+  for (let j = j0; j <= j1; j += 1) if (isArterialStreet(j)) place(false, j, true);
+  // ۲) بعد کوچه‌ها در فضای خالی
+  for (let i = i0; i <= i1; i += 1) if (!isArterialStreet(i)) place(true, i, false);
+  for (let j = j0; j <= j1; j += 1) if (!isArterialStreet(j)) place(false, j, false);
+
+  return {
+    spots,
+    arterialVisible: spots.some((spot) => spot.arterial),
+    alleyVisible: spots.some((spot) => !spot.arterial),
+  };
+}
+
+export function drawStreetLabels(
+  ctx: CanvasRenderingContext2D,
+  options: VectorBasemapOptions,
+): void {
+  const { camera, pal, width, height, scale } = options;
+  const alpha = options.alpha ?? 1;
+  if (alpha <= 0.02) return;
+  const plan = planStreetLabels({ camera, width, height, scale });
+  if (!plan.spots.length) return;
+  const accent = options.accent ?? pal.accent;
+  const colors = fabricColors(pal.dark, accent);
+  const baseAlpha = Math.min(1, ctx.globalAlpha || 1);
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  plan.spots.forEach((spot) => {
     ctx.save();
-    if (vertical) {
-      ctx.translate(x, y);
+    if (spot.vertical) {
+      ctx.translate(spot.x, spot.y);
       ctx.rotate(-Math.PI / 2);
     } else {
       // نام بالای خط می‌نشیند تا روی آسفالت نیفتد
-      ctx.translate(x, y - size * 0.78);
+      ctx.translate(spot.x, spot.y - spot.size * 0.78);
     }
+    ctx.font = `700 ${spot.size}px Vazirmatn, Tahoma, sans-serif`;
     // هاله‌ی نرم، مثل نام‌گذاری نقشه‌های مرجع؛ متن همیشه خوانا می‌ماند
     ctx.strokeStyle = colors.bg;
-    ctx.lineWidth = size * 0.42;
-    ctx.globalAlpha = baseAlpha * strength;
-    ctx.strokeText(label, 0, 0);
+    ctx.lineWidth = spot.size * 0.42;
+    ctx.globalAlpha = baseAlpha * spot.strength;
+    ctx.strokeText(spot.text, 0, 0);
     // روی نقشه‌ی تیره، سفیدِ نزدیک به کامل و روی نقشه‌ی روشن، سرمه‌ای تیره
     ctx.fillStyle = pal.dark ? pal.ink : '#16202c';
-    ctx.globalAlpha = baseAlpha * strength * (arterial ? 1 : 0.9);
-    ctx.fillText(label, 0, 0);
+    ctx.globalAlpha = baseAlpha * spot.strength * (spot.arterial ? 1 : 0.9);
+    ctx.fillText(spot.text, 0, 0);
     ctx.restore();
-  };
-
-  for (let i = i0; i <= i1; i += 1) nameOnStreet(true, gx(i), i, isArterialStreet(i));
-  for (let j = j0; j <= j1; j += 1) nameOnStreet(false, gy(j), j, isArterialStreet(j));
+  });
   ctx.restore();
 }

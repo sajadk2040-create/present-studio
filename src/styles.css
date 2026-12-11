@@ -2749,6 +2749,40 @@ kbd {
   touch-action: none;
 }
 
+/**
+ * نشانگر هدف روی نقشه (از ۱٫۹۹٫۱۵): نقطه‌ای که کلیک روی آن ثبت می‌شود و
+ * مختصاتش. پیش‌تر کاربر نمی‌دانست کلیک بعدی کجا می‌نشیند و کنار رفتن نقشه
+ * را «جابه‌جایی غلط» حس می‌کرد.
+ */
+.picker-crosshair {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.picker-crosshair-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(56, 232, 200, 0.32);
+  border: 2px solid rgba(233, 242, 251, 0.9);
+  box-shadow: 0 0 0 6px rgba(56, 232, 200, 0.14);
+}
+
+.picker-crosshair-coord {
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: rgba(6, 10, 16, 0.82);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
 .picker-badge {
   position: absolute;
   inset-inline-start: 12px;

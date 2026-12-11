@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { MoveIcon, PlayIcon, WarningIcon } from './icons';
 import { LayoutHandles } from './LayoutHandles';
 import type { LayoutBlock, Offset, SceneLayout } from '../lib/layout';
 import { ASPECTS, aspectDef, type AspectId } from '../lib/aspect';
+import { pinchMetrics, pinchZoomDelta } from '../lib/mapView';
 
 interface StageProps {
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -38,6 +39,14 @@ interface StageProps {
   /** شروع/پایان کشیدن یک آیتم روی بوم (۱٫۹۹٫۱) */
   onPointerDownStage?: (clientX: number, clientY: number) => void;
   onPointerUpStage?: (clientX: number, clientY: number) => void;
+  /**
+   * ژست نقشه روی بوم (از ۱٫۹۹٫۱۵): چرخ ماوس و دو انگشت. فقط وقتی صحنه‌ی
+   * فعلی نقشه است روشن می‌شود تا با کشیدن آیتم‌ها قاطی نشود.
+   */
+  mapGestures?: boolean;
+  onMapZoomAt?: (clientX: number, clientY: number, deltaZoom: number) => void;
+  onMapPanBy?: (dxPx: number, dyPx: number) => void;
+  onMapResetView?: () => void;
 }
 
 export function Stage({
@@ -61,8 +70,24 @@ export function Stage({
   onPickItem,
   onPointerDownStage,
   onPointerUpStage,
+  mapGestures = false,
+  onMapZoomAt,
+  onMapPanBy,
+  onMapResetView,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
+  const gestureRef = useRef<{
+    pointers: Map<number, { x: number; y: number }>;
+    lastDist: number;
+    lastMid: { x: number; y: number };
+    pinching: boolean;
+    suppressClick: boolean;
+  }>({ pointers: new Map(), lastDist: 0, lastMid: { x: 0, y: 0 }, pinching: false, suppressClick: false });
+  /**
+   * تعویق کوتاهِ کلیک روی نقشه (از ۱٫۹۹٫۱۵): دوبار کلیک = بازنشانی زوم؛
+   * بدون این تعویق، همان دوبار کلیک دو بار پخش را روشن/خاموش می‌کرد.
+   */
+  const clickTimer = useRef<number | null>(null);
 
   useEffect(() => {
     const element = frameRef.current;
@@ -77,6 +102,52 @@ export function Stage({
     return () => document.removeEventListener('fullscreenchange', onFullscreen);
   }, []);
 
+  useEffect(
+    () => () => {
+      if (clickTimer.current) window.clearTimeout(clickTimer.current);
+    },
+    [],
+  );
+
+  // چرخ ماوس روی نقشه: زوم لنگر‌دار روی خود نشانگر (غیرفعال روی بقیه‌ی صحنه‌ها)
+  useEffect(() => {
+    const element = frameRef.current;
+    if (!element || !mapGestures) return;
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < 0.5) return;
+      event.preventDefault();
+      onMapZoomAt?.(event.clientX, event.clientY, event.deltaY > 0 ? -0.4 : 0.4);
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [mapGestures, onMapZoomAt]);
+
+  const trackPointer = (event: ReactPointerEvent<HTMLDivElement>, add: boolean) => {
+    const gesture = gestureRef.current;
+    if (add) {
+      gesture.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (gesture.pointers.size === 2) {
+        const [a, b] = [...gesture.pointers.values()];
+        const { distance, mid } = pinchMetrics(a, b);
+        gesture.lastDist = distance;
+        gesture.lastMid = mid;
+        gesture.pinching = true;
+        gesture.suppressClick = true;
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          /* مرورگرهای قدیمی */
+        }
+      }
+      return;
+    }
+    gesture.pointers.delete(event.pointerId);
+    if (gesture.pointers.size < 2) {
+      gesture.pinching = false;
+      gesture.lastDist = 0;
+    }
+  };
+
   const def = aspectDef(aspect);
 
   return (
@@ -85,13 +156,69 @@ export function Stage({
       ref={frameRef}
       id="stage-frame"
       onClick={(event) => {
+        const gesture = gestureRef.current;
+        if (gesture.suppressClick) {
+          gesture.suppressClick = false;
+          return;
+        }
         if (onPickItem?.(event.clientX, event.clientY, event.shiftKey)) return;
+        if (mapGestures) {
+          if (clickTimer.current) {
+            window.clearTimeout(clickTimer.current);
+            clickTimer.current = null;
+            return;
+          }
+          clickTimer.current = window.setTimeout(() => {
+            clickTimer.current = null;
+            onToggle();
+          }, 220);
+          return;
+        }
         onToggle();
       }}
-      onPointerDown={(event) => onPointerDownStage?.(event.clientX, event.clientY)}
-      onPointerUp={(event) => onPointerUpStage?.(event.clientX, event.clientY)}
-      onPointerMove={(event) => onPointerStage?.(event.clientX, event.clientY, true)}
+      onDoubleClick={() => {
+        if (!mapGestures) return;
+        if (clickTimer.current) {
+          window.clearTimeout(clickTimer.current);
+          clickTimer.current = null;
+        }
+        onMapResetView?.();
+      }}
+      onPointerDown={(event) => {
+        if (mapGestures) trackPointer(event, true);
+        onPointerDownStage?.(event.clientX, event.clientY);
+      }}
+      onPointerUp={(event) => {
+        if (mapGestures) trackPointer(event, false);
+        onPointerUpStage?.(event.clientX, event.clientY);
+      }}
+      onPointerCancel={(event) => {
+        if (mapGestures) trackPointer(event, false);
+      }}
+      onPointerMove={(event) => {
+        if (mapGestures) {
+          const gesture = gestureRef.current;
+          const active = gesture.pointers.has(event.pointerId);
+          if (active) gesture.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+          if (gesture.pointers.size >= 2) {
+            const [a, b] = [...gesture.pointers.values()];
+            const { distance, mid } = pinchMetrics(a, b);
+            const dz = pinchZoomDelta(gesture.lastDist, distance);
+            if (dz) onMapZoomAt?.(mid.x, mid.y, dz);
+            const dx = mid.x - gesture.lastMid.x;
+            const dy = mid.y - gesture.lastMid.y;
+            if (dx || dy) onMapPanBy?.(dx, dy);
+            gesture.lastDist = distance;
+            gesture.lastMid = mid;
+            gesture.pinching = true;
+            gesture.suppressClick = true;
+          }
+        }
+        onPointerStage?.(event.clientX, event.clientY, true);
+      }}
       onPointerLeave={() => {
+        gestureRef.current.pointers.clear();
+        gestureRef.current.pinching = false;
         onPointerUpStage?.(0, 0);
         onPointerStage?.(0, 0, false);
       }}

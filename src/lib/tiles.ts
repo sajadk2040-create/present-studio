@@ -1163,7 +1163,14 @@ export async function preloadTiles(
   if (typeof Image === 'undefined' || !total) {
     return { done: 0, loaded: 0, failed: 0, total };
   }
-  const index = defaultTileIndex(dark);
+  /**
+   * کلید کش باید همان کلیدی باشد که بوم ارائه می‌خواند (از ۱٫۹۹٫۱۵).
+   * پیش‌تر پیش‌بارگذاری با `defaultTileIndex` شروع می‌شد و رندرر با
+   * `tileSourceOrder(dark)[0]`؛ اگر این دو یکی نبودند، کاشی پیش‌بارگذاری‌شده
+   * زیر کلید دیگری می‌نشست و در پخش دوباره از شبکه خواسته می‌شد — همان
+   * «کاشی‌ها در زمان پخش لود نمی‌شوند».
+   */
+  const index = tileSourceOrder(dark)[0] ?? 0;
   const previousPersist = tileCache.isPersisting();
   if (persist) tileCache.setPersist(true);
   let done = 0;
@@ -1193,7 +1200,9 @@ export async function preloadTiles(
               resolve();
               return;
             }
-            tileCache.getFrom(index, tile.z, tile.x, tile.y, mode);
+            // همان مسیر کشی که بوم ارائه استفاده می‌کند
+            if (mode === 'plain') tileCache.getStagePreview(tile.z, tile.x, tile.y, dark);
+            else tileCache.getStage(tile.z, tile.x, tile.y, dark);
             // لایه‌ی نام معابر هم از قبل کش شود
             tileCache.getLabels(tile.z, tile.x, tile.y, dark, mode);
             setTimeout(poll, 120);

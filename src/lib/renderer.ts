@@ -57,6 +57,13 @@ import {
   expandBBox,
 } from './geo';
 import { drawStreetLabels, drawVectorBasemap } from './basemap';
+import {
+  MAX_MAP_ZOOM,
+  MIN_MAP_ZOOM,
+  panCamera,
+  zoomCameraAt,
+  type MapCamera,
+} from './mapView';
 import { layerOffset, layerStartAt, sceneItemStart } from './layers';
 import {
   buildPalette,
@@ -1326,6 +1333,16 @@ export class StageRenderer {
   private emptyTileFrames = 0;
   /** اگر کاشی‌های این زوم نیامدند، یک پله پایین‌تر درخواست می‌شود */
   private tileZoomDrop = 0;
+  /**
+   * نمای موقتِ کاربر روی نقشه (از ۱٫۹۹٫۱۵): زوم دو انگشتی و چرخ ماوس روی بوم
+   * ارائه. جابه‌جایی/زوم فقط روی همین دوربینِ نقشه اثر می‌گذارد و در فایل پروژه
+   * ذخیره نمی‌شود؛ با تغییر صحنه صفر می‌شود.
+   */
+  private mapView = { sceneId: '', dx: 0, dy: 0, dz: 0 };
+  /** دوربین پایه‌ی نقشه در آخرین فریم، برای لنگر انداختن زوم روی انگشت */
+  private mapBaseCamera: MapCamera | null = null;
+  /** آیا فریم جاری یک صحنه‌ی نقشه است؟ (ژست فقط روی نقشه فعال می‌شود) */
+  private mapActive = false;
 
   private ctx: CanvasRenderingContext2D;
   private canvas: HTMLCanvasElement;
@@ -1415,9 +1432,14 @@ export class StageRenderer {
    * برای هر صحنه چند لحظه نمونه‌برداری می‌شود تا مسیر حرکت دوربین هم پوشش
    * داده شود و در زمان پخش، نقشه تکه‌تکه ظاهر نشود.
    */
-  mapTileRequests(project: Project, spans: SceneSpan[], samples = 7): Array<{ z: number; x: number; y: number }> {
+  mapTileRequests(
+    project: Project,
+    spans: SceneSpan[],
+    samples = 7,
+    dark = true,
+  ): Array<{ z: number; x: number; y: number }> {
     const collected = new Map<string, { z: number; x: number; y: number }>();
-    const maxZoom = activeSourceMaxZoom();
+    const maxZoom = activeSourceMaxZoom(dark);
     for (const span of spans) {
       const scene = span.scene;
       if (scene.kind !== 'map') continue;
@@ -2058,6 +2080,73 @@ export class StageRenderer {
     this.revision += 1;
   }
 
+  /** پاک‌کردن زوم/جابه‌جایی موقت نقشه (از ۱٫۹۹٫۱۵) */
+  resetMapView(): void {
+    this.mapView = { sceneId: this.mapView.sceneId, dx: 0, dy: 0, dz: 0 };
+    this.revision += 1;
+  }
+
+  /** آیا نمای نقشه با ژست کاربر جابه‌جا شده است؟ */
+  hasMapView(): boolean {
+    return Boolean(this.mapView.dx || this.mapView.dy || this.mapView.dz);
+  }
+
+  /**
+   * زوم روی نقطه‌ی داده‌شده (مختصات استیج). نقطه‌ی زیر انگشت/نشانگر ثابت
+   * می‌ماند؛ پیش‌تر هر زوم به مرکز کادر می‌خورد و کاربر حس می‌کرد «جای دیگری
+   * زوم شد».
+   */
+  mapZoomAt(sx: number, sy: number, deltaZoom: number): boolean {
+    const base = this.mapBaseCamera;
+    if (!this.mapActive || !base || !Number.isFinite(deltaZoom) || !deltaZoom) return false;
+    const current = {
+      x: base.x + this.mapView.dx,
+      y: base.y + this.mapView.dy,
+      z: base.z + this.mapView.dz,
+    };
+    const scaleOf = (zoom: number) =>
+      cameraScale({ x: current.x, y: current.y, z: zoom }, STAGE_W, STAGE_H);
+    const next = zoomCameraAt(
+      current,
+      { sx, sy, width: STAGE_W, height: STAGE_H },
+      deltaZoom,
+      scaleOf,
+      MIN_MAP_ZOOM,
+      MAX_MAP_ZOOM,
+    );
+    if (next === current) return false;
+    this.mapView = {
+      sceneId: this.mapView.sceneId,
+      dx: next.x - base.x,
+      dy: next.y - base.y,
+      dz: clamp(next.z - base.z, -8, 4),
+    };
+    this.revision += 1;
+    return true;
+  }
+
+  /** جابه‌جایی نقشه با پیکسلِ استیج (کشیدن دو انگشتی) */
+  mapPanBy(dxPx: number, dyPx: number): boolean {
+    const base = this.mapBaseCamera;
+    if (!this.mapActive || !base || (!dxPx && !dyPx)) return false;
+    const current = {
+      x: base.x + this.mapView.dx,
+      y: base.y + this.mapView.dy,
+      z: base.z + this.mapView.dz,
+    };
+    const next = panCamera(current, dxPx, dyPx, (zoom) =>
+      cameraScale({ x: current.x, y: current.y, z: zoom }, STAGE_W, STAGE_H),
+    );
+    this.mapView = {
+      sceneId: this.mapView.sceneId,
+      dx: next.x - base.x,
+      dy: next.y - base.y,
+      dz: this.mapView.dz,
+    };
+    this.revision += 1;
+    return true;
+  }
+
   /** هندسه‌ی مسیر: جاده‌ی واقعی اگر آماده باشد، وگرنه قوس شماتیک */
   private resolveRoute(scene: MapScene): { route: Route; snapshot: RoutingSnapshot } {
     const fromPt = scene.map.fromPoint ?? null;
@@ -2135,6 +2224,7 @@ export class StageRenderer {
     this.hits.length = 0;
     this.spatialBasis = [];
     this.contentMap = null;
+    this.mapActive = false;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#04070c';
     ctx.fillRect(0, 0, cw, ch);
@@ -3577,6 +3667,7 @@ export class StageRenderer {
     projectData: Project,
   ): void {
     const ctx = this.ctx;
+    this.mapActive = true;
     const resolved = this.resolveRoute(scene);
     const route = resolved.route;
     const snapshot = resolved.snapshot;
@@ -3622,6 +3713,19 @@ export class StageRenderer {
       );
       const blend = clamp((local - (scene.duration - 0.65)) / 0.65);
       camera = mixCamera(camera, nextCam.camera, blend);
+    }
+
+    // نمای موقت کاربر (زوم دو انگشتی/چرخ ماوس): با تغییر صحنه پاک می‌شود
+    if (this.mapView.sceneId !== scene.id) {
+      this.mapView = { sceneId: scene.id, dx: 0, dy: 0, dz: 0 };
+    }
+    this.mapBaseCamera = camera;
+    if (this.mapView.dx || this.mapView.dy || this.mapView.dz) {
+      camera = {
+        x: camera.x + this.mapView.dx,
+        y: camera.y + this.mapView.dy,
+        z: clamp(camera.z + this.mapView.dz, 1.2, 21),
+      };
     }
 
     const scenePal: Palette = { ...pal, accent };
@@ -4022,8 +4126,34 @@ export class StageRenderer {
           drawMapTile(ctx, image, sx, sy, tileScreen + 0.7, look);
           drawn += 1;
         } else {
-          ctx.fillStyle = darkMap ? 'rgba(255,255,255,0.05)' : hexToRgba(pal.ink, 0.035);
-          ctx.fillRect(sx, sy, tileScreen, tileScreen);
+          /**
+           * کاشیِ این زوم هنوز نرسیده (از ۱٫۹۹٫۱۵): پیش‌تر خانه خالی می‌ماند و
+           * در پخشِ زوم خیابانی، نقشه تکه‌تکه/خالی دیده می‌شد. حالا کاشیِ
+           * سطح بالاتر (z-1 و z-2) با همان کش و همان ظاهر، بزرگ‌شده کشیده
+           * می‌شود تا تا رسیدن کاشی دقیق، نقشه‌ی واقعی دیده شود.
+           */
+          let filled = false;
+          for (let step = 1; step <= 2 && !filled; step += 1) {
+            const level = z - step;
+            if (level < 2) break;
+            const factor = Math.pow(2, step);
+            const pmax = max / factor;
+            const px = Math.floor(wrapped / factor);
+            const py = Math.floor(ty / factor);
+            const parent =
+              this.tileMode === 'plain'
+                ? tileCache.getStagePreview(level, px, py, pal.dark)
+                : tileCache.getStage(level, px, py, pal.dark);
+            if (!parent) continue;
+            const psx = (px / pmax - camera.x) * scale + STAGE_W / 2;
+            const psy = (py / pmax - camera.y) * scale + STAGE_H / 2;
+            drawMapTile(ctx, parent, psx, psy, tileScreen * factor + 0.7, look);
+            filled = true;
+          }
+          if (!filled) {
+            ctx.fillStyle = darkMap ? 'rgba(255,255,255,0.05)' : hexToRgba(pal.ink, 0.035);
+            ctx.fillRect(sx, sy, tileScreen, tileScreen);
+          }
         }
       }
     }

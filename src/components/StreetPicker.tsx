@@ -23,6 +23,15 @@ import {
 import iranGeo from '../../public/data/iran-provinces.json';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { mapSurfaceTint } from '../lib/renderer';
+import { buildPalette } from '../lib/themes';
+import {
+  panCamera,
+  pinchMetrics,
+  pinchZoomDelta,
+  tileScaleOfZoom,
+  worldAt,
+  zoomCameraAt,
+} from '../lib/mapView';
 import type { ThemeId } from '../lib/themes';
 import { getCustomRoutingBase, routing, setCustomRoutingBase } from '../lib/routing';
 import { toFa } from '../lib/timeline';
@@ -163,6 +172,9 @@ export function StreetPicker({
   onSaveOffline,
 }: StreetPickerProps) {
   const surface = mapSurfaceTint(theme, accent);
+  /** پالت هم‌رنگ تم برای زیربنای برداری؛ پیش‌تر مرکب روشنِ ثابت بود و روی
+   * تم روشن، نام معابر سفید روی زمینه‌ی سفید می‌افتاد و دیده نمی‌شد (۱٫۹۹٫۱۵) */
+  const palette = buildPalette(theme, accent);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 880, h: 520 });
@@ -171,6 +183,25 @@ export function StreetPicker({
     return { x: point.x, y: point.y };
   });
   const [zoom, setZoom] = useState(maxPoints === 2 ? 15 : 14);
+  /**
+   * نمای فعلی نقشه در یک ref (از ۱٫۹۹٫۱۵): هندلر `pointerup` پیش‌تر `center`
+   * را از بستهٔ رندر می‌خواند؛ اگر کاربر نقشه را می‌کشید و همان‌جا کلیک می‌کرد،
+   * نقطه‌ی ثبت‌شده به‌اندازه‌ی جابه‌جاییِ کشیدن خطا می‌گرفت («نقطه جای دیگری
+   * ثبت می‌شود»). حالا همه‌ی هندلرها از همین ref می‌خوانند.
+   */
+  const viewRef = useRef({ center, zoom });
+  const setView = useCallback(
+    (next: { center?: { x: number; y: number }; zoom?: number }) => {
+      const merged = {
+        center: next.center ?? viewRef.current.center,
+        zoom: next.zoom ?? viewRef.current.zoom,
+      };
+      viewRef.current = merged;
+      setCenter(merged.center);
+      setZoom(merged.zoom);
+    },
+    [],
+  );
   const [points, setPoints] = useState<PickedPoint[]>([]);
   const [labels, setLabels] = useState<string[]>(
     initialMode === 'cities'
@@ -229,7 +260,10 @@ export function StreetPicker({
   useEffect(() => {
     if (!open) return;
     const point = project(initial.lon, initial.lat);
+    const startZoom = maxPoints === 2 ? 15 : 14;
+    viewRef.current = { center: { x: point.x, y: point.y }, zoom: startZoom };
     setCenter({ x: point.x, y: point.y });
+    setZoom(startZoom);
     // نزدیک‌ترین شهر به مرکز شروع
     let nearest = CITIES[0];
     let nearestDistance = Infinity;
@@ -246,7 +280,7 @@ export function StreetPicker({
     setLabels((current) => (current.length ? current : initialLabels));
     setTick((value) => value + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initial.lat, initial.lon]);
+  }, [open, initial.lat, initial.lon, maxPoints]);
 
   useEffect(() => tileCache.onLoad(() => setTick((value) => value + 1)), []);
 
@@ -301,9 +335,9 @@ export function StreetPicker({
       drawVectorBasemap(ctx, {
         camera: { x: center.x, y: center.y, z: zoom },
         pal: {
-          ink: '#e9f2fb',
-          inkDim: 'rgba(233,242,251,0.7)',
-          inkFaint: 'rgba(233,242,251,0.5)',
+          ink: surface.dark ? palette.ink : '#16202c',
+          inkDim: surface.dark ? palette.inkDim : 'rgba(22,32,44,0.7)',
+          inkFaint: surface.dark ? palette.inkFaint : 'rgba(22,32,44,0.5)',
           accent,
           dark: surface.dark,
         },
@@ -513,6 +547,9 @@ export function StreetPicker({
     status.failed,
     surface.bg,
     surface.tintAlpha,
+    palette.ink,
+    palette.inkDim,
+    palette.inkFaint,
     basemap,
     cityMode,
     points,
@@ -523,65 +560,203 @@ export function StreetPicker({
     if (open) draw();
   }, [open, draw, tick]);
 
-  // چرخ ماوس برای زوم
+  /** تبدیل مختصات مرورگر به مختصات بوم؛ اختلاف CSS/DPR هم لحاظ می‌شود */
+  const toCanvasPoint = useCallback(
+    (clientX: number, clientY: number): { x: number; y: number } => {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect || !rect.width || !rect.height) return { x: 0, y: 0 };
+      return {
+        x: (clientX - rect.left) * (size.w / rect.width),
+        y: (clientY - rect.top) * (size.h / rect.height),
+      };
+    },
+    [size.w, size.h],
+  );
+
+  /** مختصات جغرافیایی زیر اشاره‌گر، برای نشانگر هدف و خواندن عددی */
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+
+  // چرخ ماوس: زوم لنگر‌دار روی همان نقطه‌ای که نشانگر است (نه مرکز کادر)
   useEffect(() => {
     if (!open) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      setZoom((value) =>
-        Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value + (event.deltaY > 0 ? -1 : 1))),
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const sx = (event.clientX - rect.left) * (size.w / rect.width);
+      const sy = (event.clientY - rect.top) * (size.h / rect.height);
+      const camera = {
+        x: viewRef.current.center.x,
+        y: viewRef.current.center.y,
+        z: viewRef.current.zoom,
+      };
+      const next = zoomCameraAt(
+        camera,
+        { sx, sy, width: size.w, height: size.h },
+        event.deltaY > 0 ? -0.5 : 0.5,
+        tileScaleOfZoom,
+        MIN_ZOOM,
+        MAX_ZOOM,
       );
+      if (next === camera) return;
+      setView({ center: { x: next.x, y: next.y }, zoom: next.z });
+      setCursor({ x: sx, y: sy });
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [open]);
+  }, [open, setView, size.w, size.h]);
 
-  const dragRef = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(
-    null,
-  );
+  /**
+   * ژست نقشه (از ۱٫۹۹٫۱۵): یک انگشت = جابه‌جایی، دو انگشت = زوم لنگر‌دار روی
+   * وسطِ همان دو انگشت + جابه‌جایی با حرکت وسطِ آن‌ها. پیش‌تر پینچ وجود نداشت
+   * و انگشت دوم یک کشیدنِ تازه راه می‌انداخت.
+   */
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gestureRef = useRef<{
+    mode: 'pan' | 'pinch';
+    cam: { x: number; y: number; z: number };
+    start: { x: number; y: number };
+    lastMid: { x: number; y: number };
+    lastDist: number;
+    moved: boolean;
+  } | null>(null);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    dragRef.current = { x: event.clientX, y: event.clientY, cx: center.x, cy: center.y, moved: false };
+    const point = toCanvasPoint(event.clientX, event.clientY);
+    pointers.current.set(event.pointerId, point);
     (event.target as HTMLCanvasElement).setPointerCapture?.(event.pointerId);
+    setCursor(point);
+    const camera = {
+      x: viewRef.current.center.x,
+      y: viewRef.current.center.y,
+      z: viewRef.current.zoom,
+    };
+    if (pointers.current.size === 1) {
+      gestureRef.current = {
+        mode: 'pan',
+        cam: camera,
+        start: point,
+        lastMid: point,
+        lastDist: 0,
+        moved: false,
+      };
+      return;
+    }
+    const [a, b] = [...pointers.current.values()];
+    const { distance, mid } = pinchMetrics(a, b);
+    gestureRef.current = {
+      mode: 'pinch',
+      cam: camera,
+      start: mid,
+      lastMid: mid,
+      lastDist: distance,
+      moved: true,
+    };
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-    const scale = 256 * Math.pow(2, zoom);
-    setCenter({ x: drag.cx - dx / scale, y: drag.cy - dy / scale });
+    const point = toCanvasPoint(event.clientX, event.clientY);
+    const active = pointers.current.has(event.pointerId);
+    if (active) pointers.current.set(event.pointerId, point);
+    const gesture = gestureRef.current;
+    const current = viewRef.current;
+    const camera = { x: current.center.x, y: current.center.y, z: current.zoom };
+
+    if (pointers.current.size >= 2) {
+      const [a, b] = [...pointers.current.values()];
+      const { distance, mid } = pinchMetrics(a, b);
+      if (!gesture || gesture.mode !== 'pinch') {
+        gestureRef.current = {
+          mode: 'pinch',
+          cam: camera,
+          start: mid,
+          lastMid: mid,
+          lastDist: distance,
+          moved: true,
+        };
+        return;
+      }
+      gesture.moved = true;
+      let next = camera;
+      const dz = pinchZoomDelta(gesture.lastDist, distance);
+      if (dz) {
+        next = zoomCameraAt(
+          next,
+          { sx: mid.x, sy: mid.y, width: size.w, height: size.h },
+          dz,
+          tileScaleOfZoom,
+          MIN_ZOOM,
+          MAX_ZOOM,
+        );
+      }
+      const dx = mid.x - gesture.lastMid.x;
+      const dy = mid.y - gesture.lastMid.y;
+      if (dx || dy) next = panCamera(next, dx, dy, tileScaleOfZoom);
+      gesture.lastDist = distance;
+      gesture.lastMid = mid;
+      setView({ center: { x: next.x, y: next.y }, zoom: next.z });
+      setCursor(mid);
+      return;
+    }
+
+    if (!active) {
+      setCursor(point);
+      return;
+    }
+    if (!gesture) return;
+    const dx = point.x - gesture.start.x;
+    const dy = point.y - gesture.start.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) gesture.moved = true;
+    // از دوربینِ آغاز ژست حساب می‌شود تا خطای گرد‌شدن جمع نشود
+    const next = panCamera(gesture.cam, dx, dy, tileScaleOfZoom);
+    setView({ center: { x: next.x, y: next.y }, zoom: next.z });
+    setCursor(point);
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    const drag = dragRef.current;
-    dragRef.current = null;
-    if (!drag || drag.moved) return;
-    const rect = (event.target as HTMLCanvasElement).getBoundingClientRect();
-    const px = event.clientX - rect.left;
-    const py = event.clientY - rect.top;
-    const scale = 256 * Math.pow(2, zoom);
-    const world = { x: center.x + (px - size.w / 2) / scale, y: center.y + (py - size.h / 2) / scale };
+    const point = toCanvasPoint(event.clientX, event.clientY);
+    pointers.current.delete(event.pointerId);
+    const gesture = gestureRef.current;
+    const wasGesture = Boolean(gesture && (gesture.mode === 'pinch' || gesture.moved));
+    if (pointers.current.size === 0) {
+      gestureRef.current = null;
+    } else if (pointers.current.size === 1) {
+      // انگشت باقی‌مانده ادامه می‌دهد؛ ژست تازه از همین نقطه
+      const [rest] = [...pointers.current.values()];
+      const current = viewRef.current;
+      gestureRef.current = {
+        mode: 'pan',
+        cam: { x: current.center.x, y: current.center.y, z: current.zoom },
+        start: rest,
+        lastMid: rest,
+        lastDist: 0,
+        moved: wasGesture,
+      };
+    }
+    // پایان پینچ/کشیدن، کلیک حساب نمی‌شود
+    if (wasGesture) return;
+    const current = viewRef.current;
+    const camera = { x: current.center.x, y: current.center.y, z: current.zoom };
+    const scale = tileScaleOfZoom(camera.z);
+    const world = worldAt(camera, point.x, point.y, size.w, size.h, scale);
     const geo = unproject(world.x, world.y);
     // در حالت «دو شهر» کلیک به نزدیک‌ترین شهر می‌چسبد
     let city: (typeof CITIES)[number] | null = null;
     if (cityMode) {
       let bestDistance = Infinity;
       CITIES.forEach((item) => {
-        const point = project(item.lon, item.lat);
-        const distance = Math.hypot(point.x - world.x, point.y - world.y);
+        const cityPoint = project(item.lon, item.lat);
+        const distance = Math.hypot(cityPoint.x - world.x, cityPoint.y - world.y);
         if (distance < bestDistance) {
           bestDistance = distance;
           city = item;
         }
       });
     }
-    setPoints((current) => {
-      const next = [...current];
+    setPoints((current2) => {
+      const next = [...current2];
       if (next.length >= maxPoints) next.shift();
       const label = city?.name ?? labels[next.length] ?? `نقطه ${next.length + 1}`;
       next.push({
@@ -670,7 +845,7 @@ export function StreetPicker({
       return next;
     });
     const world = project(lon, lat);
-    setCenter({ x: world.x, y: world.y });
+    setView({ center: { x: world.x, y: world.y } });
     setManual('');
     setTick((value) => value + 1);
   };
@@ -686,8 +861,7 @@ export function StreetPicker({
     if (next === 'cities') {
       setLabels(['شهر مبدأ', 'شهر مقصد']);
       const center2500 = project(54, 32.4);
-      setCenter({ x: center2500.x, y: center2500.y });
-      setZoom(5);
+      setView({ center: { x: center2500.x, y: center2500.y }, zoom: 5 });
     } else {
       setLabels(initialLabels.length ? initialLabels : ['مبدأ', 'مقصد']);
     }
@@ -699,8 +873,7 @@ export function StreetPicker({
     const city = CITY_MAP[id];
     if (!city) return;
     const point = project(city.lon, city.lat);
-    setCenter({ x: point.x, y: point.y });
-    setZoom(maxPoints === 2 ? 14 : 13);
+    setView({ center: { x: point.x, y: point.y }, zoom: maxPoints === 2 ? 14 : 13 });
   };
 
   if (!open) return null;
@@ -733,7 +906,9 @@ export function StreetPicker({
               <button
                 type="button"
                 className="icon-btn"
-                onClick={() => setZoom((value) => Math.max(MIN_ZOOM, value - 1))}
+                onClick={() =>
+                  setView({ zoom: Math.max(MIN_ZOOM, viewRef.current.zoom - 1) })
+                }
                 aria-label="کوچک‌نمایی"
               >
                 <MinusIcon size={16} />
@@ -742,7 +917,9 @@ export function StreetPicker({
               <button
                 type="button"
                 className="icon-btn"
-                onClick={() => setZoom((value) => Math.min(MAX_ZOOM, value + 1))}
+                onClick={() =>
+                  setView({ zoom: Math.min(MAX_ZOOM, viewRef.current.zoom + 1) })
+                }
                 aria-label="بزرگ‌نمایی"
               >
                 <PlusIcon size={16} />
@@ -823,7 +1000,8 @@ export function StreetPicker({
               className="picker-diag-count"
               style={basemap === 'tiles' ? { display: 'none' } : undefined}
             >
-              نقشه‌ی برداری داخلی — بدون اینترنت و هم‌رنگ برنامه
+              نقشه‌ی برداری داخلی — بدون اینترنت و هم‌رنگ برنامه؛ نام معابر شماتیک است.
+              برای انتخاب دقیق روی خیابان واقعی، «زیربنا: کاشی» را بزنید.
             </span>
             <div
               className="picker-diag"
@@ -934,14 +1112,42 @@ export function StreetPicker({
             <canvas
               ref={canvasRef}
               className="picker-canvas"
-              style={{ width: size.w, height: size.h }}
+              style={{ width: size.w, height: size.h, touchAction: 'none' }}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
-              onPointerCancel={() => {
-                dragRef.current = null;
+              onPointerCancel={(event) => {
+                pointers.current.delete(event.pointerId);
+                gestureRef.current = null;
+              }}
+              onPointerLeave={() => {
+                if (!pointers.current.size) setCursor(null);
               }}
             />
+            {cursor ? (
+              <div
+                className="picker-crosshair"
+                style={{ left: cursor.x, top: cursor.y }}
+                aria-hidden="true"
+              >
+                <span className="picker-crosshair-dot" />
+                <span className="picker-crosshair-coord">
+                  {unproject(
+                    viewRef.current.center.x +
+                      (cursor.x - size.w / 2) / tileScaleOfZoom(viewRef.current.zoom),
+                    viewRef.current.center.y +
+                      (cursor.y - size.h / 2) / tileScaleOfZoom(viewRef.current.zoom),
+                  ).lat.toFixed(5)}
+                  {'، '}
+                  {unproject(
+                    viewRef.current.center.x +
+                      (cursor.x - size.w / 2) / tileScaleOfZoom(viewRef.current.zoom),
+                    viewRef.current.center.y +
+                      (cursor.y - size.h / 2) / tileScaleOfZoom(viewRef.current.zoom),
+                  ).lon.toFixed(5)}
+                </span>
+              </div>
+            ) : null}
             <div className="picker-badge">
               {points.length < maxPoints
                 ? `روی نقشه کلیک کنید: ${labels[points.length] ?? 'نقطه‌ی بعدی'}`
