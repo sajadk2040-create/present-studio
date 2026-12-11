@@ -340,7 +340,14 @@ export function SpatialEditor({ data, duration, media, onChange }: SpatialEditor
             hint="دوربین در هر زومی همان آیتمی را که خوانده می‌شود وسط قاب نگه می‌دارد"
           />
         </>
-      ) : null}
+      ) : (
+        <Toggle
+          label="مرکز کردن آیتم فعال"
+          checked={value.centerFocus === true}
+          onChange={(centerFocus) => patch({ centerFocus })}
+          hint="دوربین در هر زومی آیتم فعال را وسط قاب می‌آورد (در چیدمان شبکه‌ای پیش‌فرض خاموش است)"
+        />
+      )}
       <Slider
         label="بازشدگی چیدمان"
         value={Math.round(value.spread * 100)}

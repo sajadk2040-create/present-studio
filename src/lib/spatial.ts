@@ -60,7 +60,10 @@ export interface SpatialData {
   stackGap?: number;
   /** بادبزنی‌شدن استک: ۰ = کاملاً روی هم، ۱ = بیشترین پراکندگی (۰ تا ۱) */
   stackFan?: number;
-  /** آیتم فعال همیشه وسط قاب بیاید (حالت استک) */
+  /**
+   * آیتم فعال همیشه وسط قاب بیاید (از ۱٫۹۰٫۰). در استک پیش‌فرض روشن است و در
+   * چیدمان شبکه‌ای پیش‌فرض خاموش تا خروجی نسخه‌های قبل بایت‌به‌بایت بماند.
+   */
   centerFocus?: boolean;
   /** بازشدگی چیدمان (۰٫۴ تا ۱٫۸) */
   spread: number;
@@ -182,7 +185,8 @@ export function normalizeSpatial(input: unknown): SpatialData {
     layout: raw.layout === 'stack' ? 'stack' : 'grid',
     stackGap: clampNumber(raw.stackGap, DEFAULT_SPATIAL.stackGap ?? 150, SPATIAL_LIMITS.stackGapMin, SPATIAL_LIMITS.stackGapMax),
     stackFan: clampNumber(raw.stackFan, DEFAULT_SPATIAL.stackFan ?? 0.35, 0, 1),
-    centerFocus: raw.centerFocus !== false,
+    centerFocus:
+      typeof raw.centerFocus === 'boolean' ? raw.centerFocus : raw.layout === 'stack',
     items: normalizedItems.length
       ? normalizedItems
       : DEFAULT_SPATIAL_ITEMS.map((item) => ({ ...item })),

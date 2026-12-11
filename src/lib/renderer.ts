@@ -7193,7 +7193,14 @@ export class StageRenderer {
      * در چیدمان شبکه‌ای همان رفتار قبلی حفظ می‌شود.
      */
     const stackMode = data.layout === 'stack';
-    const focusPull = stackMode && data.centerFocus !== false ? 1 : closeness;
+    // در استک پیش‌فرض روشن است؛ در شبکه‌ای فقط اگر کاربر خودش روشن کند
+    const focusPull = stackMode
+      ? data.centerFocus !== false
+        ? 1
+        : closeness
+      : data.centerFocus === true
+        ? 1
+        : closeness;
     const panX = (800 - focusFlat.x) * focusPull + Math.sin(local * 0.5) * 18 * drift;
     // عمودی فقط ۵۵٪ لنگر می‌شود؛ وگرنه در زوم نزدیک، کارت‌ها روی سرصفحه می‌افتند
     const panY = (centerY - focusFlat.y) * focusPull * (stackMode ? 1 : 0.8);
