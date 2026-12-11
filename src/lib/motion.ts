@@ -199,6 +199,8 @@ export interface SceneFocus {
   mode?: 'dim' | 'blur';
   /** `auto`: ناحیه‌ی فوکس دنبال عنصر فعال همان صحنه می‌رود (کارت/ردیف/ویجت) */
   follow?: 'fixed' | 'auto';
+  /** کل پس‌زمینه بلور شود و هیچ ناحیه‌ی شارپی نماند */
+  full?: boolean;
 }
 
 export const DEFAULT_FOCUS: SceneFocus = {
@@ -226,6 +228,7 @@ export function normalizeFocus(value?: Partial<SceneFocus> | null): SceneFocus |
     // پیش‌فرض از ۱٫۹۴٫۰ «بلور» است: «محو» یعنی تار شدن اطراف، نه تیره‌شدن
     mode: value.mode === 'dim' ? 'dim' : 'blur',
     follow: value.follow === 'auto' ? 'auto' : 'fixed',
+    full: Boolean(value.full),
   };
 }
 

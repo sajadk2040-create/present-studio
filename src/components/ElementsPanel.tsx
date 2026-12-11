@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BoardScene, Project, Scene, Widget, WidgetKind } from '../types';
+import type { BoardScene, OverlayItem, OverlayKind, Project, Scene, Widget, WidgetKind } from '../types';
 import { toFa } from '../lib/timeline';
 import { StageRenderer } from '../lib/renderer';
 import {
@@ -9,11 +9,18 @@ import {
   widgetDemo,
   normalizeWidgets,
 } from '../lib/widgets';
+import {
+  OVERLAY_KINDS,
+  OVERLAY_LABEL,
+  OVERLAY_NOTE,
+  normalizeOverlays,
+  overlayDemo,
+} from '../lib/overlays';
 import { Field, IconButton, Segmented, Slider, TextInput, Toggle } from './primitives';
 import { DownIcon, PlusIcon, TrashIcon, UpIcon } from './icons';
 
-/** همه‌ی ویجت‌ها یک‌بار ساخته می‌شوند تا پیش‌نمایش‌ها ثابت بمانند */
-const DEMOS: Record<WidgetKind, Widget> = WIDGET_KINDS.reduce(
+/** همه‌ی نمونه‌ها یک‌بار ساخته می‌شوند تا پیش‌نمایش‌ها ثابت بمانند */
+const WIDGET_DEMOS: Record<WidgetKind, Widget> = WIDGET_KINDS.reduce(
   (acc, kind) => {
     acc[kind] = widgetDemo(kind);
     return acc;
@@ -21,15 +28,23 @@ const DEMOS: Record<WidgetKind, Widget> = WIDGET_KINDS.reduce(
   {} as Record<WidgetKind, Widget>,
 );
 
-export const WIDGET_MIME = 'application/x-present-widget';
+const OVERLAY_DEMOS: Record<OverlayKind, OverlayItem> = OVERLAY_KINDS.reduce(
+  (acc, kind) => {
+    acc[kind] = overlayDemo(kind);
+    return acc;
+  },
+  {} as Record<OverlayKind, OverlayItem>,
+);
 
-function WidgetPreview({ kind, project, progress }: { kind: WidgetKind; project: Project; progress: number }) {
+export const WIDGET_MIME = 'application/x-present-widget';
+export const OVERLAY_MIME = 'application/x-present-overlay';
+
+function usePreviewCanvas() {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const renderer = useRef<StageRenderer | null>(null);
-
-  useEffect(() => {
+  const ensure = (): StageRenderer | null => {
     const canvas = ref.current;
-    if (!canvas) return;
+    if (!canvas) return null;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const width = canvas.clientWidth || 220;
     const height = Math.round(width * 0.56);
@@ -41,34 +56,109 @@ function WidgetPreview({ kind, project, progress }: { kind: WidgetKind; project:
       });
     }
     const r = renderer.current;
-    if (!r) return;
+    if (!r) return null;
     r.resize(width, height, dpr);
-    r.drawWidgetPreview(DEMOS[kind], project, progress);
-  }, [kind, project, progress]);
+    return r;
+  };
+  return { ref, ensure };
+}
 
+function WidgetPreview({ kind, project, progress }: { kind: WidgetKind; project: Project; progress: number }) {
+  const { ref, ensure } = usePreviewCanvas();
+  useEffect(() => {
+    ensure()?.drawWidgetPreview(WIDGET_DEMOS[kind], project, progress);
+  });
   return <canvas ref={ref} className="element-preview" aria-hidden="true" />;
+}
+
+function OverlayPreview({ kind, project, progress }: { kind: OverlayKind; project: Project; progress: number }) {
+  const { ref, ensure } = usePreviewCanvas();
+  useEffect(() => {
+    ensure()?.drawOverlayPreview(OVERLAY_DEMOS[kind], project, progress);
+  });
+  return <canvas ref={ref} className="element-preview" aria-hidden="true" />;
+}
+
+/** کارت قابل کشیدن پنل؛ دوبار کلیک هم همان کار افزودن را می‌کند */
+function ElementCard({
+  name,
+  note,
+  onAdd,
+  onDragStart,
+  active,
+  children,
+}: {
+  name: string;
+  note: string;
+  onAdd: () => void;
+  onDragStart: (event: React.DragEvent<HTMLDivElement>) => void;
+  active: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`element-card${active ? ' is-hinted' : ''}`}
+      role="button"
+      tabIndex={0}
+      draggable
+      onDragStart={onDragStart}
+      onDoubleClick={onAdd}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onAdd();
+        }
+      }}
+    >
+      {children}
+      <div className="element-meta">
+        <span className="element-name">{name}</span>
+        <span className="element-note">{note}</span>
+      </div>
+      <button
+        type="button"
+        className="chip-btn element-add"
+        onClick={(event) => {
+          event.stopPropagation();
+          onAdd();
+        }}
+      >
+        <PlusIcon size={13} />
+        افزودن
+      </button>
+    </div>
+  );
 }
 
 interface ElementsPanelProps {
   project: Project;
   scene: Scene | undefined;
   onChangeScene: (scene: Scene) => void;
-  /** افزودن ویجت: به تخته‌ی انتخاب‌شده، یا ساخت صحنه‌ی داشبورد تازه */
-  onAdd: (kind: WidgetKind) => void;
+  /** افزودن ویجت داشبورد: به تخته‌ی انتخاب‌شده، یا ساخت صحنه‌ی داشبورد تازه */
+  onAddWidget: (kind: WidgetKind) => void;
+  /** افزودن المان رویدادی روی صحنه‌ی انتخاب‌شده */
+  onAddOverlay: (kind: OverlayKind) => void;
 }
 
 /**
- * پنل «المان‌ها» (۱٫۹۴٫۰).
+ * پنل «المان‌ها» (۱٫۹۴٫۰ و ۱٫۹۵٫۰).
  *
- * هر نمودار/کارت با پیش‌نمایش زنده، انیمیشن و تنظیمات پیش‌فرض آماده است؛ با
- * دوبار کلیک یا کشیدن روی صحنه اضافه می‌شود. کارت‌های تخته‌ی انتخاب‌شده هم
- * همین‌جا ویرایش می‌شوند (عنوان، عدد، درصد، جابه‌جایی و حذف).
+ * دو خانواده دارد: **المان‌های رویدادی** (کالاوت، حلقه‌های درصد، حباب گفتگو،
+ * تایمر و ردیف آدمک) که روی پس‌زمینه‌ی هر صحنه‌ای می‌نشینند، و **کارت‌های
+ * داشبورد** که تخته‌ی چندکارتی می‌سازند. همه با پیش‌نمایش زنده، انیمیشن و
+ * تنظیمات پیش‌فرض؛ افزودن با دوبار کلیک یا کشیدن روی صحنه.
  */
-export function ElementsPanel({ project, scene, onChangeScene, onAdd }: ElementsPanelProps) {
+export function ElementsPanel({
+  project,
+  scene,
+  onChangeScene,
+  onAddWidget,
+  onAddOverlay,
+}: ElementsPanelProps) {
   const [progress, setProgress] = useState(1);
-  const [hint, setHint] = useState<WidgetKind | null>(null);
   const board = scene?.kind === 'board' ? (scene as BoardScene) : null;
   const widgets = board ? normalizeWidgets(board.elements) : [];
+  const overlays = scene ? normalizeOverlays(scene.overlays) : [];
 
   // پیش‌نمایش‌ها یک‌بار از صفر تا یک حرکت می‌کنند تا حس انیمیشن بدهند
   useEffect(() => {
@@ -76,7 +166,7 @@ export function ElementsPanel({ project, scene, onChangeScene, onAdd }: Elements
     let raf = 0;
     const tick = () => {
       frame += 1;
-      const t = frame / 90;
+      const t = frame / 70;
       setProgress(t >= 1 ? 1 : Math.max(0.05, t));
       if (t < 1) raf = requestAnimationFrame(tick);
     };
@@ -101,55 +191,199 @@ export function ElementsPanel({ project, scene, onChangeScene, onAdd }: Elements
     patchWidgets(next);
   };
 
+  const patchOverlays = (next: OverlayItem[]) => {
+    if (!scene) return;
+    onChangeScene({ ...scene, overlays: normalizeOverlays(next) });
+  };
+
+  const patchOverlay = (index: number, patch: Partial<OverlayItem>) => {
+    patchOverlays(overlays.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  };
+
+  const moveOverlay = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= overlays.length) return;
+    const next = [...overlays];
+    [next[index], next[target]] = [next[target], next[index]];
+    patchOverlays(next);
+  };
+
+  const dragHandler =
+    (mime: string, value: string) => (event: React.DragEvent<HTMLDivElement>) => {
+      event.dataTransfer.setData(mime, value);
+      event.dataTransfer.setData('text/plain', value);
+      event.dataTransfer.effectAllowed = 'copy';
+    };
+
   return (
     <div className="elements-panel">
       <p className="elements-lead">
-        نمودار و کارت را انتخاب کنید. <strong>دوبار کلیک</strong> یا{' '}
+        المان را انتخاب کنید. <strong>دوبار کلیک</strong> یا{' '}
         <strong>کشیدن روی صحنه</strong> آن را اضافه می‌کند؛ هر المان انیمیشن ورود و
         تنظیمات پیش‌فرض خودش را دارد.
       </p>
 
+      <div className="elements-head">
+        <span>المان‌های رویدادی</span>
+        <span className="elements-count">روی صحنه‌ی انتخاب‌شده</span>
+      </div>
+      <div className="element-grid">
+        {OVERLAY_KINDS.map((kind) => (
+          <ElementCard
+            key={kind}
+            name={OVERLAY_LABEL[kind]}
+            note={OVERLAY_NOTE[kind]}
+            active={false}
+            onAdd={() => onAddOverlay(kind)}
+            onDragStart={dragHandler(OVERLAY_MIME, kind)}
+          >
+            <OverlayPreview kind={kind} project={project} progress={progress} />
+          </ElementCard>
+        ))}
+      </div>
+
+      <div className="divider" />
+
+      {scene ? (
+        <>
+          <div className="elements-head">
+            <span>المان‌های این صحنه</span>
+            <span className="elements-count">{toFa(overlays.length)} از ۶</span>
+          </div>
+          {overlays.length === 0 ? (
+            <p className="elements-empty">
+              این صحنه هنوز المان رویدادی ندارد؛ از بالا یکی اضافه کنید. المان‌ها همیشه
+              تیز می‌مانند، حتی وقتی پس‌زمینه بلور است.
+            </p>
+          ) : null}
+          <div className="board-list">
+            {overlays.map((overlay, index) => (
+              <div className="board-row" key={overlay.id}>
+                <div className="board-row-head">
+                  <span className="board-row-name">
+                    {toFa(index + 1)}. {OVERLAY_LABEL[overlay.kind]}
+                  </span>
+                  <div className="board-row-actions">
+                    <IconButton label="بالا" onClick={() => moveOverlay(index, -1)} disabled={index === 0}>
+                      <UpIcon size={14} />
+                    </IconButton>
+                    <IconButton
+                      label="پایین"
+                      onClick={() => moveOverlay(index, 1)}
+                      disabled={index === overlays.length - 1}
+                    >
+                      <DownIcon size={14} />
+                    </IconButton>
+                    <IconButton
+                      label="حذف"
+                      onClick={() => patchOverlays(overlays.filter((_, i) => i !== index))}
+                    >
+                      <TrashIcon size={14} />
+                    </IconButton>
+                  </div>
+                </div>
+                <div className="board-row-fields">
+                  <TextInput
+                    value={overlay.title}
+                    placeholder="عنوان"
+                    onChange={(event) => patchOverlay(index, { title: event.target.value })}
+                  />
+                  <TextInput
+                    value={overlay.value ?? ''}
+                    placeholder="برچسب/قیمت"
+                    onChange={(event) => patchOverlay(index, { value: event.target.value })}
+                  />
+                </div>
+                {overlay.kind === 'callout' || overlay.kind === 'timer' ? (
+                  <TextInput
+                    value={overlay.body ?? ''}
+                    placeholder="متن توضیح"
+                    onChange={(event) => patchOverlay(index, { body: event.target.value })}
+                  />
+                ) : null}
+                <Slider
+                  label="جای افقی"
+                  value={Math.round((overlay.x ?? 0.5) * 100)}
+                  min={0}
+                  max={100}
+                  step={1}
+                  format={(value) => `${toFa(Math.round(value))}٪`}
+                  onChange={(value) => patchOverlay(index, { x: value / 100 })}
+                />
+                <Slider
+                  label="جای عمودی"
+                  value={Math.round((overlay.y ?? 0.46) * 100)}
+                  min={0}
+                  max={100}
+                  step={1}
+                  format={(value) => `${toFa(Math.round(value))}٪`}
+                  onChange={(value) => patchOverlay(index, { y: value / 100 })}
+                />
+                <Slider
+                  label="اندازه"
+                  value={Math.round((overlay.scale ?? 1) * 100)}
+                  min={50}
+                  max={160}
+                  step={2}
+                  format={(value) => `${toFa(Math.round(value))}٪`}
+                  onChange={(value) => patchOverlay(index, { scale: value / 100 })}
+                />
+                {overlay.kind === 'callout' ? (
+                  <Field label="جهت جعبه">
+                    <Segmented
+                      value={overlay.side ?? 'end'}
+                      options={[
+                        { value: 'end' as const, label: 'راست' },
+                        { value: 'start' as const, label: 'چپ' },
+                        { value: 'top' as const, label: 'بالا' },
+                        { value: 'bottom' as const, label: 'پایین' },
+                      ]}
+                      onChange={(value) => patchOverlay(index, { side: value })}
+                    />
+                  </Field>
+                ) : null}
+              </div>
+            ))}
+          </div>
+          <div className="divider" />
+          <Toggle
+            label="بلور پس‌زمینه زیر المان‌ها"
+            hint="پس‌زمینه‌ی صحنه تار می‌شود و المان‌ها تیز می‌مانند"
+            checked={
+              scene.spotlight?.mode === 'blur' &&
+              scene.spotlight?.strength > 0 &&
+              Boolean(scene.spotlight?.full)
+            }
+            onChange={(on) =>
+              onChangeScene({
+                ...scene,
+                spotlight: on
+                  ? { x: 0.5, y: 0.5, radius: 0.12, strength: 0.9, mode: 'blur', follow: 'fixed', full: true }
+                  : null,
+              })
+            }
+          />
+        </>
+      ) : null}
+
+      <div className="divider" />
+
+      <div className="elements-head">
+        <span>کارت‌های داشبورد</span>
+        <span className="elements-count">تخته‌ی چندکارتی</span>
+      </div>
       <div className="element-grid">
         {WIDGET_KINDS.map((kind) => (
-          <div
+          <ElementCard
             key={kind}
-            className={`element-card${hint === kind ? ' is-hinted' : ''}`}
-            role="button"
-            tabIndex={0}
-            draggable
-            onDragStart={(event) => {
-              event.dataTransfer.setData(WIDGET_MIME, kind);
-              event.dataTransfer.setData('text/plain', kind);
-              event.dataTransfer.effectAllowed = 'copy';
-              setHint(kind);
-            }}
-            onDragEnd={() => setHint(null)}
-            onDoubleClick={() => onAdd(kind)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                onAdd(kind);
-              }
-            }}
-            onClick={() => setHint(kind)}
+            name={WIDGET_LABEL[kind]}
+            note={WIDGET_NOTE[kind]}
+            active={false}
+            onAdd={() => onAddWidget(kind)}
+            onDragStart={dragHandler(WIDGET_MIME, kind)}
           >
             <WidgetPreview kind={kind} project={project} progress={progress} />
-            <div className="element-meta">
-              <span className="element-name">{WIDGET_LABEL[kind]}</span>
-              <span className="element-note">{WIDGET_NOTE[kind]}</span>
-            </div>
-            <button
-              type="button"
-              className="chip-btn element-add"
-              onClick={(event) => {
-                event.stopPropagation();
-                onAdd(kind);
-              }}
-            >
-              <PlusIcon size={13} />
-              افزودن
-            </button>
-          </div>
+          </ElementCard>
         ))}
       </div>
 
@@ -158,13 +392,11 @@ export function ElementsPanel({ project, scene, onChangeScene, onAdd }: Elements
       {board ? (
         <>
           <div className="elements-head">
-            <span>کارت‌های این صحنه</span>
+            <span>کارت‌های این تخته</span>
             <span className="elements-count">{toFa(widgets.length)} از ۶</span>
           </div>
           {widgets.length === 0 ? (
-            <p className="elements-empty">
-              این تخته خالی است؛ از بالا یک المان اضافه کنید.
-            </p>
+            <p className="elements-empty">این تخته خالی است؛ از بالا یک کارت اضافه کنید.</p>
           ) : null}
           <div className="board-list">
             {widgets.map((widget, index) => (
@@ -241,7 +473,16 @@ export function ElementsPanel({ project, scene, onChangeScene, onAdd }: Elements
               </div>
             ))}
           </div>
+        </>
+      ) : (
+        <p className="elements-empty">
+          برای ویرایش کارت‌های داشبورد یک تخته بسازید؛ با افزودن اولین کارت خودش ساخته
+          می‌شود.
+        </p>
+      )}
 
+      {board ? (
+        <>
           <div className="divider" />
           <Field label="نوع محو این تخته" hint="بلور: فقط کارت فعال تیز می‌ماند">
             <Segmented
@@ -276,28 +517,11 @@ export function ElementsPanel({ project, scene, onChangeScene, onAdd }: Elements
             }
           />
         </>
-      ) : (
-        <p className="elements-empty">
-          برای ویرایش کارت‌ها یک صحنه‌ی «داشبورد» بسازید؛ با افزودن اولین المان خودش
-          ساخته می‌شود.
-        </p>
-      )}
+      ) : null}
 
-      <div className="divider" />
-      <button
-        type="button"
-        className="chip-btn elements-new"
-        onClick={() => {
-          const kind = hint ?? 'bars';
-          onAdd(kind);
-        }}
-      >
-        <PlusIcon size={14} />
-        صحنه‌ی داشبورد تازه با «{WIDGET_LABEL[hint ?? 'bars']}»
-      </button>
       <p className="elements-foot">
-        میان‌بر: کارت را بگیرید و روی صحنه رها کنید؛ اگر صحنه‌ی داشبورد انتخاب نشده
-        باشد، یک تخته‌ی تازه با همان المان ساخته می‌شود.
+        میان‌بر: کارت را بگیرید و روی صحنه رها کنید. المان رویدادی روی همان صحنه
+        می‌نشیند؛ کارت داشبورد اگر تخته انتخاب نشده باشد یک تخته‌ی تازه می‌سازد.
       </p>
     </div>
   );

@@ -15,6 +15,8 @@ import type {
   ReportScene,
   BoardScene,
   Widget,
+  OverlayItem,
+  OverlayKind,
   SocialScene,
   TrailScene,
   SceneSpan,
@@ -1882,6 +1884,8 @@ export class StageRenderer {
 
     // فوکس: بعد از محتوا و پیش از نوارها، تا فقط صحنه محو شود نه اطلاعات روی آن
     this.drawFocusDim(span.scene, pal, alpha, local, span.duration);
+    // المان‌های رویدادی بعد از فوکس می‌آیند تا روی پس‌زمینه‌ی بلور هم تیز بمانند
+    this.drawOverlays(span.scene, local, alpha, pal, sceneAccent);
 
     // نوارهای بالای قاب (برند و شماره‌ی صحنه) — در قاب تمام‌قد به لبه‌ی بالا
     ctx.setTransform(k, 0, 0, k, offsetX, frame.topY);
@@ -8557,6 +8561,583 @@ export class StageRenderer {
   }
 
 
+  /**
+   * المان‌های رویدادی (۱٫۹۵٫۰): کالاوت، حلقه‌های درصد، حباب گفتگو، تایمر و
+   * ردیف آدمک. بعد از فوکس رسم می‌شوند تا همیشه تیز بمانند — پس‌زمینه می‌تواند
+   * بلور شود و المان روی آن خوانا بماند.
+   */
+  private drawOverlays(
+    scene: Scene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const list = scene.overlays ?? [];
+    if (!list.length) return;
+    const start = Math.max(0, Math.min(4, scene.itemStart ?? 0.35));
+    const stagger = Math.max(0.15, Math.min(1.2, scene.itemStagger ?? 0.4));
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    list.forEach((item, index) => {
+      const t = clamp((local - start - index * stagger) / 0.6);
+      if (t <= 0.001) return;
+      this.drawOverlayItem(item, this.ease(t), pal, accent);
+    });
+    ctx.restore();
+  }
+
+  private drawOverlayItem(item: OverlayItem, t: number, pal: Palette, accent: string): void {
+    const ctx = this.ctx;
+    const cx = clamp(item.x ?? 0.5, 0, 1) * STAGE_W;
+    const cy = clamp(item.y ?? 0.46, 0, 1) * STAGE_H;
+    const scale = clamp(item.scale ?? 1, 0.5, 1.6);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    switch (item.kind) {
+      case 'callout':
+        this.drawCalloutOverlay(item, t, accent);
+        break;
+      case 'rings':
+        this.drawRingsOverlay(item, t, accent);
+        break;
+      case 'chat':
+        this.drawChatOverlay(item, t, accent);
+        break;
+      case 'timer':
+        this.drawTimerOverlay(item, t, accent);
+        break;
+      case 'people':
+      default:
+        this.drawPeopleOverlay(item, t, pal, accent);
+        break;
+    }
+    ctx.restore();
+  }
+
+  /** کالاوت: نقطه‌ی لنگر، خط راهنما و جعبه‌ی برچسب (مثل موشن‌گرافیک‌ها) */
+  private drawCalloutOverlay(item: OverlayItem, t: number, accent: string): void {
+    const ctx = this.ctx;
+    const boxW = 262;
+    const padX = 15;
+    const padY = 12;
+    const bodyLines = item.body
+      ? wrapText(ctx, item.body, boxW - padX * 2, 12.5, 500).slice(0, 3)
+      : [];
+    const titleSize = 16.5;
+    const boxH =
+      padY * 2 +
+      titleSize +
+      8 +
+      (item.value ? 22 : 0) +
+      (bodyLines.length ? bodyLines.length * 18 + 6 : 0);
+    const gap = 58;
+    const side = item.side ?? 'end';
+    let bx = 0;
+    let by = 0;
+    if (side === 'end') {
+      bx = gap;
+      by = -boxH / 2;
+    } else if (side === 'start') {
+      bx = -gap - boxW;
+      by = -boxH / 2;
+    } else if (side === 'top') {
+      bx = -boxW / 2;
+      by = -gap - boxH;
+    } else {
+      bx = -boxW / 2;
+      by = gap;
+    }
+    const nearX = bx + (side === 'start' ? boxW : 0);
+    const nearY = by + (side === 'top' ? boxH : side === 'bottom' ? 0 : boxH / 2);
+    const midX = side === 'end' || side === 'start' ? nearX * 0.45 : 0;
+    const midY = side === 'end' || side === 'start' ? 0 : nearY * 0.45;
+
+    /* خط راهنما با طول تدریجی */
+    const segments: Array<[number, number, number, number]> = [
+      [0, 0, midX, midY],
+      [midX, midY, nearX, nearY],
+    ];
+    const total = segments.reduce(
+      (sum, [x1, y1, x2, y2]) => sum + Math.hypot(x2 - x1, y2 - y1),
+      0,
+    );
+    const grow = clamp((t - 0.05) / 0.5);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.beginPath();
+    let remaining = total * grow;
+    for (const [x1, y1, x2, y2] of segments) {
+      const length = Math.hypot(x2 - x1, y2 - y1);
+      const ratio = length > 0 ? Math.min(1, remaining / length) : 0;
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 + (x2 - x1) * ratio, y1 + (y2 - y1) * ratio);
+      remaining -= length;
+      if (remaining <= 0) break;
+    }
+    ctx.stroke();
+    // نقطه‌ی لنگر
+    const dot = this.ease(clamp(t / 0.35));
+    ctx.beginPath();
+    ctx.arc(0, 0, 9.5 * dot, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.4 * dot, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    if (dot > 0.9) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba('#ffffff', 0.45);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    /* جعبه */
+    const appear = this.ease(clamp((t - 0.3) / 0.55));
+    if (appear <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha *= appear;
+    const slide = (1 - appear) * 10;
+    const ox = side === 'start' ? slide : side === 'end' ? -slide : 0;
+    const oy = side === 'top' ? slide : side === 'bottom' ? -slide : 0;
+    ctx.translate(ox, oy);
+    ctx.shadowColor = 'rgba(0,0,0,0.35)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    rr(ctx, bx, by, boxW, boxH, 9);
+    ctx.fillStyle = 'rgba(250,252,255,0.97)';
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    // خط لهجه‌ی بالای جعبه
+    rr(ctx, bx + 12, by + 1.5, boxW * 0.34, 2.5, 1.2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+
+    let cursorY = by + padY + 4;
+    drawText(ctx, item.title, bx + boxW - padX, cursorY + titleSize * 0.78, {
+      size: titleSize,
+      weight: 800,
+      color: '#0d1622',
+      align: 'right',
+      maxWidth: boxW - padX * 2,
+      rtl: true,
+    });
+    cursorY += titleSize + 10;
+    if (item.value) {
+      ctx.save();
+      ctx.font = font(11.5, 800);
+      const chipW = Math.max(46, ctx.measureText(item.value).width + 18);
+      ctx.restore();
+      rr(ctx, bx + boxW - padX - chipW, cursorY - 2, chipW, 19, 5);
+      ctx.fillStyle = accent;
+      ctx.fill();
+      drawText(ctx, item.value, bx + boxW - padX - chipW / 2, cursorY + 11, {
+        size: 11.5,
+        weight: 800,
+        color: '#062018',
+        align: 'center',
+        rtl: false,
+      });
+      cursorY += 22;
+    }
+    bodyLines.forEach((line, index) => {
+      drawText(ctx, line, bx + boxW - padX, cursorY + 10 + index * 18, {
+        size: 12.5,
+        weight: 500,
+        color: '#425164',
+        align: 'right',
+        maxWidth: boxW - padX * 2,
+      });
+    });
+    ctx.restore();
+  }
+
+  /** حلقه‌های درصد با عنوان و برچسب (نمونه‌ی «عوامل عملکرد») */
+  private drawRingsOverlay(item: OverlayItem, t: number, accent: string): void {
+    const ctx = this.ctx;
+    const rows = item.rows?.length
+      ? item.rows
+      : [
+          { label: 'مهارت خلاقیت', percent: 85 },
+          { label: 'تفکر انتقادی', percent: 74 },
+          { label: 'مدیریت', percent: 57 },
+        ];
+    const palette = [accent, '#f0b24b', '#5cc8ff'];
+    const colW = 250;
+    const gap = 26;
+    const totalW = rows.length * colW + gap * (rows.length - 1);
+    const startX = -totalW / 2;
+    const ringY = 46;
+    const radius = 66;
+    const width = 18;
+
+    const head = this.ease(clamp(t / 0.4));
+    ctx.save();
+    ctx.globalAlpha *= head;
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 14;
+    drawText(ctx, item.title, 0, -70, {
+      size: 30,
+      weight: 800,
+      color: '#ffffff',
+      align: 'center',
+      maxWidth: totalW,
+    });
+    if (item.body) {
+      drawText(ctx, item.body, 0, -38, {
+        size: 15,
+        weight: 500,
+        color: 'rgba(255,255,255,0.72)',
+        align: 'center',
+      });
+    }
+    ctx.restore();
+
+    rows.forEach((row, index) => {
+      const appear = this.ease(clamp((t - 0.12 - index * 0.1) / 0.45));
+      if (appear <= 0.01) return;
+      const percent = clamp(row.percent ?? 0, 0, 100) / 100;
+      const cx = startX + index * (colW + gap) + colW / 2;
+      const color = palette[index % palette.length];
+      ctx.save();
+      ctx.globalAlpha *= appear;
+      ctx.translate(cx, ringY);
+      ctx.scale(0.92 + 0.08 * appear, 0.92 + 0.08 * appear);
+      // مسیر زمینه
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, -Math.PI / 2, Math.PI * 1.5);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineCap = 'butt';
+      ctx.stroke();
+      // کمان درصد: از بالا ساعتگرد، با رشد تدریجی
+      const sweep = Math.PI * 2 * percent * this.ease(clamp((t - 0.2 - index * 0.1) / 0.6));
+      if (sweep > 0.002) {
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, -Math.PI / 2, -Math.PI / 2 + sweep);
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = 10;
+      const counted = Math.round((row.percent ?? 0) * this.ease(clamp((t - 0.15) / 0.7)));
+      drawText(ctx, `${toFa(counted)}٪`, 0, 9, {
+        size: 30,
+        weight: 800,
+        color: '#ffffff',
+        align: 'center',
+        rtl: false,
+      });
+      ctx.shadowBlur = 0;
+      const lines = wrapText(ctx, row.label, colW - 16, 14, 600).slice(0, 2);
+      lines.forEach((line, lineIndex) => {
+        drawText(ctx, line, 0, radius + 30 + lineIndex * 17, {
+          size: 14,
+          weight: 600,
+          color: 'rgba(255,255,255,0.82)',
+          align: 'center',
+        });
+      });
+      ctx.restore();
+    });
+  }
+
+  /** حباب‌های گفتگو با آواتار و زمان (نمونه‌ی چت‌های روی ویدیو) */
+  private drawChatOverlay(item: OverlayItem, t: number, accent: string): void {
+    const ctx = this.ctx;
+    const rows = item.rows?.length
+      ? item.rows
+      : [
+          { label: 'این شنبه وقت داری؟', value: '۰۹:۳۹', side: 'them' as const },
+          { label: 'آره، برنامه‌ای ندارم. چه خبر؟', value: '۰۹:۴۱', side: 'me' as const },
+        ];
+    const bubbleMax = 380;
+    const avatar = 16;
+    let cursorY = 0;
+
+    rows.forEach((row, index) => {
+      const appear = this.ease(clamp((t - index * 0.16) / 0.45));
+      if (appear <= 0.01) return;
+      const mine = row.side === 'me';
+      const textLines = wrapText(ctx, row.label, bubbleMax - 28, 14.5, 500).slice(0, 3);
+      const lineH = 20;
+      const bubbleH = 16 + textLines.length * lineH;
+      // ستون گفتگو: همه‌ی حباب‌ها راست‌چین، پیام‌های من کمی تورفته به چپ
+      const colRight = 210;
+      const textW = Math.max(
+        ...textLines.map((line) => {
+          ctx.save();
+          ctx.font = font(14.5, 500);
+          const w = ctx.measureText(line).width;
+          ctx.restore();
+          return w;
+        }),
+        60,
+      );
+      const bubbleW = Math.min(bubbleMax, textW + 30);
+      const x = mine ? colRight - 46 - bubbleW : colRight - bubbleW;
+      const y = cursorY + (1 - appear) * 12;
+      ctx.save();
+      ctx.globalAlpha *= appear;
+      // آواتار در سمت بیرونی حباب
+      const ax = colRight + avatar + 6;
+      const ay = y + 16;
+      ctx.beginPath();
+      ctx.arc(ax, ay, 12, 0, Math.PI * 2);
+      ctx.fillStyle = mine ? hexToRgba(accent, 0.85) : 'rgba(255,255,255,0.92)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ax, ay - 3, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = mine ? 'rgba(3,26,22,0.75)' : 'rgba(30,42,58,0.55)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ax, ay + 7, 6, Math.PI, Math.PI * 2);
+      ctx.fill();
+      // زمان بالای حباب
+      if (row.value) {
+        drawText(ctx, row.value, x + bubbleW - 2, y - 4, {
+          size: 9.5,
+          weight: 500,
+          color: 'rgba(255,255,255,0.6)',
+          align: mine ? 'right' : 'left',
+          rtl: false,
+        });
+      }
+      // حباب
+      ctx.shadowColor = 'rgba(0,0,0,0.28)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 4;
+      rr(ctx, x, y, bubbleW, bubbleH, 12);
+      ctx.fillStyle = mine ? hexToRgba(accent, 0.95) : 'rgba(252,253,255,0.97)';
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      textLines.forEach((line, lineIndex) => {
+        drawText(ctx, line, mine ? x + bubbleW - 14 : x + 14, y + 20 + lineIndex * lineH, {
+          size: 14.5,
+          weight: 500,
+          color: mine ? '#04211c' : '#1a2634',
+          align: mine ? 'right' : 'left',
+        });
+      });
+      ctx.restore();
+      cursorY += bubbleH + 26;
+    });
+
+    // جا‌به‌جایی عمودی: مجموعه حول مرکز آیتم
+    void cursorY;
+  }
+
+  /** تایمر و کرنومتر با عددهای بزرگ (نمونه‌ی «شمارش زنده») */
+  private drawTimerOverlay(item: OverlayItem, t: number, accent: string): void {
+    const ctx = this.ctx;
+    const rows = item.rows?.length
+      ? item.rows
+      : [
+          { label: 'تایمر', value: '۱۵:۰۹:۱۹' },
+          { label: 'کرنومتر', value: '۰۰:۰۳' },
+        ];
+    const blockW = 300;
+    const gap = 34;
+    const totalW = rows.length * blockW + gap * (rows.length - 1);
+    const startX = -totalW / 2;
+    const head = this.ease(clamp(t / 0.35));
+    ctx.save();
+    ctx.globalAlpha *= head;
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 16;
+    drawText(ctx, item.title, 0, -96, {
+      size: 26,
+      weight: 800,
+      color: '#ffffff',
+      align: 'center',
+    });
+    ctx.restore();
+
+    rows.forEach((row, index) => {
+      const appear = this.ease(clamp((t - 0.1 - index * 0.12) / 0.45));
+      if (appear <= 0.01) return;
+      const x = startX + index * (blockW + gap);
+      const y = -46;
+      ctx.save();
+      ctx.globalAlpha *= appear;
+      ctx.translate(0, (1 - appear) * 14);
+      ctx.shadowColor = 'rgba(0,0,0,0.35)';
+      ctx.shadowBlur = 22;
+      ctx.shadowOffsetY = 8;
+      rr(ctx, x, y, blockW, 150, 16);
+      ctx.fillStyle = 'rgba(255,255,255,0.1)';
+      ctx.fill();
+      rr(ctx, x, y, blockW, 150, 16);
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+
+      drawText(ctx, row.label, x + blockW / 2, y + 32, {
+        size: 16,
+        weight: 700,
+        color: 'rgba(255,255,255,0.66)',
+        align: 'center',
+      });
+      // رقم‌ها با فاصله‌ی حروف باز
+      drawText(ctx, row.value ?? '۰۰:۰۰', x + blockW / 2, y + 92, {
+        size: row.value && row.value.length > 6 ? 42 : 44,
+        weight: 400,
+        color: '#ffffff',
+        align: 'center',
+        rtl: false,
+      });
+      // نشان پایین بلوک
+      const badge = index === 0 ? 'زنده' : 'بهترین';
+      const badgeW = badge === 'زنده' ? 52 : 58;
+      const bx = x + blockW / 2 - badgeW / 2;
+      rr(ctx, bx, y + 112, badgeW, 20, 10);
+      ctx.fillStyle = index === 0 ? hexToRgba(accent, 0.9) : 'rgba(255,255,255,0.16)';
+      ctx.fill();
+      if (index === 0) {
+        // نقطه‌ی پخش زنده با تپش ملایم
+        ctx.beginPath();
+        ctx.arc(bx + 11, y + 122, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+      }
+      drawText(ctx, badge, bx + badgeW / 2 + (index === 0 ? 4 : 0), y + 126, {
+        size: 10.5,
+        weight: 700,
+        color: index === 0 ? '#052018' : 'rgba(255,255,255,0.8)',
+        align: 'center',
+      });
+      ctx.restore();
+    });
+  }
+
+  /** ردیف آدمک‌های آماری تا درصد مشخص (نمونه‌ی «آمار اشتغال») */
+  private drawPeopleOverlay(item: OverlayItem, t: number, pal: Palette, accent: string): void {
+    const ctx = this.ctx;
+    const rows = item.rows?.length
+      ? item.rows
+      : [
+          { label: 'مردان', percent: 74 },
+          { label: 'زنان', percent: 54 },
+        ];
+    const count = 10;
+    const step = 82;
+    const totalW = step * count;
+    const startX = -totalW / 2 + step / 2;
+    const head = this.ease(clamp(t / 0.35));
+    ctx.save();
+    ctx.globalAlpha *= head;
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 14;
+    drawText(ctx, item.title, 0, -118, {
+      size: 28,
+      weight: 800,
+      color: '#ffffff',
+      align: 'center',
+      maxWidth: totalW,
+    });
+    ctx.restore();
+
+    const palette = ['#7b6bff', accent];
+    rows.forEach((row, rowIndex) => {
+      const appear = this.ease(clamp((t - 0.1 - rowIndex * 0.14) / 0.45));
+      if (appear <= 0.01) return;
+      const percent = clamp(row.percent ?? 0, 0, 100);
+      const filled = (percent / 100) * count;
+      const y = -46 + rowIndex * 150;
+      ctx.save();
+      ctx.globalAlpha *= appear;
+      const color = palette[rowIndex % palette.length];
+      for (let i = 0; i < count; i += 1) {
+        const fill = clamp(filled - i, 0, 1) * this.ease(clamp((t - 0.15) / 0.8));
+        const x = startX + i * step;
+        this.drawOverlayPerson(x, y, 22, fill, color, pal);
+      }
+      // خط زیر ردیف و درصد
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(startX - step / 2, y + 58, totalW, 1);
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = 8;
+      drawText(ctx, `${toFa(Math.round(percent))}٪`, startX - step / 2 + totalW, y + 78, {
+        size: 15,
+        weight: 700,
+        color: '#ffffff',
+        align: 'right',
+        rtl: false,
+      });
+      drawText(ctx, row.label, startX - step / 2, y + 78, {
+        size: 13,
+        weight: 600,
+        color: 'rgba(255,255,255,0.72)',
+        align: 'left',
+      });
+      ctx.restore();
+    });
+
+    if (item.body) {
+      drawText(ctx, item.body, 0, -46 + rows.length * 150 + 4, {
+        size: 12.5,
+        weight: 500,
+        color: 'rgba(255,255,255,0.6)',
+        align: 'center',
+      });
+    }
+  }
+
+  /** آدمک ساده: سر و شانه؛ `fill` صفر تا یک برای روشن‌شدن تدریجی */
+  private drawOverlayPerson(
+    x: number,
+    y: number,
+    size: number,
+    fill: number,
+    color: string,
+    pal: Palette,
+  ): void {
+    const ctx = this.ctx;
+    const ghost = pal.dark ? 'rgba(255,255,255,0.28)' : 'rgba(20,30,44,0.3)';
+    ctx.save();
+    ctx.translate(x, y);
+    const paint = (alpha: number, tint: string) => {
+      ctx.globalAlpha *= alpha;
+      ctx.beginPath();
+      ctx.arc(0, -size * 0.62, size * 0.3, 0, Math.PI * 2);
+      ctx.fillStyle = tint;
+      ctx.fill();
+      ctx.beginPath();
+      const w = size * 0.86;
+      const h = size * 0.86;
+      rr(ctx, -w / 2, -size * 0.18, w, h, size * 0.22);
+      ctx.fill();
+      ctx.beginPath();
+      rr(ctx, -w * 0.18, size * 0.42, w * 0.14, size * 0.5, size * 0.07);
+      ctx.fill();
+      ctx.beginPath();
+      rr(ctx, w * 0.04, size * 0.42, w * 0.14, size * 0.5, size * 0.07);
+      ctx.fill();
+    };
+    paint(1, ghost);
+    if (fill > 0.01) {
+      ctx.globalAlpha = 1;
+      paint(fill, color);
+    }
+    ctx.restore();
+  }
+
   /** چیدمان کارت‌های تخته: شبکه‌ی راست‌به‌چپ، حداکثر ۳ ستون */
   private boardGrid(count: number): {
     cols: number;
@@ -9420,7 +10001,14 @@ export class StageRenderer {
     // قبلی برمی‌گردیم تا صحنه بی‌فوکس نماند
     if (
       focus.mode === 'blur' &&
-      this.blurOutside({ cx, cy, rx, ry, strength: focus.strength * appear * alpha })
+      this.blurOutside({
+        cx,
+        cy,
+        rx,
+        ry,
+        strength: focus.strength * appear * alpha,
+        full: Boolean(focus.full) && !target,
+      })
     ) {
       return;
     }
@@ -9474,6 +10062,8 @@ export class StageRenderer {
     rx: number;
     ry: number;
     strength: number;
+    /** بدون ناحیه‌ی شارپ: کل بوم تار می‌شود */
+    full?: boolean;
   }): boolean {
     const strength = clamp(area.strength);
     if (strength <= 0.01) return true;
@@ -9544,6 +10134,15 @@ export class StageRenderer {
       target.restore();
       target.globalCompositeOperation = 'source-over';
     };
+    if (area.full) {
+      // بلور کامل: هیچ ناحیه‌ی شارپی نمی‌ماند (پس‌زمینه‌ی المان‌های رویدادی).
+      // عمداً با آلفای کامل کشیده می‌شود تا متن اصلی از زیر بلور «سایه» نزند.
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(blur, 0, 0);
+      ctx.restore();
+      return true;
+    }
     maskFor(blurCtx, false);
     // نوار سرصفحه (عنوان و زیرعنوان صحنه) شارپ می‌ماند؛ وگرنه عنوان هم تار
     // می‌شد و صحنه بی‌سر می‌ماند. لبه‌ی پایین نوار با گرادیان نرم محو می‌شود.
@@ -9610,6 +10209,46 @@ export class StageRenderer {
     const t = Math.max(0.05, Math.min(1, progress));
     const appear = this.ease(t);
     this.drawBoardWidget(widget, 18, 14, boxW - 36, boxH - 28, appear, 0, false, pal, accent);
+    ctx.restore();
+  }
+
+  /**
+   * پیش‌نمایش یک المان رویدادی برای پنل «المان‌ها» (۱٫۹۵٫۰).
+   * همان تابع رسم صحنه استفاده می‌شود؛ فقط پس‌زمینه ساده است تا خود المان دیده شود.
+   */
+  drawOverlayPreview(overlay: OverlayItem, project: Project, progress = 1): void {
+    const ctx = this.ctx;
+    const width = this.canvas.width;
+    const height = this.canvas.height;
+    if (!width || !height) return;
+    const accent = project.accent || '#38e8c8';
+    const pal = buildPalette( project.theme, accent);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const back = ctx.createLinearGradient(0, 0, width, height);
+    back.addColorStop(0, pal.bgFrom);
+    back.addColorStop(1, pal.bgTo);
+    ctx.fillStyle = back;
+    ctx.fillRect(0, 0, width, height);
+    // قاب پیش‌نمایش پنجره‌ای از همان استیج است، فقط بزرگ‌تر؛ پس مختصات المان
+    // (کسری از ۱۶۰۰×۹۰۰) بدون تغییر کار می‌کند.
+    const zoom = 1.65;
+    const k = Math.min(width / (STAGE_W / zoom), height / (STAGE_H / zoom));
+    ctx.setTransform(
+      k,
+      0,
+      0,
+      k,
+      width / 2 - (STAGE_W / 2) * k,
+      height / 2 - (STAGE_H / 2) * k,
+    );
+    const item: OverlayItem = {
+      ...overlay,
+      // در پیش‌نمایش، المان وسط کادر می‌نشیند
+      x: 0.5,
+      y: 0.5,
+    };
+    this.drawOverlayItem(item, this.ease(Math.max(0.05, Math.min(1, progress))), pal, accent);
     ctx.restore();
   }
 

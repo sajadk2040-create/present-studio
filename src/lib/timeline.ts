@@ -48,6 +48,7 @@ import { DEFAULT_SOCIAL, normalizeSocial } from './social';
 import { DEFAULT_TRAIL, normalizeTrail } from './trail';
 import { DEFAULT_REPORT, normalizeReport } from './report';
 import { normalizeWidgets, widgetDemo } from './widgets';
+import { normalizeOverlays } from './overlays';
 import { hasLayout, hasLocks, normalizeSceneLayout } from './layout';
 import { normalizeRegion, normalizeRegionStyle } from './region';
 import {
@@ -632,6 +633,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         // حرکت سینمایی هر صحنه؛ پروژه‌های قدیمی بدون این‌ها ذخیره می‌شوند
         scroll: normalizeScroll(scene.scroll),
         spotlight: normalizeFocus(scene.spotlight),
+        // المان‌های رویدادی (۱٫۹۵٫۰): فقط وقتی وجود دارند ذخیره می‌شوند تا
+        // پروژه‌های قدیمی همان JSON قبلی را بدهند
+        overlays: (() => {
+          const list = normalizeOverlays(scene.overlays);
+          return list.length ? list : undefined;
+        })(),
         cardZoom:
           typeof scene.cardZoom === 'number' && Number.isFinite(scene.cardZoom)
             ? normalizeCardZoom(scene.cardZoom)

@@ -28,9 +28,10 @@ import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
 import { SceneList } from './components/SceneList';
-import { ElementsPanel, WIDGET_MIME } from './components/ElementsPanel';
+import { ElementsPanel, OVERLAY_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
-import type { BoardScene, WidgetKind } from './types';
+import { normalizeOverlays, overlayDemo } from './lib/overlays';
+import type { BoardScene, OverlayKind, WidgetKind } from './types';
 import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { ExportModal } from './components/ExportModal';
@@ -711,6 +712,26 @@ export default function App() {
     [project.scenes, selectedId, showToast, updateScene],
   );
 
+  /**
+   * افزودن المان رویدادی (۱٫۹۵٫۰): روی صحنه‌ی انتخاب‌شده می‌نشیند — کالاوت،
+   * حلقه، چت، تایمر یا آدمک — با انیمیشن و پیش‌فرض آماده. حداکثر شش المان.
+   */
+  const addOverlay = useCallback(
+    (kind: OverlayKind) => {
+      const current = project.scenes.find((scene) => scene.id === selectedId);
+      if (!current) return;
+      const list = normalizeOverlays(current.overlays);
+      if (list.length >= 6) {
+        showToast('این صحنه پر است؛ حداکثر ۶ المان رویدادی جا می‌شود.');
+        return;
+      }
+      updateScene({ ...current, overlays: [...list, overlayDemo(kind)] });
+      setTab('elements');
+      showToast('المان روی صحنه اضافه شد.');
+    },
+    [project.scenes, selectedId, showToast, updateScene],
+  );
+
   /** صحنه‌های آماده از متن/ورد: بعد از صحنه‌ی انتخاب‌شده اضافه می‌شوند */
   const importScenes = useCallback(
     (scenes: Scene[], media: MediaItem[] = []) => {
@@ -1387,7 +1408,12 @@ export default function App() {
           className={`stage-column${widgetDrop ? ' is-widget-drop' : ''}`}
           ref={stageColumnRef}
           onDragOver={(event) => {
-            if (!event.dataTransfer.types.includes(WIDGET_MIME)) return;
+            if (
+              !event.dataTransfer.types.includes(WIDGET_MIME) &&
+              !event.dataTransfer.types.includes(OVERLAY_MIME)
+            ) {
+              return;
+            }
             event.preventDefault();
             event.dataTransfer.dropEffect = 'copy';
             setWidgetDrop(true);
@@ -1397,11 +1423,13 @@ export default function App() {
             setWidgetDrop(false);
           }}
           onDrop={(event) => {
-            const kind = event.dataTransfer.getData(WIDGET_MIME) as WidgetKind;
+            const overlay = event.dataTransfer.getData(OVERLAY_MIME) as OverlayKind;
+            const widget = event.dataTransfer.getData(WIDGET_MIME) as WidgetKind;
             setWidgetDrop(false);
-            if (!kind) return;
+            if (!overlay && !widget) return;
             event.preventDefault();
-            addWidget(kind);
+            if (overlay) addOverlay(overlay);
+            else addWidget(widget);
           }}
         >
           <Stage
@@ -1638,7 +1666,8 @@ export default function App() {
                 project={project}
                 scene={selectedScene}
                 onChangeScene={updateScene}
-                onAdd={addWidget}
+                onAddWidget={addWidget}
+                onAddOverlay={addOverlay}
               />
             ) : null}
 

@@ -367,8 +367,12 @@ export interface BaseScene {
     strength: number;
     mode?: 'dim' | 'blur';
     follow?: 'fixed' | 'auto';
+    /** بلور کل پس‌زمینه بدون ناحیه‌ی شارپ (زیر المان‌های رویدادی) */
+    full?: boolean;
   } | null;
   accent?: string;
+  /** المان‌های رویدادی روی صحنه (کالاوت، حلقه، چت، تایمر، آدمک) */
+  overlays?: OverlayItem[];
   /** افکت نمایش متن صحنه (سرفصل و موردها) */
   textEffect?: 'none' | 'typewriter';
   /** عبارتی که هم‌زمان با گزارش هایلایت می‌شود */
@@ -577,6 +581,42 @@ export interface Widget {
   series?: WidgetPoint[];
   /** ردیف‌های نوار پیشرفت */
   bars?: WidgetPoint[];
+}
+
+/** انواع المان رویدادی که روی هر صحنه‌ای می‌نشیند (از ۱٫۹۵٫۰) */
+export type OverlayKind = 'callout' | 'rings' | 'chat' | 'timer' | 'people';
+
+export interface OverlayRow {
+  label: string;
+  value?: string;
+  /** درصد برای ردیف حلقه/آدمک */
+  percent?: number;
+  /** طرف گفتگو (برای حباب‌های چت) */
+  side?: 'me' | 'them';
+}
+
+/**
+ * یک المان رویدادی روی صحنه: کالاوت با خط راهنما، حلقه‌های درصد، حباب‌های
+ * گفتگو، تایمر/کرنومتر یا ردیف آدمک‌های آماری. روی پس‌زمینه‌ی هر صحنه‌ای
+ * می‌نشیند، انیمیشن ورود خودش را دارد و پیش از فوکس (بلور) رسم نمی‌شود تا
+ * همیشه تیز بماند.
+ */
+export interface OverlayItem {
+  id: string;
+  kind: OverlayKind;
+  title: string;
+  body?: string;
+  /** برچسب کوچک/قیمت (مثلاً «۹۹ دلار») */
+  value?: string;
+  percent?: number;
+  /** لنگر المان در صحنه (۰ تا ۱) */
+  x?: number;
+  y?: number;
+  /** جهت جعبه نسبت به لنگر (کالاوت) */
+  side?: 'start' | 'end' | 'top' | 'bottom';
+  /** بزرگ‌نمایی المان */
+  scale?: number;
+  rows?: OverlayRow[];
 }
 
 export interface BoardScene extends BaseScene {
