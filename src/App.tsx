@@ -28,9 +28,10 @@ import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
 import { SceneList } from './components/SceneList';
-import { ElementsPanel, OVERLAY_MIME, WIDGET_MIME } from './components/ElementsPanel';
+import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
 import { normalizeOverlays, overlayDemo } from './lib/overlays';
+import { buildSceneTemplate, type SceneTemplateId } from './lib/sceneTemplates';
 import type { BoardScene, OverlayKind, WidgetKind } from './types';
 import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
@@ -732,6 +733,26 @@ export default function App() {
     [project.scenes, selectedId, showToast, updateScene],
   );
 
+  /**
+   * افزودن قالب صحنه (۱٫۹۶٫۰): کلاژ عکس یا دوربین سه‌بعدی. صحنه‌ی کامل بعد از
+   * صحنه‌ی انتخاب‌شده درج می‌شود و از رسانه‌های خود پروژه پر می‌شود.
+   */
+  const addSceneTemplate = useCallback(
+    (id: SceneTemplateId) => {
+      const scene = buildSceneTemplate(id, project.media ?? []);
+      if (!scene) return;
+      setProject((current) => {
+        const index = current.scenes.findIndex((item) => item.id === selectedId);
+        const scenes = [...current.scenes];
+        scenes.splice(index + 1, 0, scene);
+        return { ...current, scenes };
+      });
+      setSelectedId(scene.id);
+      showToast('قالب صحنه افزوده شد.');
+    },
+    [project.media, selectedId, showToast],
+  );
+
   /** صحنه‌های آماده از متن/ورد: بعد از صحنه‌ی انتخاب‌شده اضافه می‌شوند */
   const importScenes = useCallback(
     (scenes: Scene[], media: MediaItem[] = []) => {
@@ -1410,7 +1431,8 @@ export default function App() {
           onDragOver={(event) => {
             if (
               !event.dataTransfer.types.includes(WIDGET_MIME) &&
-              !event.dataTransfer.types.includes(OVERLAY_MIME)
+              !event.dataTransfer.types.includes(OVERLAY_MIME) &&
+              !event.dataTransfer.types.includes(TEMPLATE_MIME)
             ) {
               return;
             }
@@ -1425,10 +1447,12 @@ export default function App() {
           onDrop={(event) => {
             const overlay = event.dataTransfer.getData(OVERLAY_MIME) as OverlayKind;
             const widget = event.dataTransfer.getData(WIDGET_MIME) as WidgetKind;
+            const template = event.dataTransfer.getData(TEMPLATE_MIME) as SceneTemplateId;
             setWidgetDrop(false);
-            if (!overlay && !widget) return;
+            if (!overlay && !widget && !template) return;
             event.preventDefault();
-            if (overlay) addOverlay(overlay);
+            if (template) addSceneTemplate(template);
+            else if (overlay) addOverlay(overlay);
             else addWidget(widget);
           }}
         >
@@ -1668,6 +1692,7 @@ export default function App() {
                 onChangeScene={updateScene}
                 onAddWidget={addWidget}
                 onAddOverlay={addOverlay}
+                onAddSceneTemplate={addSceneTemplate}
               />
             ) : null}
 

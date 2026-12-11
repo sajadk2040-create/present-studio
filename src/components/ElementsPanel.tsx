@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BoardScene, OverlayItem, OverlayKind, Project, Scene, Widget, WidgetKind } from '../types';
-import { toFa } from '../lib/timeline';
+import { sceneSpans, toFa } from '../lib/timeline';
 import { StageRenderer } from '../lib/renderer';
 import {
   WIDGET_KINDS,
@@ -16,6 +16,7 @@ import {
   normalizeOverlays,
   overlayDemo,
 } from '../lib/overlays';
+import { buildSceneTemplate, SCENE_TEMPLATES, type SceneTemplateId } from '../lib/sceneTemplates';
 import { Field, IconButton, Segmented, Slider, TextInput, Toggle } from './primitives';
 import { DownIcon, PlusIcon, TrashIcon, UpIcon } from './icons';
 
@@ -38,6 +39,7 @@ const OVERLAY_DEMOS: Record<OverlayKind, OverlayItem> = OVERLAY_KINDS.reduce(
 
 export const WIDGET_MIME = 'application/x-present-widget';
 export const OVERLAY_MIME = 'application/x-present-overlay';
+export const TEMPLATE_MIME = 'application/x-present-template';
 
 function usePreviewCanvas() {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -75,6 +77,42 @@ function OverlayPreview({ kind, project, progress }: { kind: OverlayKind; projec
   const { ref, ensure } = usePreviewCanvas();
   useEffect(() => {
     ensure()?.drawOverlayPreview(OVERLAY_DEMOS[kind], project, progress);
+  });
+  return <canvas ref={ref} className="element-preview" aria-hidden="true" />;
+}
+
+/** پیش‌نمایش قالب صحنه: همان صحنه با همان رندرر، در قاب کوچک */
+function SceneTemplatePreview({
+  id,
+  project,
+  progress,
+}: {
+  id: SceneTemplateId;
+  project: Project;
+  progress: number;
+}) {
+  const { ref, ensure } = usePreviewCanvas();
+  const primed = useRef(false);
+  useEffect(() => {
+    const r = ensure();
+    if (!r) return;
+    const scene = buildSceneTemplate(id, project.media ?? []);
+    if (!scene) return;
+    const previewProject: Project = {
+      ...project,
+      scenes: [scene],
+      narration: { ...project.narration, enabled: false, captions: false },
+    };
+    const spans = sceneSpans(previewProject);
+    if (!spans.length) return;
+    const t = spans[0].duration * Math.max(0.45, Math.min(1, progress));
+    const paint = () => r.draw(previewProject, spans, t);
+    if (!primed.current) {
+      primed.current = true;
+      void r.preloadMedia(previewProject).then(paint);
+    } else {
+      paint();
+    }
   });
   return <canvas ref={ref} className="element-preview" aria-hidden="true" />;
 }
@@ -138,6 +176,8 @@ interface ElementsPanelProps {
   onAddWidget: (kind: WidgetKind) => void;
   /** افزودن المان رویدادی روی صحنه‌ی انتخاب‌شده */
   onAddOverlay: (kind: OverlayKind) => void;
+  /** افزودن یک قالب صحنه‌ی کامل (کلاژ عکس یا دوربین سه‌بعدی) */
+  onAddSceneTemplate: (id: SceneTemplateId) => void;
 }
 
 /**
@@ -154,6 +194,7 @@ export function ElementsPanel({
   onChangeScene,
   onAddWidget,
   onAddOverlay,
+  onAddSceneTemplate,
 }: ElementsPanelProps) {
   const [progress, setProgress] = useState(1);
   const board = scene?.kind === 'board' ? (scene as BoardScene) : null;
@@ -518,6 +559,27 @@ export function ElementsPanel({
           />
         </>
       ) : null}
+
+      <div className="divider" />
+
+      <div className="elements-head">
+        <span>قالب‌های صحنه</span>
+        <span className="elements-count">صحنه‌ی کامل</span>
+      </div>
+      <div className="element-grid">
+        {SCENE_TEMPLATES.map((template) => (
+          <ElementCard
+            key={template.id}
+            name={template.name}
+            note={template.note}
+            active={false}
+            onAdd={() => onAddSceneTemplate(template.id)}
+            onDragStart={dragHandler(TEMPLATE_MIME, template.id)}
+          >
+            <SceneTemplatePreview id={template.id} project={project} progress={progress} />
+          </ElementCard>
+        ))}
+      </div>
 
       <p className="elements-foot">
         میان‌بر: کارت را بگیرید و روی صحنه رها کنید. المان رویدادی روی همان صحنه
