@@ -34,8 +34,10 @@ import {
   applyPresetToProject,
   builtinPresetsFor,
   createPresetInProject,
-  deleteLayoutPreset,
   adoptPresetIntoProject,
+  deleteLayoutPreset,
+  exportPresetsJson,
+  importPresetsJson,
   isBuiltinPreset,
   itemCountOf,
   lockPresetPositions,
@@ -200,6 +202,7 @@ export default function App() {
   const rendererRef = useRef<StageRenderer | null>(null);
   const stageColumnRef = useRef<HTMLDivElement | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
+  const presetFileRef = useRef<HTMLInputElement | null>(null);
   const toastTimer = useRef<number | null>(null);
   const learnSigRef = useRef('');
 
@@ -650,6 +653,47 @@ export default function App() {
         layoutPresets: deleteLayoutPreset(current.layoutPresets, id),
       }));
       showToast(preset ? `الگوی «${preset.name}» از پروژه حذف شد.` : 'الگو حذف شد.');
+    },
+    [project.layoutPresets, showToast],
+  );
+
+  /** برون‌بری الگوها به فایل (۱٫۹۹٫۱۲) */
+  const exportPresets = useCallback(() => {
+    const list = project.layoutPresets ?? [];
+    if (!list.length) {
+      showToast('هنوز الگویی ذخیره نکرده‌ای؛ اول چیدمان یک صحنه را ذخیره کن.');
+      return;
+    }
+    const blob = new Blob([exportPresetsJson(list)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'present-studio-layout-presets.json';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+    showToast(`${toFa(list.length)} الگو در فایل ذخیره شد.`);
+  }, [project.layoutPresets, showToast]);
+
+  /** درون‌بری الگوها از فایل (۱٫۹۹٫۱۲) */
+  const importPresetFile = useCallback(
+    async (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const result = importPresetsJson(project.layoutPresets, text);
+        if (!result) {
+          showToast('این فایل، فایل الگوهای چیدمان نیست.');
+          return;
+        }
+        setProject((current) => ({ ...current, layoutPresets: result.presets }));
+        showToast(
+          `${toFa(result.added)} الگو افزوده و ${toFa(result.updated)} الگو به‌روز شد.`,
+        );
+      } catch {
+        showToast('خواندن فایل نشد؛ دوباره تلاش کن.');
+      }
     },
     [project.layoutPresets, showToast],
   );
@@ -2110,6 +2154,8 @@ export default function App() {
             onPreviewPreset={setPreviewPresetId}
             onAdoptPreset={adoptPreset}
             onResetSameKind={resetSameKind}
+            onExportPresets={exportPresets}
+            onImportPresets={() => presetFileRef.current?.click()}
             previewPresetName={previewScene ? previewPreset?.name ?? null : null}
             onChange={updateScene}
             onSeek={(value) => player.seek(value)}
@@ -2271,6 +2317,14 @@ export default function App() {
         accept="application/json,.json"
         hidden
         onChange={onImportFile}
+      />
+
+      <input
+        ref={presetFileRef}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={importPresetFile}
       />
 
       {toast ? (

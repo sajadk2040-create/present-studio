@@ -373,6 +373,62 @@ export function createPresetInProject(
 }
 
 /**
+ * برون‌بری الگوها به یک فایل JSON (از ۱٫۹۹٫۱۲).
+ *
+ * برای جابه‌جایی الگوها بین پروژه‌ها یا نگه‌داشتن نسخه‌ی پشتیبان. چیدمان‌های
+ * آماده‌ی داخلی در فایل نمی‌آیند (همه‌جا از قبل هستند) و شکل خروجی نسخه‌دار
+ * است تا اگر ساختار داده عوض شد، فایل قدیمی با پیام روشن رد شود.
+ */
+export function exportPresetsJson(presets: LayoutPreset[] | undefined): string {
+  const list = (presets ?? []).filter((preset) => !preset.builtin);
+  return JSON.stringify({ app: 'present-studio', kind: 'layout-presets', version: 1, presets: list }, null, 2);
+}
+
+/**
+ * درون‌بری الگوها از فایل (از ۱٫۹۹٫۱۲).
+ *
+ * هر رکورد نرمال می‌شود؛ اگر الگویی با همان شناسه **یا** همان نام و همان
+ * نوع صحنه در پروژه باشد، به‌روز می‌شود و بقیه اضافه می‌شوند. تعداد افزوده و
+ * به‌روزشده برمی‌گردد تا پیام روشن باشد.
+ */
+export function importPresetsJson(
+  presets: LayoutPreset[] | undefined,
+  raw: string,
+): { presets: LayoutPreset[]; added: number; updated: number } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const payload = parsed as { presets?: unknown; kind?: unknown };
+  if (payload.kind !== undefined && payload.kind !== 'layout-presets') return null;
+  if (!Array.isArray(payload.presets)) return null;
+  const incoming = normalizeLayoutPresets(payload.presets);
+  if (!incoming) return null;
+
+  const list = (presets ?? []).slice();
+  let added = 0;
+  let updated = 0;
+  for (const preset of incoming) {
+    const index = list.findIndex(
+      (entry) =>
+        entry.id === preset.id ||
+        (entry.kind === preset.kind && entry.name === preset.name),
+    );
+    if (index >= 0) {
+      list[index] = { ...preset, id: list[index].id };
+      updated += 1;
+    } else {
+      list.unshift(preset);
+      added += 1;
+    }
+  }
+  return { presets: list.slice(0, MAX_PRESETS), added, updated };
+}
+
+/**
  * برداشتن یک چیدمان آماده به فهرست الگوهای خودِ کاربر (از ۱٫۹۹٫۱۱): همان
  * آرایش روی صحنه‌ی جاری می‌نشیند، هم‌زمان به‌عنوان یک الگوی نام‌دار در پروژه
  * ذخیره می‌شود و (اختیاری) موقعیت آیتم‌ها قفل می‌شود. همه در یک به‌روزرسانی.

@@ -62,6 +62,9 @@ interface SceneLayersProps {
   onAdoptPreset?: (id: string, lock?: boolean) => void;
   /** بازگشت همه‌ی صحنه‌های هم‌نوع به چیدمان خودکار */
   onResetSameKind?: () => void;
+  /** برون‌بری/درون‌بری الگوها به فایل (۱٫۹۹٫۱۲) */
+  onExportPresets?: () => void;
+  onImportPresets?: () => void;
   /** نام الگویی که همین حالا روی بوم پیش‌نمایش می‌شود */
   previewPresetName?: string | null;
 }
@@ -97,6 +100,8 @@ export function SceneLayers({
   onPreviewPreset,
   onAdoptPreset,
   onResetSameKind,
+  onExportPresets,
+  onImportPresets,
   previewPresetName,
 }: SceneLayersProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);

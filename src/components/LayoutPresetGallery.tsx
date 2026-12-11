@@ -36,6 +36,10 @@ interface LayoutPresetGalleryProps {
   onResetKind?: () => void;
   /** آیا این صحنه جابه‌جایی دستی دارد؟ (برای نمایش دکمه‌ی بازگشت) */
   canResetScene?: boolean;
+  /** برون‌بری همه‌ی الگوها به فایل JSON (۱٫۹۹٫۱۲) */
+  onExport?: () => void;
+  /** درون‌بری الگوها از فایل */
+  onImport?: () => void;
 }
 
 /** بندانگشتی چیدمان: صحنه‌ی فعلی با آرایش همان الگو */
@@ -98,11 +102,17 @@ export function LayoutPresetGallery({
   onResetScene,
   onResetKind,
   canResetScene,
+  onExport,
+  onImport,
 }: LayoutPresetGalleryProps) {
   const [editing, setEditing] = useState<string>('');
   const [draft, setDraft] = useState('');
+  const [query, setQuery] = useState('');
 
   if (!presets.length) return null;
+
+  const needle = query.trim();
+  const visible = needle ? presets.filter((preset) => preset.name.includes(needle)) : presets;
 
   const commit = (id: string) => {
     onRename?.(id, draft);
@@ -133,9 +143,38 @@ export function LayoutPresetGallery({
             <RefreshIcon size={12} /> جای خودکار همه‌ی هم‌نوع‌ها
           </button>
         ) : null}
+        {presets.length >= 6 ? (
+          <input
+            className="preset-search"
+            value={query}
+            placeholder="جست‌وجوی نام الگو"
+            aria-label="جست‌وجوی الگو"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        ) : null}
+        {onExport ? (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={onExport}
+            title="همه‌ی الگوهای پروژه در یک فایل JSON ذخیره می‌شود"
+          >
+            برون‌بری الگوها
+          </button>
+        ) : null}
+        {onImport ? (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={onImport}
+            title="الگوهای یک فایل JSON به این پروژه اضافه می‌شود"
+          >
+            درون‌بری از فایل
+          </button>
+        ) : null}
       </div>
       <div className="preset-gallery" role="list" aria-label="گالری الگوهای چیدمان">
-      {presets.map((preset) => {
+      {visible.map((preset) => {
         const active = preset.id === selectedId;
         const isEditing = editing === preset.id;
         const builtin = Boolean(preset.builtin);
@@ -261,6 +300,9 @@ export function LayoutPresetGallery({
           </div>
         );
       })}
+      {!visible.length ? (
+        <p className="preset-gallery-empty">الگویی با این نام پیدا نشد.</p>
+      ) : null}
       </div>
     </div>
   );

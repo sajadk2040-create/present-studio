@@ -7549,6 +7549,23 @@ input[type='time'] {
   flex-wrap: wrap;
 }
 
+.preset-search {
+  flex: 0 1 180px;
+  min-width: 140px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.preset-gallery-empty {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--faint);
+}
+
 .preset-gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
