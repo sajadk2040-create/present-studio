@@ -56,7 +56,7 @@ import {
   smoothstep,
   expandBBox,
 } from './geo';
-import { drawVectorBasemap } from './basemap';
+import { drawStreetLabels, drawVectorBasemap } from './basemap';
 import {
   buildPalette,
   glassStyleFor,
@@ -158,6 +158,7 @@ import {
   type MarkerSettings,
 } from './marker';
 import {
+  SPATIAL_FOCAL,
   SPATIAL_LIMITS,
   badgeFlight,
   itemAppear,
@@ -167,6 +168,7 @@ import {
   spatialNumber,
   spatialPositions,
   spatialProject,
+  spatialRotate,
   spatialTiming,
   spatialZoom,
 } from './spatial';
@@ -3209,6 +3211,16 @@ export class StageRenderer {
     if (streetMode && streetScale > 260000) {
       if (basemapMode === 'tiles') {
         this.drawStreetBase(camera, scenePal, alpha);
+        // نام معابر روی کاشی هم کشیده می‌شود (۱٫۹۸٫۰)
+        drawStreetLabels(ctx, {
+          camera,
+          pal: scenePal,
+          width: STAGE_W,
+          height: STAGE_H,
+          scale: streetScale,
+          alpha,
+          accent,
+        });
       } else {
         drawVectorBasemap(ctx, {
           camera,
@@ -3690,6 +3702,16 @@ export class StageRenderer {
     if (street) {
       if ((scene.focus.basemap ?? 'vector') === 'tiles') {
         this.drawStreetBase(camera, scenePal, alpha);
+        // نام معابر روی کاشی هم کشیده می‌شود (۱٫۹۸٫۰)
+        drawStreetLabels(ctx, {
+          camera,
+          pal: scenePal,
+          width: STAGE_W,
+          height: STAGE_H,
+          scale,
+          alpha,
+          accent,
+        });
       } else {
         drawVectorBasemap(ctx, {
           camera,
@@ -7330,8 +7352,13 @@ export class StageRenderer {
     const items = data.items;
     const timing = spatialTiming(data, scene.duration);
     const focus = spatialFocus(timing, items.length, local);
-    const zoom = spatialZoom(data, timing, local);
+    const dataZoom = spatialZoom(data, timing, local);
     const worlds = spatialPositions(items, data);
+    /**
+     * پس از ورود همه‌ی آیتم‌ها، محو‌شدگی کمی باز می‌شود تا کل صفحه خوانده شود.
+     * (زودتر از قبل حساب می‌شود تا سقف بزرگ‌نمایی هم از آن استفاده کند.)
+     */
+    const settle = this.ease((local - (timing.end + 0.25)) / 0.9);
 
     // چرخش آرام صحنه (اختیاری) + لنگر دوربین روی آیتم فوکوس‌دار
     const drift = Math.max(0, Math.min(1, data.drift));
@@ -7342,9 +7369,27 @@ export class StageRenderer {
     // لنگر دوربین: در نمای نزدیک، آیتم فوکوس‌دار وسط قاب می‌آید تا هیچ کارتی
     // از کادر بیرون نزند و سرصفحه هم پوشیده نشود.
     const centerY = 600;
+    const focusWorld = worlds[Math.max(0, focus)] ?? { x: 0, y: 0, z: 0 };
+    /**
+     * «بزرگ‌نمایی آیتم فعال» (از ۱٫۹۸٫۰): در تمام مدتِ ارائه، کارت فعال دست‌کم
+     * نیمی از عرض صحنه را می‌گیرد تا متنش از فاصله هم خوانده شود؛ فقط در
+     * پایان صحنه دوربین آرام عقب می‌کشد و نمای کلی برمی‌گردد.
+     *
+     * قبلاً زوم فقط در ثانیه‌های اول بزرگ بود و بعد همه‌ی کارت‌ها به یک اندازه
+     * کوچک می‌شدند؛ همان چیزی که «خوانا نبود» شکایت می‌کرد.
+     */
+    const endWindow = Math.min(1.6, Math.max(0.8, scene.duration * 0.2));
+    const endFade = this.ease(clamp((local - (scene.duration - endWindow)) / 0.9));
+    const activeDepth = spatialRotate(focusWorld, tiltX, tiltY).z;
+    const perspAt1 = SPATIAL_FOCAL / (SPATIAL_FOCAL + activeDepth);
+    const fillZoom = Math.min(
+      SPATIAL_LIMITS.zoomStartMax,
+      Math.max(1, (STAGE_W * 0.44) / (336 * Math.max(0.2, perspAt1))),
+    );
+    const phaseZoom = Math.max(dataZoom, fillZoom);
+    const zoom = phaseZoom + (data.zoomEnd - phaseZoom) * endFade;
     const zoomSpan = Math.max(0.0001, data.zoomStart - data.zoomEnd);
     const closeness = Math.min(1, Math.max(0, (zoom - Math.min(data.zoomStart, data.zoomEnd)) / zoomSpan));
-    const focusWorld = worlds[Math.max(0, focus)] ?? { x: 0, y: 0, z: 0 };
     const focusFlat = spatialProject(focusWorld, { tiltX, tiltY, zoom, centerY });
     /**
      * حالت استک (از ۱٫۹۰٫۰): آیتم‌ها روی هم نشسته‌اند، پس دوربین باید همان
@@ -7380,6 +7425,34 @@ export class StageRenderer {
       camera = { ...camera, panY: camera.panY + shift };
       projected = items.map((_, index) => spatialProject(worlds[index], camera));
     }
+    /**
+     * با بزرگ‌نمایی تازه، کارت فعال می‌تواند از لبه‌ی پایین/کنار بیرون بزند
+     * (۱٫۹۸٫۰). این‌جا خودِ کارت فعال داخل کادر «مهار» می‌شود تا همیشه کامل و
+     * خوانا بماند.
+     */
+    if (zoom > 1.05) {
+      const activeIndex = Math.max(0, Math.min(items.length - 1, focus));
+      let rect = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02).corners;
+      const bounds = () => ({
+        minX: Math.min(...rect.map((corner) => corner.x)),
+        maxX: Math.max(...rect.map((corner) => corner.x)),
+        minY: Math.min(...rect.map((corner) => corner.y)),
+        maxY: Math.max(...rect.map((corner) => corner.y)),
+      });
+      let box = bounds();
+      let dx = 0;
+      let dy = 0;
+      if (box.minX < 32) dx = 32 - box.minX;
+      else if (box.maxX > STAGE_W - 32) dx = STAGE_W - 32 - box.maxX;
+      if (box.minY < safeTop) dy = safeTop - box.minY;
+      else if (box.maxY > STAGE_H - 26) dy = STAGE_H - 26 - box.maxY;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        camera = { ...camera, panX: camera.panX + dx, panY: camera.panY + dy };
+        projected = items.map((_, index) => spatialProject(worlds[index], camera));
+        rect = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02).corners;
+        box = bounds();
+      }
+    }
 
     // هاله‌ی نرم پشت صحنه، برای حس عمق
     const glow = ctx.createRadialGradient(800, centerY, 60, 800, centerY, 620);
@@ -7410,9 +7483,32 @@ export class StageRenderer {
     ctx.restore();
     ctx.restore();
 
-    // پس از ورود همه‌ی آیتم‌ها، محو‌شدگی کمی باز می‌شود تا کل صفحه خوانده شود
-    const settle = this.ease((local - (timing.end + 0.25)) / 0.9);
     const dimFloor = data.focusDim + (0.88 - data.focusDim) * settle;
+    /**
+     * آیتم فعال، تنها ناحیه‌ی شارپ صحنه است (از ۱٫۹۸٫۰): ناحیه‌ی فوکس را روی
+     * همان کارت می‌گذاریم تا بقیه — هرچه دورتر، محوتر — بلور شوند و خودِ کارت
+     * فعال کاملاً واضح و خوانا بماند. در پایان صحنه که همه باید خوانده شوند،
+     * این ناحیه برداشته می‌شود.
+     */
+    const sharpness = 1 - endFade;
+    if (sharpness > 0.05 && items.length) {
+      const activeIndex = Math.max(0, Math.min(items.length - 1, focus));
+      const activeCard = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02);
+      const xs = activeCard.corners.map((corner) => corner.x);
+      const ys = activeCard.corners.map((corner) => corner.y);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      this.focusSpot = {
+        x: (minX + maxX) / 2 / STAGE_W,
+        y: (minY + maxY) / 2 / STAGE_H,
+        rx: Math.min(0.75, (maxX - minX) / 2 / STAGE_W + 0.05),
+        ry: Math.min(0.75, (maxY - minY) / 2 / STAGE_H + 0.05),
+      };
+    } else {
+      this.focusSpot = null;
+    }
 
     const order = items
       .map((_, index) => index)
@@ -7427,11 +7523,22 @@ export class StageRenderer {
       // اطراف کادر، صحنه را شلوغ نکنند
       // در نمای نزدیک، آیتم‌های دیگر تقریباً کنار می‌روند تا فقط فوکوس بماند
       // در استک، لایه‌های عقب عمداً کم‌رنگ‌تر می‌مانند تا دسته شلوغ نشود
+      /**
+       * آیتم‌های غیرفعال دیگر «محوِ نامرئی» نیستند؛ بلور می‌شوند ولی دیده
+       * می‌شوند — و هرچه از آیتم فعال دورتر باشند محوتر (۱٫۹۸٫۰).
+       */
+      const focusPoint = projected[Math.max(0, Math.min(items.length - 1, focus))];
+      const away = Math.hypot(point.x - focusPoint.x, point.y - focusPoint.y);
+      const awayFade = Math.min(1, Math.max(0, 1 - away / (STAGE_W * 0.42)));
       const itemAlpha = isFocus
         ? 1
-        : stackMode
-          ? Math.max(0.06, dimFloor * 0.5 * (1 - 0.6 * closeness))
-          : Math.max(0.06, dimFloor * (1 - 0.88 * closeness));
+        : Math.max(
+            0.16,
+            (stackMode
+              ? dimFloor * 0.9 * (1 - 0.35 * closeness)
+              : dimFloor * (1 - 0.42 * closeness)) *
+              (0.32 + 0.68 * awayFade),
+          );
       // آیتم فوکوس‌دار کمی بزرگ‌تر است تا لایه‌ی جلو را حس کند
       const enterScale = (0.86 + 0.14 * appear) * (isFocus ? 1.02 : 1);
       // آیتمی که محو شده یا کامل از کادر بیرون افتاده، رسم نمی‌شود
@@ -10153,7 +10260,23 @@ export class StageRenderer {
     local: number,
     duration: number,
   ): void {
-    const focus = normalizeFocus(scene.spotlight);
+    let focus = normalizeFocus(scene.spotlight);
+    /**
+     * صحنه‌ی سه‌بعدی (از ۱٫۹۸٫۰): بدون نیاز به روشن‌کردن «فوکس سینمایی»، آیتم
+     * فعال شارپ می‌ماند و بقیه‌ی آیتم‌ها بلور می‌شوند — همان چیزی که از این
+     * صحنه انتظار می‌رفت و قبلاً فقط با تیره‌شدن ساده انجام می‌شد.
+     */
+    if (!focus && scene.kind === 'spatial' && this.focusSpot) {
+      const data = normalizeSpatial(scene.spatial);
+      focus = {
+        x: 0.5,
+        y: 0.5,
+        radius: 0.32,
+        strength: Math.min(0.7, Math.max(0.2, 0.2 + data.focusDim * 0.45)),
+        mode: 'blur',
+        follow: 'auto',
+      };
+    }
     if (!focus || focus.strength <= 0.001) return;
     // ورود نرم: فوکس با شروع صحنه کم‌کم پر می‌شود
     const appear = this.ease(clamp(local / 0.6)) * this.ease(clamp((duration - local) / 0.4));

@@ -237,8 +237,9 @@ export const DEFAULT_SCENE_TEMPLATES = {
       duration: 9,
       autoDuration: false,
       map: {
-        from: 'tehran',
-        to: 'mashhad',
+        // شهر پیش‌فرض (از ۱٫۹۸٫۰): شیراز؛ مسیر پیشنهادی هم از شیراز به تهران است
+        from: 'shiraz',
+        to: 'tehran',
         arc: 0.1,
         mode: 'road',
         showProvinces: true,
@@ -681,7 +682,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             kind: 'map',
             map: {
               ...map,
-              from: CITY_MAP[map.from] ? map.from : 'tehran',
+              from: CITY_MAP[map.from] ? map.from : 'shiraz',
               // مبدأ و مقصد می‌توانند یکی باشند (مسیر درون‌شهری)
               to: CITY_MAP[map.to] ? map.to : 'mashhad',
               arc: Number.isFinite(map.arc) ? map.arc : 0.1,

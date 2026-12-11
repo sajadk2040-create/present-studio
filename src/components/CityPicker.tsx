@@ -16,7 +16,7 @@ interface MenuBox {
   height: number;
 }
 
-const MENU_HEIGHT = 300;
+const MENU_HEIGHT = 340;
 const MENU_MIN_WIDTH = 250;
 /**
  * شهری که فهرست با آن باز می‌شود (از ۱٫۹۲٫۰): شیراز، چون بیشترین کاربرد را
@@ -57,16 +57,26 @@ export function CityPicker({ value, onChange, placeholder = 'انتخاب شهر
     const trigger = triggerRef.current;
     if (!trigger) return null;
     const rect = trigger.getBoundingClientRect();
+    /**
+     * ارتفاع مرئی (از ۱٫۹۸٫۰): روی موبایل با باز شدن کیبورد، `innerHeight`
+     * عوض می‌شود و فهرست یا بیرون کادر می‌افتاد یا بسته می‌شد. حالا اندازه‌ی
+     * پنجره‌ی مرئی (`visualViewport`) مبنا است و فهرست خودش را جای می‌دهد.
+     */
+    const viewport = window.visualViewport;
+    const viewTop = viewport?.offsetTop ?? 0;
+    const viewBottom = viewTop + (viewport?.height ?? window.innerHeight);
+    const viewWidth = viewport?.width ?? window.innerWidth;
     const width = Math.max(MENU_MIN_WIDTH, rect.width);
-    const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width));
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < MENU_HEIGHT + 16 && rect.top > spaceBelow;
-    const height = Math.min(MENU_HEIGHT, openUp ? rect.top - 16 : spaceBelow - 16);
+    const left = Math.max(8, Math.min(viewWidth - width - 8, rect.right - width));
+    const spaceBelow = viewBottom - rect.bottom;
+    const spaceAbove = rect.top - viewTop;
+    const openUp = spaceBelow < MENU_HEIGHT + 16 && spaceAbove > spaceBelow;
+    const height = Math.min(MENU_HEIGHT, (openUp ? spaceAbove : spaceBelow) - 14);
     return {
-      top: openUp ? Math.max(8, rect.top - Math.min(MENU_HEIGHT, height) - 6) : rect.bottom + 6,
+      top: openUp ? Math.max(viewTop + 8, rect.top - Math.min(MENU_HEIGHT, height) - 6) : rect.bottom + 6,
       left,
       width,
-      height: Math.max(180, height),
+      height: Math.max(200, height),
     } satisfies MenuBox;
   };
 
@@ -84,21 +94,27 @@ export function CityPicker({ value, onChange, placeholder = 'انتخاب شهر
 
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
+    const onPointerDown = (event: Event) => {
       const target = event.target as Node;
       if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
       setOpen(false);
     };
-    const close = () => setOpen(false);
     /**
      * اشکال ۱٫۹۱٫۰: بستن با هر اسکرول (حتی اسکرول خود فهرست یا اسکرولِ
-     * خودکار فوکوس) باعث می‌شد فهرست همان لحظه بسته شود و انتخاب یا تایپ
-     * ممکن نباشد. حالا فقط جای فهرست با اسکرول به‌روز می‌شود و خودش بسته
-     * نمی‌شود.
+     * خودکار فوکوس) باعث می‌شد فهرست همان لحظه بسته شود.
+     *
+     * اشکال ۱٫۹۸٫۰: روی موبایل، باز شدن کیبورد یک `resize` می‌فرستد و فهرست را
+     * همان لحظه می‌بست؛ کاربر عملاً نمی‌توانست شهری تایپ/انتخاب کند. حالا هیچ
+     * resize/scroll‌ای فهرست را نمی‌بندد؛ فقط جایش را دوباره حساب می‌کند.
      */
     let frame = 0;
-    const follow = (event: Event) => {
-      if (menuRef.current && event.target instanceof Node && menuRef.current.contains(event.target)) {
+    const follow = (event?: Event) => {
+      if (
+        event &&
+        menuRef.current &&
+        event.target instanceof Node &&
+        menuRef.current.contains(event.target)
+      ) {
         return;
       }
       if (frame) return;
@@ -108,14 +124,19 @@ export function CityPicker({ value, onChange, placeholder = 'انتخاب شهر
         if (placed) setBox(placed);
       });
     };
-    document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('resize', close);
+    const viewport = window.visualViewport;
+    document.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('resize', follow);
     window.addEventListener('scroll', follow, true);
+    viewport?.addEventListener('resize', follow);
+    viewport?.addEventListener('scroll', follow);
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
-      document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('resize', close);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('resize', follow);
       window.removeEventListener('scroll', follow, true);
+      viewport?.removeEventListener('resize', follow);
+      viewport?.removeEventListener('scroll', follow);
     };
   }, [open]);
 

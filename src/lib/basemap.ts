@@ -163,6 +163,17 @@ export function streetName(index: number, axisSalt: number, arterial: boolean): 
   return arterial ? `خیابان ${pick}` : `کوچه‌ی ${pick}`;
 }
 
+/**
+ * ورود/خروج نرم یک لایه بر اساس یک عدد (از ۱٫۹۸٫۰): بالاتر از `from` صفر،
+ * پایین‌تر از `to` یک، و بین این دو یک شیب نرم. برای نام معابر لازم بود تا در
+ * زوم، برچسب‌ها یک‌باره ظاهر/ناپدید نشوند.
+ */
+function labelRamp(value: number, from: number, to: number): number {
+  if (!(from > to)) return value <= to ? 1 : 0;
+  const t = Math.min(1, Math.max(0, (from - value) / (from - to)));
+  return t * t * (3 - 2 * t);
+}
+
 function hexAlpha(hex: string, alpha: number): string {
   const clean = String(hex).replace('#', '').trim();
   const full =
@@ -227,7 +238,12 @@ export function drawVectorBasemap(
   const deepNeighborhood = blockMeters <= 125;
   const structureAlpha = neighborhood ? 0.5 : 1;
   const streetBoost = neighborhood ? 1.45 : 1;
-  const showNames = neighborhood;
+  /**
+   * نام معابر (از ۱٫۹۸٫۰): پیش‌تر فقط در زوم خیلی نزدیک (بلوک ≤ ۱۷۰ متر) و با
+   * قلم ۱۲ پیکسلیِ مقیاس صحنه می‌آمد — روی پیش‌نمایش موبایل عملاً خوانده
+   * نمی‌شد. حالا نام شریان‌ها از زوم شهرک و نام کوچه‌ها از زوم محله با ورود
+   * نرم (به‌جای قطع و وصلِ ناگهانی) می‌آید و قلم در مقیاس همان صحنه بزرگ است.
+   */
   const cellW = blockMeters / (M_PER_WORLD * cos);
 
   const sx = (wx: number) => (wx - camera.x) * scale + width / 2;
@@ -419,57 +435,11 @@ export function drawVectorBasemap(
 
   ctx.globalAlpha = streetAlpha;
 
-  /* --- نام معابر در زوم محله --- */
-  if (showNames) {
-    ctx.save();
-    ctx.globalAlpha = streetAlpha;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    const labeled: Array<{ x: number; y: number }> = [];
-    const tooClose = (x: number, y: number, min: number) =>
-      labeled.some((spot) => Math.abs(spot.x - x) < min && Math.abs(spot.y - y) < min * 0.55);
-
-    const nameOnStreet = (
-      vertical: boolean,
-      at: number,
-      index: number,
-      arterial: boolean,
-    ): void => {
-      if (!arterial && !deepNeighborhood) return;
-      // معبر محلی همه‌جا نام نمی‌گیرد؛ فقط بخشی از آن‌ها تا نقشه شلوغ نشود
-      if (!arterial && blockHash(index, 0, 72) > 0.3) return;
-      const along = 0.14 + blockHash(index, 0, 73) * 0.72;
-      const x = vertical ? at : width * along;
-      const y = vertical ? height * along : at;
-      if (x < 56 || x > width - 56 || y < 30 || y > height - 26) return;
-      if (tooClose(x, y, arterial ? 120 : 96)) return;
-      labeled.push({ x, y });
-      const size = arterial ? 12.5 : 10.5;
-      ctx.font = `600 ${size}px Vazirmatn, Tahoma, sans-serif`;
-      const label = streetName(index, vertical ? 21 : 22, arterial);
-      ctx.save();
-      if (vertical) {
-        ctx.translate(x, y);
-        ctx.rotate(-Math.PI / 2);
-      } else {
-        // نام بالای خط می‌نشیند تا روی آسفالت نیفتد
-        ctx.translate(x, y - size * 0.85);
-      }
-      ctx.strokeStyle = colors.bg;
-      ctx.lineWidth = 3.4;
-      ctx.globalAlpha = Math.min(1, streetAlpha) * 0.92;
-      ctx.strokeText(label, 0, 0);
-      ctx.fillStyle = pal.inkDim;
-      ctx.globalAlpha = Math.min(1, streetAlpha) * (arterial ? 0.92 : 0.66);
-      ctx.fillText(label, 0, 0);
-      ctx.restore();
-    };
-
-    for (let i = i0; i <= i1; i += 1) nameOnStreet(true, gx(i), i, isArterial(i));
-    for (let j = j0; j <= j1; j += 1) nameOnStreet(false, gy(j), j, isArterial(j));
-    ctx.restore();
-  }
+  /**
+   * نام معابر (از ۱٫۹۸٫۰): لایه‌ی مستقل شد تا روی «کاشی» هم کشیده شود؛ پیش‌تر
+   * فقط داخل زیربنای برداری بود و روی نقشه‌ی کاشی هیچ نامی دیده نمی‌شد.
+   */
+  drawStreetLabels(ctx, { camera, pal, width, height, scale, alpha, accent });
 
   // عناصر شاخص (بزرگراه مورب، میدان، کمربند سبز) روی شبکه‌ی بزرگ‌ترِ ۱۶خانه‌ای.
   // قبلاً روی خوشه‌ی ۸خانه‌ای بود و در زوم میانی هر ۸ خانه تکرار می‌شد.
@@ -543,4 +513,97 @@ export function drawVectorBasemap(
 
   ctx.restore();
   return { blockMeters, cellPx, cells };
+}
+
+/**
+ * لایه‌ی نام معابر (از ۱٫۹۸٫۰).
+ *
+ * چرا جدا شد: نام‌ها فقط داخل زیربنای برداری رسم می‌شدند؛ اگر صحنه روی «کاشی»
+ * بود (که در زوم محله پیش‌فرض نمونه‌ها است) هیچ نامی دیده نمی‌شد. حالا همین
+ * تابع بعد از هر دو زیربنا صدا زده می‌شود.
+ *
+ * آستانه بر اساس «متر بر پیکسل» است، نه اندازه‌ی بلوک؛ پس نام شریان‌ها از زوم
+ * شهرک و نام کوچه‌ها از زوم محله با ورود نرم می‌آید و در حین زوم یک‌باره
+ * ظاهر/ناپدید نمی‌شود.
+ */
+export function drawStreetLabels(
+  ctx: CanvasRenderingContext2D,
+  options: VectorBasemapOptions,
+): void {
+  const { camera, pal, width, height, scale } = options;
+  const accent = options.accent ?? pal.accent;
+  const alpha = options.alpha ?? 1;
+  if (alpha <= 0.02) return;
+  const colors = fabricColors(pal.dark, accent);
+  const lat = latFromWorldY(camera.y);
+  const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
+  const mpp = metersPerPixel(scale, lat);
+  const arterialNames = labelRamp(mpp, 14, 6);
+  const alleyNames = labelRamp(mpp, 5, 2.4);
+  if (arterialNames <= 0.015) return;
+
+  const blockMeters = blockMetersFor(mpp);
+  const cellPx = blockMeters / mpp;
+  const cellW = blockMeters / (M_PER_WORLD * cos);
+  const sx = (wx: number) => (wx - camera.x) * scale + width / 2;
+  const sy = (wy: number) => (wy - camera.y) * scale + height / 2;
+  const left = camera.x - (width / 2) / scale;
+  const top = camera.y - (height / 2) / scale;
+  const i0 = Math.floor(left / cellW) - 1;
+  const j0 = Math.floor(top / cellW) - 1;
+  const i1 = i0 + Math.ceil(width / cellPx) + 3;
+  const j1 = j0 + Math.ceil(height / cellPx) + 3;
+  const jitterAxis = (index: number) => (blockHash(index, 0, 61) - 0.5) * cellPx * 0.22;
+  const gx = (i: number) => sx(i * cellW) + jitterAxis(i);
+  const gy = (j: number) => sy(j * cellW) + jitterAxis(j);
+  const baseAlpha = Math.min(1, ctx.globalAlpha || 1);
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  const labeled: Array<{ x: number; y: number }> = [];
+  const tooClose = (x: number, y: number, min: number) =>
+    labeled.some((spot) => Math.abs(spot.x - x) < min && Math.abs(spot.y - y) < min * 0.55);
+
+  const nameOnStreet = (vertical: boolean, at: number, index: number, arterial: boolean): void => {
+    const strength = arterial ? arterialNames : alleyNames;
+    if (strength <= 0.015) return;
+    // معبر محلی همه‌جا نام نمی‌گیرد؛ فقط بخشی از آن‌ها تا نقشه شلوغ نشود
+    if (!arterial && blockHash(index, 0, 72) > 0.5) return;
+    // نام‌های عمودی هم بیش از نیمی از معبرها نمی‌گیرند
+    if (vertical && blockHash(index, 0, 74) > 0.62) return;
+    const along = 0.14 + blockHash(index, 0, 73) * 0.72;
+    const x = vertical ? at : width * along;
+    const y = vertical ? height * along : at;
+    const size = arterial ? 19 : 16;
+    if (x < size * 4 || x > width - size * 4 || y < 34 || y > height - 30) return;
+    // فاصله‌ی بیشتر بین نام‌ها تا متن روی متن نیفتد (۱٫۹۸٫۰)
+    if (tooClose(x, y, arterial ? 300 : 205)) return;
+    labeled.push({ x, y });
+    ctx.font = `700 ${size}px Vazirmatn, Tahoma, sans-serif`;
+    const label = streetName(index, vertical ? 21 : 22, arterial);
+    ctx.save();
+    if (vertical) {
+      ctx.translate(x, y);
+      ctx.rotate(-Math.PI / 2);
+    } else {
+      // نام بالای خط می‌نشیند تا روی آسفالت نیفتد
+      ctx.translate(x, y - size * 0.78);
+    }
+    // هاله‌ی نرم، مثل نام‌گذاری نقشه‌های مرجع؛ متن همیشه خوانا می‌ماند
+    ctx.strokeStyle = colors.bg;
+    ctx.lineWidth = size * 0.42;
+    ctx.globalAlpha = baseAlpha * strength;
+    ctx.strokeText(label, 0, 0);
+    // روی نقشه‌ی تیره، سفیدِ نزدیک به کامل و روی نقشه‌ی روشن، سرمه‌ای تیره
+    ctx.fillStyle = pal.dark ? pal.ink : '#16202c';
+    ctx.globalAlpha = baseAlpha * strength * (arterial ? 1 : 0.9);
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
+  };
+
+  for (let i = i0; i <= i1; i += 1) nameOnStreet(true, gx(i), i, isArterialStreet(i));
+  for (let j = j0; j <= j1; j += 1) nameOnStreet(false, gy(j), j, isArterialStreet(j));
+  ctx.restore();
 }

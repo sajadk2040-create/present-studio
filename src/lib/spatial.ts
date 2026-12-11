@@ -44,7 +44,17 @@ export interface SpatialItem {
   rows?: SpatialRow[];
   /** جابه‌جایی عمق همین آیتم (‎−۱ تا ۱)؛ مثبت = جلوتر به دوربین */
   z?: number;
+  /** جابه‌جایی افقی همین آیتم در فضای سه‌بعدی (‎−۱ تا ۱، مثبت = راست) */
+  x?: number;
+  /** جابه‌جایی عمودی همین آیتم در فضای سه‌بعدی (‎−۱ تا ۱، مثبت = پایین) */
+  y?: number;
 }
+
+/**
+ * ضریب تبدیل جابه‌جایی −۱..۱ به واحدهای فضای سه‌بعدی (از ۱٫۹۸٫۰).
+ * کاربر با سه اسلایدر x/y/z مکان هر آیتم را دقیق می‌گذارد.
+ */
+export const SPATIAL_ITEM_MOVE = { x: 420, y: 250, z: 300 } as const;
 
 /**
  * چیدمان آیتم‌ها (از ۱٫۹۰٫۰): شبکه‌ای مثل قبل، یا «استک» که آیتم‌ها روی هم
@@ -105,7 +115,8 @@ export const SPATIAL_LIMITS = {
   tiltMin: -0.6,
   tiltMax: 0.6,
   zoomStartMin: 1,
-  zoomStartMax: 2.4,
+  // از ۱٫۹۸٫۰ سقف زوم بالا رفت تا آیتم فعال بتواند بخش بزرگی از قاب را بگیرد
+  zoomStartMax: 3.4,
   zoomEndMin: 0.45,
   zoomEndMax: 1.2,
   staggerMin: 0.15,
@@ -138,8 +149,8 @@ export const DEFAULT_SPATIAL: SpatialData = {
   depth: 0.78,
   tiltX: -0.3,
   tiltY: 0.22,
-  zoomStart: 1.45,
-  zoomEnd: 0.8,
+  zoomStart: 2.1,
+  zoomEnd: 0.82,
   reverse: false,
   stagger: 0.55,
   focusDim: 0.42,
@@ -178,6 +189,8 @@ export function normalizeSpatial(input: unknown): SpatialData {
         mediaId: mediaId || undefined,
         rows: rows.length ? rows : undefined,
         z: clampNumber(item?.z, 0, -1, 1),
+        x: clampNumber(item?.x, 0, -1, 1),
+        y: clampNumber(item?.y, 0, -1, 1),
       } satisfies SpatialItem;
     })
     .filter((item) => item.title.length > 0);
@@ -247,10 +260,13 @@ export function spatialPositions(items: SpatialItem[], data: SpatialData): Spati
     // ردیف آخر که کامل نیست، وسط‌چین می‌شود تا ترکیب به یک طرف نچرخد
     const inRow = Math.min(columns, count - row * columns);
     const rowOffset = ((columns - inRow) / 2) * 520 * data.spread;
-    const ownDepth = (items[index]?.z ?? 0) * 300;
+    const ownDepth = (items[index]?.z ?? 0) * SPATIAL_ITEM_MOVE.z;
+    // مکان دستی هر آیتم (x/y/z) روی چیدمان سوار می‌شود (از ۱٫۹۸٫۰)
+    const moveX = (items[index]?.x ?? 0) * SPATIAL_ITEM_MOVE.x;
+    const moveY = (items[index]?.y ?? 0) * SPATIAL_ITEM_MOVE.y;
     return {
-      x: (column - (columns - 1) / 2) * 520 * data.spread + rowOffset,
-      y: (row - (rows - 1) / 2) * 265 * data.spread,
+      x: (column - (columns - 1) / 2) * 520 * data.spread + rowOffset + moveX,
+      y: (row - (rows - 1) / 2) * 265 * data.spread + moveY,
       z: Math.sin(index * 1.7 + 0.4) * 260 * data.depth + ownDepth,
     };
   });
@@ -271,9 +287,9 @@ export function spatialStackPositions(items: SpatialItem[], data: SpatialData): 
     const layer = count - 1 - index;
     const spreadFromCenter = index - middle;
     return {
-      x: spreadFromCenter * 92 * fan,
-      y: spreadFromCenter * -54 * fan,
-      z: layer * gap + (item.z ?? 0) * 300,
+      x: spreadFromCenter * 92 * fan + (item.x ?? 0) * SPATIAL_ITEM_MOVE.x,
+      y: spreadFromCenter * -54 * fan + (item.y ?? 0) * SPATIAL_ITEM_MOVE.y,
+      z: layer * gap + (item.z ?? 0) * SPATIAL_ITEM_MOVE.z,
     };
   });
 }

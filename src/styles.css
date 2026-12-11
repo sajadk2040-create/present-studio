@@ -2398,6 +2398,9 @@ kbd {
   inset-inline: auto;
   top: auto;
   z-index: 200;
+  /* اسکرول فهرست نباید به صفحه‌ی زیرش سرریز کند (۱٫۹۸٫۰) */
+  overscroll-behavior: contain;
+  touch-action: manipulation;
 }
 
 .city-picker {
@@ -2526,8 +2529,11 @@ kbd {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 6px 9px;
+  min-height: 40px;
+  padding: 9px 10px;
   font-family: inherit;
+  /* هدف لمسی راحت‌تر روی موبایل (۱٫۹۸٫۰) */
+  touch-action: manipulation;
   font-size: var(--fs-md);
   text-align: right;
   color: var(--text);
@@ -6228,6 +6234,63 @@ textarea:focus-visible,
 .spatial-item:hover {
   border-color: rgba(56, 232, 200, 0.35);
   background: rgba(56, 232, 200, 0.05);
+}
+
+.spatial-item-place {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 9px 8px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.spatial-item-place summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+  list-style: none;
+}
+
+.spatial-item-place summary::-webkit-details-marker {
+  display: none;
+}
+
+.spatial-item-place summary:hover {
+  color: var(--accent);
+}
+
+.spatial-place-values {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.spatial-item-place .field,
+.spatial-advanced .field {
+  margin-top: 8px;
+}
+
+.spatial-advanced {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 9px 11px 11px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.spatial-advanced > summary {
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.spatial-advanced > summary:hover {
+  color: var(--accent);
 }
 
 .spatial-item-head {

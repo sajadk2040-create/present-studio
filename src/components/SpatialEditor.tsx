@@ -261,15 +261,46 @@ export function SpatialEditor({ data, duration, media, onChange }: SpatialEditor
                 </>
               ) : null}
 
-              <Slider
-                label="عمق همین آیتم"
-                value={Math.round((item.z ?? 0) * 100)}
-                min={-100}
-                max={100}
-                step={5}
-                format={(v) => (v === 0 ? 'هم‌سطح' : v > 0 ? `${toFa(v)}٪ جلو` : `${toFa(-v)}٪ عقب`)}
-                onChange={(v) => setItem(index, { z: v / 100 })}
-              />
+              <details className="spatial-item-place">
+                <summary>
+                  <span>مکان در فضا</span>
+                  <span className="spatial-place-values" dir="ltr">
+                    x {toFa(Math.round((item.x ?? 0) * 100))} · y {toFa(Math.round((item.y ?? 0) * 100))} · z{' '}
+                    {toFa(Math.round((item.z ?? 0) * 100))}
+                  </span>
+                </summary>
+                {/*
+                  از ۱٫۹۸٫۰: هر آیتم با سه محور در فضای سه‌بعدی جابه‌جا می‌شود؛
+                  x افقی، y عمودی و z جلو/عقب. ۰ یعنی همان جای چیدمان.
+                */}
+                <Slider
+                  label="جابه‌جایی افقی (x)"
+                  value={Math.round((item.x ?? 0) * 100)}
+                  min={-100}
+                  max={100}
+                  step={5}
+                  format={(v) => (v === 0 ? 'وسط' : v > 0 ? `${toFa(v)}٪ راست` : `${toFa(-v)}٪ چپ`)}
+                  onChange={(v) => setItem(index, { x: v / 100 })}
+                />
+                <Slider
+                  label="جابه‌جایی عمودی (y)"
+                  value={Math.round((item.y ?? 0) * 100)}
+                  min={-100}
+                  max={100}
+                  step={5}
+                  format={(v) => (v === 0 ? 'وسط' : v > 0 ? `${toFa(v)}٪ پایین` : `${toFa(-v)}٪ بالا`)}
+                  onChange={(v) => setItem(index, { y: v / 100 })}
+                />
+                <Slider
+                  label="عمق (z)"
+                  value={Math.round((item.z ?? 0) * 100)}
+                  min={-100}
+                  max={100}
+                  step={5}
+                  format={(v) => (v === 0 ? 'هم‌سطح' : v > 0 ? `${toFa(v)}٪ جلو` : `${toFa(-v)}٪ عقب`)}
+                  onChange={(v) => setItem(index, { z: v / 100 })}
+                />
+              </details>
             </div>
           );
         })}
@@ -311,120 +342,21 @@ export function SpatialEditor({ data, duration, media, onChange }: SpatialEditor
           </button>
         </div>
       </Field>
-      {value.layout === 'stack' ? (
-        <>
-          <Slider
-            label="فاصله‌ی لایه‌های استک"
-            value={Math.round(value.stackGap ?? 150)}
-            min={SPATIAL_LIMITS.stackGapMin}
-            max={SPATIAL_LIMITS.stackGapMax}
-            step={10}
-            format={(v) => `${toFa(Math.round(v))} واحد عمق`}
-            hint="هر لایه چقدر عقب‌تر بنشیند؛ بیشتر = دسته‌ی عمیق‌تر"
-            onChange={(v) => patch({ stackGap: v })}
-          />
-          <Slider
-            label="بادبزنی استک"
-            value={Math.round((value.stackFan ?? 0.35) * 100)}
-            min={0}
-            max={100}
-            step={5}
-            format={(v) => (v === 0 ? 'کاملاً روی هم' : `${toFa(Math.round(v))}٪`)}
-            hint="۰ یعنی همه‌ی لایه‌ها دقیقاً روی هم؛ بیشتر = لبه‌ها بیرون می‌زنند"
-            onChange={(v) => patch({ stackFan: v / 100 })}
-          />
-          <Toggle
-            label="مرکز کردن آیتم فعال"
-            checked={value.centerFocus !== false}
-            onChange={(centerFocus) => patch({ centerFocus })}
-            hint="دوربین در هر زومی همان آیتمی را که خوانده می‌شود وسط قاب نگه می‌دارد"
-          />
-        </>
-      ) : (
-        <Toggle
-          label="مرکز کردن آیتم فعال"
-          checked={value.centerFocus === true}
-          onChange={(centerFocus) => patch({ centerFocus })}
-          hint="دوربین در هر زومی آیتم فعال را وسط قاب می‌آورد (در چیدمان شبکه‌ای پیش‌فرض خاموش است)"
-        />
-      )}
+      {/*
+        از ۱٫۹۸٫۰: پنل به دو بخش تقسیم شد. چهار تنظیم پایه (زوم، ترتیب ورود،
+        محو بقیه و مرکز‌کردن) بالاست و بقیه زیر «تنظیمات پیشرفته» جمع شده‌اند؛
+        قبلاً ۱۸ اسلایدر پشت سر هم بود و کاربر گم می‌شد.
+      */}
       <Slider
-        label="بازشدگی چیدمان"
-        value={Math.round(value.spread * 100)}
-        min={Math.round(SPATIAL_LIMITS.spreadMin * 100)}
-        max={Math.round(SPATIAL_LIMITS.spreadMax * 100)}
-        step={2}
-        format={(v) => `${toFa(Math.round(v))}٪`}
-        onChange={(v) => patch({ spread: v / 100 })}
-      />
-      <Slider
-        label="عمق لایه‌ها"
-        value={Math.round(value.depth * 100)}
-        min={0}
-        max={100}
-        step={2}
-        format={(v) => (v ? `${toFa(Math.round(v))}٪` : 'هم‌صفحه')}
-        hint={
-          value.layout === 'stack'
-            ? 'در حالت استک عمق از «فاصله‌ی لایه‌ها» می‌آید؛ این مقدار فقط روی چیدمان شبکه‌ای اثر دارد'
-            : 'آیتم‌ها در چند لایه‌ی جلو/عقب می‌نشینند؛ ۰ یعنی همه روی یک صفحه'
-        }
-        onChange={(v) => patch({ depth: v / 100 })}
-      />
-      <Slider
-        label="زاویه‌ی صفحه (افقی)"
-        value={Math.round(((value.tiltX + 0.6) / 1.2) * 100)}
-        min={0}
-        max={100}
-        step={1}
-        format={(v) => `${toFa(Math.round((((v / 100) * 1.2 - 0.6) * 180) / Math.PI))}°`}
-        onChange={(v) => patch({ tiltX: (v / 100) * 1.2 - 0.6 })}
-      />
-      <Slider
-        label="زاویه‌ی صفحه (عمودی)"
-        value={Math.round(((value.tiltY + 0.6) / 1.2) * 100)}
-        min={0}
-        max={100}
-        step={1}
-        format={(v) => `${toFa(Math.round((((v / 100) * 1.2 - 0.6) * 180) / Math.PI))}°`}
-        onChange={(v) => patch({ tiltY: (v / 100) * 1.2 - 0.6 })}
-      />
-      <Slider
-        label="زوم اولیه (نزدیک)"
+        label="بزرگ‌نمایی آیتم فعال"
         value={Math.round(value.zoomStart * 100)}
         min={Math.round(SPATIAL_LIMITS.zoomStartMin * 100)}
         max={Math.round(SPATIAL_LIMITS.zoomStartMax * 100)}
         step={2}
         format={(v) => `${toFa(Math.round(v))}٪`}
+        hint="آیتمی که نوبتش است با این بزرگ‌نمایی وسط قاب می‌آید؛ بیشتر = پوشش بخش بزرگ‌تری از صفحه"
         onChange={(v) => patch({ zoomStart: v / 100 })}
       />
-      <Slider
-        label="زوم پایانی (دور)"
-        value={Math.round(value.zoomEnd * 100)}
-        min={Math.round(SPATIAL_LIMITS.zoomEndMin * 100)}
-        max={Math.round(SPATIAL_LIMITS.zoomEndMax * 100)}
-        step={2}
-        format={(v) => `${toFa(Math.round(v))}٪`}
-        onChange={(v) => patch({ zoomEnd: v / 100 })}
-      />
-      <Field label="جهت حرکت دوربین" hint="هر دو حالت قابل تنظیم است؛ فقط جای زوم اولیه و پایانی عوض می‌شود">
-        <div className="segmented">
-          <button
-            type="button"
-            className={value.reverse ? '' : 'is-active'}
-            onClick={() => patch({ reverse: false })}
-          >
-            زوم اوت
-          </button>
-          <button
-            type="button"
-            className={value.reverse ? 'is-active' : ''}
-            onClick={() => patch({ reverse: true })}
-          >
-            زوم این
-          </button>
-        </div>
-      </Field>
       <Slider
         label="فاصله‌ی ورود آیتم‌ها"
         value={Math.round(value.stagger * 100)}
@@ -432,51 +364,155 @@ export function SpatialEditor({ data, duration, media, onChange }: SpatialEditor
         max={Math.round(SPATIAL_LIMITS.staggerMax * 100)}
         step={5}
         format={(v) => `${toFa((v / 100).toFixed(2))} ثانیه`}
+        hint="هر آیتم چند ثانیه بعد از قبلی وارد شود؛ همین، ترتیب نمایش را می‌سازد"
         onChange={(v) => patch({ stagger: v / 100 })}
       />
       <Slider
-        label="محو شدن آیتم‌های غیرفعال"
+        label="وضوح آیتم‌های غیرفعال"
         value={Math.round(value.focusDim * 100)}
         min={Math.round(SPATIAL_LIMITS.focusMin * 100)}
         max={Math.round(SPATIAL_LIMITS.focusMax * 100)}
         step={2}
         format={(v) => `${toFa(Math.round(v))}٪`}
-        hint="کمتر = آیتم‌های قبلی محو‌تر تا فوکوس روی آیتم تازه بماند"
+        hint="کمتر = آیتم‌های دیگر محو‌تر و بلورتر تا آیتم فعال کاملاً خوانا بماند"
         onChange={(v) => patch({ focusDim: v / 100 })}
       />
-      <Slider
-        label="چرخش آرام صحنه"
-        value={Math.round(value.drift * 100)}
-        min={0}
-        max={100}
-        step={5}
-        format={(v) => (v ? `${toFa(Math.round(v))}٪` : 'بی‌حرکت')}
-        onChange={(v) => patch({ drift: v / 100 })}
-      />
       <Toggle
-        label="شماره‌ی آیتم‌ها"
-        checked={value.numbers}
-        hint="شماره از مرکز صحنه به گوشه‌ی هر آیتم پرواز می‌کند"
-        onChange={(numbers) => patch({ numbers })}
+        label="مرکز کردن آیتم فعال"
+        checked={value.layout === 'stack' ? value.centerFocus !== false : value.centerFocus === true}
+        onChange={(centerFocus) => patch({ centerFocus })}
+        hint="دوربین همان آیتمی را که خوانده می‌شود وسط قاب نگه می‌دارد"
       />
-      {value.numbers ? (
-        <>
-          <Slider
-            label="شماره‌گذاری از"
-            value={value.numberStart}
-            min={0}
-            max={9}
-            step={1}
-            format={(v) => toFa(v)}
-            onChange={(v) => patch({ numberStart: v })}
-          />
-          <Toggle
-            label="شماره‌های دو‌رقمی (۰۱، ۰۲…)"
-            checked={value.numberPad}
-            onChange={(numberPad) => patch({ numberPad })}
-          />
-        </>
-      ) : null}
+
+      <details className="spatial-advanced">
+        <summary>تنظیمات پیشرفته (زاویه، عمق، شماره‌ها…)</summary>
+        {value.layout === 'stack' ? (
+          <>
+            <Slider
+              label="فاصله‌ی لایه‌های استک"
+              value={Math.round(value.stackGap ?? 150)}
+              min={SPATIAL_LIMITS.stackGapMin}
+              max={SPATIAL_LIMITS.stackGapMax}
+              step={10}
+              format={(v) => `${toFa(Math.round(v))} واحد عمق`}
+              hint="هر لایه چقدر عقب‌تر بنشیند؛ بیشتر = دسته‌ی عمیق‌تر"
+              onChange={(v) => patch({ stackGap: v })}
+            />
+            <Slider
+              label="بادبزنی استک"
+              value={Math.round((value.stackFan ?? 0.35) * 100)}
+              min={0}
+              max={100}
+              step={5}
+              format={(v) => (v === 0 ? 'کاملاً روی هم' : `${toFa(Math.round(v))}٪`)}
+              hint="۰ یعنی همه‌ی لایه‌ها دقیقاً روی هم؛ بیشتر = لبه‌ها بیرون می‌زنند"
+              onChange={(v) => patch({ stackFan: v / 100 })}
+            />
+          </>
+        ) : null}
+        <Slider
+          label="بازشدگی چیدمان"
+          value={Math.round(value.spread * 100)}
+          min={Math.round(SPATIAL_LIMITS.spreadMin * 100)}
+          max={Math.round(SPATIAL_LIMITS.spreadMax * 100)}
+          step={2}
+          format={(v) => `${toFa(Math.round(v))}٪`}
+          onChange={(v) => patch({ spread: v / 100 })}
+        />
+        <Slider
+          label="عمق لایه‌ها"
+          value={Math.round(value.depth * 100)}
+          min={0}
+          max={100}
+          step={2}
+          format={(v) => (v ? `${toFa(Math.round(v))}٪` : 'هم‌صفحه')}
+          hint={
+            value.layout === 'stack'
+              ? 'در حالت استک عمق از «فاصله‌ی لایه‌ها» می‌آید؛ این مقدار فقط روی چیدمان شبکه‌ای اثر دارد'
+              : 'آیتم‌ها در چند لایه‌ی جلو/عقب می‌نشینند؛ ۰ یعنی همه روی یک صفحه'
+          }
+          onChange={(v) => patch({ depth: v / 100 })}
+        />
+        <Slider
+          label="زاویه‌ی صفحه (افقی)"
+          value={Math.round(((value.tiltX + 0.6) / 1.2) * 100)}
+          min={0}
+          max={100}
+          step={1}
+          format={(v) => `${toFa(Math.round((((v / 100) * 1.2 - 0.6) * 180) / Math.PI))}°`}
+          onChange={(v) => patch({ tiltX: (v / 100) * 1.2 - 0.6 })}
+        />
+        <Slider
+          label="زاویه‌ی صفحه (عمودی)"
+          value={Math.round(((value.tiltY + 0.6) / 1.2) * 100)}
+          min={0}
+          max={100}
+          step={1}
+          format={(v) => `${toFa(Math.round((((v / 100) * 1.2 - 0.6) * 180) / Math.PI))}°`}
+          onChange={(v) => patch({ tiltY: (v / 100) * 1.2 - 0.6 })}
+        />
+        <Slider
+          label="زوم پایانی (نمای کلی)"
+          value={Math.round(value.zoomEnd * 100)}
+          min={Math.round(SPATIAL_LIMITS.zoomEndMin * 100)}
+          max={Math.round(SPATIAL_LIMITS.zoomEndMax * 100)}
+          step={2}
+          format={(v) => `${toFa(Math.round(v))}٪`}
+          hint="بعد از ورود همه‌ی آیتم‌ها دوربین تا این اندازه عقب می‌آید تا کل فضا دیده شود"
+          onChange={(v) => patch({ zoomEnd: v / 100 })}
+        />
+        <Field label="جهت حرکت دوربین" hint="هر دو حالت قابل تنظیم است؛ فقط جای زوم اولیه و پایانی عوض می‌شود">
+          <div className="segmented">
+            <button
+              type="button"
+              className={value.reverse ? '' : 'is-active'}
+              onClick={() => patch({ reverse: false })}
+            >
+              زوم اوت
+            </button>
+            <button
+              type="button"
+              className={value.reverse ? 'is-active' : ''}
+              onClick={() => patch({ reverse: true })}
+            >
+              زوم این
+            </button>
+          </div>
+        </Field>
+        <Slider
+          label="چرخش آرام صحنه"
+          value={Math.round(value.drift * 100)}
+          min={0}
+          max={100}
+          step={5}
+          format={(v) => (v ? `${toFa(Math.round(v))}٪` : 'بی‌حرکت')}
+          onChange={(v) => patch({ drift: v / 100 })}
+        />
+        <Toggle
+          label="شماره‌ی آیتم‌ها"
+          checked={value.numbers}
+          hint="شماره از مرکز صحنه به گوشه‌ی هر آیتم پرواز می‌کند"
+          onChange={(numbers) => patch({ numbers })}
+        />
+        {value.numbers ? (
+          <>
+            <Slider
+              label="شماره‌گذاری از"
+              value={value.numberStart}
+              min={0}
+              max={9}
+              step={1}
+              format={(v) => toFa(v)}
+              onChange={(v) => patch({ numberStart: v })}
+            />
+            <Toggle
+              label="شماره‌های دو‌رقمی (۰۱، ۰۲…)"
+              checked={value.numberPad}
+              onChange={(numberPad) => patch({ numberPad })}
+            />
+          </>
+        ) : null}
+      </details>
     </div>
   );
 }
