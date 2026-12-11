@@ -67,6 +67,9 @@ interface SceneLayersProps {
   onImportPresets?: () => void;
   /** پاک‌کردن همه‌ی الگوهای این نوع صحنه (۱٫۹۹٫۱۳) */
   onClearPresets?: () => void;
+  /** الگوی پیش‌فرض این نوع صحنه و تعیینش (۱٫۹۹٫۱۴) */
+  defaultPresetId?: string | null;
+  onSetDefaultPreset?: (id: string) => void;
   /** نام الگویی که همین حالا روی بوم پیش‌نمایش می‌شود */
   previewPresetName?: string | null;
 }
@@ -105,6 +108,8 @@ export function SceneLayers({
   onExportPresets,
   onImportPresets,
   onClearPresets,
+  defaultPresetId,
+  onSetDefaultPreset,
   previewPresetName,
 }: SceneLayersProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);

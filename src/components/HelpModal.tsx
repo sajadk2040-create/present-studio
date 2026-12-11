@@ -98,6 +98,14 @@ export function HelpModal({ open, onClose }: { open: boolean; onClose: () => voi
                 <kbd>Esc</kbd>
                 <span>بستن پنجره</span>
               </div>
+              <div>
+                <kbd>Alt</kbd>+<kbd>۱..۹</kbd>
+                <span>اعمال الگوی n اُم روی صحنه</span>
+              </div>
+              <div>
+                <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>۱..۹</kbd>
+                <span>همان الگو روی همه‌ی صحنه‌های هم‌نوع</span>
+              </div>
             </div>
           </section>
           <section>

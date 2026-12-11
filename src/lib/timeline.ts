@@ -35,7 +35,7 @@ import type {
 import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeChoreo, normalizeSceneAnim } from './anim';
 import { normalizeItemLock, normalizeItemOffset, normalizeItemTiming } from './layers';
-import { normalizeLayoutPresets } from './layoutPresets';
+import { normalizeLayoutDefaults, normalizeLayoutPresets } from './layoutPresets';
 import { normalizeLayoutState } from './layoutGrid';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
@@ -944,6 +944,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     markers: normalizeMarkers(input.markers),
     // الگوهای چیدمان (۱٫۹۹٫۷): با پروژه ذخیره می‌شوند؛ خالی = کلید حذف می‌شود
     layoutPresets: normalizeLayoutPresets(input.layoutPresets),
+    // الگوی پیش‌فرض هر نوع صحنه (۱٫۹۹٫۱۴)
+    layoutDefaults: normalizeLayoutDefaults(input.layoutDefaults),
     narration: normalizeNarration(input.narration, fallback.narration),
     // حس حرکت و گوشه‌ها: مقدار نامعتبر یا پروژه‌ی قدیمی به پیش‌فرض برمی‌گردد
     motion: normalizeMotion(input.motion),

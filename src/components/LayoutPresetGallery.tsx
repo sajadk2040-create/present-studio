@@ -42,6 +42,9 @@ interface LayoutPresetGalleryProps {
   onImport?: () => void;
   /** پاک‌کردن همه‌ی الگوهای این نوع (۱٫۹۹٫۱۳) */
   onClearKind?: () => void;
+  /** الگوی پیش‌فرض این نوع صحنه (۱٫۹۹٫۱۴) */
+  defaultId?: string | null;
+  onSetDefault?: (id: string) => void;
 }
 
 /** بندانگشتی چیدمان: صحنه‌ی فعلی با آرایش همان الگو */
@@ -107,6 +110,8 @@ export function LayoutPresetGallery({
   onExport,
   onImport,
   onClearKind,
+  defaultId,
+  onSetDefault,
 }: LayoutPresetGalleryProps) {
   const [editing, setEditing] = useState<string>('');
   const [draft, setDraft] = useState('');
@@ -220,13 +225,16 @@ export function LayoutPresetGallery({
         const active = preset.id === selectedId;
         const isEditing = editing === preset.id;
         const builtin = Boolean(preset.builtin);
+        const isDefault = preset.id === defaultId;
         const moved = preset.offsets.filter(
           (entry) => entry && (Math.abs(entry.x) > 0.5 || Math.abs(entry.y) > 0.5),
         ).length;
         return (
           <div
             key={preset.id}
-            className={`preset-card${active ? ' is-active' : ''}${builtin ? ' is-builtin' : ''}`}
+            className={`preset-card${active ? ' is-active' : ''}${builtin ? ' is-builtin' : ''}${
+              isDefault ? ' is-default' : ''
+            }`}
             role="listitem"
             // پیش‌نمایش زنده: تا وقتی اشاره‌گر روی کارت است، بوم همان آرایش را می‌کشد
             onMouseEnter={() => onPreview?.(preset.id)}
@@ -269,6 +277,7 @@ export function LayoutPresetGallery({
                   {preset.name}
                 </span>
               )}
+              {isDefault ? <span className="preset-card-badge is-default">پیش‌فرض</span> : null}
               {builtin ? <span className="preset-card-badge">آماده</span> : null}
               {onMove && !builtin && sort === 'manual' ? (
                 <span className="preset-card-moves">
@@ -318,6 +327,20 @@ export function LayoutPresetGallery({
               >
                 همه
               </button>
+              {onSetDefault ? (
+                <button
+                  type="button"
+                  className={`link-btn${isDefault ? ' is-on' : ''}`}
+                  onClick={() => onSetDefault(preset.id)}
+                  title={
+                    isDefault
+                      ? 'صحنه‌های تازه‌ی این نوع دیگر با این الگو ساخته نمی‌شوند'
+                      : 'صحنه‌های تازه‌ی این نوع با همین آرایش ساخته می‌شوند'
+                  }
+                >
+                  {isDefault ? 'پیش‌فرض است' : 'پیش‌فرض کن'}
+                </button>
+              ) : null}
               {builtin ? (
                 onAdopt ? (
                   <button

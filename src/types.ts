@@ -791,6 +791,11 @@ export interface Project {
    * شوند؛ خالی = همان رفتار قبل (بدون الگو).
    */
   layoutPresets?: LayoutPreset[];
+  /**
+   * الگوی پیش‌فرض هر نوع صحنه (از ۱٫۹۹٫۱۴): شناسه‌ی الگویی که صحنه‌های تازه
+   * همان نوع خودکار با آن آرایش ساخته می‌شوند. خالی = بدون پیش‌فرض.
+   */
+  layoutDefaults?: Partial<Record<SceneKind, string>>;
   /** کتابخانه‌ی تصاویر پروژه (آلبوم و هایلایت) */
   media: MediaItem[];
   /**

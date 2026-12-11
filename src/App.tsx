@@ -35,6 +35,7 @@ import {
   builtinPresetsFor,
   createPresetInProject,
   adoptPresetIntoProject,
+  applyDefaultPreset,
   clearPresetsForKind,
   deleteLayoutPreset,
   exportPresetsJson,
@@ -46,7 +47,9 @@ import {
   presetsFor,
   readLegacyPresets,
   renameLayoutPreset,
+  presetShortcutIndex,
   resetOffsetsForKind,
+  withDefaultPreset,
   type LayoutPreset,
 } from './lib/layoutPresets';
 import {
@@ -645,6 +648,45 @@ export default function App() {
     [findPreset, project, showToast],
   );
 
+  /**
+   * میان‌بر صفحه‌کلید الگوها (از ۱٫۹۹٫۱۴): `Alt+1..9` الگوی n اُم فهرست را
+   * روی صحنه می‌نشاند و `Alt+Shift+1..9` روی همه‌ی صحنه‌های هم‌نوع. ترتیب
+   * همان ترتیب فهرست است (الگوهای خودت، بعد چیدمان‌های آماده). وقتی فوکوس
+   * داخل فیلد متنی است یا مودال باز است، کاری نمی‌کند.
+   */
+  const presetShortcutRef = useRef<{
+    presets: LayoutPreset[];
+    apply: (id: string) => void;
+    applyAll: (id: string) => void;
+  }>({ presets: [], apply: () => {}, applyAll: () => {} });
+  presetShortcutRef.current = {
+    presets: scenePresets,
+    apply: applyStoredPreset,
+    applyAll: applyStoredPresetToAll,
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+      ) {
+        return;
+      }
+      const index = presetShortcutIndex(event.code);
+      if (index === null) return;
+      const preset = presetShortcutRef.current.presets[index];
+      if (!preset) return;
+      event.preventDefault();
+      if (event.shiftKey) presetShortcutRef.current.applyAll(preset.id);
+      else presetShortcutRef.current.apply(preset.id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const deleteStoredPreset = useCallback(
     (id: string) => {
       if (isBuiltinPreset(id)) return;
@@ -712,6 +754,23 @@ export default function App() {
     }
     showToast(`${toFa(result.cleared)} الگوی این نوع صحنه پاک شد.`);
   }, [previewPresetId, project.layoutPresets, selectedScene.kind, showToast]);
+
+  /** تعیین/برداشتن الگوی پیش‌فرض این نوع صحنه (۱٫۹۹٫۱۴) */
+  const toggleDefaultPreset = useCallback(
+    (id: string) => {
+      const kind = selectedScene.kind;
+      const preset = findPreset(id);
+      if (!preset) return;
+      const isDefault = project.layoutDefaults?.[kind] === id;
+      setProject((current) => withDefaultPreset(current, kind, isDefault ? null : id));
+      showToast(
+        isDefault
+          ? `الگوی «${preset.name}» دیگر پیش‌فرض صحنه‌های تازه نیست.`
+          : `صحنه‌های تازه‌ی این نوع با «${preset.name}» ساخته می‌شوند.`,
+      );
+    },
+    [findPreset, project.layoutDefaults, selectedScene.kind, showToast],
+  );
 
   /** برداشتن چیدمان آماده به فهرست الگوهای خود کاربر (۱٫۹۹٫۱۱) */
   const adoptPreset = useCallback(
@@ -1058,8 +1117,10 @@ export default function App() {
       const template = DEFAULT_SCENE_TEMPLATES[kind]();
       setProject((current) => {
         const index = current.scenes.findIndex((scene) => scene.id === selectedId);
+        // الگوی پیش‌فرض همین نوع، اگر تعیین شده باشد (۱٫۹۹٫۱۴)
+        const scene = applyDefaultPreset(current, template);
         const scenes = [...current.scenes];
-        scenes.splice(index + 1, 0, template);
+        scenes.splice(index + 1, 0, scene);
         return { ...current, scenes };
       });
       setSelectedId(template.id);
@@ -2172,6 +2233,8 @@ export default function App() {
             onExportPresets={exportPresets}
             onImportPresets={() => presetFileRef.current?.click()}
             onClearPresets={clearPresetsForSceneKind}
+            defaultPresetId={project.layoutDefaults?.[selectedScene.kind] ?? null}
+            onSetDefaultPreset={toggleDefaultPreset}
             previewPresetName={previewScene ? previewPreset?.name ?? null : null}
             onChange={updateScene}
             onSeek={(value) => player.seek(value)}

@@ -7673,6 +7673,15 @@ input[type='time'] {
   background: rgba(56, 232, 200, 0.04);
 }
 
+.preset-card.is-default {
+  border-color: rgba(255, 196, 87, 0.45);
+}
+
+.preset-card-badge.is-default {
+  color: rgba(255, 196, 87, 0.9);
+  border-color: rgba(255, 196, 87, 0.35);
+}
+
 .preset-move-btn {
   width: 20px;
   height: 20px;

@@ -137,6 +137,96 @@ export function sortPresetsFor(presets: LayoutPreset[], sort: PresetSort): Layou
 }
 
 /**
+ * شماره‌ی الگو از کد کلید میان‌بر (از ۱٫۹۹٫۱۴): `Digit1`..`Digit9` و
+ * `Numpad1`..`Numpad9` به اندیس صفرپایه‌ی فهرست تبدیل می‌شوند؛ بقیه `null`.
+ * جدا گذاشته شده تا بشود بدون مرورگر تستش کرد.
+ */
+export function presetShortcutIndex(code: string): number | null {
+  const match = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+  return match ? Number(match[1]) - 1 : null;
+}
+
+/** انواع صحنه‌ای که پروژه می‌شناسد (برای اعتبارسنجی پیش‌فرض‌ها) */
+const KNOWN_KINDS = new Set<string>([
+  'title',
+  'map',
+  'focus',
+  'highlight',
+  'gallery',
+  'chart',
+  'bullets',
+  'stats',
+  'quote',
+  'social',
+  'trail',
+  'report',
+  'table',
+  'newspaper',
+  'clip',
+  'spatial',
+  'org',
+  'board',
+]);
+
+/**
+ * نرمال‌سازی «الگوی پیش‌فرض هر نوع صحنه» (از ۱٫۹۹٫۱۴): فقط نوع‌های شناخته‌شده
+ * و شناسه‌های متنی می‌مانند و نقشه‌ی خالی `undefined` می‌دهد تا پروژه‌های
+ * قدیمی همان JSON قبلی را داشته باشند.
+ */
+export function normalizeLayoutDefaults(
+  input: unknown,
+): Partial<Record<SceneKind, string>> | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
+  const out: Partial<Record<SceneKind, string>> = {};
+  let count = 0;
+  for (const [kind, value] of Object.entries(input as Record<string, unknown>)) {
+    if (!KNOWN_KINDS.has(kind)) continue;
+    if (typeof value !== 'string' || !value.trim()) continue;
+    out[kind as SceneKind] = value.trim();
+    count += 1;
+  }
+  return count ? out : undefined;
+}
+
+/** الگوی پیش‌فرض یک نوع صحنه (الگوی پروژه، وگرنه چیدمان آماده) */
+export function defaultPresetFor(
+  project: Project,
+  kind: SceneKind,
+  count: number,
+): LayoutPreset | null {
+  const id = project.layoutDefaults?.[kind];
+  if (!id) return null;
+  const stored = project.layoutPresets?.find((preset) => preset.id === id);
+  if (stored) return stored.kind === kind ? stored : null;
+  return builtinPresetsFor(kind, count).find((preset) => preset.id === id) ?? null;
+}
+
+/**
+ * اعمال الگوی پیش‌فرض روی یک صحنه‌ی تازه (از ۱٫۹۹٫۱۴). صحنه‌ای که پیش‌فرض
+ * ندارد یا پیش‌فرضش برای نوع دیگری است، دست‌نخورده برمی‌گردد.
+ */
+export function applyDefaultPreset(project: Project, scene: Scene): Scene {
+  const preset = defaultPresetFor(project, scene.kind, itemCountOf(scene));
+  if (!preset) return scene;
+  return applyLayoutPreset(scene, preset);
+}
+
+/** تعیین/برداشتن الگوی پیش‌فرض یک نوع صحنه (`null` = برداشتن) */
+export function withDefaultPreset(
+  project: Project,
+  kind: SceneKind,
+  id: string | null,
+): Project {
+  const current = { ...(project.layoutDefaults ?? {}) };
+  if (id) current[kind] = id;
+  else delete current[kind];
+  return {
+    ...project,
+    layoutDefaults: Object.keys(current).length ? current : undefined,
+  };
+}
+
+/**
  * پاک‌کردن همه‌ی الگوهای یک نوع صحنه (از ۱٫۹۹٫۱۳)؛ آماده‌های داخلی در
  * فهرست پروژه نیستند، پس دست‌نخورده می‌مانند. فهرست خالی `undefined` می‌دهد.
  */
