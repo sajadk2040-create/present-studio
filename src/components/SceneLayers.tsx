@@ -37,6 +37,12 @@ interface SceneLayersProps {
   bpm?: number;
   /** هم‌ترازکردن آیتم‌های انتخاب‌شده */
   onAlign?: (mode: 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY') => void;
+  /** فاصله‌ی برابر بین آیتم‌های انتخاب‌شده */
+  onDistribute?: (axis: 'x' | 'y') => void;
+  /** الگوی چیدمان ذخیره‌شده */
+  preset?: { kind: string; offsets: unknown[] } | null;
+  onSavePreset?: () => void;
+  onApplyPreset?: () => void;
 }
 
 /**
@@ -58,6 +64,10 @@ export function SceneLayers({
   onSeek,
   bpm,
   onAlign,
+  onDistribute,
+  preset,
+  onSavePreset,
+  onApplyPreset,
 }: SceneLayersProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);
   const [open, setOpen] = useState(true);
@@ -175,6 +185,22 @@ export function SceneLayers({
                     </button>
                   ))
                 : null}
+              {onDistribute && pickedItems.length > 2
+                ? ([
+                    ['x', 'فاصله‌ی افقی'],
+                    ['y', 'فاصله‌ی عمودی'],
+                  ] as const).map(([axis, label]) => (
+                    <button
+                      key={axis}
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => onDistribute(axis)}
+                      title="دو سر ثابت می‌مانند و فاصله‌ی بین کارت‌ها یکسان می‌شود"
+                    >
+                      {label}
+                    </button>
+                  ))
+                : null}
               <button
                 type="button"
                 className="link-btn"
@@ -192,6 +218,26 @@ export function SceneLayers({
                   : 'قفل‌کردن'}
               </button>
             </>
+          ) : null}
+          {onApplyPreset && preset && preset.kind === scene.kind ? (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={onApplyPreset}
+              title="چیدمان ذخیره‌شده روی این صحنه اعمال می‌شود"
+            >
+              <RefreshIcon size={12} /> اعمال الگوی چیدمان
+            </button>
+          ) : null}
+          {onSavePreset ? (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={onSavePreset}
+              title="چیدمان دستی این صحنه ذخیره می‌شود تا روی صحنه‌ی هم‌نوع اعمال شود"
+            >
+              ذخیره‌ی چیدمان
+            </button>
           ) : null}
           {hasCustomOffset(scene) ? (
             <button

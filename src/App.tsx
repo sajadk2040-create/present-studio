@@ -29,6 +29,7 @@ import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
 import { SceneLayers } from './components/SceneLayers';
 import { normalizeSpatial } from './lib/spatial';
+import { applyLayoutPreset, loadLayoutPreset, saveLayoutPreset, type LayoutPreset } from './lib/layoutPresets';
 import {
   isItemLocked,
   layerOffset,
@@ -470,6 +471,44 @@ export default function App() {
     [selectedLayers],
   );
 
+  /** فاصله‌ی برابر بین آیتم‌های انتخاب‌شده (۱٫۹۹٫۵) */
+  const distributeItems = useCallback(
+    (axis: 'x' | 'y') => {
+      const renderer = rendererRef.current;
+      if (!renderer) return;
+      const indices = selectedLayers
+        .map((id) => Number(id.replace('item-', '')))
+        .filter((value) => Number.isInteger(value));
+      if (indices.length < 3) return;
+      const deltas = renderer.distributeDeltas(indices, axis);
+      if (!deltas.length) return;
+      setProject((current) => ({
+        ...current,
+        scenes: current.scenes.map((scene) => {
+          if (scene.id !== selectedIdRef.current) return scene;
+          let next = scene;
+          deltas.forEach((delta) => {
+            const base = layerOffset(next, delta.index);
+            next = withLayerOffset(
+              next,
+              {
+                id: `item-${delta.index}`,
+                kind: 'item',
+                index: delta.index,
+                label: '',
+                start: 0,
+                editable: true,
+              },
+              { x: base.x + delta.dx, y: base.y + delta.dy },
+            );
+          });
+          return next;
+        }),
+      }));
+    },
+    [selectedLayers],
+  );
+
   const updateScene = useCallback((scene: Scene) => {
     setProject((current) => {
       const normalized =
@@ -487,6 +526,30 @@ export default function App() {
       };
     });
   }, []);
+
+  /** الگوی چیدمان: ذخیره و اعمال روی صحنه‌ی هم‌نوع (۱٫۹۹٫۵) */
+  const [layoutPreset, setLayoutPreset] = useState<LayoutPreset | null>(() => loadLayoutPreset());
+
+  const storeLayoutPreset = useCallback(() => {
+    const saved = saveLayoutPreset(selectedScene);
+    if (!saved) {
+      showToast('این صحنه چیدمان دستی ندارد؛ اول یک آیتم را جابه‌جا کن.');
+      return;
+    }
+    setLayoutPreset(saved);
+    showToast('چیدمان این صحنه ذخیره شد؛ روی صحنه‌ی هم‌نوع اعمالش کن.');
+  }, [selectedScene, showToast]);
+
+  const applyStoredPreset = useCallback(() => {
+    if (!layoutPreset) return;
+    if (layoutPreset.kind !== selectedScene.kind) {
+      showToast('الگوی ذخیره‌شده برای نوع دیگری از صحنه است.');
+      return;
+    }
+    updateScene(applyLayoutPreset(selectedScene, layoutPreset));
+    showToast('چیدمان ذخیره‌شده روی این صحنه اعمال شد.');
+  }, [layoutPreset, selectedScene, showToast, updateScene]);
+
 
   /** لاین صدای جداشده: کشیدن/بریدن روی نوار زمان */
   const changeClipAudio = useCallback((index: number, patch: Partial<ClipAudioTrack>) => {
@@ -1882,6 +1945,10 @@ export default function App() {
             selectedLayers={selectedLayers}
             onSelectLayers={setSelectedLayers}
             onAlign={alignItems}
+            onDistribute={distributeItems}
+            preset={layoutPreset}
+            onSavePreset={storeLayoutPreset}
+            onApplyPreset={applyStoredPreset}
             onChange={updateScene}
             onSeek={(value) => player.seek(value)}
             bpm={project.beats?.bpm}

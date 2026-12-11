@@ -1822,6 +1822,60 @@ export class StageRenderer {
     return boxes.map((box) => ({ index: box.index, dx: 0, dy: target - box.cy }));
   }
 
+  /**
+   * فاصله‌ی برابر بین آیتم‌های انتخاب‌شده (۱٫۹۹٫۵). دو سر ثابت می‌مانند و
+   * فاصله‌ی بین کارت‌ها یکسان می‌شود؛ خروجی جابه‌جایی هر آیتم است.
+   */
+  distributeDeltas(
+    indices: number[],
+    axis: 'x' | 'y',
+  ): Array<{ index: number; dx: number; dy: number }> {
+    const boxes = indices
+      .map((index) => {
+        const hit = this.hits.find((entry) => entry.id === `item-${index}`);
+        return hit ? { index, box: hit } : null;
+      })
+      .filter((entry) => entry !== null)
+      .map((entry) => ({ index: entry.index, box: entry.box }))
+      .sort((a, b) => (axis === 'x' ? a.box.x - b.box.x : a.box.y - b.box.y));
+    if (boxes.length < 3) return [];
+    const size = (box: { w: number; h: number }) => (axis === 'x' ? box.w : box.h);
+    const start = (box: { x: number; y: number }) => (axis === 'x' ? box.x : box.y);
+    const first = boxes[0];
+    const last = boxes[boxes.length - 1];
+    const span = start(last.box) + size(last.box) - start(first.box);
+    const totalSize = boxes.reduce((sum, entry) => sum + size(entry.box), 0);
+    const gap = (span - totalSize) / (boxes.length - 1);
+    // اگر کارت‌ها روی هم افتاده‌اند (فاصله‌ی منفی)، مرکزها را یکنواخت می‌کنیم
+    if (gap < -0.5) {
+      const centerOf = (box: { x: number; y: number; w: number; h: number }) =>
+        axis === 'x' ? box.x + box.w / 2 : box.y + box.h / 2;
+      const from = centerOf(first.box);
+      const to = centerOf(last.box);
+      const step = (to - from) / (boxes.length - 1);
+      return boxes.map((entry, position) => {
+        if (position === 0 || position === boxes.length - 1) {
+          return { index: entry.index, dx: 0, dy: 0 };
+        }
+        const delta = from + step * position - centerOf(entry.box);
+        return axis === 'x'
+          ? { index: entry.index, dx: delta, dy: 0 }
+          : { index: entry.index, dx: 0, dy: delta };
+      });
+    }
+    let cursor = start(first.box) + size(first.box) + gap;
+    return boxes.map((entry, position) => {
+      if (position === 0 || position === boxes.length - 1) {
+        return { index: entry.index, dx: 0, dy: 0 };
+      }
+      const delta = cursor - start(entry.box);
+      cursor += size(entry.box) + gap;
+      return axis === 'x'
+        ? { index: entry.index, dx: delta, dy: 0 }
+        : { index: entry.index, dx: 0, dy: delta };
+    });
+  }
+
   /** خطوط راهنمای فعال (برای تست) */
   activeGuides(): Array<{ axis: 'x' | 'y'; position: number }> {
     return this.guides.map((guide) => ({ ...guide }));
