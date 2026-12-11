@@ -27,7 +27,9 @@ import type {
   TitleScene,
   TravelMode,
   GalleryLayoutData,
+  OrgScene,
 } from '../types';
+import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeLayoutState } from './layoutGrid';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
@@ -298,6 +300,33 @@ export const DEFAULT_SCENE_TEMPLATES = {
       },
     };
   },
+  /** چارت سازمانی نمونه (از ۱٫۸۱٫۰) */
+  org(): OrgScene {
+    const root = makeOrgNode('مدیریت', null);
+    const a = makeOrgNode('معاونت فنی', root.id);
+    const b = makeOrgNode('معاونت اجرایی', root.id);
+    const c = makeOrgNode('واحد GIS', a.id);
+    return {
+      id: newId('org'),
+      kind: 'org',
+      title: 'چارت سازمانی',
+      subtitle: 'ساختار تیم و مسئولیت‌ها',
+      narration: '',
+      duration: 9,
+      autoDuration: false,
+      org: {
+        nodes: [root, a, b, c],
+        direction: 'vertical',
+        links: true,
+        beat: 1.1,
+        boxW: 0.22,
+        boxH: 0.24,
+        manual: false,
+        exit: false,
+      },
+    };
+  },
+
   chart(): ChartScene {
     return {
       id: newId('chart'),
@@ -682,6 +711,14 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               free: normalizeFreeLayout(data.free),
             },
           } as GalleryScene;
+        }
+        case 'org': {
+          const data = (scene as OrgScene).org;
+          return {
+            ...base,
+            kind: 'org',
+            org: normalizeOrg(data),
+          } as OrgScene;
         }
         case 'chart': {
           const data = {

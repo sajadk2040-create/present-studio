@@ -22,7 +22,8 @@ export type SceneKind =
   | 'table'
   | 'newspaper'
   | 'clip'
-  | 'spatial';
+  | 'spatial'
+  | 'org';
 
 export interface GeoPoint {
   lat: number;
@@ -220,6 +221,42 @@ export interface GallerySceneData {
   free?: GalleryLayoutData | null;
 }
 
+/** یک خانه‌ی چارت سازمانی / فلوچارت */
+export interface OrgNode {
+  id: string;
+  title: string;
+  detail: string;
+  /** تصویر اختیاری از کتابخانه */
+  mediaId: string | null;
+  /** اتصال به خانه‌ی بالادست؛ خالی یعنی ریشه */
+  parentId: string | null;
+  /** جایگاه دستی روی بوم (۰ تا ۱)؛ در چیدمان خودکار نادیده گرفته می‌شود */
+  x?: number | null;
+  y?: number | null;
+  w?: number | null;
+  h?: number | null;
+}
+
+/**
+ * چارت سازمانی / فلوچارت (از ۱٫۸۱٫۰): خانه‌ها با عنوان، توضیح و تصویر
+ * اختیاری، جایگاه خودکار یا دستی (کشیدن با موس)، جهت عمودی/افقی و ورود
+ * سطر‌به‌سطر روی ضرب.
+ */
+export interface OrgSceneData {
+  nodes: OrgNode[];
+  direction: 'vertical' | 'horizontal';
+  links: boolean;
+  /** ثانیه‌ی ورود هر ردیف */
+  beat: number;
+  /** عرض/ارتفاع پیش‌فرض کارت در چیدمان خودکار (۰ تا ۱ بوم) */
+  boxW: number;
+  boxH: number;
+  /** چیدمان دستی؛ مختصات هر خانه استفاده می‌شود */
+  manual: boolean;
+  /** انیمیشن خروج در پایان صحنه */
+  exit: boolean;
+}
+
 export interface ChartSceneData {
   chartType: 'bar' | 'line' | 'donut' | 'pie' | 'share' | 'people' | 'route';
   unit: string;
@@ -384,6 +421,12 @@ export interface SpatialScene extends BaseScene {
   spatial: SpatialData;
 }
 
+/** چارت سازمانی / فلوچارت (از ۱٫۸۱٫۰) */
+export interface OrgScene extends BaseScene {
+  kind: 'org';
+  org: OrgSceneData;
+}
+
 export interface BulletsScene extends BaseScene {
   kind: 'bullets';
   bullets: string[];
@@ -485,7 +528,8 @@ export type Scene =
   | TableScene
   | NewspaperScene
   | ClipScene
-  | SpatialScene;
+  | SpatialScene
+  | OrgScene;
 
 export type TtsEngine = 'browser' | 'local' | 'server';
 

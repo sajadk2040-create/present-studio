@@ -7,6 +7,7 @@ import { TableEditor } from './TableEditor';
 import { NewspaperEditor } from './NewspaperEditor';
 import { ClipEditor } from './ClipEditor';
 import { SpatialEditor } from './SpatialEditor';
+import { OrgEditor } from './OrgEditor';
 import { explainHomographs, stripDiacritics } from 'fa-tts';
 import {
   autoDiacriticsEnabled,
@@ -38,6 +39,7 @@ import type {
   TitleScene,
   TravelMode,
   LayoutState,
+  OrgScene,
 } from '../types';
 import { LAYOUT_PRESETS, cellRects, makeCell, stateFromPreset } from '../lib/layoutGrid';
 import { fileToMedia } from '../lib/media';
@@ -736,6 +738,14 @@ export function Inspector({
           duration={scene.duration}
           media={project.media ?? []}
           onChange={(spatial) => onChange({ ...scene, spatial } as SpatialScene)}
+        />
+      ) : null}
+
+      {scene.kind === 'org' ? (
+        <OrgEditor
+          data={(scene as OrgScene).org}
+          media={project.media ?? []}
+          onChange={(org) => onChange({ ...scene, org } as OrgScene)}
         />
       ) : null}
 

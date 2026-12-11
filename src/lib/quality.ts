@@ -93,6 +93,9 @@ export function sceneTexts(scene: Scene): string[] {
     case 'spatial':
       list.push(...scene.spatial.items.map((item) => `${item.title} ${item.value ?? ''} ${item.note ?? ''}`));
       break;
+    case 'org':
+      list.push(...scene.org.nodes.map((node) => `${node.title} ${node.detail}`));
+      break;
     case 'newspaper':
       list.push(scene.newspaper.lead, ...scene.newspaper.chart.map((point) => point.label));
       list.push(...scene.newspaper.table.columns, ...scene.newspaper.table.rows.flat());
@@ -333,6 +336,27 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
         }
         if (!scene.table.columns.some((column) => column.trim())) {
           push('info', `table-header-empty-${index}`, index, where, 'سرستون خالی است', 'همه‌ی سرستون‌ها خالی‌اند؛ خواننده نمی‌داند هر ستون چیست.');
+        }
+        break;
+      }
+      case 'org': {
+        const org = scene.org;
+        if (!org.nodes.length) {
+          push('warn', `org-empty-${index}`, index, where, 'چارتی تعریف نشده', 'هیچ خانه‌ای در چارت نیست؛ صفحه خالی می‌ماند.');
+        }
+        if (!org.nodes.some((node) => !node.parentId)) {
+          push('error', `org-no-root-${index}`, index, where, 'ریشه‌ی چارت پیدا نشد', 'هیچ خانه‌ای والد ندارد؛ همه‌ی خانه‌ها به هم وصل‌اند.');
+        }
+        const blank = org.nodes.filter((node) => !node.title.trim()).length;
+        if (blank) {
+          push('warn', `org-blank-${index}`, index, where, 'خانه‌ی بی‌عنوان', `${toFa(blank)} خانه عنوان ندارد و در خروجی خالی دیده می‌شود.`);
+        }
+        const missing = org.nodes.filter((node) => node.mediaId && !library.has(node.mediaId)).length;
+        if (missing) {
+          push('error', `org-missing-${index}`, index, where, 'تصویر خانه پیدا نشد', `${toFa(missing)} خانه به تصویری اشاره می‌کند که در کتابخانه نیست.`);
+        }
+        if (org.nodes.length > 10) {
+          push('info', `org-many-${index}`, index, where, 'خانه‌های چارت زیادند', `${toFa(org.nodes.length)} خانه در یک صفحه؛ برای خوانایی کمتر از ده خانه بهتر است.`);
         }
         break;
       }

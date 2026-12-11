@@ -26,7 +26,9 @@ import type {
   TravelMode,
   LayoutCell,
   LayoutState,
+  OrgScene,
 } from '../types';
+import { orgBoxes, orgDepths, scaleRect, type OrgBox } from './org';
 import {
   type BBox,
   type Camera,
@@ -107,6 +109,7 @@ import {
 import { normalizeSceneLayout } from './layout';
 import { cellRects, normalizeLayoutState } from './layoutGrid';
 import { normalizeBpm } from './beats';
+import { normalizeOrg } from './org';
 import { frameLayout, normalizeAspect, type AspectId } from './aspect';
 import {
   captionDisplayText,
@@ -1531,6 +1534,11 @@ export class StageRenderer {
    * حس حرکت پروژه. همه‌ی انیمیشن‌های صحنه از همین تابع رد می‌شوند تا با یک
    * انتخاب («نرم»، «تند»، «سینمایی»…) کل ارائه یک‌دست حرکت کند.
    */
+  private easeInOut(t: number): number {
+    const value = clamp(t);
+    return value < 0.5 ? 4 * value * value * value : 1 - Math.pow(-2 * value + 2, 3) / 2;
+  }
+
   private ease(t: number): number {
     return ease(this.motion.easing, t);
   }
@@ -1805,6 +1813,9 @@ export class StageRenderer {
         break;
       case 'spatial':
         this.drawSpatialScene(project, span.scene, local, alpha, pal, sceneAccent);
+        break;
+      case 'org':
+        this.drawOrgScene(project, span.scene, local, span.duration, alpha, pal, sceneAccent);
         break;
       default:
         break;
@@ -4226,45 +4237,122 @@ export class StageRenderer {
     const a = normalizeLayoutState(free.a);
     const b = free.b ? normalizeLayoutState(free.b) : null;
     const toB = b && local >= morphStart ? clamp((local - morphStart) / morphSpan) : 0;
-    const easedB = this.ease(toB);
 
-    const drawState = (state: LayoutState, weight: number, shift: number) => {
-      if (weight <= 0.001) return;
-      const rects = cellRects(state, span, 20);
-      rects.forEach((entry, order) => {
-        const item =
-          (entry.cell.mediaId ? media.find((m) => m.id === entry.cell.mediaId) : null) ??
-          media[order % Math.max(1, media.length)] ??
-          null;
-        const image = item ? this.imageFor(item) : null;
-        const video = this.videoFrame(item, local + shift, `${scene.id}:${entry.cell.id}`);
-        const appearAt = order * pulse * beatLen;
-        const appear = this.ease(clamp((local - appearAt) / 0.5));
-        if (appear <= 0) return;
-        this.drawGalleryPane(
-          image,
-          item,
-          { x: entry.x, y: entry.y, w: entry.w, h: entry.h },
-          appear * weight,
-          scene.gallery.motion,
-          clamp((local / Math.max(beatLen, 0.001)) % 1),
+    /**
+     * تبدیل چیدمان A به B مثل «مرج جدول» انجام می‌شود، نه با دو تصویر روی هم:
+     * هر قاب از مستطیل خودش به مستطیل متناظرش در چیدمان دوم می‌رود (جابه‌جایی،
+     * تغییر عرض/ارتفاع و ادغام با همسایه)، قاب‌های حذف‌شده نرم جمع می‌شوند و
+     * قاب‌های تازه (مثل ردیف سه‌تایی پایین) با همان easing رشد می‌کنند.
+     */
+    const aRects = cellRects(a, span, 20);
+    const bRects = b ? cellRects(b, span, 20) : [];
+    const count = Math.max(aRects.length, bRects.length);
+    // هر قاب کمی دیرتر از قبلی حرکت می‌کند تا موج ایجاد شود
+    const stagger = Math.min(0.16, Math.max(0.04, beatLen * 0.2));
+    const easeInOut = (value: number) =>
+      value < 0.5 ? 4 * value * value * value : 1 - Math.pow(-2 * value + 2, 3) / 2;
+    const lerp = (from: number, to: number, ratio: number) => from + (to - from) * ratio;
+
+    const progress = b ? clamp((local - morphStart) / morphSpan) : 0;
+    // دو نیمه‌ی تبدیل: چیدمان اول با حرکت به‌سمت جای تازه محو می‌شود، بعد
+    // چیدمان دوم همان‌جا با easing رشد می‌کند. این‌طور قاب‌ها هرگز روی هم
+    // نمی‌افتند و حرکت، مثل مرتب‌شدن یک جدول خوانده می‌شود.
+    const leave = this.easeInOut(clamp(progress / 0.55));
+    const arrive = this.easeInOut(clamp((progress - 0.45) / 0.55));
+
+    const drawCell = (
+      order: number,
+      cell: LayoutCell,
+      rect: Rect,
+      weight: number,
+    ) => {
+      if (weight <= 0.002) return;
+      const item =
+        (cell.mediaId ? media.find((m) => m.id === cell.mediaId) : null) ??
+        media[order % Math.max(1, media.length)] ??
+        null;
+      const image = item ? this.imageFor(item) : null;
+      const video = this.videoFrame(item, local, `${scene.id}:${cell.id}`);
+      this.drawGalleryPane(
+        image,
+        item,
+        rect,
+        weight,
+        scene.gallery.motion,
+        clamp((local / Math.max(beatLen, 0.001)) % 1),
+        pal,
+        accent,
+        order,
+        alpha,
+        video,
+      );
+      if (free.showCaptions && cell.caption) {
+        this.drawCellCaption(
+          { ...rect, cell, index: order },
+          free.captionStyle,
+          alpha * weight,
           pal,
           accent,
-          order,
-          alpha,
-          video,
         );
-        if (free.showCaptions && entry.cell.caption) {
-          this.drawCellCaption(entry, free.captionStyle, alpha * appear * weight, pal, accent);
-        }
-      });
+      }
     };
 
-    if (toB > 0) {
-      drawState(a, 1 - easedB, 0);
-      drawState(b as LayoutState, easedB, 0.4);
-    } else {
-      drawState(a, 1, 0);
+    for (let order = 0; order < count; order += 1) {
+      const from = aRects[order] ?? null;
+      const to = bRects[order] ?? null;
+      const cell = (from ?? to)!.cell;
+      const appearAt = order * pulse * beatLen;
+      const enter = this.ease(clamp((local - appearAt) / 0.5));
+      if (enter <= 0.002) continue;
+      const target = to ?? from;
+      if (!target) continue;
+
+      if (!b) {
+        drawCell(order, cell, { x: from!.x, y: from!.y, w: from!.w, h: from!.h }, enter);
+        continue;
+      }
+
+      if (from) {
+        // مسیر خروج: کمی به‌سمت جای بعدی می‌رود، جمع می‌شود و محو می‌شود
+        const travel = 0.08 * leave;
+        const cx = from.x + from.w / 2 + (target.x + target.w / 2 - (from.x + from.w / 2)) * travel;
+        const cy = from.y + from.h / 2 + (target.y + target.h / 2 - (from.y + from.h / 2)) * travel;
+        const shrink = 1 - 0.14 * leave;
+        const w = from.w * shrink;
+        const h = from.h * shrink;
+        drawCell(
+          order,
+          cell,
+          { x: cx - w / 2, y: cy - h / 2, w, h },
+          enter * (1 - leave),
+        );
+      }
+      if (to) {
+        // مسیر ورود: از همان جای قبلی کمی جلوتر، با easing رشد می‌کند
+        const grow = 0.88 + 0.12 * arrive;
+        const w = to.w * grow;
+        const h = to.h * grow;
+        drawCell(
+          order,
+          cell,
+          { x: to.x + (to.w - w) / 2, y: to.y + (to.h - h) / 2, w, h },
+          enter * arrive,
+        );
+      }
+    }
+
+    /* پرده‌ی نرم وسط تبدیل: قاب‌ها در میانه‌ی مسیر کمی به رنگ زمینه محو می‌شوند
+       تا روی‌هم‌افتادن‌های گذرا مثل «مرج» خوانده شود، نه دو کارت روی هم. */
+    if (b) {
+      const veil = Math.sin(Math.PI * progress) * 0.34;
+      if (veil > 0.01) {
+        ctx.save();
+        ctx.globalAlpha *= alpha;
+        rr(ctx, span.x - 10, span.y - 10, span.w + 20, span.h + 20, 26);
+        ctx.fillStyle = hexToRgba(pal.bgTo, veil);
+        ctx.fill();
+        ctx.restore();
+      }
     }
   }
 
@@ -6810,6 +6898,181 @@ export class StageRenderer {
    * شماره‌ی هر آیتم از مرکز صحنه به گوشه‌ی خودش پرتاب می‌شود (هر کدام به
    * نقطه‌ای متفاوت) و همه‌ی محاسبات قطعی است.
    */
+
+  /* ---------------- چارت سازمانی / فلوچارت ---------------- */
+
+  private drawOrgScene(
+    project: Project,
+    scene: OrgScene,
+    local: number,
+    duration: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const scenePal: Palette = { ...pal, accent };
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 148, maxWidth: 900 });
+
+    const data = normalizeOrg(scene.org);
+    const media = project.media ?? [];
+    const area: Rect = { x: 96, y: 232, w: STAGE_W - 192, h: 660 - 232 };
+    const total = Math.max(2, duration);
+
+    // ورود ردیف‌ها روی ضرب: فاصله‌ی هر ردیف به نزدیک‌ترین ضرب گرد می‌شود
+    const beatLen = 60 / normalizeBpm(project.beats?.bpm ?? 100);
+    const rawStep = Math.max(0.4, data.beat);
+    const steps = Math.max(1, Math.round(rawStep / beatLen));
+    const rowStep = steps * beatLen;
+    const enterSpan = Math.min(0.7, Math.max(0.32, beatLen * 0.8));
+
+    const depths = orgDepths(data.nodes);
+    const maxDepth = Math.max(0, ...Array.from(depths.values()));
+    const boxes = orgBoxes(data).map((box) => ({
+      ...box,
+      rect: scaleRect(box, area),
+    }));
+
+    /** پیشرفت ورود/خروج هر ردیف؛ همیشه با easing */
+    const stateOf = (depth: number) => {
+      const start = depth * rowStep;
+      const enter = this.easeInOut(clamp((local - start) / enterSpan));
+      const exitDelay = (maxDepth - depth) * 0.08;
+      const exit = data.exit
+        ? this.easeInOut(clamp((local - (total - 1.1 + exitDelay)) / 0.55))
+        : 0;
+      return { enter, exit, weight: enter * (1 - exit) };
+    };
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+
+    /* خطوط اتصال، پشت کارت‌ها */
+    if (data.links) {
+      const byId = new Map(boxes.map((box) => [box.node.id, box]));
+      boxes.forEach((box) => {
+        const parent = box.node.parentId ? byId.get(box.node.parentId) : null;
+        if (!parent) return;
+        const progress = stateOf(box.depth).weight;
+        if (progress <= 0.01) return;
+        ctx.save();
+        ctx.globalAlpha *= progress;
+        ctx.strokeStyle = hexToRgba(accent, 0.55);
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        const fromX = parent.rect.x + parent.rect.w / 2;
+        const fromY = parent.rect.y + parent.rect.h;
+        const toX = box.rect.x + box.rect.w / 2;
+        const toY = box.rect.y;
+        ctx.beginPath();
+        if (data.direction === 'horizontal') {
+          const midX = (parent.rect.x + box.rect.x) / 2;
+          ctx.moveTo(parent.rect.x, parent.rect.y + parent.rect.h / 2);
+          ctx.lineTo(midX, parent.rect.y + parent.rect.h / 2);
+          ctx.lineTo(midX, box.rect.y + box.rect.h / 2);
+          ctx.lineTo(box.rect.x, box.rect.y + box.rect.h / 2);
+        } else {
+          const midY = fromY + Math.max(10, (toY - fromY) / 2);
+          ctx.moveTo(fromX, fromY);
+          ctx.lineTo(fromX, midY);
+          ctx.lineTo(toX, midY);
+          ctx.lineTo(toX, toY);
+        }
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+
+    /* کارت‌ها */
+    boxes.forEach((box) => {
+      const state = stateOf(box.depth);
+      if (state.weight <= 0.01) return;
+      const { rect } = box;
+      const slide = (1 - state.enter) * (data.direction === 'horizontal' ? 26 : 18);
+      const scale = 0.92 + 0.08 * state.enter;
+      const item = box.node.mediaId
+        ? media.find((entry) => entry.id === box.node.mediaId) ?? null
+        : null;
+      const image = item ? this.imageFor(item) : null;
+
+      ctx.save();
+      ctx.globalAlpha *= state.weight;
+      ctx.translate(
+        rect.x + rect.w / 2 + (data.direction === 'horizontal' ? slide : 0),
+        rect.y + rect.h / 2 + (data.direction === 'horizontal' ? 0 : slide),
+      );
+      ctx.scale(scale, scale);
+      const w = rect.w;
+      const h = rect.h;
+
+      rr(ctx, -w / 2, -h / 2, w, h, Math.min(18, w * 0.08));
+      ctx.fillStyle = pal.panelStrong;
+      ctx.fill();
+
+      // نوار لهجه‌ی ردیف اول پررنگ‌تر است تا سلسله‌مراتب دیده شود
+      const levelAlpha = box.depth === 0 ? 0.95 : Math.max(0.22, 0.62 - box.depth * 0.12);
+      rr(ctx, -w / 2, -h / 2, w, h, Math.min(18, w * 0.08));
+      ctx.strokeStyle = hexToRgba(accent, levelAlpha);
+      ctx.lineWidth = box.depth === 0 ? 2.4 : 1.5;
+      ctx.stroke();
+
+      /* محتوای کارت: تصویر اختیاری در سمت راست، متن در سمت چپ */
+      const pad = Math.max(7, Math.min(14, h * 0.1));
+      let textRight = w / 2 - pad;
+      let textWidth = w - pad * 2;
+      if (image) {
+        const imgW = Math.min(w * 0.34, h * 1.15);
+        const imgH = h - pad * 2;
+        ctx.save();
+        rr(ctx, w / 2 - pad - imgW, -h / 2 + pad, imgW, imgH, 11);
+        ctx.clip();
+        const src = coverRect(image, imgW, imgH, 1.02, 0, 0);
+        ctx.drawImage(image, src.sx, src.sy, src.sw, src.sh, w / 2 - pad - imgW, -h / 2 + pad, imgW, imgH);
+        ctx.restore();
+        textRight = w / 2 - pad - imgW - 10;
+        textWidth = Math.max(24, textRight + w / 2 - pad);
+      }
+
+      const hasDetail = Boolean(box.node.detail.trim());
+      const titleSize = Math.max(11, Math.min(22, Math.min(w * 0.085, h * 0.2)));
+      const detailSize = Math.max(9, Math.min(13.5, Math.min(w * 0.05, h * 0.13)));
+      const titleY = hasDetail ? -h / 2 + pad + titleSize * 0.95 : titleSize * 0.36;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'alphabetic';
+      drawText(ctx, box.node.title.trim() || 'بدون عنوان', textRight, titleY, {
+        size: titleSize,
+        weight: 800,
+        color: pal.ink,
+        align: 'right',
+        maxWidth: textWidth,
+      });
+      if (hasDetail) {
+        drawText(ctx, box.node.detail.trim(), textRight, titleY + detailSize * 1.65, {
+          size: detailSize,
+          weight: 500,
+          color: pal.inkDim,
+          align: 'right',
+          maxWidth: textWidth,
+        });
+      }
+
+      // شماره‌ی ترتیب گوشه‌ی پایین-چپ، تا با تصویر و متن قاطی نشود
+      if (data.nodes.length > 3) {
+        drawText(ctx, toFa(box.order + 1), -w / 2 + pad + 2, h / 2 - pad, {
+          size: Math.max(9, Math.min(12.5, h * 0.11)),
+          weight: 700,
+          color: hexToRgba(accent, 0.85),
+          align: 'left',
+        });
+      }
+      ctx.restore();
+    });
+
+    ctx.restore();
+  }
+
+  /* ---------------- چارت سازمانی پایان ---------------- */
+
   private drawSpatialScene(
     project: Project,
     scene: SpatialScene,

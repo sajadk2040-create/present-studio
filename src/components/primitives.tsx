@@ -197,6 +197,8 @@ export function KindIcon({ kind, size = 16 }: { kind: SceneKind; size?: number }
       return <PlayCircleIcon size={size} />;
     case 'spatial':
       return <CubeIcon size={size} />;
+    case 'org':
+      return <ShareIcon size={size} />;
     default:
       return <TypeIcon size={size} />;
   }
@@ -219,6 +221,7 @@ export const KIND_LABEL: Record<SceneKind, string> = {
   newspaper: 'روزنامه',
   clip: 'کلیپ با رونویس',
   spatial: 'سه‌بعدی',
+  org: 'چارت سازمانی',
 };
 
 export function IconButton({
