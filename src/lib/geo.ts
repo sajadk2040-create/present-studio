@@ -514,7 +514,19 @@ export function scaleBarKm(camera: Camera, width: number, height: number): numbe
   return best;
 }
 
+/**
+ * کلید کش مسیر و هایلایت استان‌ها.
+ * از ۲٫۰٫۱ نقطه‌های دستی هم در کلید می‌آیند: دو صحنه‌ی درون‌شهری با مبدأ و
+ * مقصد یکی ولی نقطه‌های متفاوت، پیش‌تر کلید یکسان می‌گرفتند و هندسه/هایلایت
+ * صحنه‌ی قبلی روی صحنه‌ی بعدی می‌نشست.
+ */
 export function routeCacheKey(scene: Scene): string {
   if (scene.kind !== 'map') return scene.id;
-  return `${scene.map.from}->${scene.map.to}@${scene.map.arc.toFixed(3)}`;
+  const base = `${scene.map.from}->${scene.map.to}@${scene.map.arc.toFixed(3)}`;
+  const from = scene.map.fromPoint;
+  const to = scene.map.toPoint;
+  if (!from && !to) return base;
+  const pt = (p?: { lat: number; lon: number } | null) =>
+    p ? `${p.lat.toFixed(5)},${p.lon.toFixed(5)}` : '-';
+  return `${base}#${pt(from)}:${pt(to)}`;
 }

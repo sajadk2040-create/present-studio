@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { LockIcon, MoveIcon, RefreshIcon, StopIcon } from './icons';
+import { swapEndpoints, withCityChoice } from '../lib/mapEdit';
 import { isBlockLocked, normalizeSceneLayout, supportsLayout, type LayoutBlock } from '../lib/layout';
 import {
   CHOREO_LABELS,
@@ -1322,7 +1323,9 @@ function MapFields({
             <button
               type="button"
               className="link-btn"
-              onClick={() => onPatch({ fromPoint: null, toPoint: null, fromLabel: '', toLabel: '' })}
+              onClick={() =>
+                onPatch({ fromPoint: null, toPoint: null, fromLabel: '', toLabel: '', street: false, follow: 'route' })
+              }
             >
               حذف نقطه‌ها
             </button>
@@ -1335,13 +1338,16 @@ function MapFields({
           مبدأ
           <span className="field-hint">شهر مرجع</span>
         </span>
-        <CityPicker value={scene.map.from} onChange={(from) => onPatch({ from })} />
+        <CityPicker
+          value={scene.map.from}
+          onChange={(from) => onPatch(withCityChoice(scene.map, { from }))}
+        />
       </div>
 
       <button
         type="button"
         className="soft-btn swap-row"
-        onClick={() => onPatch({ from: scene.map.to, to: scene.map.from })}
+        onClick={() => onPatch(swapEndpoints(scene.map))}
       >
         <SwapIcon size={15} />
         جابه‌جایی مبدأ و مقصد
@@ -1349,7 +1355,10 @@ function MapFields({
 
       <div className="field">
         <span className="field-label">مقصد</span>
-        <CityPicker value={scene.map.to} onChange={(to) => onPatch({ to })} />
+        <CityPicker
+          value={scene.map.to}
+          onChange={(to) => onPatch(withCityChoice(scene.map, { to }))}
+        />
       </div>
 
       <div className="facts-strip">
@@ -2101,7 +2110,8 @@ function FocusFields({
       <Field label="شهر مرجع">
         <CityPicker
           value={scene.focus.cityId}
-          onChange={(cityId) => onPatch({ cityId })}
+          // نقطه‌ی هدف به شهر قبلی چسبیده بود؛ با عوض‌کردن شهر باید رها شود (۲٫۰٫۱)
+          onChange={(cityId) => onPatch({ cityId, target: null })}
         />
       </Field>
       <Field label="نام محله یا محدوده">

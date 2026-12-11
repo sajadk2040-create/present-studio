@@ -811,9 +811,9 @@ class TileCache {
     y: number,
     label: boolean,
     sourceName: string,
-  ): void {
-    if (!this.persist || typeof document === 'undefined') return;
-    const save = async () => {
+  ): Promise<boolean> {
+    if (!this.persist || typeof document === 'undefined') return Promise.resolve(false);
+    const save = async (): Promise<boolean> => {
       try {
         let blob: Blob | null = null;
         try {
@@ -835,20 +835,24 @@ class TileCache {
           blob = null;
         }
         if (!blob || !blob.size) {
+          if (!url) return false;
           const response = await fetch(url, {
             mode: 'cors',
             referrerPolicy: 'no-referrer',
             credentials: 'omit',
           });
-          if (!response.ok) return;
+          if (!response.ok) return false;
           blob = await response.blob();
         }
-        if (blob && blob.size) await putStoredTile(z, x, y, blob, sourceName, label);
+        if (!blob || !blob.size) return false;
+        await putStoredTile(z, x, y, blob, sourceName, label);
+        return true;
       } catch {
         /* ذخیره‌سازی اختیاری است؛ خطا نادیده گرفته می‌شود */
+        return false;
       }
     };
-    void save();
+    return save();
   }
 
   private request(
@@ -936,7 +940,7 @@ class TileCache {
         entry.image = image;
         entry.sourceIndex = index;
         this.emit();
-        this.persistTile(image, sourceUrl, z, x, y, false, source.name);
+        void this.persistTile(image, sourceUrl, z, x, y, false, source.name);
       };
       image.onerror = () => {
         clear();
@@ -1090,7 +1094,7 @@ class TileCache {
       entry.image = image;
       entry.sourceIndex = index;
       this.emit();
-      this.persistTile(image, overlayUrl, z, x, y, true, source.name);
+      void this.persistTile(image, overlayUrl, z, x, y, true, source.name);
     };
     image.onerror = () => {
       if (step + 1 < order.length) {
@@ -1101,6 +1105,69 @@ class TileCache {
       }
     };
     image.src = overlayUrl;
+  }
+
+  /**
+   * ذخیره‌ی دائمی کاشی‌هایی که همین حالا در حافظه‌اند (از ۲٫۰٫۱).
+   *
+   * ایراد واقعی: دکمه‌ی «ذخیره‌ی نقشه برای آفلاین» فقط منتظر لود تازه‌ی
+   * کاشی‌ها می‌ماند؛ ولی هنگام پیش‌نمایش، کاشی‌ها از قبل در کش حافظه‌اند،
+   * پس هرگز `persistTile` صدا زده نمی‌شد و انبار دائمی خالی می‌ماند (پیام
+   * «ذخیره شد» با صفر کاشی). حالا همین تابع تصویرهای کش‌شده را می‌نویسد و
+   * اگر تصویری در حافظه نبود، خودش از منبع می‌گیرد و ذخیره می‌کند.
+   */
+  async persistCached(
+    requests: TileRequest[],
+    dark = true,
+    mode: TileMode = 'plain',
+  ): Promise<{ stored: number; missing: number }> {
+    if (typeof document === 'undefined') return { stored: 0, missing: requests.length };
+    const index = stageOrder(dark)[0] ?? 0;
+    const source = TILE_SOURCES[index];
+    const wasPersisting = this.persist;
+    this.persist = true;
+    let stored = 0;
+    let missing = 0;
+    await Promise.all(
+      requests.map(async (tile) => {
+        const entry = this.entries.get(`${mode}/${index}/${tile.z}/${tile.x}/${tile.y}`);
+        const name = TILE_SOURCES[entry?.sourceIndex ?? index]?.name ?? source?.name ?? '';
+        const url = entry?.image?.src || source?.url(tile.z, tile.x, tile.y) || '';
+        if (entry?.image) {
+          const ok = await this.persistTile(entry.image, url, tile.z, tile.x, tile.y, false, name);
+          if (ok) stored += 1;
+          else missing += 1;
+          return;
+        }
+        // تصویر در حافظه نیست: خود کاشی را بگیر و همان‌جا ذخیره کن
+        if (!url) {
+          missing += 1;
+          return;
+        }
+        try {
+          const response = await fetch(url, {
+            mode: 'cors',
+            referrerPolicy: 'no-referrer',
+            credentials: 'omit',
+          });
+          if (!response.ok) {
+            missing += 1;
+            return;
+          }
+          const blob = await response.blob();
+          if (!blob.size) {
+            missing += 1;
+            return;
+          }
+          await putStoredTile(tile.z, tile.x, tile.y, blob, name, false);
+          stored += 1;
+        } catch {
+          missing += 1;
+        }
+      }),
+    );
+    this.persist = wasPersisting;
+    return { stored, missing };
   }
 
   /** وضعیت یک کاشی مشخص در کش */

@@ -1,6 +1,7 @@
 import { normalizeAspect } from './aspect';
 import { normalizeCaptionStyle } from './caption';
 import { normalizeBeats } from './beats';
+import { sanitizeCityPoints } from './mapEdit';
 
 import type {
   NarrationSettings,
@@ -697,14 +698,20 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         case 'map': {
           const provided = (scene as MapScene).map;
           const map = { ...DEFAULT_SCENE_TEMPLATES.map().map, ...(provided ?? {}) };
+          // نقطه‌ی دستی فقط وقتی می‌ماند که به همان شهر بخواند (۲٫۰٫۱)
+          const clean = sanitizeCityPoints({
+            ...map,
+            from: CITY_MAP[map.from] ? map.from : 'shiraz',
+            to: CITY_MAP[map.to] ? map.to : 'mashhad',
+          } as MapScene['map']);
           return {
             ...base,
             kind: 'map',
             map: {
               ...map,
-              from: CITY_MAP[map.from] ? map.from : 'shiraz',
+              from: clean.from,
               // مبدأ و مقصد می‌توانند یکی باشند (مسیر درون‌شهری)
-              to: CITY_MAP[map.to] ? map.to : 'mashhad',
+              to: clean.to,
               arc: Number.isFinite(map.arc) ? map.arc : 0.1,
               mode: map.mode === 'rail' || map.mode === 'air' ? map.mode : 'road',
               showProvinces: map.showProvinces !== false,
@@ -712,15 +719,15 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               zoomBias: Number.isFinite(map.zoomBias) ? map.zoomBias : 0,
               routeMode: map.routeMode === 'arc' ? 'arc' : 'real',
               follow:
-                map.follow === 'overview' || map.follow === 'marker' ? map.follow : 'route',
+                clean.follow === 'overview' || clean.follow === 'marker' ? clean.follow : 'route',
               speed: Number.isFinite(map.speed)
                 ? Math.min(4, Math.max(0.25, Number(map.speed)))
                 : 1,
-              fromPoint: point(map.fromPoint),
-              toPoint: point(map.toPoint),
+              fromPoint: point(clean.fromPoint),
+              toPoint: point(clean.toPoint),
               fromLabel: map.fromLabel ?? '',
               toLabel: map.toLabel ?? '',
-              street: Boolean(map.street),
+              street: Boolean(clean.street),
               basemap: map.basemap === 'tiles' ? 'tiles' : 'vector',
               shot:
                 map.shot === 'ahead' || map.shot === 'behind' || map.shot === 'side'

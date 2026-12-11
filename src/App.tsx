@@ -18,7 +18,7 @@ import { isDarkTheme } from './lib/themes';
 import { APP_VERSION } from './lib/version';
 import { activeSourceLabel, installBundleSource, preloadTiles, tileCache } from './lib/tiles';
 import { loadTileBundle } from './lib/tileBundle';
-import { storedTileStats } from './lib/tileStore';
+import { isTileStoreAvailable, storedTileStats } from './lib/tileStore';
 
 import { hasSpeechOverride, narrator, type NarratorInfo, type SpeechPiece } from './lib/narration';
 import { routing } from './lib/routing';
@@ -1404,35 +1404,66 @@ export default function App() {
   /** «برش و ذخیره»: کاشی‌های همه‌ی صحنه‌های نقشه دانلود و دائمی ذخیره می‌شوند */
   const saveOffline = useCallback(async () => {
     const renderer = rendererRef.current;
-    if (!renderer || preloadState.running) return;
-    const requests = renderer.mapTileRequests(project, spans, 7, isDarkTheme(project.theme));
-    if (!requests.length) {
-      showToast('صحنه‌ی نقشه‌ای برای ذخیره نیست.');
+    if (!renderer) {
+      showToast('صحنه هنوز آماده نیست؛ یک لحظه بعد دوباره بزنید.');
       return;
     }
+    if (preloadState.running) {
+      showToast('ذخیره‌سازی نقشه در جریان است؛ تا تمام‌شدن صبر کنید.');
+      return;
+    }
+    if (!isTileStoreAvailable()) {
+      showToast('مرورگر انبار آفلاین را نمی‌دهد (حالت ناشناس یا حافظه‌ی بسته).');
+      return;
+    }
+    const requests = renderer.mapTileRequests(project, spans, 7, isDarkTheme(project.theme));
+    if (!requests.length) {
+      showToast(
+        'این صحنه کاشی لازم ندارد: نمای کلی از نقشه‌ی داخلی کشیده می‌شود. برای ذخیره، صحنه را با نقطه‌گذاری دو نقطه یا حالت خیابانی درآورید.',
+      );
+      return;
+    }
+    const dark = isDarkTheme(project.theme);
     setPreloadState({ running: true, done: 0, total: requests.length });
     const result = await preloadTiles(requests, {
-      dark: isDarkTheme(project.theme),
+      dark,
       mode: 'plain',
-      persist: true,
       onProgress: (done, total) => setPreloadState({ running: true, done, total }),
     });
+    // کاشی‌هایی که از قبل در حافظه بودند هم باید در انبار دائمی نوشته شوند
+    // (۲٫۰٫۱) — وگرنه دکمه پیام موفقیت می‌داد ولی انبار خالی می‌ماند.
+    const persisted = await tileCache.persistCached(requests, dark, 'plain');
     setPreloadState({ running: false, done: result.done, total: result.total });
     const stats = await storedTileStats();
     setStoredTiles(stats);
+    if (stats.count > 0) {
+      showToast(
+        `نقشه ذخیره شد: ${toFa(stats.count)} کاشی (${toFa(Math.max(1, Math.round(stats.bytes / 1024)))} کیلوبایت). از این پس نقشه بدون اینترنت هم می‌آید.`,
+      );
+      return;
+    }
     showToast(
-      result.loaded
-        ? `نقشه ذخیره شد: ${stats.count} کاشی (${Math.max(1, Math.round(stats.bytes / 1024))} کیلوبایت). از این پس نقشه بدون اینترنت هم می‌آید.`
-        : 'کاشی‌ای نرسید؛ شبکه یا فیلتر، سرورهای نقشه را بسته‌اند.',
+      persisted.missing
+        ? 'کاشی‌ای ذخیره نشد؛ شبکه یا فیلتر سرورهای نقشه را بسته است. نقشه با لایه‌ی داخلی نمایش داده می‌شود.'
+        : 'کاشی‌ای ذخیره نشد؛ انبار مرورگر در دسترس نیست.',
     );
   }, [preloadState.running, project, spans, showToast]);
 
   const runPreload = useCallback(async () => {
     const renderer = rendererRef.current;
-    if (!renderer || preloadState.running) return;
+    if (!renderer) {
+      showToast('صحنه هنوز آماده نیست؛ یک لحظه بعد دوباره بزنید.');
+      return;
+    }
+    if (preloadState.running) {
+      showToast('پیش‌بارگذاری در جریان است؛ تا تمام‌شدن صبر کنید.');
+      return;
+    }
     const requests = renderer.mapTileRequests(project, spans, 7, isDarkTheme(project.theme));
     if (!requests.length) {
-      showToast('صحنه‌ی نقشه‌ی خیابانی برای پیش‌بارگذاری نیست.');
+      showToast(
+        'این صحنه نمای کلی است و کاشی لازم ندارد. برای پیش‌بارگذاری، صحنه را با نقطه‌گذاری دو نقطه یا حالت خیابانی درآورید.',
+      );
       return;
     }
     setPreloadState({ running: true, done: 0, total: requests.length });
@@ -1443,8 +1474,8 @@ export default function App() {
     });
     setPreloadState({ running: false, done: result.done, total: result.total });
     showToast(
-      `پیش‌بارگذاری نقشه: ${result.loaded} از ${result.total} کاشی آماده شد` +
-        (result.failed ? ` (${result.failed} کاشی نرسید)` : ''),
+      `پیش‌بارگذاری نقشه: ${toFa(result.loaded)} از ${toFa(result.total)} کاشی آماده شد` +
+        (result.failed ? ` (${toFa(result.failed)} کاشی نرسید)` : ''),
     );
   }, [preloadState.running, project, spans, showToast]);
 

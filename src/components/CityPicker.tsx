@@ -19,10 +19,15 @@ interface MenuBox {
 const MENU_HEIGHT = 340;
 const MENU_MIN_WIDTH = 250;
 /**
- * شهری که فهرست با آن باز می‌شود (از ۱٫۹۲٫۰): شیراز، چون بیشترین کاربرد را
- * دارد؛ با Enter هم همان انتخاب می‌شود و کاربر لازم نیست اول تایپ کند.
+ * از ۲٫۰٫۱ دیگر شهر ثابتی فوکوس پیش‌فرض نیست: فهرست همیشه روی «شهر فعلیِ
+ * همین فیلد» باز می‌شود. پیش‌تر شیراز ثابت بود و روی صحنه‌ای که مبدأش تهران
+ * بود، باز کردن فهرست + Enter بی‌صدا شیراز را جای تهران می‌گذاشت؛ همین باعث
+ * می‌شد کاربر «شیراز» را انتخاب کند ولی نقشه همان محدوده‌ی قبلی را بماند.
  */
-const DEFAULT_FOCUS_CITY = 'shiraz';
+const fallbackFocusIndex = (results: { id: string }[], value: string) => {
+  const index = results.findIndex((item) => item.id === value);
+  return index >= 0 ? index : 0;
+};
 
 const Chevron = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -86,9 +91,8 @@ export function CityPicker({ value, onChange, placeholder = 'انتخاب شهر
     const placed = placement();
     if (!placed) return;
     setBox(placed);
-    // فوکوس پیش‌فرض روی شیراز تا با Enter مستقیم انتخاب شود
-    const shirazIndex = searchCities('', 60).findIndex((item) => item.id === DEFAULT_FOCUS_CITY);
-    setCursor(shirazIndex >= 0 ? shirazIndex : 0);
+    // فوکوس پیش‌فرض روی شهر فعلی تا با Enter همان مقدار قبلی تکرار شود، نه شهر دیگر
+    setCursor(fallbackFocusIndex(searchCities('', 60), value));
     setOpen(true);
   };
 

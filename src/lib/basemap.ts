@@ -18,6 +18,14 @@ export interface BasemapPalette {
   dark: boolean;
 }
 
+/** یک کادر پیکسلی که نام‌ها نباید داخلش بیایند (کارت مسیر، عنوان، زیرنویس) */
+export interface LabelRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface VectorBasemapOptions {
   camera: Camera;
   pal: BasemapPalette;
@@ -28,6 +36,8 @@ export interface VectorBasemapOptions {
   alpha?: number;
   /** رنگ تأکید؛ اگر بیاید، فقط برای یک لایه‌ی بسیار محو استفاده می‌شود */
   accent?: string;
+  /** نواحی‌ای که نام رویشان نمی‌نشیند (۲٫۰٫۱) */
+  avoid?: LabelRect[];
 }
 
 const M_PER_WORLD = 40075016.686;
@@ -438,8 +448,8 @@ export function drawVectorBasemap(
   /**
    * نام معابر (از ۱٫۹۸٫۰): لایه‌ی مستقل شد تا روی «کاشی» هم کشیده شود؛ پیش‌تر
    * فقط داخل زیربنای برداری بود و روی نقشه‌ی کاشی هیچ نامی دیده نمی‌شد.
+   * از ۲٫۰٫۱ بعد از همه‌ی شکل‌ها کشیده می‌شود تا میدان و کمربند روی نام نیفتد.
    */
-  drawStreetLabels(ctx, { camera, pal, width, height, scale, alpha, accent });
 
   // عناصر شاخص (بزرگراه مورب، میدان، کمربند سبز) روی شبکه‌ی بزرگ‌ترِ ۱۶خانه‌ای.
   // قبلاً روی خوشه‌ی ۸خانه‌ای بود و در زوم میانی هر ۸ خانه تکرار می‌شد.
@@ -511,6 +521,24 @@ export function drawVectorBasemap(
     }
   }
 
+  // فلکه‌های محلی (زوم نزدیک): بدون این، نام «میدان» روی بوم شکلی نداشت
+  for (const spot of planPlazas({ camera, width, height, scale })) {
+    if (!spot.local) continue;
+    ctx.fillStyle = colors.plaza;
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, spot.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = colors.arterial;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, spot.radius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // نام‌ها آخر از همه: معابر، بعد محله و میدان (۲٫۰٫۱)
+  drawStreetLabels(ctx, { camera, pal, width, height, scale, alpha, accent, avoid: options.avoid });
+  drawPlaceLabels(ctx, { camera, pal, width, height, scale, alpha, accent, avoid: options.avoid });
+
   ctx.restore();
   return { blockMeters, cellPx, cells };
 }
@@ -563,8 +591,10 @@ export function planStreetLabels(options: {
   width: number;
   height: number;
   scale: number;
+  avoid?: LabelRect[];
 }): StreetLabelPlan {
   const { camera, width, height, scale } = options;
+  const avoid = options.avoid ?? [];
   const lat = latFromWorldY(camera.y);
   const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
   const mpp = metersPerPixel(scale, lat);
@@ -614,6 +644,8 @@ export function planStreetLabels(options: {
     const y = vertical ? height * along : at;
     const size = arterial ? 19 : 16;
     if (x < size * 4 || x > width - size * 4 || y < 34 || y > height - 30) return;
+    // روی کارت مسیر/عنوان/زیرنویس نام نگذار (۲٫۰٫۱)
+    if (avoid.some((rect) => x > rect.x - 12 && x < rect.x + rect.w + 12 && y > rect.y - 10 && y < rect.y + rect.h + 10)) return;
     if (tooClose(x, y, arterial ? arterialGap : alleyGap, arterial)) return;
     placed.push({ x, y, arterial });
     spots.push({
@@ -648,7 +680,7 @@ export function drawStreetLabels(
   const { camera, pal, width, height, scale } = options;
   const alpha = options.alpha ?? 1;
   if (alpha <= 0.02) return;
-  const plan = planStreetLabels({ camera, width, height, scale });
+  const plan = planStreetLabels({ camera, width, height, scale, avoid: options.avoid });
   if (!plan.spots.length) return;
   const accent = options.accent ?? pal.accent;
   const colors = fabricColors(pal.dark, accent);
@@ -676,6 +708,269 @@ export function drawStreetLabels(
     // روی نقشه‌ی تیره، سفیدِ نزدیک به کامل و روی نقشه‌ی روشن، سرمه‌ای تیره
     ctx.fillStyle = pal.dark ? pal.ink : '#16202c';
     ctx.globalAlpha = baseAlpha * spot.strength * (spot.arterial ? 1 : 0.9);
+    ctx.fillText(spot.text, 0, 0);
+    ctx.restore();
+  });
+  ctx.restore();
+}
+
+/* ---------------------------------------------------------------------------
+ * نام مکان‌ها در زوم محله (از ۲٫۰٫۱)
+ *
+ * ایراد واقعی: روی بوم فقط نام معابر می‌آمد؛ میدان و محله رسم می‌شدند ولی
+ * هیچ نامی نداشتند، و در زومِ عمیق کاربر هیچ برچسبی نمی‌دید. این لایه نام
+ * محله (خوشه‌ی ۸خانه‌ای) و میدان (همان میدانی که واقعاً کشیده شده) را با
+ * همان هش پایدار می‌سازد؛ پس نام‌ها با حرکت دوربین عوض نمی‌شوند و هر نام
+ * دقیقاً روی همان شکلی می‌نشیند که دیده می‌شود.
+ * ------------------------------------------------------------------------- */
+
+const NEIGHBORHOOD_NAMES = [
+  'ونک', 'جردن', 'نیاوران', 'تجریش', 'یوسف‌آباد', 'امیرآباد', 'گیشا', 'پونک',
+  'سعادت‌آباد', 'شهرک غرب', 'الهیه', 'زعفرانیه', 'دربند', 'قیطریه', 'دروس',
+  'نارمک', 'تهران‌پارس', 'افسریه', 'شهرزیبا', 'اکباتان', 'چیتگر', 'جنت‌آباد',
+  'کن', 'مولوی', 'سرچشمه', 'بازار', 'خانی‌آباد', 'هفت‌تیر', 'ستارخان', 'پیروزی',
+  'گلستان', 'باهنر', 'شهرک قدس', 'کوی فراز', 'کوی نصر', 'پاسداران', 'حکیمیه',
+  'شهرک شهید', 'مسعودیه', 'دولت‌آباد', 'شهرک ولیعصر', 'کوی دانشگاه',
+];
+
+const SQUARE_NAMES = [
+  'آزادی', 'انقلاب', 'ولیعصر', 'فردوسی', 'راه‌آهن', 'توحید', 'صادقیه',
+  'آرژانتین', 'صنعت', 'شهدا', 'معلم', 'کاج', 'رسالت', 'خراسان', 'نیروی هوایی',
+  'سپاه', 'بهار', 'لاله', 'گلها', 'پیروزی', 'جمهوری', 'حسن‌آباد', 'امام حسین',
+  'آیت‌الله سعیدی', 'شهدای صادقیه', 'نوبنیاد', 'اختیاریه', 'شریعتی', 'قلهک',
+];
+
+const pickName = (index: number, salt: number, pool: string[]): string =>
+  pool[Math.floor(blockHash(index, salt, 91) * pool.length) % pool.length];
+
+interface GridFrame {
+  mpp: number;
+  blockMeters: number;
+  cellPx: number;
+  cellW: number;
+  gx: (i: number) => number;
+  gy: (j: number) => number;
+  i0: number;
+  i1: number;
+  j0: number;
+  j1: number;
+  sx: (wx: number) => number;
+  sy: (wy: number) => number;
+}
+
+function gridFrame(
+  camera: Camera,
+  width: number,
+  height: number,
+  scale: number,
+): GridFrame {
+  const lat = latFromWorldY(camera.y);
+  const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
+  const mpp = metersPerPixel(scale, lat);
+  const blockMeters = blockMetersFor(mpp);
+  const cellPx = blockMeters / mpp;
+  const cellW = blockMeters / (M_PER_WORLD * cos);
+  const sx = (wx: number) => (wx - camera.x) * scale + width / 2;
+  const sy = (wy: number) => (wy - camera.y) * scale + height / 2;
+  const left = camera.x - width / 2 / scale;
+  const top = camera.y - height / 2 / scale;
+  const i0 = Math.floor(left / cellW) - 1;
+  const j0 = Math.floor(top / cellW) - 1;
+  const jitterAxis = (index: number) => (blockHash(index, 0, 61) - 0.5) * cellPx * 0.22;
+  const gx = (i: number) => sx(i * cellW) + jitterAxis(i);
+  const gy = (j: number) => sy(j * cellW) + jitterAxis(j);
+  return {
+    mpp,
+    blockMeters,
+    cellPx,
+    cellW,
+    gx,
+    gy,
+    sx,
+    sy,
+    i0,
+    j0,
+    i1: i0 + Math.ceil(width / cellPx) + 3,
+    j1: j0 + Math.ceil(height / cellPx) + 3,
+  };
+}
+
+export interface PlazaSpot {
+  x: number;
+  y: number;
+  radius: number;
+  name: string;
+  /** میدان کوچک محلی که فقط در زوم عمیق کشیده می‌شود */
+  local: boolean;
+}
+
+/**
+ * میدان‌های روی بوم (همان‌هایی که `drawVectorBasemap` می‌کشد) به‌همراه نامشان.
+ * در زوم شهر، میدان‌ها روی شبکه‌ی ۱۶خانه‌ای و کم‌تعدادند؛ در زوم محله چند
+ * فلکه‌ی محلی هم اضافه می‌شود تا نام «میدان» هم دیده شود.
+ */
+export function planPlazas(options: {
+  camera: Camera;
+  width: number;
+  height: number;
+  scale: number;
+}): PlazaSpot[] {
+  const { camera, width, height, scale } = options;
+  const frame = gridFrame(camera, width, height, scale);
+  const { cellPx, i0, i1, j0, j1, sx, sy } = frame;
+  const spots: PlazaSpot[] = [];
+
+  for (let si = Math.floor(i0 / MAJOR_GRID); si <= Math.floor(i1 / MAJOR_GRID); si += 1) {
+    for (let sj = Math.floor(j0 / MAJOR_GRID); sj <= Math.floor(j1 / MAJOR_GRID); sj += 1) {
+      if (blockHash(si, sj, 7) <= 0.955) continue;
+      const span = MAJOR_GRID * cellPx;
+      const x0 = sx(si * MAJOR_GRID * frame.cellW);
+      const y0 = sy(sj * MAJOR_GRID * frame.cellW);
+      spots.push({
+        x: x0 + span * (0.18 + blockHash(si, sj, 44) * 0.64),
+        y: y0 + span * (0.18 + blockHash(si, sj, 45) * 0.64),
+        radius: Math.max(9, span * (0.02 + blockHash(si, sj, 46) * 0.03)),
+        name: pickName(si * 31 + sj, 44, SQUARE_NAMES),
+        local: false,
+      });
+    }
+  }
+
+  // فلکه‌های محلی: فقط در زوم محله، تا نام «میدان» در نمای نزدیک هم باشد
+  if (frame.mpp <= 5.5) {
+    for (let ci = Math.floor(i0 / 8); ci <= Math.floor(i1 / 8); ci += 1) {
+      for (let cj = Math.floor(j0 / 8); cj <= Math.floor(j1 / 8); cj += 1) {
+        if (blockHash(ci, cj, 81) <= 0.62) continue;
+        const span = 8 * cellPx;
+        const x0 = sx(ci * 8 * frame.cellW);
+        const y0 = sy(cj * 8 * frame.cellW);
+        const x = x0 + span * (0.2 + blockHash(ci, cj, 82) * 0.6);
+        const y = y0 + span * (0.2 + blockHash(ci, cj, 83) * 0.6);
+        const radius = Math.max(7, span * (0.028 + blockHash(ci, cj, 84) * 0.02));
+        const clash = spots.some((spot) => Math.hypot(spot.x - x, spot.y - y) < spot.radius * 3.2);
+        if (clash) continue;
+        spots.push({
+          x,
+          y,
+          radius,
+          name: pickName(ci * 37 + cj, 82, SQUARE_NAMES),
+          local: true,
+        });
+      }
+    }
+  }
+
+  return spots.filter(
+    (spot) => spot.x > -80 && spot.x < width + 80 && spot.y > -80 && spot.y < height + 80,
+  );
+}
+
+export interface PlaceLabelSpot {
+  x: number;
+  y: number;
+  text: string;
+  kind: 'neighborhood' | 'square';
+  size: number;
+  strength: number;
+}
+
+/**
+ * برنامه‌ی نام محله/میدان، بدون رسم.
+ * پله‌های ورود بر اساس «متر بر پیکسل» است: اول محله‌ها (نمای شهرک)، بعد
+ * میدان‌ها (نمای محله) — هم‌راستا با همان چیزی که واقعاً روی بوم کشیده می‌شود.
+ */
+export function planPlaceLabels(options: {
+  camera: Camera;
+  width: number;
+  height: number;
+  scale: number;
+  avoid?: LabelRect[];
+}): PlaceLabelSpot[] {
+  const { camera, width, height, scale } = options;
+  const avoid = options.avoid ?? [];
+  const blocked = (x: number, y: number) =>
+    avoid.some(
+      (rect) => x > rect.x - 14 && x < rect.x + rect.w + 14 && y > rect.y - 12 && y < rect.y + rect.h + 12,
+    );
+  const frame = gridFrame(camera, width, height, scale);
+  const neighborhood = labelRamp(frame.mpp, 26, 13);
+  const square = labelRamp(frame.mpp, 22, 11);
+  if (neighborhood <= 0.015 && square <= 0.015) return [];
+
+  const spots: PlaceLabelSpot[] = [];
+  const used = new Set<string>();
+  const boxes: Array<{ x: number; y: number }> = [];
+  const far = (x: number, y: number, gap: number) =>
+    boxes.every((box) => Math.hypot(box.x - x, box.y - y) > gap);
+
+  if (neighborhood > 0.015) {
+    for (let ci = Math.floor(frame.i0 / 8); ci <= Math.floor(frame.i1 / 8); ci += 1) {
+      for (let cj = Math.floor(frame.j0 / 8); cj <= Math.floor(frame.j1 / 8); cj += 1) {
+        const name = pickName(ci * 53 + cj, 33, NEIGHBORHOOD_NAMES);
+        if (used.has(name)) continue;
+        const x = frame.gx(ci * 8 + 4);
+        const y = frame.gy(cj * 8 + 4);
+        if (x < 90 || x > width - 90 || y < 70 || y > height - 90) continue;
+        if (blocked(x, y)) continue;
+        if (!far(x, y, Math.max(210, width * 0.24))) continue;
+        used.add(name);
+        boxes.push({ x, y });
+        spots.push({ x, y, text: `محله‌ی ${name}`, kind: 'neighborhood', size: 17, strength: neighborhood });
+      }
+    }
+  }
+
+  if (square > 0.015) {
+    for (const plaza of planPlazas(options)) {
+      if (used.has(plaza.name)) continue;
+      if (plaza.x < 80 || plaza.x > width - 80 || plaza.y < 60 || plaza.y > height - 80) continue;
+      const y = plaza.y - plaza.radius - 12;
+      if (blocked(plaza.x, y)) continue;
+      if (!far(plaza.x, y, plaza.local ? 120 : 220)) continue;
+      used.add(plaza.name);
+      boxes.push({ x: plaza.x, y });
+      spots.push({
+        x: plaza.x,
+        y,
+        text: `میدان ${plaza.name}`,
+        kind: 'square',
+        size: plaza.local ? 15 : 17,
+        strength: square,
+      });
+    }
+  }
+
+  return spots;
+}
+
+export function drawPlaceLabels(
+  ctx: CanvasRenderingContext2D,
+  options: VectorBasemapOptions,
+): void {
+  const { camera, pal, width, height, scale } = options;
+  if (width <= 0 || height <= 0) return;
+  const alpha = options.alpha ?? 1;
+  if (alpha <= 0.02) return;
+  const spots = planPlaceLabels({ camera, width, height, scale, avoid: options.avoid });
+  if (!spots.length) return;
+  const accent = options.accent ?? pal.accent;
+  const colors = fabricColors(pal.dark, accent);
+  const base = Math.min(1, ctx.globalAlpha || 1);
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  spots.forEach((spot) => {
+    ctx.save();
+    ctx.translate(spot.x, spot.y);
+    ctx.font = `600 ${spot.size}px Vazirmatn, Tahoma, sans-serif`;
+    ctx.strokeStyle = colors.bg;
+    ctx.lineWidth = spot.size * 0.46;
+    ctx.globalAlpha = base * alpha * spot.strength * 0.9;
+    ctx.strokeText(spot.text, 0, 0);
+    ctx.fillStyle = pal.dark ? pal.inkDim : '#243447';
+    ctx.globalAlpha = base * alpha * spot.strength;
     ctx.fillText(spot.text, 0, 0);
     ctx.restore();
   });

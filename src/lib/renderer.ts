@@ -245,6 +245,30 @@ export { hexToRgba };
 export const STAGE_W = 1600;
 export const STAGE_H = 900;
 
+/**
+ * نواحی‌ای که برچسب نقشه نباید رویشان بنشیند (کارت مسیر، عنوان صحنه،
+ * نوار زیرنویس و نشانگر فصل). از ۲٫۰٫۱ به لایه‌ی نام‌ها داده می‌شود تا نام
+ * محله/خیابان زیر کارت نیفتد.
+ */
+const MAP_LABEL_ZONES = [
+  { x: STAGE_W - 560, y: 216, w: 520, h: 274 },
+  { x: 0, y: STAGE_H - 232, w: STAGE_W, h: 232 },
+  { x: 0, y: 0, w: 300, h: 152 },
+  { x: STAGE_W - 620, y: 0, w: 620, h: 208 },
+];
+
+/**
+ * هش پایدارِ یک شهر (۰ تا ۱). برای پله‌بندی برچسب‌ها لازم است: شهرهای متوسط
+ * به دو گروه تقسیم می‌شوند تا با زوم بیشتر نام‌های تازه اضافه شوند، ولی
+ * گروه‌بندی بین اجراها و دستگاه‌ها ثابت بماند.
+ */
+function cityHash(city: City): number {
+  let h = 0;
+  for (let i = 0; i < city.id.length; i += 1) h = (Math.imul(h, 31) + city.id.charCodeAt(i)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
 /** دوربین صفحه‌ی سه‌بعدی (برای قفل‌کردن هنگام کشیدن کارت) */
 export interface SpatialCamera {
   tiltX: number;
@@ -2744,18 +2768,35 @@ export class StageRenderer {
     alpha: number,
     avoid: Pt[] = [],
   ): void {
-    if (camera.z < 4.6) return;
+    /**
+     * سلسله‌مراتب نام‌ها (از ۲٫۰٫۱).
+     *
+     * ایراد واقعی: تا پیش از این نام هیچ شهری زیر z=۴٫۶ نمی‌آمد (نمای کشور
+     * کاملاً بی‌نام بود) و شهرهای متوسط هم فقط از z=۶٫۱۵ به بعد می‌آمدند؛
+     * یعنی روی زوم میانی هم هیچ برچسبی نبود. حالا سه پله‌ی روشن است:
+     * z≥۳ شهرهای بزرگ، z≥۴٫۴ بخشی از شهرهای متوسط و z≥۵٫۹ بقیه‌ی شهرهای
+     * کوچک‌تر. ورود هر پله نرم است تا با زوم یک‌باره ظاهر نشود.
+     */
+    if (camera.z < 3) return;
     const ctx = this.ctx;
     ctx.save();
     ctx.globalAlpha *= alpha;
-    const showTier2 = camera.z >= 6.15;
+    const tier1Strength = Math.min(1, (camera.z - 3) / 0.6);
+    const tier2aStrength = Math.min(1, Math.max(0, (camera.z - 4.4) / 0.7));
+    const tier2bStrength = Math.min(1, Math.max(0, (camera.z - 5.9) / 0.8));
     const seenNames = new Set<string>();
-    const list: City[] = CITIES.filter((city) => {
-      if (city.tier !== 1 && !(showTier2 && city.tier === 2)) return false;
-      if (seenNames.has(city.name)) return false; // شهرهای هم‌نام در زوم کم تکرار نشوند
-      seenNames.add(city.name);
-      return true;
-    }).sort((a, b) => (a.tier ?? 2) - (b.tier ?? 2));
+    const list: Array<City & { strength: number }> = [];
+    for (const city of CITIES) {
+      // شهرهای متوسط/کوچک با هش پایدار به دو پله تقسیم می‌شوند تا با زوم
+      // بیشتر، نام‌های تازه (و نه همه با هم) اضافه شوند.
+      const band = city.tier === 2 && cityHash(city) > 0.45 ? 2 : 3;
+      const strength =
+        city.tier === 1 ? tier1Strength : band === 2 ? tier2aStrength : tier2bStrength;
+      if (strength <= 0.02 || seenNames.has(city.name)) continue;
+      seenNames.add(city.name); // شهرهای هم‌نام در زوم کم تکرار نشوند
+      list.push({ ...city, strength });
+    }
+    list.sort((a, b) => (a.tier ?? 2) - (b.tier ?? 2));
 
     const boxes: Array<{ x: number; y: number; w: number; h: number }> = [];
     const avoidScreen = avoid.map((point) => this.projectToScreen(point, camera));
@@ -2796,6 +2837,8 @@ export class StageRenderer {
       if (overlaps) continue;
       boxes.push(box);
 
+      ctx.save();
+      ctx.globalAlpha *= city.strength;
       ctx.beginPath();
       ctx.arc(screen.x, screen.y, city.tier === 1 ? 2.8 : 2.2, 0, Math.PI * 2);
       ctx.fillStyle = city.tier === 1 ? pal.inkDim : pal.inkFaint;
@@ -2808,6 +2851,7 @@ export class StageRenderer {
         baseline: 'bottom',
         maxWidth: 128,
       });
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -3732,7 +3776,15 @@ export class StageRenderer {
 
     const streetScale = cameraScale(camera, STAGE_W, STAGE_H);
     const basemapMode = scene.map.basemap ?? 'vector';
-    if (streetMode && streetScale > 260000) {
+    /**
+     * زیربنای نزدیک (از ۲٫۰٫۱): ملاک، «مقیاس فعلی دوربین» است، نه فقط
+     * پرچم `street` صحنه. پیش‌تر اگر صحنه حالت خیابانی نداشت، کاربر با
+     * زوم/پینچ روی نقشه وارد محدوده‌ای می‌شد که هیچ زیربنا و هیچ نامی نداشت
+     * (کشورِ خالی). حالا هر جا مقیاس به سطح خیابان رسید، همان بافت و نام‌ها
+     * کشیده می‌شود.
+     */
+    const detailZoom = streetScale > 260000;
+    if (detailZoom) {
       if (basemapMode === 'tiles') {
         this.drawStreetBase(camera, scenePal, alpha);
         // نام معابر روی کاشی هم کشیده می‌شود (۱٫۹۸٫۰)
@@ -3744,6 +3796,7 @@ export class StageRenderer {
           scale: streetScale,
           alpha,
           accent,
+          avoid: MAP_LABEL_ZONES,
         });
       } else {
         drawVectorBasemap(ctx, {
@@ -3754,8 +3807,18 @@ export class StageRenderer {
           scale: streetScale,
           alpha,
           accent,
+          avoid: MAP_LABEL_ZONES,
         });
       }
+      // در نمای نزدیک هم نام شهرهای اطراف می‌آید (۲٫۰٫۱): روی بافت خیابان
+      // فقط نام معابر/محله کافی نیست و بی‌نام می‌شود که «کجا» را نشان نمی‌دهد.
+      this.drawCityLabels(
+        camera,
+        scenePal,
+        new Set([scene.map.from, scene.map.to]),
+        alpha,
+        [fromPoint, toPoint],
+      );
     } else {
       this.drawGraticule(camera, scenePal);
       const highlight = scene.map.showProvinces
