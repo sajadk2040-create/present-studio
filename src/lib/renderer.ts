@@ -2761,6 +2761,97 @@ export class StageRenderer {
     ctx.restore();
   }
 
+  /**
+   * شهری که نام معابر/محله از استخر آن می‌آید (از ۲٫۰٫۲).
+   * نزدیک‌ترین شهر به مرکز دوربین؛ اگر خیلی دور بود، شهرِ صحنه.
+   */
+  private cityAtCamera(camera: Camera, fallbackId: string): string {
+    let bestId = fallbackId;
+    let bestDist = Infinity;
+    for (const city of CITIES) {
+      const point = projectCity(city);
+      const distance = Math.hypot(point.x - camera.x, point.y - camera.y);
+      if (distance < bestDist) {
+        bestDist = distance;
+        bestId = city.id;
+      }
+    }
+    return bestId;
+  }
+
+  /**
+   * نام شهرِ جاری روی نقشه (از ۲٫۰٫۲).
+   * روی بافتِ برداری، هر شهر شکلِ مشابهی دارد؛ بی این نوشته کاربر نمی‌فهمد
+   * واقعاً کجاست و نام‌های خیابان را هم به شهر اشتباه نسبت می‌دهد.
+   */
+  private drawCityAnchor(
+    cityId: string,
+    camera: Camera,
+    pal: Palette,
+    alpha: number,
+    avoidPoints: Pt[],
+  ): void {
+    const city = CITY_MAP[cityId];
+    if (!city) return;
+    const center = this.projectToScreen(projectCity(city), camera);
+    const markers = avoidPoints.map((point) => this.projectToScreen(point, camera));
+    const fits = (x: number, y: number) => {
+      if (x < 130 || x > STAGE_W - 130 || y < 60 || y > STAGE_H - 70) return false;
+      if (
+        MAP_LABEL_ZONES.some(
+          (rect) =>
+            x > rect.x - 24 && x < rect.x + rect.w + 24 && y > rect.y - 24 && y < rect.y + rect.h + 24,
+        )
+      ) {
+        return false;
+      }
+      return markers.every((marker) => Math.hypot(marker.x - x, marker.y - y) > 120);
+    };
+    // نزدیک نشانگر مبدأ/مقصد، نام شهر جابه‌جا می‌شود (نه حذف)
+    const candidates: Array<[number, number]> = [
+      [center.x, center.y - 34],
+      [center.x, center.y + 96],
+      [center.x + 240, center.y + 60],
+      [center.x - 240, center.y + 60],
+      [center.x, center.y - 150],
+    ];
+    const spot = candidates.find(([x, y]) => fits(x, y));
+    const ctx = this.ctx;
+    ctx.save();
+    if (spot) {
+      ctx.globalAlpha *= alpha * 0.5;
+      drawText(ctx, city.name, spot[0], spot[1], {
+        size: 30,
+        weight: 600,
+        color: pal.inkDim,
+        align: 'center',
+        baseline: 'bottom',
+        maxWidth: 320,
+      });
+      ctx.restore();
+      return;
+    }
+    /**
+     * مرکز شهر بیرون کادر است (مثلاً وقتی روی دو نقطه‌ی ۵ کیلومتری زوم
+     * کرده‌ایم). در این حالت نام شهر به‌صورت نشانِ گوشه‌ی بوم می‌آید تا
+     * کاربر بداند کدام شهر را می‌بیند.
+     */
+    ctx.globalAlpha *= alpha * 0.85;
+    const badge =
+      city.province && city.province !== city.name
+        ? `${city.name} · ${city.province}`
+        : city.name;
+    drawText(ctx, badge, 64, 150, {
+      size: 17,
+      weight: 500,
+      color: pal.inkDim,
+      align: 'left',
+      baseline: 'bottom',
+      maxWidth: 260,
+    });
+    ctx.restore();
+  }
+
   private drawCityLabels(
     camera: Camera,
     pal: Palette,
@@ -3775,6 +3866,18 @@ export class StageRenderer {
     const scenePal: Palette = { ...pal, accent };
 
     const streetScale = cameraScale(camera, STAGE_W, STAGE_H);
+    // نام معابر/محله/میدان از استخر همان شهری می‌آید که دوربین رویش است
+    const cityHere = this.cityAtCamera(camera, scene.map.from);
+    /**
+     * نشانگرهای روی بوم؛ هیچ نامی رویشان نمی‌نشیند: مبدأ/مقصد و نشانگرِ
+     * متحرکِ مسیر (که در حالت «دنبال‌کردن نشانگر» وسط کادر است).
+     */
+    const markerSpots = [fromPoint, toPoint, pointAtProgress(route, progress).point].map(
+      (point) => {
+        const screen = this.projectToScreen(point, camera);
+        return { x: screen.x, y: screen.y, r: 84 };
+      },
+    );
     const basemapMode = scene.map.basemap ?? 'vector';
     /**
      * زیربنای نزدیک (از ۲٫۰٫۱): ملاک، «مقیاس فعلی دوربین» است، نه فقط
@@ -3797,6 +3900,8 @@ export class StageRenderer {
           alpha,
           accent,
           avoid: MAP_LABEL_ZONES,
+          cityId: cityHere,
+          avoidPoints: markerSpots,
         });
       } else {
         drawVectorBasemap(ctx, {
@@ -3808,30 +3913,27 @@ export class StageRenderer {
           alpha,
           accent,
           avoid: MAP_LABEL_ZONES,
+          cityId: cityHere,
+          avoidPoints: markerSpots,
         });
       }
+      this.drawCityAnchor(cityHere, camera, scenePal, alpha, [fromPoint, toPoint]);
       // در نمای نزدیک هم نام شهرهای اطراف می‌آید (۲٫۰٫۱): روی بافت خیابان
       // فقط نام معابر/محله کافی نیست و بی‌نام می‌شود که «کجا» را نشان نمی‌دهد.
-      this.drawCityLabels(
-        camera,
-        scenePal,
-        new Set([scene.map.from, scene.map.to]),
-        alpha,
-        [fromPoint, toPoint],
-      );
+      /**
+       * شهرِ خودِ صحنه هم برچسب می‌گیرد (۲٫۰٫۲). قبلاً مبدأ/مقصد از فهرست
+       * بیرون گذاشته می‌شدند و روی نمای نزدیک هیچ نامی از شهری که کاربر
+       * در آن است دیده نمی‌شد؛ نامِ تکراری کنار نشانگر هم با فاصله‌ی امن
+       * حذف می‌شود.
+       */
+      this.drawCityLabels(camera, scenePal, new Set(), alpha, [fromPoint, toPoint]);
     } else {
       this.drawGraticule(camera, scenePal);
       const highlight = scene.map.showProvinces
         ? this.highlightedProvinces(scene, route)
         : new Set<string>();
       this.drawProvinces(camera, scenePal, highlight, alpha, true);
-      this.drawCityLabels(
-        camera,
-        scenePal,
-        new Set([scene.map.from, scene.map.to]),
-        alpha,
-        [fromPoint, toPoint],
-      );
+      this.drawCityLabels(camera, scenePal, new Set(), alpha, [fromPoint, toPoint]);
     }
     this.drawRoute(route, camera, progress, scenePal, alpha, scene.map.showFullRoute, {
       line: scene.map.routeLine,
@@ -4313,6 +4415,8 @@ export class StageRenderer {
     const street = scene.focus.street && scale > 380000;
 
     if (street) {
+      // نام معابر/محله از استخر همان شهرِ صحنه (۲٫۰٫۲)
+      const focusCity = this.cityAtCamera(camera, scene.focus.cityId);
       if ((scene.focus.basemap ?? 'vector') === 'tiles') {
         this.drawStreetBase(camera, scenePal, alpha);
         // نام معابر روی کاشی هم کشیده می‌شود (۱٫۹۸٫۰)
@@ -4324,6 +4428,7 @@ export class StageRenderer {
           scale,
           alpha,
           accent,
+          cityId: focusCity,
         });
       } else {
         drawVectorBasemap(ctx, {
@@ -4334,6 +4439,7 @@ export class StageRenderer {
           scale,
           alpha,
           accent,
+          cityId: focusCity,
         });
       }
     } else {

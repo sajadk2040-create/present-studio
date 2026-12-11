@@ -38,6 +38,12 @@ export interface VectorBasemapOptions {
   accent?: string;
   /** نواحی‌ای که نام رویشان نمی‌نشیند (۲٫۰٫۱) */
   avoid?: LabelRect[];
+  /** شهری که نام معابر/محله/میدان از استخر آن می‌آید (۲٫۰٫۲) */
+  cityId?: string;
+  /** کادر نام معابر که نام محله/میدان رویشان ننشیند */
+  avoidBoxes?: LabelRect[];
+  /** نشانگرهای مبدأ/مقصد روی بوم؛ نام روی‌شان نمی‌نشیند (۲٫۰٫۲) */
+  avoidPoints?: Array<{ x: number; y: number; r: number }>;
 }
 
 const M_PER_WORLD = 40075016.686;
@@ -146,30 +152,207 @@ function fabricColors(dark: boolean, accent?: string): FabricColors {
 }
 
 /**
- * نام‌های معابر برای زوم محله (از ۱٫۹۳٫۰).
+ * نام معابر، محله و میدان — به تفکیک شهر (بازنویسی ۲٫۰٫۲).
  *
- * در زوم محله، ساختمان‌ها کم‌اهمیت‌اند و آنچه نقشه را خواندنی می‌کند نام
- * خیابان و کوچه است. نام‌ها از این استخر با هشِ پایدارِ همان خط شبکه انتخاب
- * می‌شوند، پس با حرکت دوربین عوض نمی‌شوند و خیابان همیشه یک نام دارد.
+ * ایراد واقعی: استخر نام‌ها یک‌دست و تهران‌محور بود («ولیعصر»، «ونک»،
+ * «میدان آزادی»). روی صحنه‌ای که مبدأ/مقصدش شیراز یا اصفهان بود، زوم که
+ * می‌کردی همین نام‌های تهرانی می‌آمد و خواننده فکر می‌کرد نقشه هنوز تهران
+ * است. حالا هر شهر بزرگ استخر خودش را دارد و بقیه‌ی شهرها استخر عمومی
+ * کشورشمول با چرخشِ وابسته به شناسه‌ی شهر می‌گیرند (پس هر شهر نام‌های
+ * متفاوتی نشان می‌دهد، نه همیشه یک فهرست ثابت).
  */
-const STREET_NAMES = [
-  'ولیعصر', 'انقلاب', 'شریعتی', 'میرداماد', 'کریم‌خان', 'بهشتی', 'مطهری',
-  'کارگر', 'آزادی', 'ستارخان', 'پاسداران', 'دماوند', 'جمهوری', 'حافظ',
-  'سعدی', 'فردوسی', 'پیروزی', 'نواب', 'اسکندری', 'امام خمینی', 'توحید',
-  'شهید بهشتی', 'گاندی', 'ونک', 'جردن', 'الهیه', 'نیاوران', 'تجریش',
-  'پیروزان', 'یوسف‌آباد', 'کشاورز', 'وصال', 'قدس', 'سپاه', 'باهنر',
-  'شهید رجایی', 'اشرفی اصفهانی', 'آیت‌الله کاشانی', 'شهرآرا', 'بلوار ارم',
+interface CityNameSet {
+  streets: string[];
+  alleys: string[];
+  neighborhoods: string[];
+  squares: string[];
+}
+
+const GENERIC_STREETS = [
+  'امام خمینی', 'طالقانی', 'شریعتی', 'فردوسی', 'حافظ', 'سعدی', 'مولوی',
+  'جمهوری', 'قدس', 'دانشگاه', 'معلم', 'بسیج', 'شهدا', 'امام رضا', 'لاله',
+  'کارگر', 'آزادگان', 'فلسطین', 'مدرس', 'ولی‌عصر', 'انقلاب', 'بعثت', 'سپاه',
+  'شهید بهشتی', 'شهید رجایی', 'جهاد', 'استقلال', 'آزادی', 'شهرک', 'ارم',
 ];
 
-const ALLEY_NAMES = [
+const GENERIC_ALLEYS = [
   'بهار', 'یاس', 'نیلوفر', 'شبنم', 'مهتاب', 'کوثر', 'لاله', 'سرو',
   'نرگس', 'شقایق', 'سنبل', 'ارغوان', 'پونه', 'بید', 'چنار', 'اقاقیا',
+  'گلستان', 'نسترن', 'مریم', 'شکوفه', 'بنفشه', 'پرستو', 'کاج', 'زیتون',
 ];
 
+const GENERIC_NEIGHBORHOODS = [
+  'شهرک ولیعصر', 'کوی دانشگاه', 'شهرک قدس', 'گلستان', 'باهنر', 'جهاد',
+  'شهرک شهید', 'مسعودیه', 'دولت‌آباد', 'کوی نصر', 'پیروزی', 'حکیمیه',
+  'شهرک آزادگان', 'بازار', 'مولوی', 'سرچشمه', 'هفت‌تیر', 'ستارخان',
+];
+
+const GENERIC_SQUARES = [
+  'آزادی', 'انقلاب', 'شهدا', 'معلم', 'کاج', 'بهار', 'لاله', 'گلها',
+  'جمهوری', 'امام حسین', 'دانشگاه', 'صنعت', 'راه‌آهن', 'استقلال', 'قدس',
+];
+
+const CITY_NAME_SETS: Record<string, CityNameSet> = {
+  tehran: {
+    streets: [
+      'ولیعصر', 'انقلاب', 'شریعتی', 'میرداماد', 'کریم‌خان', 'مطهری', 'کارگر',
+      'آزادی', 'ستارخان', 'پاسداران', 'دماوند', 'جمهوری', 'حافظ', 'سعدی',
+      'فردوسی', 'پیروزی', 'نواب', 'امام خمینی', 'توحید', 'کشاورز', 'وصال',
+      'گاندی', 'شهرآرا', 'اشرفی اصفهانی', 'آیت‌الله کاشانی', 'شهید رجایی',
+    ],
+    alleys: [
+      'بهار', 'یاس', 'نیلوفر', 'شبنم', 'مهتاب', 'کوثر', 'لاله', 'سرو',
+      'نرگس', 'شقایق', 'سنبل', 'ارغوان', 'پونه', 'بید', 'چنار', 'اقاقیا',
+    ],
+    neighborhoods: [
+      'ونک', 'جردن', 'نیاوران', 'تجریش', 'یوسف‌آباد', 'امیرآباد', 'گیشا',
+      'پونک', 'سعادت‌آباد', 'شهرک غرب', 'الهیه', 'زعفرانیه', 'دربند',
+      'قیطریه', 'نارمک', 'تهران‌پارس', 'افسریه', 'اکباتان', 'جنت‌آباد', 'کن',
+    ],
+    squares: [
+      'آزادی', 'انقلاب', 'ولیعصر', 'فردوسی', 'راه‌آهن', 'توحید', 'صادقیه',
+      'آرژانتین', 'ونک', 'تجریش', 'صنعت', 'رسالت', 'خراسان', 'هفت‌تیر',
+    ],
+  },
+  shiraz: {
+    streets: [
+      'زند', 'حافظ', 'سعدی', 'کریم‌خان زند', 'معالی‌آباد', 'قصردشت', 'ارم',
+      'چمران', 'ستارخان', 'انقلاب', 'امام خمینی', 'مدرس', 'فلسطین',
+      'لطفعلی‌خان', 'وصال', 'نمازی', 'باغ تخت', 'میرزای شیرازی', 'دکتر حسابی',
+    ],
+    alleys: [
+      'نارنجستان', 'بهارنارنج', 'شیرازه', 'نور', 'مهتاب', 'یاس', 'سنبل',
+      'سرو', 'چنار', 'اقاقیا', 'نسترن', 'گلستان', 'لاله', 'بنفشه',
+    ],
+    neighborhoods: [
+      'معالی‌آباد', 'قصردشت', 'زندیه', 'حافظیه', 'سعدی', 'فرهنگ‌شهر',
+      'گلستان', 'ملاصدرا', 'ارم', 'کیان‌شهر', 'پودنک', 'شهرک صدرا',
+      'قلعه‌ی شاهزاده', 'پارک شهر', 'پودنک سفلی', 'دینکان', 'سلطان‌آباد',
+    ],
+    squares: [
+      'معالی‌آباد', 'نمازی', 'ستارخان', 'شهدا', 'امام حسین', 'انقلاب',
+      'قائم', 'گلستان', 'ارم', 'ولیعصر', 'قصردشت', 'میرزای شیرازی',
+    ],
+  },
+  isfahan: {
+    streets: [
+      'چهارباغ', 'چهارباغ بالا', 'شمس‌آبادی', 'نظر', 'هزارجریب', 'آتشگاه',
+      'بزرگمهر', 'شیخ صدوق', 'کهندژ', 'نشاط', 'آمادگاه', 'توحید', 'جی',
+      'مهرآباد', 'ابن‌سینا', 'علامه امینی',
+    ],
+    alleys: [
+      'نیلوفر', 'مرداب', 'بیدآباد', 'سنبل', 'یاس', 'لاله', 'نسترن',
+      'چنار', 'سرو', 'گلستان', 'زاینده', 'کوثر',
+    ],
+    neighborhoods: [
+      'جلفا', 'چهارباغ', 'خواجو', 'جویباره', 'خانه اصفهان', 'ملک‌شهر',
+      'سپاهان‌شهر', 'امیریه', 'زینبیه', 'رهنان', 'دارک', 'شاهین‌شهر',
+      'کوی امام', 'مرداویج', 'لادان',
+    ],
+    squares: [
+      'نقش جهان', 'امام علی', 'چهارباغ', 'شهدا', 'ساعت', 'کهندژ', 'جهاد',
+      'استقلال', 'آزادی', 'شیخ صدوق', 'راه‌آهن',
+    ],
+  },
+  mashhad: {
+    streets: [
+      'امام رضا', 'وکیل‌آباد', 'احمدآباد', 'سجاد', 'دانشگاه', 'ملک‌آباد',
+      'هفت‌تیر', 'سناباد', 'نواب صفوی', 'فلاح', 'کوهسنگی', 'مدرس',
+      'بلوار وکیل‌آباد', 'فدائیان اسلام', 'امامیه',
+    ],
+    alleys: [
+      'بهار', 'نرگس', 'یاس', 'شبنم', 'سرو', 'چنار', 'لاله', 'سنبل',
+      'نسترن', 'شقایق', 'کوثر', 'مهتاب',
+    ],
+    neighborhoods: [
+      'احمدآباد', 'وکیل‌آباد', 'قاسم‌آباد', 'طرق', 'سناباد', 'کوهسنگی',
+      'ملک‌آباد', 'امامیه', 'رضاشهر', 'هاشمیه', 'سجاد', 'خواجه‌ربیع',
+      'الهیه', 'شهرک غرب', 'بلوار امامت',
+    ],
+    squares: [
+      'شهدا', 'احمدآباد', 'وکیل‌آباد', 'امام رضا', 'صیاد شیرازی',
+      'هفت‌تیر', 'سجاد', 'مدرس', 'فلسطین', '۱۰ دی',
+    ],
+  },
+  tabriz: {
+    streets: [
+      'امام خمینی', 'آبرسان', 'ولیعصر', 'طالقانی', 'شریعتی', 'باغمیشه',
+      'ابوریحان', '۲۲ بهمن', 'فردوسی', 'خیام', 'ارتش', 'نصف راه',
+    ],
+    alleys: [
+      'ائل‌گلی', 'یاس', 'نرگس', 'بهار', 'چنار', 'سرو', 'لاله', 'سنبل',
+      'نسترن', 'شقایق',
+    ],
+    neighborhoods: [
+      'باغمیشه', 'ولیعصر', 'آبرسان', 'ابوریحان', 'خیام', 'منظریه', 'رشدیه',
+      'یاغچیان', 'ائل‌گلی', 'مارالان', 'ساری‌زمین', 'آخماقیه',
+    ],
+    squares: ['ساعت', 'شهرداری', 'قونقا', 'دانشسرا', 'راه‌آهن', 'ابوریحان', 'لاله'],
+  },
+  rasht: {
+    streets: ['امام خمینی', 'معلم', 'مطهری', 'شریعتی', 'سعدی', 'گلسار', 'لاهیجان', 'انصاری', 'پاسداران'],
+    alleys: ['یاس', 'چنار', 'بهار', 'نرگس', 'سنبل', 'لاله', 'نسترن', 'سرو'],
+    neighborhoods: ['گلسار', 'پیرسرا', 'منظریه', 'چله‌خانه', 'دیانتی', 'کمربندی', 'سبزه‌میدان', 'پستک'],
+    squares: ['شهرداری', 'علم‌الهدی', 'نخست', 'گلسار', 'میکاییل', 'سبزه‌میدان'],
+  },
+  ahvaz: {
+    streets: ['امام خمینی', 'کیانپارس', 'نادری', 'شریعتی', 'پاسداران', 'کوروش', 'انقلاب', 'باهنر', 'گلستان'],
+    alleys: ['نخل', 'کارون', 'یاس', 'بهار', 'سرو', 'نرگس', 'سنبل', 'لاله'],
+    neighborhoods: ['کیانپارس', 'گلستان', 'زیتون کارمندی', 'کوروش', 'پادادشهر', 'امانیه', 'کیان‌آباد', 'حصیرآباد'],
+    squares: ['شهدا', 'کیانپارس', 'نادری', 'گلستان', 'استقلال', 'اروند'],
+  },
+  qom: {
+    streets: ['امام خمینی', 'معلم', 'اهداف', 'صفائیه', '۱۹ دی', 'سعید', 'هنرستان', 'شهید بهشتی'],
+    alleys: ['یاس', 'لاله', 'بهار', 'نرگس', 'سرو', 'سنبل'],
+    neighborhoods: ['صفائیه', 'پردیسان', 'شهرک قدس', 'زنبیل‌آباد', 'قنوات', 'سالاریه', '۱۹ دی'],
+    squares: ['مطهری', 'شهدا', 'امام حسین', '۱۷ شهریور', 'پلیس'],
+  },
+  yazd: {
+    streets: ['امام خمینی', 'کاشانی', 'شهید صدوقی', 'معلم', 'مطهری', 'آزادی', 'انقلاب', 'دانشگاه'],
+    alleys: ['بادگیر', 'یاس', 'بهار', 'چنار', 'سرو', 'نرگس'],
+    neighborhoods: ['مریم‌آباد', 'صفائیه', 'شهرک فجر', 'مهدی‌آباد', 'اکرم‌آباد', 'امام‌شهر'],
+    squares: ['امام حسین', 'شهدا', 'ابوالفضل', 'شهید صدوقی', 'معلم'],
+  },
+  kerman: {
+    streets: ['شریعتی', 'امام خمینی', 'همت', 'مدرس', 'جهاد', 'آزادی', 'پیروزی', 'استقلال'],
+    alleys: ['گلستان', 'یاس', 'بهار', 'سرو', 'نرگس', 'چنار'],
+    neighborhoods: ['شهرک الغدیر', 'سرآسیاب', 'شهید بهشتی', 'خواجو', 'ابوذر', 'مهدیه'],
+    squares: ['شهدا', 'آزادی', 'استقلال', 'امام حسین', 'میدان امام'],
+  },
+  karaj: {
+    streets: ['طالقانی', 'امام خمینی', 'چمران', 'شریعتی', 'بهشتی', 'مطهری', 'گلستان', 'باهنر'],
+    alleys: ['یاس', 'بهار', 'نرگس', 'سرو', 'لاله', 'سنبل'],
+    neighborhoods: ['گوهردشت', 'عظیمیه', 'مهرشهر', 'کیانمهر', 'فردیس', 'جهانشهر', 'رجایی‌شهر'],
+    squares: ['طالقانی', 'امام حسین', 'گوهردشت', 'مهرشهر', 'عظیمیه'],
+  },
+};
+
+const cityKeySalt = (cityId?: string): number => {
+  if (!cityId) return 0;
+  let h = 0;
+  for (let i = 0; i < cityId.length; i += 1) h = (Math.imul(h, 31) + cityId.charCodeAt(i)) | 0;
+  return Math.abs(h % 997);
+};
+
+const nameSetFor = (cityId?: string): CityNameSet =>
+  (cityId ? CITY_NAME_SETS[cityId] : undefined) ?? {
+    streets: GENERIC_STREETS,
+    alleys: GENERIC_ALLEYS,
+    neighborhoods: GENERIC_NEIGHBORHOODS,
+    squares: GENERIC_SQUARES,
+  };
+
 /** نام پایدار یک معبر: «خیابان …» برای شریان و «کوچه‌ی …» برای معبر محلی */
-export function streetName(index: number, axisSalt: number, arterial: boolean): string {
-  const pool = arterial ? STREET_NAMES : ALLEY_NAMES;
-  const pick = pool[Math.floor(blockHash(index, axisSalt, 71) * pool.length) % pool.length];
+export function streetName(
+  index: number,
+  axisSalt: number,
+  arterial: boolean,
+  cityId?: string,
+): string {
+  const set = nameSetFor(cityId);
+  const pool = arterial ? set.streets : set.alleys;
+  const salt = 71 + cityKeySalt(cityId);
+  const pick = pool[Math.floor(blockHash(index, axisSalt, salt) * pool.length) % pool.length];
   return arterial ? `خیابان ${pick}` : `کوچه‌ی ${pick}`;
 }
 
@@ -522,7 +705,7 @@ export function drawVectorBasemap(
   }
 
   // فلکه‌های محلی (زوم نزدیک): بدون این، نام «میدان» روی بوم شکلی نداشت
-  for (const spot of planPlazas({ camera, width, height, scale })) {
+  for (const spot of planPlazas({ camera, width, height, scale, cityId: options.cityId })) {
     if (!spot.local) continue;
     ctx.fillStyle = colors.plaza;
     ctx.beginPath();
@@ -536,8 +719,29 @@ export function drawVectorBasemap(
   }
 
   // نام‌ها آخر از همه: معابر، بعد محله و میدان (۲٫۰٫۱)
-  drawStreetLabels(ctx, { camera, pal, width, height, scale, alpha, accent, avoid: options.avoid });
-  drawPlaceLabels(ctx, { camera, pal, width, height, scale, alpha, accent, avoid: options.avoid });
+  const streetPlan = planStreetLabels({
+    camera,
+    width,
+    height,
+    scale,
+    avoid: options.avoid,
+    cityId: options.cityId,
+    avoidPoints: options.avoidPoints,
+  });
+  drawStreetLabelPlan(ctx, streetPlan, options);
+  drawPlaceLabels(ctx, {
+    camera,
+    pal,
+    width,
+    height,
+    scale,
+    alpha,
+    accent,
+    avoid: options.avoid,
+    avoidBoxes: streetPlan.boxes,
+    avoidPoints: options.avoidPoints,
+    cityId: options.cityId,
+  });
 
   ctx.restore();
   return { blockMeters, cellPx, cells };
@@ -568,10 +772,17 @@ export interface StreetLabelSpot {
 
 export interface StreetLabelPlan {
   spots: StreetLabelSpot[];
+  /** کادر تقریبی هر نام، برای این‌که نام محله/میدان رویش نیفتد (۲٫۰٫۲) */
+  boxes: LabelRect[];
   /** نام شریان‌ها وارد لایه شده است؟ */
   arterialVisible: boolean;
   /** نام کوچه‌ها وارد لایه شده است؟ */
   alleyVisible: boolean;
+}
+
+/** پهنای تقریبی متن فارسی برای همان اندازه‌ی قلم (برای جلوگیری از هم‌پوشانی) */
+export function textBoxWidth(text: string, size: number): number {
+  return text.length * size * 0.52 + size * 0.5;
 }
 
 /**
@@ -592,9 +803,12 @@ export function planStreetLabels(options: {
   height: number;
   scale: number;
   avoid?: LabelRect[];
+  cityId?: string;
+  avoidPoints?: Array<{ x: number; y: number; r: number }>;
 }): StreetLabelPlan {
-  const { camera, width, height, scale } = options;
+  const { camera, width, height, scale, cityId } = options;
   const avoid = options.avoid ?? [];
+  const placedNames = new Set<string>();
   const lat = latFromWorldY(camera.y);
   const cos = Math.max(0.05, Math.cos((lat * Math.PI) / 180));
   const mpp = metersPerPixel(scale, lat);
@@ -602,7 +816,7 @@ export function planStreetLabels(options: {
   const alleyNames = labelRamp(mpp, 5, 2.4);
   const spots: StreetLabelSpot[] = [];
   if (arterialNames <= 0.015 || !(width > 0) || !(height > 0)) {
-    return { spots, arterialVisible: false, alleyVisible: false };
+    return { spots, boxes: [], arterialVisible: false, alleyVisible: false };
   }
 
   const blockMeters = blockMetersFor(mpp);
@@ -623,6 +837,7 @@ export function planStreetLabels(options: {
   // فاصله‌ها با عرض کادر هم‌مقیاس می‌شوند تا در پنجره‌ی کوچک هم چند نام بیاید
   const arterialGap = Math.max(120, Math.min(300, width * 0.34));
   const alleyGap = Math.max(96, Math.min(205, width * 0.22));
+  const boxes: LabelRect[] = [];
   const placed: Array<{ x: number; y: number; arterial: boolean }> = [];
   const tooClose = (x: number, y: number, min: number, arterial: boolean) =>
     placed.some((spot) => {
@@ -643,15 +858,54 @@ export function planStreetLabels(options: {
     const x = vertical ? at : width * along;
     const y = vertical ? height * along : at;
     const size = arterial ? 19 : 16;
-    if (x < size * 4 || x > width - size * 4 || y < 34 || y > height - 30) return;
+    if (x < size * 4 || x > width - size * 4) return;
+    // نامِ عمودی به بالا و پایین کشیده می‌شود؛ حاشیه‌ی امنش متقارن است
+    // نامِ عمودی به بالا و پایین کشیده می‌شود و نامِ افقی بالای خط می‌نشیند؛
+    // هر دو حاشیه‌ی امن دارند تا از لبه‌ی بوم بیرون نزنند.
+    if (
+      vertical
+        ? y < size * 5 || y > height - size * 5
+        : y < size * 3.4 || y > height - size * 2.2
+    ) {
+      return;
+    }
+    if (
+      (options.avoidPoints ?? []).some(
+        (point) => Math.hypot(point.x - x, point.y - y) < point.r,
+      )
+    ) {
+      return;
+    }
     // روی کارت مسیر/عنوان/زیرنویس نام نگذار (۲٫۰٫۱)
     if (avoid.some((rect) => x > rect.x - 12 && x < rect.x + rect.w + 12 && y > rect.y - 10 && y < rect.y + rect.h + 10)) return;
-    if (tooClose(x, y, arterial ? arterialGap : alleyGap, arterial)) return;
+    const name = streetName(index, vertical ? 21 : 22, arterial, cityId);
+    // یک نام روی یک صفحه یک‌بار؛ وگرنه «کوچه‌ی سرو» دو-سه جا تکرار می‌شد
+    if (placedNames.has(name)) return;
+    const boxWidth = textBoxWidth(name, size);
+    const box: LabelRect = vertical
+      ? { x: x - size * 0.9, y: y - boxWidth / 2 - 6, w: size * 1.8, h: boxWidth + 12 }
+      : { x: x - boxWidth / 2 - 6, y: y - size * 2.1, w: boxWidth + 12, h: size * 2.6 };
+    /**
+     * جلوگیری از هم‌پوشانی بر اساس کادرِ واقعیِ متن (۲٫۰٫۲).
+     * معیار قبلی فاصله‌ی نقطه‌ای بود و دو نامِ عمودیِ نزدیک را روی هم
+     * می‌انداخت؛ کادر، پهنای متنِ چرخیده را هم حساب می‌کند.
+     */
+    const hit = boxes.some(
+      (b) =>
+        b.x < box.x + box.w + 6 &&
+        box.x < b.x + b.w + 6 &&
+        b.y < box.y + box.h + 6 &&
+        box.y < b.y + b.h + 6,
+    );
+    if (hit) return;
+    if (tooClose(x, y, arterial ? arterialGap * 0.55 : alleyGap * 0.6, arterial)) return;
+    placedNames.add(name);
     placed.push({ x, y, arterial });
+    boxes.push(box);
     spots.push({
       x,
       y,
-      text: streetName(index, vertical ? 21 : 22, arterial),
+      text: name,
       vertical,
       arterial,
       strength,
@@ -668,6 +922,7 @@ export function planStreetLabels(options: {
 
   return {
     spots,
+    boxes,
     arterialVisible: spots.some((spot) => spot.arterial),
     alleyVisible: spots.some((spot) => !spot.arterial),
   };
@@ -676,12 +931,34 @@ export function planStreetLabels(options: {
 export function drawStreetLabels(
   ctx: CanvasRenderingContext2D,
   options: VectorBasemapOptions,
-): void {
-  const { camera, pal, width, height, scale } = options;
+): StreetLabelPlan {
+  const { camera, width, height, scale } = options;
   const alpha = options.alpha ?? 1;
-  if (alpha <= 0.02) return;
-  const plan = planStreetLabels({ camera, width, height, scale, avoid: options.avoid });
-  if (!plan.spots.length) return;
+  if (alpha <= 0.02) {
+    return { spots: [], boxes: [], arterialVisible: false, alleyVisible: false };
+  }
+  const plan = planStreetLabels({
+    camera,
+    width,
+    height,
+    scale,
+    avoid: options.avoid,
+    cityId: options.cityId,
+    avoidPoints: options.avoidPoints,
+  });
+  drawStreetLabelPlan(ctx, plan, options);
+  return plan;
+}
+
+/** رسم یک برنامهٔ آماده از نام معابر (تا کادرهایش به لایه‌های دیگر هم داده شود) */
+export function drawStreetLabelPlan(
+  ctx: CanvasRenderingContext2D,
+  plan: StreetLabelPlan,
+  options: VectorBasemapOptions,
+): void {
+  const { pal } = options;
+  const alpha = options.alpha ?? 1;
+  if (!plan.spots.length || alpha <= 0.02) return;
   const accent = options.accent ?? pal.accent;
   const colors = fabricColors(pal.dark, accent);
   const baseAlpha = Math.min(1, ctx.globalAlpha || 1);
@@ -724,24 +1001,14 @@ export function drawStreetLabels(
  * دقیقاً روی همان شکلی می‌نشیند که دیده می‌شود.
  * ------------------------------------------------------------------------- */
 
-const NEIGHBORHOOD_NAMES = [
-  'ونک', 'جردن', 'نیاوران', 'تجریش', 'یوسف‌آباد', 'امیرآباد', 'گیشا', 'پونک',
-  'سعادت‌آباد', 'شهرک غرب', 'الهیه', 'زعفرانیه', 'دربند', 'قیطریه', 'دروس',
-  'نارمک', 'تهران‌پارس', 'افسریه', 'شهرزیبا', 'اکباتان', 'چیتگر', 'جنت‌آباد',
-  'کن', 'مولوی', 'سرچشمه', 'بازار', 'خانی‌آباد', 'هفت‌تیر', 'ستارخان', 'پیروزی',
-  'گلستان', 'باهنر', 'شهرک قدس', 'کوی فراز', 'کوی نصر', 'پاسداران', 'حکیمیه',
-  'شهرک شهید', 'مسعودیه', 'دولت‌آباد', 'شهرک ولیعصر', 'کوی دانشگاه',
-];
-
-const SQUARE_NAMES = [
-  'آزادی', 'انقلاب', 'ولیعصر', 'فردوسی', 'راه‌آهن', 'توحید', 'صادقیه',
-  'آرژانتین', 'صنعت', 'شهدا', 'معلم', 'کاج', 'رسالت', 'خراسان', 'نیروی هوایی',
-  'سپاه', 'بهار', 'لاله', 'گلها', 'پیروزی', 'جمهوری', 'حسن‌آباد', 'امام حسین',
-  'آیت‌الله سعیدی', 'شهدای صادقیه', 'نوبنیاد', 'اختیاریه', 'شریعتی', 'قلهک',
-];
-
-const pickName = (index: number, salt: number, pool: string[]): string =>
-  pool[Math.floor(blockHash(index, salt, 91) * pool.length) % pool.length];
+/**
+ * انتخاب نام از استخرِ همان شهر. `salt` خودِ شهر را هم در بر می‌گیرد تا دو
+ * شهرِ مختلف، حتی وقتی استخر عمومی مشترک دارند، نام‌های متفاوت بگیرند.
+ */
+const pickName = (index: number, salt: number, pool: string[], cityId?: string): string =>
+  pool[
+    Math.floor(blockHash(index, salt + cityKeySalt(cityId), 91) * pool.length) % pool.length
+  ];
 
 interface GridFrame {
   mpp: number;
@@ -814,8 +1081,10 @@ export function planPlazas(options: {
   width: number;
   height: number;
   scale: number;
+  cityId?: string;
 }): PlazaSpot[] {
-  const { camera, width, height, scale } = options;
+  const { camera, width, height, scale, cityId } = options;
+  const nameSet = nameSetFor(cityId);
   const frame = gridFrame(camera, width, height, scale);
   const { cellPx, i0, i1, j0, j1, sx, sy } = frame;
   const spots: PlazaSpot[] = [];
@@ -830,7 +1099,7 @@ export function planPlazas(options: {
         x: x0 + span * (0.18 + blockHash(si, sj, 44) * 0.64),
         y: y0 + span * (0.18 + blockHash(si, sj, 45) * 0.64),
         radius: Math.max(9, span * (0.02 + blockHash(si, sj, 46) * 0.03)),
-        name: pickName(si * 31 + sj, 44, SQUARE_NAMES),
+        name: pickName(si * 31 + sj, 44, nameSet.squares, cityId),
         local: false,
       });
     }
@@ -853,7 +1122,7 @@ export function planPlazas(options: {
           x,
           y,
           radius,
-          name: pickName(ci * 37 + cj, 82, SQUARE_NAMES),
+          name: pickName(ci * 37 + cj, 82, nameSet.squares, cityId),
           local: true,
         });
       }
@@ -885,9 +1154,18 @@ export function planPlaceLabels(options: {
   height: number;
   scale: number;
   avoid?: LabelRect[];
+  /** کادر نام معابر؛ نام محله/میدان روی آن‌ها نمی‌نشیند (۲٫۰٫۲) */
+  avoidBoxes?: LabelRect[];
+  avoidPoints?: Array<{ x: number; y: number; r: number }>;
+  cityId?: string;
 }): PlaceLabelSpot[] {
-  const { camera, width, height, scale } = options;
+  const { camera, width, height, scale, cityId } = options;
+  const nameSet = nameSetFor(cityId);
   const avoid = options.avoid ?? [];
+  const clearOfNames = (x: number, y: number, w: number, h: number) =>
+    (options.avoidBoxes ?? []).every(
+      (box) => x + w / 2 < box.x || x - w / 2 > box.x + box.w || y + h / 2 < box.y || y - h / 2 > box.y + box.h,
+    );
   const blocked = (x: number, y: number) =>
     avoid.some(
       (rect) => x > rect.x - 14 && x < rect.x + rect.w + 14 && y > rect.y - 12 && y < rect.y + rect.h + 12,
@@ -906,16 +1184,26 @@ export function planPlaceLabels(options: {
   if (neighborhood > 0.015) {
     for (let ci = Math.floor(frame.i0 / 8); ci <= Math.floor(frame.i1 / 8); ci += 1) {
       for (let cj = Math.floor(frame.j0 / 8); cj <= Math.floor(frame.j1 / 8); cj += 1) {
-        const name = pickName(ci * 53 + cj, 33, NEIGHBORHOOD_NAMES);
+        const name = pickName(ci * 53 + cj, 33, nameSet.neighborhoods, cityId);
         if (used.has(name)) continue;
         const x = frame.gx(ci * 8 + 4);
         const y = frame.gy(cj * 8 + 4);
-        if (x < 90 || x > width - 90 || y < 70 || y > height - 90) continue;
+        const text = `محله‌ی ${name}`;
+        const half = textBoxWidth(text, 17) / 2 + 10;
+        if (x - half < 10 || x + half > width - 10 || y < 70 || y > height - 90) continue;
+        if (
+          (options.avoidPoints ?? []).some(
+            (point) => Math.hypot(point.x - x, point.y - y) < point.r,
+          )
+        ) {
+          continue;
+        }
         if (blocked(x, y)) continue;
+        if (!clearOfNames(x, y, 150, 26)) continue;
         if (!far(x, y, Math.max(210, width * 0.24))) continue;
         used.add(name);
         boxes.push({ x, y });
-        spots.push({ x, y, text: `محله‌ی ${name}`, kind: 'neighborhood', size: 17, strength: neighborhood });
+        spots.push({ x, y, text, kind: 'neighborhood', size: 17, strength: neighborhood });
       }
     }
   }
@@ -925,14 +1213,25 @@ export function planPlaceLabels(options: {
       if (used.has(plaza.name)) continue;
       if (plaza.x < 80 || plaza.x > width - 80 || plaza.y < 60 || plaza.y > height - 80) continue;
       const y = plaza.y - plaza.radius - 12;
+      const plazaText = `میدان ${plaza.name}`;
+      const plazaHalf = textBoxWidth(plazaText, plaza.local ? 15 : 17) / 2 + 8;
+      if (plaza.x - plazaHalf < 10 || plaza.x + plazaHalf > width - 10) continue;
+      if (
+        (options.avoidPoints ?? []).some(
+          (point) => Math.hypot(point.x - plaza.x, point.y - y) < point.r,
+        )
+      ) {
+        continue;
+      }
       if (blocked(plaza.x, y)) continue;
+      if (!clearOfNames(plaza.x, y, 120, 24)) continue;
       if (!far(plaza.x, y, plaza.local ? 120 : 220)) continue;
       used.add(plaza.name);
       boxes.push({ x: plaza.x, y });
       spots.push({
         x: plaza.x,
         y,
-        text: `میدان ${plaza.name}`,
+        text: plazaText,
         kind: 'square',
         size: plaza.local ? 15 : 17,
         strength: square,
@@ -951,7 +1250,16 @@ export function drawPlaceLabels(
   if (width <= 0 || height <= 0) return;
   const alpha = options.alpha ?? 1;
   if (alpha <= 0.02) return;
-  const spots = planPlaceLabels({ camera, width, height, scale, avoid: options.avoid });
+  const spots = planPlaceLabels({
+    camera,
+    width,
+    height,
+    scale,
+    avoid: options.avoid,
+    avoidBoxes: options.avoidBoxes,
+    avoidPoints: options.avoidPoints,
+    cityId: options.cityId,
+  });
   if (!spots.length) return;
   const accent = options.accent ?? pal.accent;
   const colors = fabricColors(pal.dark, accent);

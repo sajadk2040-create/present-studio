@@ -249,12 +249,12 @@ export function StreetPicker({
 
   const centerGeo = unproject(center.x, center.y);
   const nearestCity = (() => {
-    let best: { name: string; distance: number } | null = null;
+    let best: { id: string; name: string; distance: number } | null = null;
     for (const city of CITIES) {
       const distance = (city.lat - centerGeo.lat) ** 2 + (city.lon - centerGeo.lon) ** 2;
-      if (!best || distance < best.distance) best = { name: city.name, distance };
+      if (!best || distance < best.distance) best = { id: city.id, name: city.name, distance };
     }
-    return best ? { name: best.name, distance: Math.sqrt(best.distance) } : null;
+    return best ? { id: best.id, name: best.name, distance: Math.sqrt(best.distance) } : null;
   })();
 
   useEffect(() => {
@@ -345,6 +345,7 @@ export function StreetPicker({
         height: size.h,
         scale,
         accent,
+        cityId: nearestCity?.id,
       });
       ctx.globalAlpha = 1;
     } else {
@@ -397,6 +398,7 @@ export function StreetPicker({
           height: size.h,
           scale,
           accent,
+          cityId: nearestCity?.id,
         });
       }
       // لایه‌ی نام معابر (خوانا، بدون بازرنگ) — فقط اگر پایه‌ی فعال نوشته ندارد
