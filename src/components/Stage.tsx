@@ -35,6 +35,9 @@ interface StageProps {
    * برمی‌گرداند تا کلیک به پخش/توقف تبدیل نشود.
    */
   onPickItem?: (clientX: number, clientY: number) => boolean;
+  /** شروع/پایان کشیدن یک آیتم روی بوم (۱٫۹۹٫۱) */
+  onPointerDownStage?: (clientX: number, clientY: number) => void;
+  onPointerUpStage?: (clientX: number, clientY: number) => void;
 }
 
 export function Stage({
@@ -56,6 +59,8 @@ export function Stage({
   onToggleLayerLock,
   onPointerStage,
   onPickItem,
+  onPointerDownStage,
+  onPointerUpStage,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
 
@@ -83,8 +88,13 @@ export function Stage({
         if (onPickItem?.(event.clientX, event.clientY)) return;
         onToggle();
       }}
+      onPointerDown={(event) => onPointerDownStage?.(event.clientX, event.clientY)}
+      onPointerUp={(event) => onPointerUpStage?.(event.clientX, event.clientY)}
       onPointerMove={(event) => onPointerStage?.(event.clientX, event.clientY, true)}
-      onPointerLeave={() => onPointerStage?.(0, 0, false)}
+      onPointerLeave={() => {
+        onPointerUpStage?.(0, 0);
+        onPointerStage?.(0, 0, false);
+      }}
       role="presentation"
       style={
         {

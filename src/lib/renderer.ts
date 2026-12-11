@@ -57,7 +57,7 @@ import {
   expandBBox,
 } from './geo';
 import { drawStreetLabels, drawVectorBasemap } from './basemap';
-import { sceneItemStart } from './layers';
+import { layerStartAt, sceneItemStart } from './layers';
 import {
   buildPalette,
   glassStyleFor,
@@ -164,6 +164,7 @@ import {
   badgeFlight,
   itemAppear,
   normalizeSpatial,
+  SPATIAL_ITEM_MOVE,
   spatialCard,
   spatialFocus,
   spatialNumber,
@@ -236,6 +237,16 @@ export { hexToRgba };
 
 export const STAGE_W = 1600;
 export const STAGE_H = 900;
+
+/** دوربین صفحه‌ی سه‌بعدی (برای قفل‌کردن هنگام کشیدن کارت) */
+export interface SpatialCamera {
+  tiltX: number;
+  tiltY: number;
+  zoom: number;
+  panX: number;
+  panY: number;
+  centerY: number;
+}
 
 interface Province {
   name: string;
@@ -1568,6 +1579,82 @@ export class StageRenderer {
    */
   /** ناحیه‌های کلیک‌پذیر آیتم‌های همین فریم (۱٫۹۹٫۰) */
   private hits: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
+  /** دوربین و بردارهای صفحه‌ی هر آیتم سه‌بعدی در آخرین فریم (۱٫۹۹٫۱) */
+  private lastSpatialCamera: SpatialCamera | null = null;
+  private lastSpatialFocus = 0;
+  private spatialBasis: Array<{ ex: { x: number; y: number }; ey: { x: number; y: number } }> = [];
+  private spatialDrag: {
+    index: number;
+    /** فقط وقتی دوربین قفل می‌شود که کارت کشیده‌شده همان کارت فوکوس نباشد */
+    freeze: boolean;
+    camera: SpatialCamera;
+    basis: { ex: { x: number; y: number }; ey: { x: number; y: number } };
+    startPoint: { x: number; y: number };
+    startX: number;
+    startY: number;
+  } | null = null;
+
+  /**
+   * شروع کشیدن یک کارت سه‌بعدی روی بوم. دوربین همان لحظه قفل می‌شود تا کارت
+   * دقیقاً زیر اشاره‌گر بماند (وگرنه لنگر «آیتم فعال وسط قاب» حرکت را خنثی
+   * می‌کند).
+   */
+  beginSpatialDrag(
+    hitId: string,
+    point: { x: number; y: number },
+    itemX: number,
+    itemY: number,
+  ): boolean {
+    const match = /^item-(\d+)$/.exec(hitId);
+    if (!match || !this.lastSpatialCamera) return false;
+    const index = Number(match[1]);
+    const basis = this.spatialBasis[index];
+    if (!basis) return false;
+    this.spatialDrag = {
+      index,
+      // اگر همین کارت فوکوس است، دوربین را قفل نمی‌کنیم؛ وگرنه هنگام رها
+      // کردن، صحنه یک‌دفعه می‌پرد.
+      freeze: index !== this.lastSpatialFocus,
+      camera: this.lastSpatialCamera,
+      basis,
+      startPoint: { x: point.x, y: point.y },
+      startX: itemX,
+      startY: itemY,
+    };
+    this.revision += 1;
+    return true;
+  }
+
+  /** آیا کارتی که کشیده می‌شود همان کارت فوکوس (وسط‌قاب) است؟ */
+  dragTargetsFocus(): boolean {
+    return Boolean(this.spatialDrag && this.spatialDrag.index === this.lastSpatialFocus);
+  }
+
+  /** جابه‌جایی کارت در حال کشیدن؛ خروجی مختصات تازه‌ی x/y آیتم است */
+  dragSpatialTo(point: { x: number; y: number }): { index: number; x: number; y: number } | null {
+    const drag = this.spatialDrag;
+    if (!drag) return null;
+    const dx = point.x - drag.startPoint.x;
+    const dy = point.y - drag.startPoint.y;
+    const { ex, ey } = drag.basis;
+    const det = ex.x * ey.y - ex.y * ey.x;
+    if (!Number.isFinite(det) || Math.abs(det) < 1e-6) return null;
+    // بردار صفحه هر ۱ واحدِ فضای سه‌بعدی است؛ پس جابه‌جایی جهانی درمی‌آید
+    const worldX = (dx * ey.y - dy * ey.x) / det;
+    const worldY = (ex.x * dy - ex.y * dx) / det;
+    const clampAxis = (value: number) => Math.min(1, Math.max(-1, value));
+    return {
+      index: drag.index,
+      x: clampAxis(drag.startX + worldX / SPATIAL_ITEM_MOVE.x),
+      y: clampAxis(drag.startY + worldY / SPATIAL_ITEM_MOVE.y),
+    };
+  }
+
+  endSpatialDrag(): void {
+    if (!this.spatialDrag) return;
+    this.spatialDrag = null;
+    this.revision += 1;
+  }
 
   /** ثبت ناحیه‌ی یک آیتم برای انتخاب با کلیک روی صحنه */
   private markHit(id: string, x: number, y: number, w: number, h: number): void {
@@ -1592,6 +1679,20 @@ export class StageRenderer {
       ) {
         return hit.id;
       }
+    }
+    return null;
+  }
+
+  /** همه‌ی ناحیه‌های کلیک آخرین فریم (برای تست) */
+  hitBoxes(): Array<{ id: string; x: number; y: number; w: number; h: number }> {
+    return this.hits.map((hit) => ({ ...hit }));
+  }
+
+  /** مرکز ناحیه‌ی کلیک یک آیتم در آخرین فریم (برای تست و راهنما) */
+  hitCenter(id: string): { x: number; y: number } | null {
+    for (let i = this.hits.length - 1; i >= 0; i -= 1) {
+      const hit = this.hits[i];
+      if (hit.id === id) return { x: hit.x + hit.w / 2, y: hit.y + hit.h / 2 };
     }
     return null;
   }
@@ -1776,6 +1877,7 @@ export class StageRenderer {
     this.drainState();
     // ناحیه‌های کلیک‌پذیر آیتم‌ها برای انتخاب روی صحنه (۱٫۹۹٫۰)
     this.hits.length = 0;
+    this.spatialBasis = [];
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#04070c';
     ctx.fillRect(0, 0, cw, ch);
@@ -4409,7 +4511,7 @@ export class StageRenderer {
       const item = items[itemIndex % Math.max(items.length, 1)] ?? null;
       const image = item ? this.imageFor(item) : null;
       const active = itemIndex === index % Math.max(items.length, 1);
-      const appearAt = itemIndex * (beat * 0.35);
+      const appearAt = layerStartAt(scene, itemIndex, itemIndex * (beat * 0.35));
       const appear = this.ease(clamp((mediaLocal - appearAt) / 0.55));
       this.drawGalleryPane(
         image,
@@ -4586,7 +4688,7 @@ export class StageRenderer {
       const from = aRects[order] ?? null;
       const to = bRects[order] ?? null;
       const cell = (from ?? to)!.cell;
-      const appearAt = order * pulse * beatLen;
+      const appearAt = layerStartAt(scene, order, order * pulse * beatLen);
       const enter = this.ease(clamp((local - appearAt) / 0.5));
       if (enter <= 0.002) continue;
       const target = to ?? from;
@@ -7386,6 +7488,7 @@ export class StageRenderer {
     const items = data.items;
     const timing = spatialTiming(data, scene.duration, scene.itemTiming ?? null);
     const focus = spatialFocus(timing, items.length, local);
+    this.lastSpatialFocus = focus;
     const dataZoom = spatialZoom(data, timing, local);
     const worlds = spatialPositions(items, data);
     /**
@@ -7447,46 +7550,57 @@ export class StageRenderer {
     const cardH = 200;
     let camera = { tiltX, tiltY, zoom, panX, panY, centerY };
     let projected = items.map((_, index) => spatialProject(worlds[index], camera));
-    // حریم سرصفحه: اگر در نمای نزدیک بالاترین کارت به تیتر برسد، کل صفحه
-    // کمی پایین می‌آید تا متن تیتر همیشه خوانا بماند
-    const safeTop = 244;
-    const highest = Math.min(...projected.map((point) => point.y - (cardH / 2) * point.scale));
-    // جابه‌جایی پایین فقط تا جایی که کارت فوکوس‌دار از کادر پایین بیرون نزند
-    const focusBottom = focusFlat.y + camera.panY;
-    const maxShift = Math.max(0, 690 - focusBottom);
-    const shift = Math.min(Math.max(0, safeTop - highest), maxShift);
-    if (shift > 1) {
-      camera = { ...camera, panY: camera.panY + shift };
-      projected = items.map((_, index) => spatialProject(worlds[index], camera));
-    }
     /**
-     * با بزرگ‌نمایی تازه، کارت فعال می‌تواند از لبه‌ی پایین/کنار بیرون بزند
-     * (۱٫۹۸٫۰). این‌جا خودِ کارت فعال داخل کادر «مهار» می‌شود تا همیشه کامل و
-     * خوانا بماند.
+     * جابه‌جایی مستقیم روی بوم (۱٫۹۹٫۱): تا وقتی کاربر کارتی را می‌کشد،
+     * دوربین همان فریم اول قفل می‌شود؛ وگرنه لنگرِ «آیتم فعال وسط قاب» هر
+     * حرکت را خنثی می‌کرد و کارت تکان نمی‌خورد.
      */
-    if (zoom > 1.05) {
-      const activeIndex = Math.max(0, Math.min(items.length - 1, focus));
-      let rect = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02).corners;
-      const bounds = () => ({
-        minX: Math.min(...rect.map((corner) => corner.x)),
-        maxX: Math.max(...rect.map((corner) => corner.x)),
-        minY: Math.min(...rect.map((corner) => corner.y)),
-        maxY: Math.max(...rect.map((corner) => corner.y)),
-      });
-      let box = bounds();
-      let dx = 0;
-      let dy = 0;
-      if (box.minX < 32) dx = 32 - box.minX;
-      else if (box.maxX > STAGE_W - 32) dx = STAGE_W - 32 - box.maxX;
-      if (box.minY < safeTop) dy = safeTop - box.minY;
-      else if (box.maxY > STAGE_H - 26) dy = STAGE_H - 26 - box.maxY;
-      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-        camera = { ...camera, panX: camera.panX + dx, panY: camera.panY + dy };
+    if (this.spatialDrag?.freeze) {
+      camera = this.spatialDrag.camera;
+      projected = items.map((_, index) => spatialProject(worlds[index], camera));
+    } else {
+      // حریم سرصفحه: اگر در نمای نزدیک بالاترین کارت به تیتر برسد، کل صفحه
+      // کمی پایین می‌آید تا متن تیتر همیشه خوانا بماند
+      const safeTop = 244;
+      const highest = Math.min(...projected.map((point) => point.y - (cardH / 2) * point.scale));
+      // جابه‌جایی پایین فقط تا جایی که کارت فوکوس‌دار از کادر پایین بیرون نزند
+      const focusBottom = focusFlat.y + camera.panY;
+      const maxShift = Math.max(0, 690 - focusBottom);
+      const shift = Math.min(Math.max(0, safeTop - highest), maxShift);
+      if (shift > 1) {
+        camera = { ...camera, panY: camera.panY + shift };
         projected = items.map((_, index) => spatialProject(worlds[index], camera));
-        rect = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02).corners;
-        box = bounds();
+      }
+      /**
+       * با بزرگ‌نمایی تازه، کارت فعال می‌تواند از لبه‌ی پایین/کنار بیرون بزند
+       * (۱٫۹۸٫۰). این‌جا خودِ کارت فعال داخل کادر «مهار» می‌شود تا همیشه کامل و
+       * خوانا بماند.
+       */
+      if (zoom > 1.05) {
+        const activeIndex = Math.max(0, Math.min(items.length - 1, focus));
+        let rect = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02).corners;
+        const bounds = () => ({
+          minX: Math.min(...rect.map((corner) => corner.x)),
+          maxX: Math.max(...rect.map((corner) => corner.x)),
+          minY: Math.min(...rect.map((corner) => corner.y)),
+          maxY: Math.max(...rect.map((corner) => corner.y)),
+        });
+        let box = bounds();
+        let dx = 0;
+        let dy = 0;
+        if (box.minX < 32) dx = 32 - box.minX;
+        else if (box.maxX > STAGE_W - 32) dx = STAGE_W - 32 - box.maxX;
+        if (box.minY < safeTop) dy = safeTop - box.minY;
+        else if (box.maxY > STAGE_H - 26) dy = STAGE_H - 26 - box.maxY;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          camera = { ...camera, panX: camera.panX + dx, panY: camera.panY + dy };
+          projected = items.map((_, index) => spatialProject(worlds[index], camera));
+          rect = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02).corners;
+          box = bounds();
+        }
       }
     }
+    this.lastSpatialCamera = camera;
 
     // هاله‌ی نرم پشت صحنه، برای حس عمق
     const glow = ctx.createRadialGradient(800, centerY, 60, 800, centerY, 620);
@@ -7593,6 +7707,7 @@ export class StageRenderer {
       // کارت روی همان صفحه‌ی کج سه‌بعدی می‌نشیند؛ گوشه‌ها و متن با
       // ترانسفورم همان صفحه کشیده می‌شوند تا پرسپکتیو واقعی دیده شود.
       const card = spatialCard(worlds[index], camera, cardW, cardH, enterScale);
+      this.spatialBasis[index] = { ex: card.ex, ey: card.ey };
       if (appear > 0.5) {
         const xs = card.corners.map((corner) => corner.x);
         const ys = card.corners.map((corner) => corner.y);

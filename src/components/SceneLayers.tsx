@@ -25,6 +25,8 @@ interface SceneLayersProps {
   onSelectLayer: (id: string | null) => void;
   onChange: (scene: Scene) => void;
   onSeek: (time: number) => void;
+  /** ضرب پروژه؛ زمان‌بندی قاب‌های گالری از آن می‌آید */
+  bpm?: number;
 }
 
 /**
@@ -44,8 +46,9 @@ export function SceneLayers({
   onSelectLayer,
   onChange,
   onSeek,
+  bpm,
 }: SceneLayersProps) {
-  const layers = useMemo(() => sceneLayers(scene), [scene]);
+  const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);
   const [open, setOpen] = useState(true);
   const trackRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const drag = useRef<{

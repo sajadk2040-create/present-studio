@@ -73,12 +73,17 @@ export function customStart(scene: Scene, index: number): number | null {
  * زمان شروع خودکار آیتم‌ها برای هر نوع صحنه — همان فرمول‌هایی که رندرر
  * استفاده می‌کند (پیش‌فرض‌ها، سقف‌ها و تأخیر «ترتیب اجرا»).
  */
-export function autoItemStart(scene: Scene, index: number): number {
-  const timing = autoTiming(scene);
+export interface LayerOptions {
+  /** ضرب پروژه برای زمان‌بندی قاب‌های گالری */
+  bpm?: number;
+}
+
+export function autoItemStart(scene: Scene, index: number, options?: LayerOptions): number {
+  const timing = autoTiming(scene, options);
   return timing.base + Math.max(0, index) * timing.stagger;
 }
 
-export function autoTiming(scene: Scene): { base: number; stagger: number } {
+export function autoTiming(scene: Scene, options?: LayerOptions): { base: number; stagger: number } {
   const itemsDelay = choreoDelay(scene.choreo, 'items');
   const overlayDelay = choreoDelay(scene.choreo, 'overlays');
   const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -106,6 +111,17 @@ export function autoTiming(scene: Scene): { base: number; stagger: number } {
       };
     case 'spatial':
       return spatialTimingStart(scene);
+    case 'gallery': {
+      const gallery = scene.gallery;
+      const beat = Math.max(0.1, Number(gallery?.beat) || 0.6);
+      const free = gallery?.free;
+      if (free) {
+        const bpm = Math.min(200, Math.max(40, options?.bpm ?? 96));
+        const pulse = Math.min(2, Math.max(0, free.pulse ?? 0.35));
+        return { base: 0, stagger: pulse * (60 / bpm) };
+      }
+      return { base: 0, stagger: beat * 0.35 };
+    }
     default:
       return { base: clamp(scene.itemStart ?? 0.35, 0, 4), stagger: 0.3 };
   }
@@ -124,9 +140,23 @@ function spatialTimingStart(scene: Scene): { base: number; stagger: number } {
 }
 
 /** زمان شروع نهایی آیتم i در صحنه (تنظیم دستی یا خودکار) */
-export function sceneItemStart(scene: Scene, index: number): number {
-  return layerStartAt(scene, index, autoItemStart(scene, index));
+export function sceneItemStart(scene: Scene, index: number, options?: LayerOptions): number {
+  return layerStartAt(scene, index, autoItemStart(scene, index, options));
 }
+
+/**
+ * فقط این نوع صحنه‌ها زمان ورود تک‌تک آیتم‌ها را مستقیم می‌خوانند. بقیه
+ * (نمودار، چارت سازمانی، شبکه‌ی اجتماعی) با ریتم/پیشرفت صحنه جلو می‌روند و
+ * ردیف‌هایشان در نوار زمان فقط نمایشی است.
+ */
+const EDITABLE_ITEM_KINDS = new Set<Scene['kind']>([
+  'bullets',
+  'stats',
+  'table',
+  'spatial',
+  'board',
+  'gallery',
+]);
 
 /** عنوان کوتاه و خوانا برای یک آیتم روی نوار زمان */
 function clip(text: string, max = 34): string {
@@ -173,7 +203,7 @@ export function itemCount(scene: Scene): number {
  * فهرست لایه‌های یک صحنه، به همان ترتیبی که روی صحنه دیده می‌شوند.
  * عنوان همیشه اول است (مثل لایه‌ی بالای یک اسلاید)، بعد آیتم‌ها.
  */
-export function sceneLayers(scene: Scene): SceneLayer[] {
+export function sceneLayers(scene: Scene, options?: LayerOptions): SceneLayer[] {
   const layers: SceneLayer[] = [];
   const headingStart = choreoDelay(scene.choreo, 'heading');
   layers.push({
@@ -198,15 +228,18 @@ export function sceneLayers(scene: Scene): SceneLayer[] {
     });
   }
   const labels = itemLabels(scene);
+  const editable = EDITABLE_ITEM_KINDS.has(scene.kind);
   labels.forEach((label, index) => {
     layers.push({
       id: `item-${index}`,
       kind: 'item',
       index,
       label: label || `آیتم ${index + 1}`,
-      start: sceneItemStart(scene, index),
-      editable: true,
-      hint: 'روی نوار بکش تا زمان ورودش عوض شود.',
+      start: sceneItemStart(scene, index, options),
+      editable,
+      hint: editable
+        ? 'روی نوار بکش تا زمان ورودش عوض شود.'
+        : 'این صحنه با ریتم/پیشرفت خودش جلو می‌رود؛ ردیف فقط برای انتخاب است.',
     });
   });
   (scene.overlays ?? []).forEach((overlay, index) => {

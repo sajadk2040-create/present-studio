@@ -28,6 +28,7 @@ import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
 import { SceneLayers } from './components/SceneLayers';
+import { normalizeSpatial } from './lib/spatial';
 import { SceneList } from './components/SceneList';
 import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
@@ -174,6 +175,12 @@ export default function App() {
   const spans = useMemo(() => sceneSpans(project), [project]);
   /** لایه‌ی انتخاب‌شده در تایم‌لاین همان صحنه (۱٫۹۹٫۰) */
   const [selectedLayer, setSelectedLayer] = useState<string | null>(null);
+  /** کشیدن مستقیم یک آیتم سه‌بعدی روی بوم (۱٫۹۹٫۱) */
+  const itemDrag = useRef<{ id: string; moved: boolean; frame: number } | null>(null);
+  const justDragged = useRef(false);
+  const focusDragHint = useRef(false);
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
   const quality = useMemo(() => auditProject(project, spans), [project, spans]);
   const selectedIndex = Math.max(
     0,
@@ -355,6 +362,22 @@ export default function App() {
       }
       return next;
     });
+  }, []);
+
+  /** جابه‌جایی مستقیم آیتم سه‌بعدی: x/y همان آیتم، بدون دست‌زدن به بقیه */
+  const moveSpatialItem = useCallback((index: number, patch: { x: number; y: number }) => {
+    setProject((current) => ({
+      ...current,
+      scenes: current.scenes.map((scene) => {
+        if (scene.id !== selectedIdRef.current || scene.kind !== 'spatial') return scene;
+        const data = normalizeSpatial(scene.spatial);
+        if (!data.items[index]) return scene;
+        const items = data.items.map((item, cursor) =>
+          cursor === index ? { ...item, ...patch } : item,
+        );
+        return { ...scene, spatial: { ...data, items } };
+      }),
+    }));
   }, []);
 
   const updateScene = useCallback((scene: Scene) => {
@@ -1481,7 +1504,45 @@ export default function App() {
             onMoveLayoutBlock={moveLayoutBlock}
             onResetLayout={resetLayout}
             onToggleLayerLock={toggleLayerLock}
+            onPointerDownStage={(clientX, clientY) => {
+              /**
+               * اگر روی یک کارت سه‌بعدی کلیک شده باشد، کشیدن شروع می‌شود و
+               * دوربین قفل می‌ماند تا کارت دقیقاً زیر اشاره‌گر بیاید.
+               */
+              const renderer = rendererRef.current;
+              if (!renderer || selectedScene.kind !== 'spatial') return;
+              const point = renderer.pointerToScene(clientX, clientY);
+              if (!point) return;
+              const hit = renderer.hitTest(clientX, clientY);
+              if (!hit) return;
+              const index = Number(hit.replace('item-', ''));
+              const item = normalizeSpatial(selectedScene.spatial).items[index];
+              if (!item) return;
+              if (renderer.beginSpatialDrag(hit, point, item.x ?? 0, item.y ?? 0)) {
+                itemDrag.current = { id: hit, moved: false, frame: 0 };
+                setSelectedLayer(hit);
+                /**
+                 * کارت فعال را دوربین همیشه وسط قاب نگه می‌دارد؛ یک‌بار
+                 * توضیح می‌دهیم تا کاربر فکر نکند کشیدن کار نمی‌کند.
+                 */
+                if (renderer.dragTargetsFocus() && !focusDragHint.current) {
+                  focusDragHint.current = true;
+                  showToast(
+                    'کارت فعال را دوربین وسط قاب نگه می‌دارد؛ جابه‌جایی ثبت می‌شود. برای جابه‌جایی آزاد، «مرکز کردن آیتم فعال» را خاموش کن.',
+                  );
+                }
+              }
+            }}
+            onPointerUpStage={() => {
+              rendererRef.current?.endSpatialDrag();
+              justDragged.current = Boolean(itemDrag.current?.moved);
+              itemDrag.current = null;
+            }}
             onPickItem={(clientX, clientY) => {
+              if (justDragged.current) {
+                justDragged.current = false;
+                return true;
+              }
               /**
                * کلیک روی یک آیتم = انتخاب همان لایه (مثل پاورپوینت). کلیک دوم
                * روی همان آیتم دیگر انتخاب نمی‌کند تا کلیک روی صحنه همچنان
@@ -1497,6 +1558,22 @@ export default function App() {
               // هاور روی بوم: ردیف جدول / کارت / تصویر زیر موس روشن می‌شود
               const renderer = rendererRef.current;
               if (!renderer) return;
+              if (itemDrag.current) {
+                const point = renderer.pointerToScene(clientX, clientY);
+                const drag = itemDrag.current;
+                if (point) {
+                  const next = renderer.dragSpatialTo(point);
+                  if (next) {
+                    drag.moved = true;
+                    const index = next.index;
+                    const patch = { x: Math.round(next.x * 100) / 100, y: Math.round(next.y * 100) / 100 };
+                    if (drag.frame) window.cancelAnimationFrame(drag.frame);
+                    drag.frame = window.requestAnimationFrame(() => moveSpatialItem(index, patch));
+                  }
+                }
+                renderer.setHover(point);
+                return;
+              }
               renderer.setHover(inside ? renderer.pointerToScene(clientX, clientY) : null);
             }}
           />
@@ -1659,6 +1736,7 @@ export default function App() {
             onSelectLayer={setSelectedLayer}
             onChange={updateScene}
             onSeek={(value) => player.seek(value)}
+            bpm={project.beats?.bpm}
           />
           <Timeline
             spans={spans}
