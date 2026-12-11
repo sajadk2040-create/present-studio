@@ -64,15 +64,19 @@ export function Transport({
           <span>{playing ? 'توقف' : 'پخش'}</span>
         </button>
 
+        {/*
+          چیدمان راست‌به‌چپ (از ۱٫۹۳٫۰): «بعد» سمت چپ و «قبل» سمت راست.
+          فلش‌ها هم هم‌جهت با جهت حرکت در RTL‌اند: بعد ← و قبل →.
+        */}
         <div className="transport-group">
-          <IconButton label="صحنه‌ی قبل" onClick={onPrev}>
-            <PrevIcon size={17} />
+          <IconButton label="صحنه‌ی بعد" onClick={onNext}>
+            <NextIcon size={17} />
           </IconButton>
           <IconButton label="شروع دوباره" onClick={onRestart}>
             <RestartIcon size={17} />
           </IconButton>
-          <IconButton label="صحنه‌ی بعد" onClick={onNext}>
-            <NextIcon size={17} />
+          <IconButton label="صحنه‌ی قبل" onClick={onPrev}>
+            <PrevIcon size={17} />
           </IconButton>
         </div>
 

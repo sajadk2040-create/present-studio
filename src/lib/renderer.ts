@@ -178,6 +178,8 @@ import {
 import {
   cardTourCamera,
   cardZoomScale,
+  drawerPose,
+  steppedProgress,
   cinematicDrift,
   depthMotion,
   ease,
@@ -1548,6 +1550,18 @@ export class StageRenderer {
 
   private ease(t: number): number {
     return ease(this.motion.easing, t);
+  }
+
+  /**
+   * پیشرفت ریتمیک (از ۱٫۹۳٫۰): بین حرکت پیوسته‌ی قدیمی و حرکت پله‌ای با
+   * ease، به اندازه‌ی اسلایدر «ریتم دوربین» ترکیب می‌شود. با ۰٪ خروجی نسخه‌ی
+   * قبل عیناً برمی‌گردد.
+   */
+  private rhythmProgress(value: number, steps = 4): number {
+    const amount = this.motion.rhythm;
+    if (amount <= 0.001) return value;
+    const stepped = steppedProgress(value, steps, this.motion.easing);
+    return value + (stepped - value) * amount;
   }
 
   /** اجرای یک بلوک رسم با بزرگ‌نمایی لایه‌ی خواندنی، حول نقطه‌ی لنگر */
@@ -4799,8 +4813,12 @@ export class StageRenderer {
       const y = inner.y + i * rowH + rowH * 0.16;
       const barH = rowH * 0.42;
       const value = rhythm ? countUp(values[i] ?? 0, u, 0.06 + i * 0.07, 0.5) : values[i] ?? 0;
+      /**
+       * رشد ریتمیک (از ۱٫۹۳٫۰): میله در چند پله‌ی ease-in-out بالا می‌آید،
+       * نه یک‌باره و خطی؛ همان ریتم کارت‌ها و تیترهای روزنامه.
+       */
       const grow = this.ease(clamp((u - 0.06 - i * 0.07) / 0.45));
-      const width = (value / maxValue) * barMax * grow;
+      const width = (value / maxValue) * barMax * this.rhythmProgress(grow, 4);
       const right = inner.x + inner.w - 10;
       const isTop = value >= maxValue - 0.001 && width > 1;
       drawText(ctx, item.label, right, y + barH * 0.8, {
@@ -5352,7 +5370,8 @@ export class StageRenderer {
     rr(ctx, cardX, barY, cardW, 7, 4);
     ctx.fillStyle = hexToRgba(pal.ink, 0.1);
     ctx.fill();
-    const fill = this.ease(clamp((local - 0.2) / 0.7)) * (progress.percent / 100);
+    // نوار پیشرفت پله‌ای (۱٫۹۳٫۰): هر پله با ease پر می‌شود
+    const fill = this.rhythmProgress(this.ease(clamp((local - 0.2) / 0.7)), 5) * (progress.percent / 100);
     if (fill > 0.002) {
       rr(ctx, cardX + cardW * (1 - fill), barY, cardW * fill, 7, 4);
       ctx.fillStyle = accent;
@@ -5648,7 +5667,8 @@ export class StageRenderer {
     rr(ctx, barsLeft, barY, barsW, 6, 3);
     ctx.fillStyle = hexToRgba(pal.ink, 0.16);
     ctx.fill();
-    const fill = this.ease(clamp((local - 0.2) / 0.7)) * (progress.percent / 100);
+    // نوار پیشرفت پله‌ای (۱٫۹۳٫۰): هر پله با ease پر می‌شود
+    const fill = this.rhythmProgress(this.ease(clamp((local - 0.2) / 0.7)), 5) * (progress.percent / 100);
     if (fill > 0.002) {
       rr(ctx, barsRight - barsW * fill, barY, barsW * fill, 6, 3);
       ctx.fillStyle = accent;
@@ -8200,6 +8220,32 @@ export class StageRenderer {
     ctx.globalAlpha *= alpha;
     const startY = 300;
     const rowGap = 96;
+    /**
+     * ریتم دوربین روی موردهای فهرست (از ۱٫۹۳٫۰): همان حرکت تیترهای روزنامه —
+     * زوم روی هر مورد، توقف، برگشت و رفتن به مورد بعدی؛ و در پایان صحنه
+     * موردها با ease جمع می‌شوند و از چپ بیرون می‌روند.
+     */
+    const bulletsExitWindow = Math.min(1.15, Math.max(0.55, scene.duration * 0.18));
+    // لنگر افقی وسط ستون متن است تا زوم، متن را از کادر بیرون نبرد
+    const bulletAnchors = scene.bullets.map((_, index) => ({
+      x: STAGE_W / 2,
+      y: startY + index * rowGap + 8,
+    }));
+    const bulletsCamera = cardTourCamera(
+      bulletAnchors,
+      local - (Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + 0.45),
+      Math.max(
+        0.6,
+        scene.duration - (Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + 0.45) - bulletsExitWindow,
+      ),
+      scene.cardTour ?? (this.motion.rhythm > 0.01 ? { zoom: 1 + 0.3 * this.motion.rhythm, hold: 0.5 } : null),
+    );
+    if (bulletsCamera && bulletsCamera.scale > 1.0005) {
+      ctx.translate(STAGE_W / 2, STAGE_H / 2);
+      ctx.scale(bulletsCamera.scale, bulletsCamera.scale);
+      ctx.translate(-bulletsCamera.x, -bulletsCamera.y);
+    }
+    const bulletsExitStart = Math.max(1, scene.duration - bulletsExitWindow);
     // زمان‌بندی موردها قابل تنظیم است: تأخیر شروع و فاصله‌ی بین‌شان
     const itemStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.45));
     const stagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.32));
@@ -8218,9 +8264,20 @@ export class StageRenderer {
       const shown =
         typeIn < 1 ? bullet.slice(0, Math.max(1, Math.round(bullet.length * typeIn))) : bullet;
       const emphasized = Boolean(phrase) && bullet.includes(phrase);
+      // خروج با ease: هر ردیف کمی دیرتر از قبلی جمع می‌شود و از چپ می‌رود
+      const exit = this.motion.drawer > 0.01
+        ? this.ease(
+            clamp((local - (bulletsExitStart + index * 0.05)) / 0.85),
+          ) * this.motion.drawer
+        : 0;
       const y = startY + index * rowGap;
       const slide = (1 - appear) * 26;
+      const exitX = -exit * (STAGE_W * 0.55);
+      const exitAlpha = 1 - exit;
       // هاور روی یک مورد: نوار پشت سطر روشن می‌شود و شماره پررنگ
+      ctx.save();
+      ctx.globalAlpha *= exitAlpha;
+      ctx.translate(exitX, 0);
       const hovered = this.hovering(150, y - 22 - slide, STAGE_W - 320, 84);
       if (hovered) {
         rr(ctx, 138, y - 22 - slide, STAGE_W - 292, 84, 20);
@@ -8276,6 +8333,7 @@ export class StageRenderer {
       ctx.strokeStyle = hexToRgba(pal.ink, 0.14);
       ctx.lineWidth = 1;
       ctx.stroke();
+      ctx.restore();
     });
     ctx.restore();
   }
@@ -8437,7 +8495,7 @@ export class StageRenderer {
     ctx.restore();
   }
 
-  private drawStatsScene(
+  private drawStatsSceneClassic(
     scene: StatsScene,
     local: number,
     alpha: number,
@@ -8544,6 +8602,179 @@ export class StageRenderer {
           maxWidth: cardW - 60,
         });
       }
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
+  /**
+   * شاخص‌ها: اگر «بازشدن کشویی» و «ریتم دوربین» هر دو خاموش باشند، دقیقاً
+   * همان تابع نسخه‌های قبل اجرا می‌شود تا خروجی قدیمی بایت‌به‌بایت بماند
+   * (از ۱٫۹۳٫۰). در غیر این صورت نسخه‌ی کشویی با دوربین ریتمیک.
+   */
+  private drawStatsScene(
+    scene: StatsScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    if (this.motion.drawer <= 0.001 && this.motion.rhythm <= 0.001 && !scene.cardTour) {
+      this.drawStatsSceneClassic(scene, local, alpha, pal, accent);
+      return;
+    }
+    this.drawStatsSceneDrawer(scene, local, alpha, pal, accent);
+  }
+
+  private drawStatsSceneDrawer(
+    scene: StatsScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const scenePal: Palette = { ...pal, accent };
+    this.drawMapBackdrop(scenePal, 0.13, -240);
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 186 });
+
+    const columns = Math.min(4, Math.max(1, scene.stats.length));
+    const gap = 24;
+    const totalW = 1250;
+    const cardW = (totalW - gap * (columns - 1)) / columns;
+    const cardH = 260;
+    const startX = STAGE_W - 104 - totalW;
+    const y = 330;
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    // دوربین روی کارت‌ها: روی هر کارت زوم می‌کند، عقب می‌آید و به بعدی می‌رود
+    const anchors = scene.stats.slice(0, columns).map((_, index) => ({
+      x: startX + (columns - 1 - index) * (cardW + gap) + cardW / 2,
+      y: y + cardH / 2,
+    }));
+    // دوربین بعد از جاافتادن کارت‌ها راه می‌افتد تا با ورودشان قاطی نشود
+    const statStartEarly = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
+    const statStaggerEarly = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
+    const tourDelay = Math.min(2.2, statStartEarly + statStaggerEarly * (anchors.length - 1) + 0.45);
+    /**
+     * ریتم دوربین (از ۱٫۹۳٫۰): اگر صحنه تنظیم خودش را نداشته باشد و اسلایدر
+     * «ریتم دوربین» پروژه روشن باشد، همان حرکت تیترهای روزنامه این‌جا هم
+     * اجرا می‌شود: زوم روی هر کارت، توقف کوتاه، برگشت و رفتن به کارت بعدی.
+     */
+    const rhythmTour =
+      scene.cardTour ??
+      (this.motion.rhythm > 0.01
+        ? { zoom: 1 + 0.38 * this.motion.rhythm, hold: 0.55 }
+        : null);
+    const exitWindow = Math.min(1.1, Math.max(0.5, scene.duration * 0.18));
+    const camera = cardTourCamera(
+      anchors,
+      local - tourDelay,
+      Math.max(0.6, scene.duration - tourDelay - exitWindow),
+      rhythmTour,
+    );
+    if (camera && camera.scale > 1.0005) {
+      ctx.translate(STAGE_W / 2, STAGE_H / 2);
+      ctx.scale(camera.scale, camera.scale);
+      ctx.translate(-camera.x, -camera.y);
+    }
+    const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
+    const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
+    const drawerAmount = this.motion.drawer;
+    const exitStart = Math.max(statStart + 0.5, scene.duration - exitWindow);
+    const CLOSED_H = 62;
+
+    scene.stats.forEach((stat, index) => {
+      const appear = this.ease((local - statStart - index * statStagger) / 0.55);
+      // در چیدمان راست‌به‌چپ، نخستین شاخص در سمت راست قرار می‌گیرد
+      const baseX = startX + (columns - 1 - index) * (cardW + gap);
+      /**
+       * کشوی کارت (از ۱٫۹۳٫۰): کارت بسته با فقط عنوان وارد می‌شود، بعد باز
+       * می‌شود؛ در پایان اول جمع می‌شود و بعد از سمت چپ بیرون می‌رود.
+       */
+      const pose = drawerPose(
+        local,
+        {
+          start: statStart + index * statStagger,
+          openDur: 0.62,
+          exitStart: exitStart + index * 0.07,
+          exitDur: 0.95,
+          side: -1,
+          amount: drawerAmount,
+        },
+        this.motion.easing,
+      );
+      const x = baseX + pose.exit * (cardW + gap) * 1.3 * pose.side;
+      const cardHNow = CLOSED_H + (cardH - CLOSED_H) * pose.open;
+      const lift = (1 - appear) * 24;
+      const hovered = this.hovering(x, y + lift, cardW, cardHNow);
+
+      ctx.save();
+      this.scaleAbout(x + cardW / 2, y + cardHNow / 2 + lift, this.cardScale(appear));
+      ctx.save();
+      drawPill(
+        ctx,
+        x,
+        y + lift,
+        cardW,
+        cardHNow,
+        pal.panel,
+        hovered ? hexToRgba(accent, 0.62) : pal.border,
+        22,
+      );
+      if (hovered) {
+        rr(ctx, x + 1, y + lift + 1, cardW - 2, cardHNow - 2, 21);
+        ctx.fillStyle = hexToRgba(accent, 0.08);
+        ctx.fill();
+      }
+
+      // محتوای کشو: هنگام بسته‌بودن پنهان است و با باز شدن کامل ظاهر می‌شود
+      ctx.save();
+      rr(ctx, x, y + lift, cardW, cardHNow, 22);
+      ctx.clip();
+      ctx.globalAlpha *= clamp(pose.open);
+      if (stat.icon) {
+        const badge = 48;
+        const bx = x + 26;
+        const by = y + 42 + lift;
+        rr(ctx, bx, by, badge, badge, 15);
+        ctx.fillStyle = hexToRgba(accent, 0.15);
+        ctx.fill();
+        this.drawGlyph(stat.icon, bx + badge / 2, by + badge / 2, badge * 0.58, accent, appear);
+      }
+
+      // نوار بالای کارت
+      const barW = cardW * 0.42 * appear;
+      rr(ctx, x + cardW - 30 - barW, y + 26 + lift, barW, 4, 2);
+      ctx.fillStyle = accent;
+      ctx.fill();
+
+      const target = parseFaNumber(stat.value);
+      const animated = animateStatValue(stat.value, target, appear);
+      drawText(ctx, animated, x + cardW - 30, y + 168 + lift, {
+        size: 62,
+        weight: 800,
+        color: pal.ink,
+        maxWidth: cardW - 54,
+      });
+      if (stat.hint) {
+        drawText(ctx, stat.hint, x + cardW - 30, y + 218 + lift, {
+          size: 15,
+          weight: 500,
+          color: accent,
+          maxWidth: cardW - 60,
+        });
+      }
+      ctx.restore();
+
+      // عنوان کارت همیشه دیده می‌شود؛ در حالت بسته وسط نوار بالا می‌نشیند
+      drawText(ctx, stat.label, x + cardW - 30, y + 31 + 47 * pose.open + lift, {
+        size: 18,
+        weight: 600,
+        color: pal.inkDim,
+        maxWidth: cardW - 60,
+      });
       ctx.restore();
     });
     ctx.restore();
@@ -8786,7 +9017,16 @@ export class StageRenderer {
       Math.max(0, current.length);
     let currentWord = '';
     let wordProgress = 0;
-    if (project.narration.captionHighlight !== false) {
+    /**
+     * پس از تمام‌شدن خواندن، دیگر هیچ واژه‌ای هایلایت نمی‌شود (۱٫۹۳٫۰).
+     * قبلاً آخرین واژه تا پایان صحنه رنگ لهجه می‌گرفت و کاربر فکر می‌کرد
+     * متن هنوز کلمه‌به‌کلمه خوانده می‌شود.
+     */
+    const readFinished =
+      this.speechRatio !== null
+        ? this.speechRatio >= 0.997
+        : sceneShare >= 1;
+    if (project.narration.captionHighlight !== false && !readFinished) {
       const words = current.split(/\s+/).filter(Boolean);
       let from = 0;
       for (const word of words) {
@@ -8858,7 +9098,7 @@ export class StageRenderer {
       lineHeight,
       sweep: wordProgress,
       maxLines,
-      underline: false,
+      underline: captionStyle.underline === true,
     });
     ctx.restore();
   }

@@ -103,6 +103,12 @@ export function CaptionStyleEditor({
         onChange={(colorize) => onChange({ colorize })}
         hint="اعداد و درصدها، عبارت داخل «…» و واژه‌های کلیدی خودتان رنگ می‌گیرند"
       />
+      <Toggle
+        label="خط زیر واژه‌ی در حال خواندن"
+        checked={style.underline}
+        onChange={(underline) => onChange({ underline })}
+        hint="خاموش = واژه فقط رنگ می‌گیرد (پیش‌فرض)؛ روشن = خط پیشرفت زیر واژه هم کشیده می‌شود"
+      />
 
       {style.colorize ? (
         <>

@@ -1003,6 +1003,26 @@ export function ProjectPanel({
         onChange={(value) => setMotion({ cardZoom: value / 100 })}
       />
       <Slider
+        label="بازشدن کشویی کارت‌ها"
+        value={Math.round((motion.drawer ?? 1) * 100)}
+        min={0}
+        max={100}
+        step={5}
+        format={(value) => (value ? `${toFa(Math.round(value))}٪` : 'خاموش')}
+        hint="کارت بسته با فقط عنوانش وارد می‌شود و بعد مثل کشو باز می‌شود؛ در خروج اول جمع و بعد از یک سمت بیرون می‌رود. ۰٪ = خروجی نسخه‌های قبل"
+        onChange={(value) => setMotion({ drawer: value / 100 })}
+      />
+      <Slider
+        label="ریتم دوربین روی کارت‌ها و موردها"
+        value={Math.round((motion.rhythm ?? 1) * 100)}
+        min={0}
+        max={100}
+        step={5}
+        format={(value) => (value ? `${toFa(Math.round(value))}٪` : 'خاموش')}
+        hint="همان حرکت تیترهای پخش روزنامه: دوربین روی هر کارت/مورد زوم می‌کند، می‌ایستد و سراغ بعدی می‌رود. ۰٪ = بدون حرکت دوربین"
+        onChange={(value) => setMotion({ rhythm: value / 100 })}
+      />
+      <Slider
         label="دالی زوم (دوربین سینمایی)"
         value={Math.round((motion.dolly ?? 0) * 100)}
         min={0}

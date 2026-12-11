@@ -135,6 +135,34 @@ function fabricColors(dark: boolean, accent?: string): FabricColors {
   };
 }
 
+/**
+ * نام‌های معابر برای زوم محله (از ۱٫۹۳٫۰).
+ *
+ * در زوم محله، ساختمان‌ها کم‌اهمیت‌اند و آنچه نقشه را خواندنی می‌کند نام
+ * خیابان و کوچه است. نام‌ها از این استخر با هشِ پایدارِ همان خط شبکه انتخاب
+ * می‌شوند، پس با حرکت دوربین عوض نمی‌شوند و خیابان همیشه یک نام دارد.
+ */
+const STREET_NAMES = [
+  'ولیعصر', 'انقلاب', 'شریعتی', 'میرداماد', 'کریم‌خان', 'بهشتی', 'مطهری',
+  'کارگر', 'آزادی', 'ستارخان', 'پاسداران', 'دماوند', 'جمهوری', 'حافظ',
+  'سعدی', 'فردوسی', 'پیروزی', 'نواب', 'اسکندری', 'امام خمینی', 'توحید',
+  'شهید بهشتی', 'گاندی', 'ونک', 'جردن', 'الهیه', 'نیاوران', 'تجریش',
+  'پیروزان', 'یوسف‌آباد', 'کشاورز', 'وصال', 'قدس', 'سپاه', 'باهنر',
+  'شهید رجایی', 'اشرفی اصفهانی', 'آیت‌الله کاشانی', 'شهرآرا', 'بلوار ارم',
+];
+
+const ALLEY_NAMES = [
+  'بهار', 'یاس', 'نیلوفر', 'شبنم', 'مهتاب', 'کوثر', 'لاله', 'سرو',
+  'نرگس', 'شقایق', 'سنبل', 'ارغوان', 'پونه', 'بید', 'چنار', 'اقاقیا',
+];
+
+/** نام پایدار یک معبر: «خیابان …» برای شریان و «کوچه‌ی …» برای معبر محلی */
+export function streetName(index: number, axisSalt: number, arterial: boolean): string {
+  const pool = arterial ? STREET_NAMES : ALLEY_NAMES;
+  const pick = pool[Math.floor(blockHash(index, axisSalt, 71) * pool.length) % pool.length];
+  return arterial ? `خیابان ${pick}` : `کوچه‌ی ${pick}`;
+}
+
 function hexAlpha(hex: string, alpha: number): string {
   const clean = String(hex).replace('#', '').trim();
   const full =
@@ -190,6 +218,16 @@ export function drawVectorBasemap(
   // زوم همین اندازه‌ی پایدار می‌ماند تا شبکه با زوم نلرزد و شلوغ نشود.
   const blockMeters = blockMetersFor(mpp);
   const cellPx = blockMeters / mpp;
+  /**
+   * زوم محله (از ۱٫۹۳٫۰): در این زوم ساختمان‌ها کم‌اهمیت‌تر و معابر و نامشان
+   * مهم‌ترند. آستانه بر حسب «اندازه‌ی بلوک» است، پس به زوم دوربین گره خورده
+   * و در زوم‌های شهر/کشور هیچ چیزی عوض نمی‌شود.
+   */
+  const neighborhood = blockMeters <= 170;
+  const deepNeighborhood = blockMeters <= 125;
+  const structureAlpha = neighborhood ? 0.5 : 1;
+  const streetBoost = neighborhood ? 1.45 : 1;
+  const showNames = neighborhood;
   const cellW = blockMeters / (M_PER_WORLD * cos);
 
   const sx = (wx: number) => (wx - camera.x) * scale + width / 2;
@@ -307,6 +345,8 @@ export function drawVectorBasemap(
           const rows = Math.max(1, Math.min(6, Math.round((bh - pad * 2) / 11)));
           const gw = (bw - pad * 2) / cols;
           const gh = (bh - pad * 2) / rows;
+          ctx.save();
+          ctx.globalAlpha *= structureAlpha;
           ctx.fillStyle = colors.building;
           for (let cx = 0; cx < cols; cx += 1) {
             for (let cy = 0; cy < rows; cy += 1) {
@@ -322,6 +362,7 @@ export function drawVectorBasemap(
               );
             }
           }
+          ctx.restore();
         }
       }
     }
@@ -329,6 +370,8 @@ export function drawVectorBasemap(
 
   // خیابان‌ها: خیابان محلی نازک و کم‌رنگ، شریان پهن‌تر با یک خط میانی
   ctx.lineCap = 'butt';
+  const streetAlpha = ctx.globalAlpha;
+  ctx.globalAlpha = Math.min(1, streetAlpha * streetBoost);
   // شریان‌ها کمی قوس برمی‌دارند و بعضی‌شان بلوار پهن‌اند؛ خیابان محلی صاف و نازک.
   const streetPath = (vertical: boolean, at: number, index: number) => {
     const bend = (blockHash(index, 0, 62) - 0.5) * cellPx * 0.55;
@@ -372,6 +415,60 @@ export function drawVectorBasemap(
       streetPath(false, y, j);
       ctx.stroke();
     }
+  }
+
+  ctx.globalAlpha = streetAlpha;
+
+  /* --- نام معابر در زوم محله --- */
+  if (showNames) {
+    ctx.save();
+    ctx.globalAlpha = streetAlpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    const labeled: Array<{ x: number; y: number }> = [];
+    const tooClose = (x: number, y: number, min: number) =>
+      labeled.some((spot) => Math.abs(spot.x - x) < min && Math.abs(spot.y - y) < min * 0.55);
+
+    const nameOnStreet = (
+      vertical: boolean,
+      at: number,
+      index: number,
+      arterial: boolean,
+    ): void => {
+      if (!arterial && !deepNeighborhood) return;
+      // معبر محلی همه‌جا نام نمی‌گیرد؛ فقط بخشی از آن‌ها تا نقشه شلوغ نشود
+      if (!arterial && blockHash(index, 0, 72) > 0.3) return;
+      const along = 0.14 + blockHash(index, 0, 73) * 0.72;
+      const x = vertical ? at : width * along;
+      const y = vertical ? height * along : at;
+      if (x < 56 || x > width - 56 || y < 30 || y > height - 26) return;
+      if (tooClose(x, y, arterial ? 120 : 96)) return;
+      labeled.push({ x, y });
+      const size = arterial ? 12.5 : 10.5;
+      ctx.font = `600 ${size}px Vazirmatn, Tahoma, sans-serif`;
+      const label = streetName(index, vertical ? 21 : 22, arterial);
+      ctx.save();
+      if (vertical) {
+        ctx.translate(x, y);
+        ctx.rotate(-Math.PI / 2);
+      } else {
+        // نام بالای خط می‌نشیند تا روی آسفالت نیفتد
+        ctx.translate(x, y - size * 0.85);
+      }
+      ctx.strokeStyle = colors.bg;
+      ctx.lineWidth = 3.4;
+      ctx.globalAlpha = Math.min(1, streetAlpha) * 0.92;
+      ctx.strokeText(label, 0, 0);
+      ctx.fillStyle = pal.inkDim;
+      ctx.globalAlpha = Math.min(1, streetAlpha) * (arterial ? 0.92 : 0.66);
+      ctx.fillText(label, 0, 0);
+      ctx.restore();
+    };
+
+    for (let i = i0; i <= i1; i += 1) nameOnStreet(true, gx(i), i, isArterial(i));
+    for (let j = j0; j <= j1; j += 1) nameOnStreet(false, gy(j), j, isArterial(j));
+    ctx.restore();
   }
 
   // عناصر شاخص (بزرگراه مورب، میدان، کمربند سبز) روی شبکه‌ی بزرگ‌ترِ ۱۶خانه‌ای.

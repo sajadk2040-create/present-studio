@@ -40,17 +40,21 @@ export const PauseIcon = (props: IconProps) => (
   </Base>
 );
 
+/**
+ * فلش «صحنه‌ی قبل» در رابط راست‌به‌چپ به سمت راست می‌رود (۱٫۹۳٫۰)؛ قبلاً
+ * برعکس بود و کاربر جهت حرکت را اشتباه می‌خواند.
+ */
 export const PrevIcon = (props: IconProps) => (
   <Base {...props}>
-    <path d="M18 5v14L8 12l10-7Z" fill="currentColor" stroke="none" />
-    <path d="M6 5v14" />
+    <path d="M6 5v14l10-7L6 5Z" fill="currentColor" stroke="none" />
+    <path d="M18 5v14" />
   </Base>
 );
 
 export const NextIcon = (props: IconProps) => (
   <Base {...props}>
-    <path d="M6 5v14l10-7L6 5Z" fill="currentColor" stroke="none" />
-    <path d="M18 5v14" />
+    <path d="M18 5v14L8 12l10-7Z" fill="currentColor" stroke="none" />
+    <path d="M6 5v14" />
   </Base>
 );
 

@@ -126,10 +126,13 @@ export function usePlayer({
   const prev = useCallback(() => {
     const spansNow = spansRef.current;
     const index = spanIndexAt(spansNow, timeRef.current);
-    const span = spansNow[index];
-    // اگر از ابتدای صحنه گذشته‌ایم، اول به ابتدای همان صحنه برگرد
-    if (span && timeRef.current - span.start > 0.6) seekScene(index);
-    else seekScene(Math.max(0, index - 1));
+    /**
+     * از ۱٫۹۳٫۰ «قبلی» با یک کلیک به صحنه‌ی قبل می‌رود.
+     *
+     * قبلاً اگر از ابتدای صحنه بیشتر از ۰٫۶ ثانیه گذشته بود، اول به ابتدای
+     * همان صحنه برمی‌گشت و کاربر باید دوبار می‌زد.
+     */
+    seekScene(Math.max(0, index - 1));
   }, [seekScene]);
 
   const restart = useCallback(() => {

@@ -79,12 +79,26 @@ export interface MotionSettings {
    * (رفتار پروژه‌های قدیمی)، ۱ = زوم کامل و آشکار.
    */
   cardZoom: number;
+  /**
+   * بازشدن کشویی کارت‌ها (از ۱٫۹۳٫۰): کارت بسته با فقط عنوانش وارد می‌شود،
+   * بعد مثل کشو باز می‌شود؛ در خروج اول جمع و بعد از یک سمت بیرون می‌رود.
+   * ۰ = رفتار قدیمی (کارت یک‌جا کامل می‌آید).
+   */
+  drawer: number;
+  /**
+   * ریتم دوربین روی کارت‌ها و موردها (از ۱٫۹۳٫۰): دوربین مثل تیترهای روزنامه
+   * روی هر کارت زوم می‌کند، می‌ایستد، عقب می‌آید و سراغ بعدی می‌رود.
+   * ۰ = بدون حرکت دوربین مگر این‌که خود صحنه تنظیم کرده باشد.
+   */
+  rhythm: number;
 }
 
 export const DEFAULT_MOTION: MotionSettings = {
   easing: 'smooth',
   radius: 1,
   cardZoom: 0,
+  drawer: 1,
+  rhythm: 1,
   dolly: 0,
   parallax: 0,
 };
@@ -112,6 +126,8 @@ export function normalizeMotion(value?: Partial<MotionSettings> | null): MotionS
     easing,
     radius,
     cardZoom,
+    drawer: normalizeDepth(value?.drawer ?? DEFAULT_MOTION.drawer),
+    rhythm: normalizeDepth(value?.rhythm ?? DEFAULT_MOTION.rhythm),
     dolly: normalizeDepth(value?.dolly),
     parallax: normalizeDepth(value?.parallax),
   };
@@ -251,6 +267,76 @@ export function cardZoomScale(amount: number, enter: number, exit = 0): number {
   const shrinkOut = 1 - 0.12 * strength * exitProgress;
   const scale = growIn * shrinkOut;
   return Math.max(0.55, Math.min(1.25, scale));
+}
+
+/* ---------------------------- کشوی کارت‌ها ---------------------------- */
+
+/**
+ * وضعیت «کشو»ی یک کارت/مورد در لحظه‌ی داده‌شده (از ۱٫۹۳٫۰).
+ *
+ * - `open` ۰ = بسته (فقط عنوان دیده می‌شود)، ۱ = کاملاً باز.
+ * - `exit` ۰ = سر جای خودش، ۱ = کاملاً از صحنه بیرون رفته.
+ * - `side` جهت خروج: ۱ = راست، -۱ = چپ (برای این‌که همه از یک سمت نروند).
+ *
+ * ترتیب خروج عمدی است: اول کشو در نیمه‌ی اول پنجره‌ی خروج جمع می‌شود، بعد
+ * کارت در نیمه‌ی دوم به پهلو می‌رود — همان چیزی که در خواسته‌ی «کشو» آمده.
+ */
+export interface DrawerPose {
+  open: number;
+  exit: number;
+  side: 1 | -1;
+}
+
+export interface DrawerTiming {
+  /** لحظه‌ی شروع باز شدن */
+  start: number;
+  /** مدت باز شدن */
+  openDur?: number;
+  /** لحظه‌ی شروع خروج */
+  exitStart?: number;
+  /** مدت خروج (شامل جمع شدن و رفتن) */
+  exitDur?: number;
+  side?: 1 | -1;
+  /** شدت (۰ = خاموش، خروجی همیشه‌ی رفتار قدیمی) */
+  amount?: number;
+}
+
+export function drawerPose(local: number, timing: DrawerTiming, easing: EasingName = 'smooth'): DrawerPose {
+  const amount = normalizeDepth(timing.amount ?? 1);
+  const side: 1 | -1 = timing.side === -1 ? -1 : 1;
+  if (amount <= 0.001) return { open: 1, exit: 0, side };
+  const curve = EASINGS[easing] ?? EASINGS.smooth;
+  const openDur = Math.max(0.12, timing.openDur ?? 0.6);
+  const opened = curve(clamp01((local - timing.start) / openDur));
+  let open = opened;
+  let exit = 0;
+  if (timing.exitStart !== undefined && timing.exitDur && timing.exitDur > 0) {
+    const t = clamp01((local - timing.exitStart) / timing.exitDur);
+    // ۰ تا ۰٫۴۵: جمع شدن کشو، ۰٫۴۵ تا ۱: رفتن به پهلو
+    const closing = curve(clamp01(t / 0.45));
+    open = Math.min(open, 1 - closing);
+    exit = curve(clamp01((t - 0.45) / 0.55));
+  }
+  const mix = (value: number) => value * amount;
+  return { open: mix(open) + (1 - amount), exit: mix(exit), side };
+}
+
+/**
+ * پیشرفت پله‌ای (ریتمیک) برای نوارهای پیشرفت و نمودارها (از ۱٫۹۳٫۰):
+ * مقدار در پله‌های منظم جلو می‌رود و هر پله با ease-in-out پر می‌شود،
+ * نه یک‌باره و خطی.
+ */
+export function steppedProgress(
+  raw: number,
+  steps = 4,
+  easing: EasingName = 'smooth',
+): number {
+  const value = clamp01(raw);
+  const count = Math.max(1, Math.round(steps));
+  const curve = EASINGS[easing] ?? EASINGS.smooth;
+  const scaled = value * count;
+  const index = Math.min(count - 1, Math.floor(scaled));
+  return clamp01((index + curve(clamp01(scaled - index))) / count);
 }
 
 /* --------------------------- دوربین روی کارت‌ها --------------------------- */

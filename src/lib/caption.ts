@@ -16,6 +16,11 @@ export interface CaptionKeyword {
 export interface CaptionStyle {
   /** رنگ‌واژه‌ها روشن است (پیش‌فرض خاموش تا خروجی قبلی دست‌نخورده بماند) */
   colorize: boolean;
+  /**
+   * خط زیر واژه‌ی در حال خواندن (از ۱٫۹۳٫۰). پیش‌فرض خاموش است: واژه فقط
+   * رنگ می‌گیرد؛ اگر خواستی، از همین پنل روشنش کن.
+   */
+  underline: boolean;
   /** رنگ اعداد و درصدها؛ null = هم‌رنگ متن */
   numberColor: string | null;
   /** رنگ عبارت داخل «…»؛ null = هم‌رنگ متن */
@@ -47,6 +52,7 @@ export const CAPTION_COLOR_NAMES: Record<string, string> = {
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   colorize: false,
+  underline: false,
   numberColor: '#4aa8ff',
   quoteColor: '#a78bfa',
   keywords: [],
@@ -82,6 +88,7 @@ export function normalizeCaptionStyle(value: unknown): CaptionStyle {
   const input = (value ?? {}) as Partial<CaptionStyle>;
   return {
     colorize: input.colorize === true,
+    underline: input.underline === true,
     numberColor: input.numberColor === null ? null : isColor(input.numberColor) ? input.numberColor.toLowerCase() : DEFAULT_CAPTION_STYLE.numberColor,
     quoteColor: input.quoteColor === null ? null : isColor(input.quoteColor) ? input.quoteColor.toLowerCase() : DEFAULT_CAPTION_STYLE.quoteColor,
     keywords: normalizeKeywords(input.keywords),
