@@ -7612,6 +7612,19 @@ input[type='time'] {
   gap: 2px;
 }
 
+.preset-card-badge {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+}
+
+.preset-card.is-builtin {
+  background: rgba(56, 232, 200, 0.04);
+}
+
 .preset-move-btn {
   width: 20px;
   height: 20px;

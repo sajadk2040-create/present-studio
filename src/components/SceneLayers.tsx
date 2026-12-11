@@ -47,9 +47,10 @@ interface SceneLayersProps {
   presets?: LayoutPreset[];
   /** ذخیره‌ی چیدمان فعلی با نام؛ شناسه‌ی الگوی ذخیره‌شده را برمی‌گرداند */
   onSavePreset?: (name: string, lock: boolean, applyAll: boolean) => string | null;
-  onApplyPreset?: (id: string) => void;
+  /** اعمال الگو؛ `lock` یعنی موقعیت آیتم‌ها هم بعد از اعمال قفل شود */
+  onApplyPreset?: (id: string, lock?: boolean) => void;
   /** همان الگو روی همه‌ی صحنه‌های هم‌نوع پروژه (۱٫۹۹٫۷) */
-  onApplyPresetToAll?: (id: string) => void;
+  onApplyPresetToAll?: (id: string, lock?: boolean) => void;
   onDeletePreset?: (id: string) => void;
   /** تغییر نام الگو با دوبار کلیک روی نام (۱٫۹۹٫۹) */
   onRenamePreset?: (id: string, name: string) => void;
@@ -99,6 +100,8 @@ export function SceneLayers({
   const [presetName, setPresetName] = useState('');
   const [presetLock, setPresetLock] = useState(false);
   const [presetAll, setPresetAll] = useState(false);
+  /** قفل موقعیت آیتم‌ها بعد از اعمال (۱٫۹۹٫۱۰) */
+  const [lockAfterApply, setLockAfterApply] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const trackRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const drag = useRef<{
@@ -276,7 +279,7 @@ export function SceneLayers({
                 <button
                   type="button"
                   className="chip-btn"
-                  onClick={() => onApplyPreset(pickedPreset.id)}
+                  onClick={() => onApplyPreset(pickedPreset.id, lockAfterApply)}
                   title="این چیدمان روی صحنه‌ی فعلی اعمال می‌شود"
                 >
                   <RefreshIcon size={12} /> اعمال
@@ -286,13 +289,13 @@ export function SceneLayers({
                 <button
                   type="button"
                   className="chip-btn"
-                  onClick={() => onApplyPresetToAll(pickedPreset.id)}
+                  onClick={() => onApplyPresetToAll(pickedPreset.id, lockAfterApply)}
                   title="این چیدمان روی همه‌ی صحنه‌های هم‌نوع این ارائه اعمال می‌شود"
                 >
                   روی همه‌ی هم‌نوع‌ها
                 </button>
               ) : null}
-              {pickedPreset && onDeletePreset ? (
+              {pickedPreset && onDeletePreset && !pickedPreset.builtin ? (
                 <button
                   type="button"
                   className="link-btn danger"
@@ -311,15 +314,25 @@ export function SceneLayers({
                 {saveOpen ? 'بستن' : 'ذخیره‌ی چیدمان'}
               </button>
               {presets && presets.length ? (
-                <button
-                  type="button"
-                  className={`link-btn${galleryOpen ? ' is-on' : ''}`}
-                  onClick={() => setGalleryOpen((value) => !value)}
-                  aria-expanded={galleryOpen}
-                  title="همه‌ی الگوها با پیش‌نمایش چیدمان"
-                >
-                  گالری الگوها
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className={`link-btn${galleryOpen ? ' is-on' : ''}`}
+                    onClick={() => setGalleryOpen((value) => !value)}
+                    aria-expanded={galleryOpen}
+                    title="همه‌ی الگوها با پیش‌نمایش چیدمان"
+                  >
+                    گالری الگوها
+                  </button>
+                  <label className="scene-presets-lock">
+                    <input
+                      type="checkbox"
+                      checked={lockAfterApply}
+                      onChange={(event) => setLockAfterApply(event.target.checked)}
+                    />
+                    <span>قفل بعد از اعمال</span>
+                  </label>
+                </>
               ) : null}
             </div>
           ) : null}
@@ -425,8 +438,8 @@ export function SceneLayers({
                 presets={presets}
                 selectedId={presetId}
                 onSelect={setPresetId}
-                onApply={(id) => onApplyPreset?.(id)}
-                onApplyToAll={(id) => onApplyPresetToAll?.(id)}
+                onApply={(id) => onApplyPreset?.(id, lockAfterApply)}
+                onApplyToAll={(id) => onApplyPresetToAll?.(id, lockAfterApply)}
                 onDelete={(id) => {
                   onDeletePreset?.(id);
                   setPresetId('');

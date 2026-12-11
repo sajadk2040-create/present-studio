@@ -756,6 +756,11 @@ export interface LayoutPreset {
   kind: SceneKind;
   offsets: ({ x: number; y: number } | null)[];
   savedAt: number;
+  /**
+   * چیدمان آماده‌ی داخلی (از ۱٫۹۹٫۱۰): در فایل پروژه ذخیره نمی‌شود و فقط
+   * برای انتخاب/پیش‌نمایش نشان داده می‌شود.
+   */
+  builtin?: boolean;
 }
 
 export interface Project {

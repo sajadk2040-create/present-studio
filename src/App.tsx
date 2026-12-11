@@ -32,8 +32,12 @@ import { normalizeSpatial } from './lib/spatial';
 import {
   applyLayoutPreset,
   applyPresetToProject,
+  builtinPresetsFor,
   createPresetInProject,
   deleteLayoutPreset,
+  isBuiltinPreset,
+  itemCountOf,
+  lockPresetPositions,
   moveLayoutPreset,
   presetsFor,
   readLegacyPresets,
@@ -243,13 +247,16 @@ export default function App() {
 
   /** پیش‌نمایش زنده‌ی الگو: آرایش موقت روی بوم، بدون تغییر پروژه (۱٫۹۹٫۹) */
   const [previewPresetId, setPreviewPresetId] = useState<string | null>(null);
-  const previewPreset = useMemo(
-    () =>
-      previewPresetId
-        ? (project.layoutPresets ?? []).find((preset) => preset.id === previewPresetId) ?? null
-        : null,
-    [previewPresetId, project.layoutPresets],
-  );
+  const previewPreset = useMemo(() => {
+    if (!previewPresetId) return null;
+    return (
+      project.layoutPresets?.find((preset) => preset.id === previewPresetId) ??
+      builtinPresetsFor(selectedScene.kind, itemCountOf(selectedScene)).find(
+        (preset) => preset.id === previewPresetId,
+      ) ??
+      null
+    );
+  }, [previewPresetId, project.layoutPresets, selectedScene.kind]);
   const previewScene = useMemo(() => {
     if (!previewPreset) return null;
     const candidate = applyLayoutPreset(selectedScene, previewPreset);
@@ -565,8 +572,15 @@ export default function App() {
    * بخشی از خود پروژه است، پس با فایل پروژه جابه‌جا و پشتیبان‌گیری می‌شود.
    */
   const scenePresets = useMemo(
-    () => presetsFor(project.layoutPresets, selectedScene.kind),
+    () => [
+      ...presetsFor(project.layoutPresets, selectedScene.kind),
+      ...builtinPresetsFor(selectedScene.kind, itemCountOf(selectedScene)),
+    ],
     [project.layoutPresets, selectedScene.kind],
+  );
+  const findPreset = useCallback(
+    (id: string) => scenePresets.find((preset) => preset.id === id) ?? null,
+    [scenePresets],
   );
 
   const storeLayoutPreset = useCallback(
@@ -588,39 +602,46 @@ export default function App() {
   );
 
   const applyStoredPreset = useCallback(
-    (id: string) => {
-      const preset = project.layoutPresets?.find((entry) => entry.id === id);
+    (id: string, lock = false) => {
+      const preset = findPreset(id);
       if (!preset) return;
       if (preset.kind !== selectedScene.kind) {
         showToast('این الگو برای نوع دیگری از صحنه است.');
         return;
       }
-      updateScene(applyLayoutPreset(selectedScene, preset));
-      showToast(`الگوی «${preset.name}» روی این صحنه اعمال شد.`);
+      const applied = applyLayoutPreset(selectedScene, preset);
+      updateScene(lock ? lockPresetPositions(applied) : applied);
+      showToast(
+        lock
+          ? `الگوی «${preset.name}» اعمال و موقعیت آیتم‌ها قفل شد.`
+          : `الگوی «${preset.name}» روی این صحنه اعمال شد.`,
+      );
     },
-    [project.layoutPresets, selectedScene, showToast, updateScene],
+    [findPreset, selectedScene, showToast, updateScene],
   );
 
   /** همان الگو روی همه‌ی صحنه‌های هم‌نوع این پروژه (۱٫۹۹٫۷) */
   const applyStoredPresetToAll = useCallback(
-    (id: string) => {
-      const preset = project.layoutPresets?.find((entry) => entry.id === id);
+    (id: string, lock = false) => {
+      const preset = findPreset(id);
       if (!preset) return;
-      const result = applyPresetToProject(project, preset);
+      const result = applyPresetToProject(project, preset, { lock });
       if (!result.applied) {
         showToast('در این پروژه صحنه‌ی هم‌نوعی برای این الگو نیست.');
         return;
       }
       setProject(result.project);
       showToast(
-        `الگوی «${preset.name}» روی ${toFa(result.applied)} صحنه‌ی هم‌نوع اعمال شد.`,
+        `الگوی «${preset.name}» روی ${toFa(result.applied)} صحنه‌ی هم‌نوع اعمال شد` +
+          (result.locked ? ` و موقعیت ${toFa(result.locked)} صحنه قفل شد.` : '.'),
       );
     },
-    [project, showToast],
+    [findPreset, project, showToast],
   );
 
   const deleteStoredPreset = useCallback(
     (id: string) => {
+      if (isBuiltinPreset(id)) return;
       const preset = project.layoutPresets?.find((entry) => entry.id === id);
       setProject((current) => ({
         ...current,

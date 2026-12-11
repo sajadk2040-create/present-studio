@@ -135,6 +135,104 @@ export function moveLayoutPreset(
   return next;
 }
 
+/**
+ * چیدمان‌های آماده‌ی داخلی (از ۱٫۹۹٫۱۰، وابسته به تعداد آیتم از همان نسخه).
+ *
+ * چند آرایش سرراست برای صحنه‌های «فهرست» و «آمار» که از ابتدا در گالری
+ * هستند؛ در فایل پروژه ذخیره نمی‌شوند (پرچم `builtin`) و فقط با «اعمال»
+ * روی صحنه می‌نشینند. آفست‌ها با تعداد آیتم‌های همان صحنه ساخته می‌شوند تا
+ * روی صحنه‌ی دو، سه یا چهارآیتمی هم مرتب بنشیند و از قاب بیرون نزند
+ * (بیشترین جابه‌جایی ۱۳۵ پیکسل از ۷۸۰/۲۸۰ مجاز).
+ */
+type BuiltinShape = {
+  /** بخش آخر شناسه؛ کاملش می‌شود `builtin-<kind>-<slug>` */
+  slug: string;
+  name: string;
+  kind: SceneKind;
+  offsets: (count: number) => { x: number; y: number }[];
+};
+
+const step = (index: number, count: number, amount: number) =>
+  Math.round((index - (count - 1) / 2) * amount);
+
+const SHAPES: BuiltinShape[] = [
+  {
+    slug: 'open',
+    name: 'کارت‌ها بازتر',
+    kind: 'stats',
+    offsets: (count) =>
+      Array.from({ length: count }, (_, index) => ({ x: step(index, count, 90), y: 0 })),
+  },
+  {
+    slug: 'stair',
+    name: 'پله‌ی نزولی',
+    kind: 'stats',
+    offsets: (count) =>
+      Array.from({ length: count }, (_, index) => ({
+        x: step(index, count, 90),
+        y: step(index, count, 70),
+      })),
+  },
+  {
+    slug: 'arc',
+    name: 'قوس بالا',
+    kind: 'stats',
+    offsets: (count) => {
+      const center = (count - 1) / 2;
+      return Array.from({ length: count }, (_, index) => ({
+        x: 0,
+        y: Math.round((Math.abs(index - center) - center) * 70),
+      }));
+    },
+  },
+  {
+    slug: 'air',
+    name: 'سطرهای بازتر',
+    kind: 'bullets',
+    offsets: (count) =>
+      Array.from({ length: count }, (_, index) => ({ x: 0, y: step(index, count, 90) })),
+  },
+  {
+    slug: 'stair',
+    name: 'پله‌ی ملایم',
+    kind: 'bullets',
+    offsets: (count) =>
+      Array.from({ length: count }, (_, index) => ({
+        x: step(index, count, 90),
+        y: step(index, count, 45),
+      })),
+  },
+  {
+    slug: 'slope',
+    name: 'شیب افقی',
+    kind: 'bullets',
+    offsets: (count) =>
+      Array.from({ length: count }, (_, index) => ({ x: step(index, count, 80), y: 0 })),
+  },
+];
+
+/**
+ * چیدمان‌های آماده برای یک نوع صحنه با تعداد مشخص آیتم (کمتر از دو آیتم =
+ * فهرست خالی، چون جابه‌جایی معنایی ندارد).
+ */
+export function builtinPresetsFor(kind: SceneKind, count = 3): LayoutPreset[] {
+  const n = Math.max(0, Math.floor(count));
+  if (n < 2) return [];
+  return SHAPES.filter((shape) => shape.kind === kind).map((shape) => ({
+    id: `builtin-${shape.kind}-${shape.slug}`,
+    name: shape.name,
+    kind: shape.kind,
+    offsets: shape.offsets(n),
+    savedAt: 0,
+    builtin: true,
+  }));
+}
+
+/** آیا این شناسه مربوط به یک چیدمان آماده‌ی داخلی است؟ */
+export function isBuiltinPreset(id: string): boolean {
+  return id.startsWith('builtin-');
+}
+
 function toFaDigits(value: number): string {
   return String(value).replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
 }
@@ -217,15 +315,21 @@ export function applyLayoutPreset(scene: Scene, preset: LayoutPreset): Scene {
 export function applyPresetToProject(
   project: Project,
   preset: LayoutPreset,
-): { project: Project; applied: number } {
+  options: { lock?: boolean } = {},
+): { project: Project; applied: number; locked: number } {
   let applied = 0;
+  let locked = 0;
   const scenes = project.scenes.map((scene) => {
     if (scene.kind !== preset.kind) return scene;
     applied += 1;
-    return applyLayoutPreset(scene, preset);
+    const next = applyLayoutPreset(scene, preset);
+    if (!options.lock) return next;
+    const lockedScene = lockCustomOffsets(next);
+    if (lockedScene !== next) locked += 1;
+    return lockedScene;
   });
-  if (!applied) return { project, applied: 0 };
-  return { project: { ...project, scenes }, applied };
+  if (!applied) return { project, applied: 0, locked: 0 };
+  return { project: { ...project, scenes }, applied, locked };
 }
 
 /**
@@ -301,6 +405,10 @@ export function readLegacyPresets(): LayoutPreset[] {
 }
 
 /** تعداد آیتم‌های صحنه بدون وابستگی به لایه‌ها (برای بریدن الگو) */
+export function itemCountOf(scene: Scene): number {
+  return sceneItemCount(scene);
+}
+
 function sceneItemCount(scene: Scene): number {
   switch (scene.kind) {
     case 'bullets':

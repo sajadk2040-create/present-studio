@@ -101,13 +101,14 @@ export function LayoutPresetGallery({
       {presets.map((preset) => {
         const active = preset.id === selectedId;
         const isEditing = editing === preset.id;
+        const builtin = Boolean(preset.builtin);
         const moved = preset.offsets.filter(
           (entry) => entry && (Math.abs(entry.x) > 0.5 || Math.abs(entry.y) > 0.5),
         ).length;
         return (
           <div
             key={preset.id}
-            className={`preset-card${active ? ' is-active' : ''}`}
+            className={`preset-card${active ? ' is-active' : ''}${builtin ? ' is-builtin' : ''}`}
             role="listitem"
             // پیش‌نمایش زنده: تا وقتی اشاره‌گر روی کارت است، بوم همان آرایش را می‌کشد
             onMouseEnter={() => onPreview?.(preset.id)}
@@ -140,9 +141,9 @@ export function LayoutPresetGallery({
               ) : (
                 <span
                   className="preset-card-name"
-                  title="دوبار کلیک برای تغییر نام"
+                  title={builtin ? 'چیدمان آماده‌ی داخلی' : 'دوبار کلیک برای تغییر نام'}
                   onDoubleClick={() => {
-                    if (!onRename) return;
+                    if (!onRename || builtin) return;
                     setDraft(preset.name);
                     setEditing(preset.id);
                   }}
@@ -150,7 +151,8 @@ export function LayoutPresetGallery({
                   {preset.name}
                 </span>
               )}
-              {onMove ? (
+              {builtin ? <span className="preset-card-badge">آماده</span> : null}
+              {onMove && !builtin ? (
                 <span className="preset-card-moves">
                   <button
                     type="button"
@@ -198,9 +200,15 @@ export function LayoutPresetGallery({
               >
                 همه
               </button>
-              <button type="button" className="link-btn danger" onClick={() => onDelete(preset.id)}>
-                حذف
-              </button>
+              {builtin ? null : (
+                <button
+                  type="button"
+                  className="link-btn danger"
+                  onClick={() => onDelete(preset.id)}
+                >
+                  حذف
+                </button>
+              )}
             </div>
           </div>
         );
