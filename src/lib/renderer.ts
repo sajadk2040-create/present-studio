@@ -13,6 +13,8 @@ import type {
   QuoteScene,
   Scene,
   ReportScene,
+  BoardScene,
+  Widget,
   SocialScene,
   TrailScene,
   SceneSpan,
@@ -1299,6 +1301,13 @@ export class StageRenderer {
 
   private ctx: CanvasRenderingContext2D;
   private canvas: HTMLCanvasElement;
+  /**
+   * ناحیه‌ی فوکس عنصر فعال صحنه (مختصات استیج). صحنه‌های کارت‌دار آن را
+   * می‌گذارند تا فوکس با `follow: 'auto'` روی همان کارت بنشیند.
+   */
+  private focusSpot: { x: number; y: number; rx: number; ry: number } | null = null;
+  /** بوم‌های کمکی بلور؛ یک‌بار ساخته و بین فریم‌ها بازاستفاده می‌شوند */
+  private blurScratch: HTMLCanvasElement[] = [];
   private provinces: ProvinceData | null;
   private routes = new Map<string, Route>();
   private highlights = new Map<string, Set<string>>();
@@ -1859,6 +1868,9 @@ export class StageRenderer {
         break;
       case 'org':
         this.drawOrgScene(project, span.scene, local, span.duration, alpha, pal, sceneAccent);
+        break;
+      case 'board':
+        this.drawBoardScene(span.scene, local, alpha, pal, sceneAccent);
         break;
       default:
         break;
@@ -8245,6 +8257,16 @@ export class StageRenderer {
       ctx.scale(bulletsCamera.scale, bulletsCamera.scale);
       ctx.translate(-bulletsCamera.x, -bulletsCamera.y);
     }
+    // ناحیه‌ی فوکس («محو = بلور») روی موردی که نوبتش است
+    this.focusOnCards(
+      bulletsCamera,
+      bulletAnchors,
+      0.44,
+      Math.max(0.06, (rowGap * 0.6) / STAGE_H),
+      local,
+      Math.max(0, Math.min(4, scene.itemStart ?? 0.45)),
+      Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.32)),
+    );
     const bulletsExitStart = Math.max(1, scene.duration - bulletsExitWindow);
     // زمان‌بندی موردها قابل تنظیم است: تأخیر شروع و فاصله‌ی بین‌شان
     const itemStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.45));
@@ -8495,6 +8517,470 @@ export class StageRenderer {
     ctx.restore();
   }
 
+  /**
+   * ناحیه‌ی فوکس کارت‌های آماری/فهرست برای «محو = بلور» (۱٫۹۴٫۰).
+   *
+   * وقتی دوربین کارت را زوم کرده، همان مرکز کادر است؛ وگرنه کارتی که آخرین
+   * بار جا افتاده هدف می‌شود تا فوکس با ریتم صحنه هم‌گام باشد.
+   */
+  private focusOnCards(
+    camera: { x: number; y: number; scale: number; index?: number } | null,
+    anchors: Array<{ x: number; y: number }>,
+    /** ناحیه‌ی فوکس در واحد استیج: rx نسبت به عرض و ry نسبت به ارتفاع */
+    rx: number,
+    ry: number,
+    local: number,
+    start: number,
+    stagger: number,
+  ): void {
+    if (!anchors.length) {
+      this.focusSpot = null;
+      return;
+    }
+    const byTime = Math.max(
+      0,
+      Math.min(anchors.length - 1, Math.floor((local - start) / Math.max(0.05, stagger))),
+    );
+    const index = Math.max(0, Math.min(anchors.length - 1, camera?.index ?? byTime));
+    const anchor = anchors[index];
+    const scale = camera && camera.scale > 1.0005 ? camera.scale : 1;
+    // اگر دوربین زوم کرده، همان تبدیلی که روی محتوا اعمال شد روی ناحیه هم
+    // اعمال می‌شود تا فوکس دقیقاً روی همان کارت بنشیند
+    const cx = scale > 1 ? STAGE_W / 2 + scale * (anchor.x - (camera as { x: number }).x) : anchor.x;
+    const cy = scale > 1 ? STAGE_H / 2 + scale * (anchor.y - (camera as { y: number }).y) : anchor.y;
+    this.focusSpot = {
+      x: cx / STAGE_W,
+      y: cy / STAGE_H,
+      rx: Math.min(0.75, rx * scale),
+      ry: Math.min(0.75, ry * scale),
+    };
+  }
+
+
+  /** چیدمان کارت‌های تخته: شبکه‌ی راست‌به‌چپ، حداکثر ۳ ستون */
+  private boardGrid(count: number): {
+    cols: number;
+    w: number;
+    h: number;
+    top: number;
+    gapX: number;
+    gapY: number;
+    right: number;
+  } {
+    const left = 104;
+    const right = STAGE_W - 104;
+    const gapX = 22;
+    const gapY = 22;
+    const cols = count <= 1 ? 1 : count <= 2 ? 2 : count <= 4 ? 2 : 3;
+    const rows = Math.ceil(count / cols);
+    const top = 244;
+    // پایین تخته بالاتر از نوار زیرنویس می‌ماند تا زیرنویس روی کارت‌ها نیفتد
+    const bottom = STAGE_H - 204;
+    const w = (right - left - gapX * (cols - 1)) / cols;
+    const h = Math.min(rows === 1 ? 430 : 296, (bottom - top - gapY * (rows - 1)) / rows);
+    return { cols, w, h, top, gapX, gapY, right };
+  }
+
+  /**
+   * تخته‌ی داشبورد (۱٫۹۴٫۰): چند کارت مستقل کنار هم؛ هر کارت انیمیشن ورود
+   * خودش را دارد و در طول صحنه یکی‌یکی فوکس می‌گیرد. ترکیب با «محو = بلور»
+   * همان چیزی است که در نمونه‌ها دیده می‌شد: یک کارت تیز و بقیه بلور.
+   */
+  private drawBoardScene(
+    scene: BoardScene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const scenePal: Palette = { ...pal, accent };
+    this.drawMapBackdrop(scenePal, 0.12, -240);
+    this.drawSceneHeading(scene, scenePal, alpha, { y: 166 });
+    this.focusSpot = null;
+    const widgets = scene.elements.slice(0, 6);
+    if (!widgets.length) return;
+
+    const grid = this.boardGrid(widgets.length);
+    const start = Math.max(0, Math.min(4, scene.itemStart ?? 0.35));
+    const stagger = Math.max(0.05, Math.min(1, scene.itemStagger ?? 0.16));
+    const tourStart = start + stagger * (widgets.length - 1) + 0.45;
+    const per = Math.max(1, (scene.duration - tourStart) / Math.max(1, widgets.length));
+    const activeIndex = Math.min(
+      widgets.length - 1,
+      Math.max(0, Math.floor(Math.max(0, local - tourStart) / per)),
+    );
+    const tourOn = this.motion.rhythm > 0.01 || (scene.spotlight?.follow === 'auto');
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    widgets.forEach((widget, index) => {
+      const col = index % grid.cols;
+      const row = Math.floor(index / grid.cols);
+      const x = grid.right - grid.w - col * (grid.w + grid.gapX);
+      const y = grid.top + row * (grid.h + grid.gapY);
+      const appear = this.ease(clamp((local - start - index * stagger) / 0.55));
+      const lift = (1 - appear) * 26;
+      const active = index === activeIndex ? clamp(local / 1.2) : 0;
+      const hovered = this.hovering(x, y + lift, grid.w, grid.h);
+      ctx.save();
+      // کارت فعال کمی بزرگ‌تر می‌شود تا فوکس فقط به بلور وابسته نباشد
+      const bump = 1 + 0.028 * active;
+      this.scaleAbout(x + grid.w / 2, y + grid.h / 2 + lift, this.cardScale(appear) * bump);
+      this.drawBoardWidget(widget, x, y + lift, grid.w, grid.h, appear, active, hovered, scenePal, accent);
+      ctx.restore();
+      // ناحیه‌ی فوکس: کارتی که نوبتش است (بقیه بلور می‌شوند)
+      if (tourOn && index === activeIndex && appear > 0.4) {
+        this.focusSpot = {
+          x: (x + grid.w / 2) / STAGE_W,
+          y: (y + lift + grid.h / 2) / STAGE_H,
+          rx: (grid.w * 0.54) / STAGE_W,
+          ry: (grid.h * 0.6) / STAGE_H,
+        };
+      }
+    });
+    ctx.restore();
+  }
+
+  /** یک کارت تخته: سرتیتر + عدد + گرافیک مخصوص نوع ویجت */
+  private drawBoardWidget(
+    widget: Widget,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    appear: number,
+    active: number,
+    hovered: boolean,
+    pal: Palette,
+    accent: string,
+  ): void {
+    const ctx = this.ctx;
+    const pad = 24;
+    ctx.save();
+    ctx.globalAlpha *= appear;
+    drawPill(
+      ctx,
+      x,
+      y,
+      w,
+      h,
+      pal.panel,
+      hovered || active > 0.35 ? hexToRgba(accent, 0.5) : pal.border,
+      22,
+    );
+    if (active > 0.01) {
+      rr(ctx, x + 1.5, y + 1.5, w - 3, h - 3, 21);
+      ctx.fillStyle = hexToRgba(accent, 0.06 * active);
+      ctx.fill();
+    }
+    // نوار لهجه‌ی بالای کارت فعال
+    if (active > 0.05) {
+      rr(ctx, x + w - 92, y + 1, 60 * active, 3, 2);
+      ctx.fillStyle = hexToRgba(accent, 0.9);
+      ctx.fill();
+    }
+
+    const right = x + w - pad;
+    const left = x + pad;
+    const bodyW = w - pad * 2;
+    drawText(ctx, widget.title, right, y + 30, {
+      size: 15,
+      weight: 600,
+      color: pal.inkDim,
+      align: 'right',
+      maxWidth: bodyW,
+    });
+    // سه نقطه‌ی گوشه (تزئینی، همان حس کارت داشبورد)
+    for (let i = 0; i < 3; i += 1) {
+      ctx.beginPath();
+      ctx.arc(left + i * 5, y + 26, 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(pal.inkFaint, 0.5);
+      ctx.fill();
+    }
+
+    const bodyTop = y + 54;
+    const bodyH = h - 54 - pad + 8;
+    const grow = this.ease(clamp((appear - 0.2) / 0.8));
+
+    switch (widget.kind) {
+      case 'bars': {
+        const series = widget.series?.length
+          ? widget.series
+          : [
+              { label: '۱', value: 38 },
+              { label: '۲', value: 56 },
+              { label: '۳', value: 72 },
+              { label: '۴', value: 48 },
+              { label: '۵', value: 84 },
+            ];
+        const max = Math.max(1, ...series.map((point) => point.value));
+        if (widget.value) {
+          drawText(ctx, widget.value, right, bodyTop + 14, {
+            size: 28,
+            weight: 700,
+            color: pal.ink,
+            align: 'right',
+          });
+        }
+        if (widget.note) {
+          drawText(ctx, widget.note, right, bodyTop + 40, {
+            size: 12,
+            weight: 500,
+            color: pal.inkFaint,
+            align: 'right',
+          });
+        }
+        const base = y + h - pad;
+        const areaTop = bodyTop + (widget.value ? 66 : 20);
+        const areaH = Math.max(30, base - areaTop);
+        const n = series.length;
+        const gap = Math.max(8, Math.min(16, (bodyW / n) * 0.28));
+        const bw = Math.max(6, (bodyW - gap * (n - 1)) / n);
+        // ستون‌ها مثل نمودارهای رایج از چپ به راست پیش می‌روند؛ آخرین ستون
+        // (سمت راست) لهجه‌ی رنگی می‌گیرد
+        series.forEach((point, index) => {
+          const bx = left + index * (bw + gap);
+          const t = this.ease(clamp(grow * 1.3 - index * 0.06));
+          const bh = Math.max(3, (point.value / max) * areaH * t);
+          rr(ctx, bx, base - bh, bw, bh, Math.min(bw / 2, 7));
+          ctx.fillStyle = index === n - 1 ? accent : pal.inkFaint;
+          if (index !== n - 1) ctx.globalAlpha *= 0.9;
+          ctx.fill();
+          if (index !== n - 1) ctx.globalAlpha /= 0.9;
+        });
+        break;
+      }
+      case 'progress': {
+        const rows = widget.bars?.length
+          ? widget.bars
+          : [
+              { label: 'هشدار پرداخت', value: 46 },
+              { label: 'مانده‌ی بدهی', value: 72 },
+            ];
+        if (widget.value) {
+          drawText(ctx, widget.value, right, bodyTop + 8, {
+            size: 13,
+            weight: 600,
+            color: pal.inkFaint,
+            align: 'right',
+          });
+        }
+        const rowH = Math.min(96, Math.max(52, (bodyH - 10) / rows.length));
+        rows.forEach((row, index) => {
+          const ry = bodyTop + 34 + index * rowH;
+          const t = this.ease(clamp(grow * 1.25 - index * 0.12));
+          drawText(ctx, row.label, right, ry, {
+            size: 14,
+            weight: 600,
+            color: pal.ink,
+            align: 'right',
+            maxWidth: bodyW - 54,
+          });
+          drawText(ctx, `${toFa(Math.round(row.value))}٪`, left, ry, {
+            size: 12,
+            weight: 600,
+            color: pal.inkFaint,
+            align: 'left',
+            rtl: false,
+          });
+          const trackY = ry + 16;
+          const trackH = 9;
+          rr(ctx, left, trackY, bodyW, trackH, trackH / 2);
+          ctx.fillStyle = pal.border;
+          ctx.fill();
+          const fillW = Math.max(trackH, bodyW * clamp(row.value / 100) * t);
+          rr(ctx, left, trackY, fillW, trackH, trackH / 2);
+          ctx.fillStyle = index === 0 ? accent : hexToRgba(accent, 0.55);
+          ctx.fill();
+        });
+        break;
+      }
+      case 'kpi': {
+        drawText(ctx, widget.value, right, bodyTop + 44, {
+          size: Math.min(46, Math.max(28, bodyW / 8)),
+          weight: 800,
+          color: pal.ink,
+          align: 'right',
+          maxWidth: bodyW,
+        });
+        if (widget.note) {
+          const up = widget.trend !== 'down';
+          drawText(ctx, `${up ? '▲' : '▼'} ${widget.note}`, right, bodyTop + 78, {
+            size: 14,
+            weight: 700,
+            color: up ? '#3fc08a' : '#ef6a6a',
+            align: 'right',
+          });
+        }
+        // خط مبنای کم‌رنگ پایین کارت، حس نمودار را نگه می‌دارد
+        const baseY = y + h - pad - 6;
+        ctx.beginPath();
+        ctx.moveTo(left, baseY);
+        ctx.lineTo(right, baseY);
+        ctx.strokeStyle = pal.border;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        break;
+      }
+      case 'donut': {
+        const percent = clamp((widget.percent ?? 0) / 100);
+        const ring = Math.min(bodyW, bodyH) * 0.34;
+        const cx = right - ring;
+        const cy = bodyTop + bodyH / 2;
+        const width = Math.max(10, ring * 0.24);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, ring, 0, Math.PI * 2);
+        ctx.strokeStyle = pal.border;
+        ctx.lineWidth = width;
+        ctx.stroke();
+        if (percent > 0.001) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, ring, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * percent * grow);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = width;
+          ctx.stroke();
+        }
+        drawText(ctx, widget.value, cx, cy - 4, {
+          size: Math.min(28, ring * 0.62),
+          weight: 700,
+          color: pal.ink,
+          align: 'center',
+          rtl: false,
+        });
+        if (widget.note) {
+          // توضیح بیرون حلقه، در فضای خالی سمت چپ کارت
+          drawText(ctx, widget.note, cx - ring - 22, cy + 4, {
+            size: 13,
+            weight: 500,
+            color: pal.inkFaint,
+            align: 'right',
+            maxWidth: Math.max(60, bodyW - ring * 2 - 40),
+          });
+        }
+        break;
+      }
+      case 'line': {
+        const series = widget.series?.length
+          ? widget.series
+          : [
+              { label: '۱', value: 22 },
+              { label: '۲', value: 31 },
+              { label: '۳', value: 26 },
+              { label: '۴', value: 45 },
+              { label: '۵', value: 39 },
+              { label: '۶', value: 58 },
+            ];
+        const values = series.map((point) => point.value);
+        const max = Math.max(...values, 1);
+        const min = Math.min(...values, 0);
+        const span = Math.max(1, max - min);
+        const chartTop = bodyTop + 22;
+        const chartH = Math.max(40, bodyH - 66);
+        const chartBottom = chartTop + chartH;
+        const n = series.length;
+        const step = n > 1 ? bodyW / (n - 1) : 0;
+        const points = series.map((point, index) => ({
+          x: left + index * step,
+          y: chartBottom - ((point.value - min) / span) * chartH,
+        }));
+        ctx.save();
+        // نمایش تدریجی از راست به چپ با برش
+        ctx.beginPath();
+        ctx.rect(left - 2, chartTop - 8, bodyW * grow + 4, chartH + 18);
+        ctx.clip();
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i += 1) {
+          const prev = points[i - 1];
+          const cur = points[i];
+          const midX = (prev.x + cur.x) / 2;
+          ctx.bezierCurveTo(midX, prev.y, midX, cur.y, cur.x, cur.y);
+        }
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2.6;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        // سطح زیر خط
+        ctx.lineTo(points[points.length - 1].x, chartBottom);
+        ctx.lineTo(points[0].x, chartBottom);
+        ctx.closePath();
+        const fill = ctx.createLinearGradient(0, chartTop, 0, chartBottom);
+        fill.addColorStop(0, hexToRgba(accent, 0.28));
+        fill.addColorStop(1, hexToRgba(accent, 0));
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.restore();
+        // نقطه‌ی آخر با هاله
+        const last = points[points.length - 1];
+        if (grow > 0.9) {
+          ctx.beginPath();
+          ctx.arc(last.x, last.y, 7, 0, Math.PI * 2);
+          ctx.fillStyle = hexToRgba(accent, 0.22);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(last.x, last.y, 3.4, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+        }
+        // برچسب‌های محور: چند مورد پراکنده
+        const labelCount = Math.min(5, n);
+        for (let i = 0; i < labelCount; i += 1) {
+          const index = Math.round((i * (n - 1)) / Math.max(1, labelCount - 1));
+          const point = series[index];
+          if (!point?.label) continue;
+          drawText(ctx, point.label, points[index].x, y + h - pad + 2, {
+            size: 11,
+            weight: 500,
+            color: pal.inkFaint,
+            align: index === n - 1 ? 'right' : 'center',
+          });
+        }
+        break;
+      }
+      case 'gauge':
+      default: {
+        const percent = clamp((widget.percent ?? 0) / 100);
+        const radius = Math.min(bodyW * 0.4, bodyH * 0.78);
+        const gx = x + w / 2;
+        const gy = y + h - pad - 10;
+        const width = Math.max(10, radius * 0.28);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(gx, gy, radius, Math.PI, Math.PI * 2);
+        ctx.strokeStyle = pal.border;
+        ctx.lineWidth = width;
+        ctx.stroke();
+        if (percent > 0.001) {
+          ctx.beginPath();
+          ctx.arc(gx, gy, radius, Math.PI, Math.PI + Math.PI * percent * grow);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = width;
+          ctx.stroke();
+        }
+        drawText(ctx, widget.value, gx, gy - radius * 0.38, {
+          size: Math.min(34, radius * 0.6),
+          weight: 800,
+          color: pal.ink,
+          align: 'center',
+          rtl: false,
+        });
+        if (widget.note) {
+          const up = widget.trend !== 'down';
+          drawText(ctx, `${up ? '▲' : '▼'} ${widget.note}`, gx, gy - radius * 0.02, {
+            size: 12,
+            weight: 700,
+            color: up ? '#3fc08a' : '#ef6a6a',
+            align: 'center',
+          });
+        }
+        break;
+      }
+    }
+    ctx.restore();
+  }
+
   private drawStatsSceneClassic(
     scene: StatsScene,
     local: number,
@@ -8537,6 +9023,16 @@ export class StageRenderer {
       ctx.scale(camera.scale, camera.scale);
       ctx.translate(-camera.x, -camera.y);
     }
+    // ناحیه‌ی فوکس (برای «محو = بلور») روی همان کارتی می‌نشیند که دوربین رویش است
+    this.focusOnCards(
+      camera,
+      anchors,
+      Math.max(0.1, (cardW * 0.55) / STAGE_W),
+      Math.max(0.12, (cardH * 0.6) / STAGE_H),
+      local,
+      statStartEarly,
+      statStaggerEarly,
+    );
     const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
     const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     scene.stats.forEach((stat, index) => {
@@ -8679,6 +9175,16 @@ export class StageRenderer {
       ctx.scale(camera.scale, camera.scale);
       ctx.translate(-camera.x, -camera.y);
     }
+    // همان ناحیه‌ی فوکس در حالت کشویی هم لازم است («محو = بلور»)
+    this.focusOnCards(
+      camera,
+      anchors,
+      Math.max(0.1, (cardW * 0.55) / STAGE_W),
+      Math.max(0.12, (cardH * 0.6) / STAGE_H),
+      local,
+      statStartEarly,
+      statStaggerEarly,
+    );
     const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4));
     const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     const drawerAmount = this.motion.drawer;
@@ -8875,8 +9381,13 @@ export class StageRenderer {
   }
 
   /**
-   * فوکس سینمایی: یک ناحیه‌ی بیضی‌شکل روشن می‌ماند و بقیه‌ی صحنه با گرادیان نرم
-   * محو می‌شود تا خطوط/نمودار مدنظر بهتر دیده شود. شدت و شعاع از خود صحنه می‌آید.
+   * فوکس سینمایی (۱٫۹۴٫۰): یک ناحیه شارپ می‌ماند و بقیه‌ی صحنه محو می‌شود.
+   *
+   * `mode: 'dim'` رفتار قدیمی است: گرادیان تیره روی اطراف.
+   * `mode: 'blur'` حالت تازه است: کل صحنه بلور می‌شود و همان ناحیه با لبه‌ی
+   * نرم از نسخه‌ی شارپ روی آن می‌نشیند؛ نتیجه همان چیز است که در نمونه‌های
+   * داشبورد دیده می‌شد — یک کارت تیز و بقیه‌ی کارت‌ها بلور.
+   * با `follow: 'auto'` ناحیه دنبال عنصری می‌رود که صحنه به‌عنوان هدف گذاشته.
    */
   private drawFocusDim(
     scene: Scene,
@@ -8891,9 +9402,28 @@ export class StageRenderer {
     const appear = this.ease(clamp(local / 0.6)) * this.ease(clamp((duration - local) / 0.4));
     if (appear <= 0.01) return;
     const ctx = this.ctx;
-    const cx = focus.x * STAGE_W;
-    const cy = focus.y * STAGE_H;
-    const inner = Math.max(40, focus.radius * Math.min(STAGE_W, STAGE_H));
+    // ناحیه‌ی مؤثر: اگر صحنه هدف فعال داده باشد، فوکس روی همان می‌نشیند
+    const target = focus.follow === 'auto' && this.focusSpot ? this.focusSpot : null;
+    const cx = (target ? target.x : focus.x) * STAGE_W;
+    const cy = (target ? target.y : focus.y) * STAGE_H;
+    // ناحیه می‌تواند بیضی باشد: کارت‌های پهن و ردیف‌های فهرست با دایره پوشیده نمی‌شدند
+    const rx = Math.max(
+      40,
+      target ? target.rx * STAGE_W : focus.radius * Math.min(STAGE_W, STAGE_H),
+    );
+    const ry = Math.max(
+      30,
+      target ? target.ry * STAGE_H : focus.radius * Math.min(STAGE_W, STAGE_H),
+    );
+    const inner = rx;
+    // اگر بوم کمکی در دسترس نباشد (محیط بدون canvas دوم)، به همان تیره‌کردن
+    // قبلی برمی‌گردیم تا صحنه بی‌فوکس نماند
+    if (
+      focus.mode === 'blur' &&
+      this.blurOutside({ cx, cy, rx, ry, strength: focus.strength * appear * alpha })
+    ) {
+      return;
+    }
     // حلقه‌ی بیرونی نزدیک‌تر تا محو شدن زودتر به شدت کامل برسد
     const outer = Math.max(inner + 260, Math.hypot(STAGE_W, STAGE_H) * 0.55);
     // روی تم تیره، محو شدن باید به نزدیک سیاه برود وگرنه دیده نمی‌شود
@@ -8907,6 +9437,179 @@ export class StageRenderer {
     ctx.save();
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    ctx.restore();
+  }
+
+  /**
+   * بوم کمکی برای لایه‌های بلور. در مرورگر با `document` ساخته می‌شود؛ در
+   * محیط تست می‌توان `globalThis.__scratchCanvas` را گذاشت تا همان کار را کند.
+   */
+  private scratch(index: number, width: number, height: number): HTMLCanvasElement | null {
+    const cached = this.blurScratch[index];
+    if (cached && cached.width === width && cached.height === height) return cached;
+    const factory =
+      (globalThis as unknown as { __scratchCanvas?: (w: number, h: number) => HTMLCanvasElement })
+        .__scratchCanvas;
+    const doc = (globalThis as unknown as { document?: Document }).document;
+    let made: HTMLCanvasElement | null = null;
+    if (factory) made = factory(width, height);
+    else if (doc && typeof doc.createElement === 'function') made = doc.createElement('canvas');
+    if (!made) return null;
+    made.width = width;
+    made.height = height;
+    this.blurScratch[index] = made;
+    return made;
+  }
+
+  /**
+   * «محو» به‌صورت بلور واقعی (۱٫۹۴٫۰).
+   *
+   * همه‌ی بوم بلور می‌شود و بعد نسخه‌ی شارپ فقط داخل بیضی فوکس روی آن می‌نشیند؛
+   * لبه‌ی هر دو لایه با گرادیان نرم پوشیده می‌شود تا مرز دیده نشود. هرچه شدت
+   * بیشتر باشد، بلور عمیق‌تر است.
+   */
+  private blurOutside(area: {
+    cx: number;
+    cy: number;
+    rx: number;
+    ry: number;
+    strength: number;
+  }): boolean {
+    const strength = clamp(area.strength);
+    if (strength <= 0.01) return true;
+    const canvas = this.canvas;
+    const ctx = this.ctx;
+    const width = canvas.width;
+    const height = canvas.height;
+    if (!width || !height) return false;
+    const sharp = this.scratch(0, width, height);
+    const blur = this.scratch(1, width, height);
+    if (!sharp || !blur) return false;
+    const sharpCtx = sharp.getContext('2d');
+    const blurCtx = blur.getContext('2d');
+    if (!sharpCtx || !blurCtx) return false;
+
+    // نسخه‌ی دست‌نخورده (برای وصلت شارپ بعد از بلور شدن بوم)
+    sharpCtx.setTransform(1, 0, 0, 1, 0, 0);
+    sharpCtx.globalCompositeOperation = 'source-over';
+    sharpCtx.clearRect(0, 0, width, height);
+    sharpCtx.drawImage(canvas, 0, 0);
+
+    // بلور: کوچک‌کردن پله‌ای و برگرداندن؛ روی هر دو بوم مرورگر و canvas نود کار می‌کند
+    const factors = strength > 0.5 ? [0.22, 0.1] : [0.22];
+    let source: HTMLCanvasElement = sharp;
+    factors.forEach((factor, index) => {
+      const tmpWidth = Math.max(8, Math.round(width * factor));
+      const tmpHeight = Math.max(8, Math.round(height * factor));
+      const tmp = this.scratch(2 + index, tmpWidth, tmpHeight);
+      const tmpCtx = tmp?.getContext('2d') ?? null;
+      if (!tmp || !tmpCtx) return;
+      tmpCtx.setTransform(1, 0, 0, 1, 0, 0);
+      tmpCtx.globalCompositeOperation = 'source-over';
+      tmpCtx.imageSmoothingEnabled = true;
+      tmpCtx.clearRect(0, 0, tmpWidth, tmpHeight);
+      tmpCtx.drawImage(source, 0, 0, source.width, source.height, 0, 0, tmpWidth, tmpHeight);
+      source = tmp;
+    });
+    blurCtx.setTransform(1, 0, 0, 1, 0, 0);
+    blurCtx.globalCompositeOperation = 'source-over';
+    blurCtx.imageSmoothingEnabled = true;
+    blurCtx.clearRect(0, 0, width, height);
+    blurCtx.drawImage(source, 0, 0, source.width, source.height, 0, 0, width, height);
+
+    // مرکز و شعاع ناحیه در مختصات پیکسل بوم
+    const m = ctx.getTransform();
+    const devX = m.a * area.cx + m.e;
+    const devY = m.d * area.cy + m.f;
+    const devRX = Math.max(12, m.a * area.rx);
+    const devRY = Math.max(10, m.d * area.ry);
+    const squash = Math.max(0.05, devRY / devRX);
+
+    // ماسک بیضوی بلور: مرکز شفاف (ناحیه‌ی فوکس) و بیرون مات، با لبه‌ی نرم.
+    // با یک مقیاس عمودی، گرادیان دایره‌ای به بیضی تبدیل می‌شود.
+    const maskFor = (target: CanvasRenderingContext2D, inside: boolean): void => {
+      target.save();
+      target.globalCompositeOperation = 'destination-in';
+      target.translate(devX, devY);
+      target.scale(1, squash);
+      const gradient = target.createRadialGradient(0, 0, 0, 0, 0, devRX * 1.2);
+      gradient.addColorStop(0, inside ? 'rgba(0,0,0,1)' : 'rgba(0,0,0,0)');
+      gradient.addColorStop(0.8, inside ? 'rgba(0,0,0,1)' : 'rgba(0,0,0,0)');
+      gradient.addColorStop(1, inside ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,1)');
+      target.fillStyle = gradient;
+      // پوشش کل بوم در همین فضای مقیاس‌شده (وگرنه فقط نوار میانی ماسک می‌خورد)
+      const left = -devX - 8;
+      const top = -devY / squash - 8;
+      target.fillRect(left, top, width - devX - left + 8, (height - devY) / squash - top + 8);
+      target.restore();
+      target.globalCompositeOperation = 'source-over';
+    };
+    maskFor(blurCtx, false);
+    // نوار سرصفحه (عنوان و زیرعنوان صحنه) شارپ می‌ماند؛ وگرنه عنوان هم تار
+    // می‌شد و صحنه بی‌سر می‌ماند. لبه‌ی پایین نوار با گرادیان نرم محو می‌شود.
+    const bandBottom = m.d * 236 + m.f;
+    if (bandBottom > 0) {
+      const band = ctx.createLinearGradient(0, Math.max(0, bandBottom - 26), 0, bandBottom);
+      band.addColorStop(0, 'rgba(0,0,0,1)');
+      band.addColorStop(1, 'rgba(0,0,0,0)');
+      blurCtx.globalCompositeOperation = 'destination-out';
+      blurCtx.fillStyle = band;
+      blurCtx.fillRect(0, 0, width, bandBottom);
+      blurCtx.globalCompositeOperation = 'source-over';
+    }
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const outerAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = outerAlpha * strength;
+    ctx.drawImage(blur, 0, 0);
+    // لایه‌ی شارپ کامل روی ناحیه می‌نشیند (نه با شدت محو)، وگرنه همان‌جا هم
+    // نیمه‌تار می‌ماند
+    ctx.globalAlpha = outerAlpha;
+
+    // لایه‌ی شارپ روی همان ناحیه با لبه‌ی نرم
+    const sharpLayer = this.scratch(4, width, height);
+    const sharpLayerCtx = sharpLayer?.getContext('2d') ?? null;
+    if (sharpLayer && sharpLayerCtx) {
+      sharpLayerCtx.setTransform(1, 0, 0, 1, 0, 0);
+      sharpLayerCtx.globalCompositeOperation = 'source-over';
+      sharpLayerCtx.clearRect(0, 0, width, height);
+      sharpLayerCtx.drawImage(sharp, 0, 0);
+      maskFor(sharpLayerCtx, true);
+      ctx.drawImage(sharpLayer, 0, 0);
+    }
+    ctx.restore();
+    return true;
+  }
+
+  /**
+   * پیش‌نمایش یک ویجت برای پنل «المان‌ها» (۱٫۹۴٫۰).
+   *
+   * همان تابع رسم خود صحنه استفاده می‌شود تا پیش‌نمایش دقیقاً همان چیزی باشد
+   * که بعد از افزودن روی صحنه دیده می‌شود — با همان انیمیشن و پیش‌فرض‌ها.
+   */
+  drawWidgetPreview(widget: Widget, project: Project, progress = 1): void {
+    const ctx = this.ctx;
+    const width = this.canvas.width;
+    const height = this.canvas.height;
+    if (!width || !height) return;
+    const accent = project.accent || '#38e8c8';
+    const pal = buildPalette(project.theme, accent);
+    this.motion = normalizeMotion(project.motion ?? null);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const back = ctx.createLinearGradient(0, 0, width, height);
+    back.addColorStop(0, pal.bgFrom);
+    back.addColorStop(1, pal.bgTo);
+    ctx.fillStyle = back;
+    ctx.fillRect(0, 0, width, height);
+    const boxW = 700;
+    const boxH = 388;
+    const k = Math.min(width / boxW, height / boxH);
+    ctx.setTransform(k, 0, 0, k, (width - boxW * k) / 2, (height - boxH * k) / 2);
+    const t = Math.max(0.05, Math.min(1, progress));
+    const appear = this.ease(t);
+    this.drawBoardWidget(widget, 18, 14, boxW - 36, boxH - 28, appear, 0, false, pal, accent);
     ctx.restore();
   }
 

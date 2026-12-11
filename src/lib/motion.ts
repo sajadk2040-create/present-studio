@@ -192,9 +192,23 @@ export interface SceneFocus {
   radius: number;
   /** شدت محو شدن اطراف */
   strength: number;
+  /**
+   * «محو» چطور اعمال شود: `dim` تیره‌کردن نرم (رفتار تا ۱٫۹۳)، `blur` بلور
+   * کردن بقیه‌ی صحنه تا ناحیه‌ی فوکس کاملاً شارپ و پرتوجه بماند.
+   */
+  mode?: 'dim' | 'blur';
+  /** `auto`: ناحیه‌ی فوکس دنبال عنصر فعال همان صحنه می‌رود (کارت/ردیف/ویجت) */
+  follow?: 'fixed' | 'auto';
 }
 
-export const DEFAULT_FOCUS: SceneFocus = { x: 0.5, y: 0.46, radius: 0.3, strength: 0.62 };
+export const DEFAULT_FOCUS: SceneFocus = {
+  x: 0.5,
+  y: 0.46,
+  radius: 0.3,
+  strength: 0.62,
+  mode: 'blur',
+  follow: 'fixed',
+};
 
 export function normalizeFocus(value?: Partial<SceneFocus> | null): SceneFocus | null {
   if (!value) return null;
@@ -208,6 +222,10 @@ export function normalizeFocus(value?: Partial<SceneFocus> | null): SceneFocus |
     y: num(value.y, DEFAULT_FOCUS.y, 0, 1),
     radius: num(value.radius, DEFAULT_FOCUS.radius, 0.05, 1),
     strength: num(value.strength, DEFAULT_FOCUS.strength, 0, 1),
+    // از ۱٫۹۴٫۰: «محو» حالت بلور هم دارد و می‌تواند دنبال عنصر فعال برود
+    // پیش‌فرض از ۱٫۹۴٫۰ «بلور» است: «محو» یعنی تار شدن اطراف، نه تیره‌شدن
+    mode: value.mode === 'dim' ? 'dim' : 'blur',
+    follow: value.follow === 'auto' ? 'auto' : 'fixed',
   };
 }
 

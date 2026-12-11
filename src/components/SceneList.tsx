@@ -29,6 +29,7 @@ const ADD_KINDS: SceneKind[] = [
   'clip',
   'spatial',
   'org',
+  'board',
 ];
 
 interface SceneListProps {

@@ -28,6 +28,9 @@ import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
 import { SceneList } from './components/SceneList';
+import { ElementsPanel, WIDGET_MIME } from './components/ElementsPanel';
+import { widgetDemo } from './lib/widgets';
+import type { BoardScene, WidgetKind } from './types';
 import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { ExportModal } from './components/ExportModal';
@@ -79,10 +82,24 @@ import {
   WarningIcon,
 } from './components/icons';
 
-type Tab = 'scenes' | 'scene' | 'project' | 'narration';
+/**
+ * فوکس پیش‌فرض صحنه‌های داشبورد (۱٫۹۴٫۰): «محو» به‌صورت بلور و دنبال کارت
+ * فعال؛ همان چیزی که در نمونه‌ها یک کارت را تیز و بقیه را تار نشان می‌داد.
+ */
+const DEFAULT_FOCUS_BLUR = {
+  x: 0.5,
+  y: 0.5,
+  radius: 0.28,
+  strength: 0.85,
+  mode: 'blur' as const,
+  follow: 'auto' as const,
+};
+
+type Tab = 'scenes' | 'elements' | 'scene' | 'project' | 'narration';
 
 const TAB_ICONS: Record<Tab, typeof MapIcon> = {
   scenes: ListIcon,
+  elements: ChartIcon,
   scene: TypeIcon,
   project: FileIcon,
   narration: MicIcon,
@@ -90,6 +107,7 @@ const TAB_ICONS: Record<Tab, typeof MapIcon> = {
 
 const TAB_LABELS: Record<Tab, string> = {
   scenes: 'صحنه‌ها',
+  elements: 'المان‌ها',
   scene: 'صحنه',
   project: 'پروژه',
   narration: 'نریشن',
@@ -123,6 +141,8 @@ export default function App() {
     initial.project.scenes[0]?.id ?? '',
   );
   const [tab, setTab] = useState<Tab>('scenes');
+  /** کشیدن یک المان روی صحنه (۱٫۹۴٫۰) */
+  const [widgetDrop, setWidgetDrop] = useState(false);
   const [present, setPresent] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -649,6 +669,46 @@ export default function App() {
       showToast(`صحنه‌ی «${KIND_LABEL[kind]}» افزوده شد.`);
     },
     [selectedId, showToast],
+  );
+
+  /**
+   * افزودن المان (۱٫۹۴٫۰): اگر صحنه‌ی داشبورد انتخاب شده باشد ویجت به همان
+   * تخته می‌رود؛ وگرنه یک صحنه‌ی داشبورد تازه با همین المان ساخته می‌شود —
+   * با «محو = بلور» و فوکسِ دنبال‌کننده‌ی کارت فعال، آماده‌ی پخش.
+   */
+  const addWidget = useCallback(
+    (kind: WidgetKind) => {
+      const widget = widgetDemo(kind);
+      const current = project.scenes.find((scene) => scene.id === selectedId);
+      if (current && current.kind === 'board') {
+        const board = current as BoardScene;
+        if (board.elements.length >= 6) {
+          showToast('این تخته پر است؛ حداکثر ۶ کارت جا می‌شود.');
+          return;
+        }
+        updateScene({ ...board, elements: [...board.elements, widget] });
+        setTab('elements');
+        showToast('به تخته‌ی داشبورد اضافه شد.');
+        return;
+      }
+      const template = DEFAULT_SCENE_TEMPLATES.board();
+      const scene: BoardScene = {
+        ...template,
+        elements: [widget],
+        title: template.title,
+        spotlight: { ...DEFAULT_FOCUS_BLUR },
+      };
+      setProject((currentProject) => {
+        const index = currentProject.scenes.findIndex((item) => item.id === selectedId);
+        const scenes = [...currentProject.scenes];
+        scenes.splice(index + 1, 0, scene);
+        return { ...currentProject, scenes };
+      });
+      setSelectedId(scene.id);
+      setTab('elements');
+      showToast('صحنه‌ی داشبورد با المان تازه ساخته شد.');
+    },
+    [project.scenes, selectedId, showToast, updateScene],
   );
 
   /** صحنه‌های آماده از متن/ورد: بعد از صحنه‌ی انتخاب‌شده اضافه می‌شوند */
@@ -1323,7 +1383,27 @@ export default function App() {
       </header>
 
       <div className="workspace">
-        <main className="stage-column" ref={stageColumnRef}>
+        <main
+          className={`stage-column${widgetDrop ? ' is-widget-drop' : ''}`}
+          ref={stageColumnRef}
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes(WIDGET_MIME)) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+            setWidgetDrop(true);
+          }}
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setWidgetDrop(false);
+          }}
+          onDrop={(event) => {
+            const kind = event.dataTransfer.getData(WIDGET_MIME) as WidgetKind;
+            setWidgetDrop(false);
+            if (!kind) return;
+            event.preventDefault();
+            addWidget(kind);
+          }}
+        >
           <Stage
             canvasRef={canvasRef}
             loading={!provinces && !mapError}
@@ -1550,6 +1630,15 @@ export default function App() {
                 onDelete={deleteScene}
                 onDuplicate={duplicateSceneById}
                 onMove={moveScene}
+              />
+            ) : null}
+
+            {tab === 'elements' ? (
+              <ElementsPanel
+                project={project}
+                scene={selectedScene}
+                onChangeScene={updateScene}
+                onAdd={addWidget}
               />
             ) : null}
 

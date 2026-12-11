@@ -1334,6 +1334,10 @@ html[dir='rtl'] .timeline-playhead {
   color: #ffd166;
 }
 
+.kind-board {
+  color: #f7c873;
+}
+
 .kind-quote {
   color: #f3a0d0;
 }
@@ -7136,4 +7140,187 @@ input[type='time'] {
   background: var(--accent);
   color: #fff;
   font-size: var(--fs-xs);
+}
+
+/* ---------- پنل المان‌ها و تخته‌ی داشبورد (۱٫۹۴٫۰) ---------- */
+
+.elements-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 20px;
+}
+
+.elements-lead {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.95;
+  color: var(--muted);
+}
+
+.elements-lead strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.element-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.element-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: grab;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.element-card:hover,
+.element-card:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.element-card.is-hinted {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent) inset;
+}
+
+.element-card:active {
+  cursor: grabbing;
+}
+
+.element-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 700 / 388;
+  border-radius: 10px;
+  background: #0b1118;
+  pointer-events: none;
+}
+
+.element-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.element-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.element-note {
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.element-add {
+  align-self: flex-start;
+  padding: 3px 9px;
+}
+
+.elements-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.elements-count {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.elements-empty {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.9;
+  color: var(--muted);
+}
+
+.board-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.board-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.board-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.board-row-name {
+  font-size: var(--fs-sm);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.board-row-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.board-row-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.elements-new {
+  align-self: stretch;
+  justify-content: center;
+}
+
+.elements-foot {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.85;
+  color: var(--muted);
+}
+
+.stage-column.is-widget-drop::after {
+  content: 'برای افزودن، اینجا رها کنید';
+  position: absolute;
+  inset: 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  border: 2px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.stage-column {
+  position: relative;
 }

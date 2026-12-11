@@ -528,10 +528,34 @@ export function Inspector({
       <Toggle
         label="فوکس (محو کردن اطراف)"
         checked={Boolean(scene.spotlight)}
-        onChange={(on) => patch({ spotlight: on ? { ...DEFAULT_FOCUS } : null })}
+        onChange={(on) =>
+          patch({
+            // پیش‌فرض تازه (۱٫۹۴٫۰): «محو» بلور است، نه تیره‌کردن
+            spotlight: on ? { ...DEFAULT_FOCUS, strength: 0.85 } : null,
+          })
+        }
       />
       {scene.spotlight ? (
         <>
+          <Field label="نوع محو" hint="بلور: بقیه‌ی صحنه تار می‌شود و ناحیه‌ی فوکس شارپ می‌ماند">
+            <Segmented
+              value={focus.mode === 'blur' ? 'blur' : 'dim'}
+              options={[
+                { value: 'dim' as const, label: 'تیره' },
+                { value: 'blur' as const, label: 'بلور' },
+              ]}
+              onChange={(value) => patch({ spotlight: { ...focus, mode: value } })}
+            />
+          </Field>
+          <Toggle
+            label="دنبال عنصر فعال"
+            checked={focus.follow === 'auto'}
+            onChange={(on) =>
+              patch({ spotlight: { ...focus, follow: on ? 'auto' : 'fixed' } })
+            }
+          />
+          {focus.follow === 'auto' ? null : (
+            <>
           <Slider
             label="جای افقی فوکس"
             value={Math.round(focus.x * 100)}
@@ -550,6 +574,8 @@ export function Inspector({
             format={(value) => `${toFa(Math.round(value))}٪`}
             onChange={(value) => patch({ spotlight: { ...focus, y: value / 100 } })}
           />
+            </>
+          )}
           <Slider
             label="شعاع ناحیه‌ی روشن"
             value={Math.round(focus.radius * 100)}
@@ -560,7 +586,7 @@ export function Inspector({
             onChange={(value) => patch({ spotlight: { ...focus, radius: value / 100 } })}
           />
           <Slider
-            label="شدت محو شدن اطراف"
+            label="شدت محو (بلور/تیره)"
             value={Math.round(focus.strength * 100)}
             min={0}
             max={100}

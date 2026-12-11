@@ -14,6 +14,8 @@ import type {
   Project,
   QuoteScene,
   ReportScene,
+  BoardScene,
+  WidgetKind,
   SocialScene,
   TrailScene,
   Scene,
@@ -45,6 +47,7 @@ import { normalizeChartKind, normalizeTrend } from './infographic';
 import { DEFAULT_SOCIAL, normalizeSocial } from './social';
 import { DEFAULT_TRAIL, normalizeTrail } from './trail';
 import { DEFAULT_REPORT, normalizeReport } from './report';
+import { normalizeWidgets, widgetDemo } from './widgets';
 import { hasLayout, hasLocks, normalizeSceneLayout } from './layout';
 import { normalizeRegion, normalizeRegionStyle } from './region';
 import {
@@ -484,6 +487,28 @@ export const DEFAULT_SCENE_TEMPLATES = {
       }),
     };
   },
+  board(): BoardScene {
+    return {
+      id: newId('board'),
+      kind: 'board',
+      title: 'تخته‌ی داشبورد',
+      subtitle: 'کارت‌های کنار هم؛ هر کدام یک لحظه فوکس می‌گیرد',
+      narration: '',
+      duration: 9,
+      autoDuration: false,
+      elements: ['bars', 'progress', 'kpi', 'gauge'].map((kind) => widgetDemo(kind as WidgetKind)),
+      // پیش‌فرض تازه: کارت فعال تیز و بقیه بلور
+      spotlight: {
+        x: 0.5,
+        y: 0.5,
+        radius: 0.3,
+        strength: 0.85,
+        mode: 'blur',
+        follow: 'auto',
+      },
+    };
+  },
+
   report(): ReportScene {
     const data = normalizeReport(DEFAULT_REPORT);
     return {
@@ -826,6 +851,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             kind: 'report',
             report: normalizeReport((scene as ReportScene).report),
           } as ReportScene;
+        case 'board':
+          return {
+            ...base,
+            kind: 'board',
+            elements: normalizeWidgets((scene as BoardScene).elements),
+          } as BoardScene;
         case 'stats':
           return {
             ...base,

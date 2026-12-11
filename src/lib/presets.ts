@@ -11,7 +11,9 @@ import { DEFAULT_SCENE_TEMPLATES, newId } from './timeline';
 import { dayToJdate, jdateToDay, todayJalali } from './report';
 import { defaultNewspaper } from './newspaper';
 import { DEFAULT_SPATIAL, normalizeSpatial } from './spatial';
+import { widgetDemo } from './widgets';
 import type {
+  BoardScene,
   BulletsScene,
   ChartScene,
   FocusScene,
@@ -27,6 +29,7 @@ import type {
   StatsScene,
   TitleScene,
   TrailScene,
+  WidgetKind,
 } from '../types';
 
 export type PresetCategory = 'report' | 'route' | 'product' | 'training' | 'social';
@@ -510,7 +513,47 @@ const cinemaReel = (): Scene[] => {
   return [opener, numbers, word, close];
 };
 
+/**
+ * داشبورد کارت‌ها (۱٫۹۴٫۰): یک تخته با شش کارت و «محو = بلور» — هر کارت در
+ * نوبت خودش تیز می‌شود و بقیه تار می‌مانند؛ همان الگوی نمونه‌های داشبوردی.
+ */
+const dashboardBoard = (): Scene[] => {
+  const base = DEFAULT_SCENE_TEMPLATES.board();
+  return [
+    {
+      ...base,
+      title: 'داشبورد فروش',
+      subtitle: 'یک کارت تیز، بقیه بلور؛ دوربین روی هر کارت می‌ایستد',
+      narration:
+        'درآمد امروز شانزده و سی دقیقه بود. دو پرداخت در جریان است و هدف ماهانه هشتاد و نه درصد محقق شده.',
+      duration: 12,
+      itemStart: 0.35,
+      itemStagger: 0.14,
+      elements: ['bars', 'progress', 'kpi', 'donut', 'line', 'gauge'].map((kind) =>
+        widgetDemo(kind as WidgetKind),
+      ),
+      spotlight: {
+        x: 0.5,
+        y: 0.5,
+        radius: 0.28,
+        strength: 0.85,
+        mode: 'blur',
+        follow: 'auto',
+      },
+    } as BoardScene,
+  ];
+};
+
 export const PRESETS: Preset[] = [
+  {
+    id: 'dashboard-board',
+    name: 'داشبورد کارت‌ها',
+    description: 'شش کارت (میله‌ای، نوار، عدد کلیدی، دونات، خطی، گیج) با فوکس بلور روی کارت فعال',
+    category: 'report',
+    kind: 'board',
+    count: 1,
+    build: dashboardBoard,
+  },
   {
     id: 'spatial-board',
     name: 'تخته‌ی سه‌بعدی',

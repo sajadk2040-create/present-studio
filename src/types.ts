@@ -24,7 +24,8 @@ export type SceneKind =
   | 'newspaper'
   | 'clip'
   | 'spatial'
-  | 'org';
+  | 'org'
+  | 'board';
 
 export interface GeoPoint {
   lat: number;
@@ -351,12 +352,21 @@ export interface BaseScene {
    * می‌رود. خالی/`null` یعنی دوربین ثابت می‌ماند (رفتار پروژه‌های قدیمی).
    */
   cardTour?: { zoom: number; hold: number } | null;
-  /** فوکس (نورافکن): یک ناحیه روشن می‌ماند و بقیه‌ی صحنه نرم محو می‌شود */
+  /**
+   * فوکس (نورافکن): یک ناحیه روشن می‌ماند و بقیه‌ی صحنه محو می‌شود.
+   *
+   * `mode` از ۱٫۹۴٫۰: «محو» تیره‌کردن بود؛ حالا «بلور» هم هست — بقیه‌ی صحنه
+   * بلور می‌شود و ناحیه‌ی فوکس کاملاً شارپ می‌ماند.
+   * `follow`: ناحیه‌ی فوکس ثابت است یا دنبال عنصر فعال همان صحنه می‌رود
+   * (کارت شاخص، ردیف فهرست، ویجت داشبورد).
+   */
   spotlight?: {
     x: number;
     y: number;
     radius: number;
     strength: number;
+    mode?: 'dim' | 'blur';
+    follow?: 'fixed' | 'auto';
   } | null;
   accent?: string;
   /** افکت نمایش متن صحنه (سرفصل و موردها) */
@@ -536,7 +546,44 @@ export type Scene =
   | NewspaperScene
   | ClipScene
   | SpatialScene
-  | OrgScene;
+  | OrgScene
+  | BoardScene;
+
+/** انواع ویجت داشبورد (از ۱٫۹۴٫۰) */
+export type WidgetKind = 'bars' | 'progress' | 'kpi' | 'donut' | 'line' | 'gauge';
+
+export interface WidgetPoint {
+  label: string;
+  value: number;
+}
+
+/**
+ * یک ویجت روی تخته‌ی داشبورد: کارت کوچکی که جدای از بقیه انیمیشن دارد و
+ * می‌تواند فوکس (بلور بقیه) بگیرد.
+ */
+export interface Widget {
+  id: string;
+  kind: WidgetKind;
+  title: string;
+  /** عدد/متن بزرگ کارت (مثلاً ۸۹٪ یا ۶۳۱ دلار) */
+  value: string;
+  /** درصد برای نوار/دونات/گیج (۰ تا ۱۰۰) */
+  percent?: number;
+  /** توضیح کوچک زیر عدد یا روند («+۲۴٪») */
+  note?: string;
+  /** روند: بالا/پایین (برای رنگ برچسب) */
+  trend?: 'up' | 'down' | null;
+  /** سری نمودار میله‌ای/خطی */
+  series?: WidgetPoint[];
+  /** ردیف‌های نوار پیشرفت */
+  bars?: WidgetPoint[];
+}
+
+export interface BoardScene extends BaseScene {
+  kind: 'board';
+  /** ویجت‌های داشبورد به ترتیب نمایش (راست به چپ) */
+  elements: Widget[];
+}
 
 export type TtsEngine = 'browser' | 'local' | 'server';
 
