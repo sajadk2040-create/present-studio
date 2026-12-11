@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { createPortal } from 'react-dom';
 import { clearStoredTiles, exportTilePack, importTilePack } from '../lib/tileStore';
 import { project } from '../lib/geo';
-import { drawVectorBasemap } from '../lib/basemap';
+import { drawStreetLabels, drawVectorBasemap } from '../lib/basemap';
 import {
   defaultTileIndex,
   getCustomTileTemplate,
@@ -377,6 +377,28 @@ export function StreetPicker({
       }
 
       ctx.globalAlpha = 1;
+      /**
+       * نام معابر در حالت کاشی (از ۲٫۰٫۱).
+       * اگر منبعِ فعال لایه‌ی نام نداشته باشد، در زوم نزدیک هیچ نوشته‌ای روی
+       * نقشه نبود و انتخاب نقطه کور می‌شد؛ همان نام‌های پایدارِ زیربنای برداری
+       * این‌جا هم کشیده می‌شوند (مثل خودِ بوم ارائه).
+       */
+      if (!activeSourceHasOverlay(surface.dark)) {
+        drawStreetLabels(ctx, {
+          camera: { x: center.x, y: center.y, z: zoom },
+          pal: {
+            ink: surface.dark ? palette.ink : '#16202c',
+            inkDim: surface.dark ? palette.inkDim : 'rgba(22,32,44,0.7)',
+            inkFaint: surface.dark ? palette.inkFaint : 'rgba(22,32,44,0.5)',
+            accent,
+            dark: surface.dark,
+          },
+          width: size.w,
+          height: size.h,
+          scale,
+          accent,
+        });
+      }
       // لایه‌ی نام معابر (خوانا، بدون بازرنگ) — فقط اگر پایه‌ی فعال نوشته ندارد
       if (activeSourceHasOverlay(surface.dark)) {
         for (let tx = x0; tx <= x1; tx += 1) {
