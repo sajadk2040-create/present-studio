@@ -29,6 +29,7 @@ import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
 import { SceneLayers } from './components/SceneLayers';
 import { normalizeSpatial } from './lib/spatial';
+import { layerOffset, MOVABLE_ITEM_KINDS, withLayerOffset, type SceneLayer } from './lib/layers';
 import { SceneList } from './components/SceneList';
 import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
@@ -176,7 +177,12 @@ export default function App() {
   /** لایه‌ی انتخاب‌شده در تایم‌لاین همان صحنه (۱٫۹۹٫۰) */
   const [selectedLayer, setSelectedLayer] = useState<string | null>(null);
   /** کشیدن مستقیم یک آیتم سه‌بعدی روی بوم (۱٫۹۹٫۱) */
-  const itemDrag = useRef<{ id: string; moved: boolean; frame: number } | null>(null);
+  const itemDrag = useRef<{
+    id: string;
+    mode: 'spatial' | 'offset';
+    moved: boolean;
+    frame: number;
+  } | null>(null);
   const justDragged = useRef(false);
   const focusDragHint = useRef(false);
   const selectedIdRef = useRef(selectedId);
@@ -376,6 +382,18 @@ export default function App() {
           cursor === index ? { ...item, ...patch } : item,
         );
         return { ...scene, spatial: { ...data, items } };
+      }),
+    }));
+  }, []);
+
+  /** جابه‌جایی دستی یک آیتم روی صحنه (سطر فهرست، کارت آمار، ردیف جدول) */
+  const moveItemOffset = useCallback((index: number, x: number, y: number) => {
+    setProject((current) => ({
+      ...current,
+      scenes: current.scenes.map((scene) => {
+        if (scene.id !== selectedIdRef.current) return scene;
+        const layer: SceneLayer = { id: `item-${index}`, kind: 'item', index, label: '', start: 0, editable: true };
+        return withLayerOffset(scene, layer, { x, y });
       }),
     }));
   }, []);
@@ -1510,16 +1528,26 @@ export default function App() {
                * دوربین قفل می‌ماند تا کارت دقیقاً زیر اشاره‌گر بیاید.
                */
               const renderer = rendererRef.current;
-              if (!renderer || selectedScene.kind !== 'spatial') return;
+              if (!renderer) return;
               const point = renderer.pointerToScene(clientX, clientY);
               if (!point) return;
               const hit = renderer.hitTest(clientX, clientY);
               if (!hit) return;
               const index = Number(hit.replace('item-', ''));
+              // سطر فهرست و کارت آمار: جابه‌جایی روی صحنه
+              if (selectedScene.kind !== 'spatial' && MOVABLE_ITEM_KINDS.has(selectedScene.kind)) {
+                const offset = layerOffset(selectedScene, index);
+                if (renderer.beginOffsetDrag(hit, point, offset)) {
+                  itemDrag.current = { id: hit, mode: 'offset', moved: false, frame: 0 };
+                  setSelectedLayer(hit);
+                }
+                return;
+              }
+              if (selectedScene.kind !== 'spatial') return;
               const item = normalizeSpatial(selectedScene.spatial).items[index];
               if (!item) return;
               if (renderer.beginSpatialDrag(hit, point, item.x ?? 0, item.y ?? 0)) {
-                itemDrag.current = { id: hit, moved: false, frame: 0 };
+                itemDrag.current = { id: hit, mode: 'spatial', moved: false, frame: 0 };
                 setSelectedLayer(hit);
                 /**
                  * کارت فعال را دوربین همیشه وسط قاب نگه می‌دارد؛ یک‌بار
@@ -1535,6 +1563,7 @@ export default function App() {
             }}
             onPointerUpStage={() => {
               rendererRef.current?.endSpatialDrag();
+              rendererRef.current?.endOffsetDrag();
               justDragged.current = Boolean(itemDrag.current?.moved);
               itemDrag.current = null;
             }}
@@ -1562,19 +1591,26 @@ export default function App() {
                 const point = renderer.pointerToScene(clientX, clientY);
                 const drag = itemDrag.current;
                 if (point) {
-                  const next = renderer.dragSpatialTo(point);
+                  const next =
+                    drag.mode === 'spatial' ? renderer.dragSpatialTo(point) : renderer.dragOffsetTo(point);
                   if (next) {
                     drag.moved = true;
                     const index = next.index;
-                    const patch = { x: Math.round(next.x * 100) / 100, y: Math.round(next.y * 100) / 100 };
+                    const mode = drag.mode;
+                    // سه‌بعدی در واحد فضا (۰٬۰۱) و روی صحنه در پیکسل (۱)
+                    const x = mode === 'spatial' ? Math.round(next.x * 100) / 100 : Math.round(next.x);
+                    const y = mode === 'spatial' ? Math.round(next.y * 100) / 100 : Math.round(next.y);
                     if (drag.frame) window.cancelAnimationFrame(drag.frame);
-                    drag.frame = window.requestAnimationFrame(() => moveSpatialItem(index, patch));
+                    drag.frame = window.requestAnimationFrame(() => {
+                      if (mode === 'spatial') moveSpatialItem(index, { x, y });
+                      else moveItemOffset(index, x, y);
+                    });
                   }
                 }
-                renderer.setHover(point);
+                renderer.setHover(renderer.pointerToItem(clientX, clientY));
                 return;
               }
-              renderer.setHover(inside ? renderer.pointerToScene(clientX, clientY) : null);
+              renderer.setHover(inside ? renderer.pointerToItem(clientX, clientY) : null);
             }}
           />
           {info.preparing ? (

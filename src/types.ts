@@ -323,6 +323,11 @@ export interface BaseScene {
    * برای ساخت لایه‌های تایم‌لاین استفاده می‌شود.
    */
   itemTiming?: (number | null)[] | null;
+  /**
+   * جابه‌جایی دستی هر آیتم روی صحنه، در پیکسل صحنه‌ی ۱۶۰۰×۹۰۰ (از ۱٫۹۹٫۲).
+   * آرایه‌ای هم‌اندازه‌ی آیتم‌ها؛ `null` = جای خودکار.
+   */
+  itemOffset?: ({ x: number; y: number } | null)[] | null;
   title: string;
   subtitle: string;
   narration: string;

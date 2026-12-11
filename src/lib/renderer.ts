@@ -57,7 +57,7 @@ import {
   expandBBox,
 } from './geo';
 import { drawStreetLabels, drawVectorBasemap } from './basemap';
-import { layerStartAt, sceneItemStart } from './layers';
+import { layerOffset, layerStartAt, sceneItemStart } from './layers';
 import {
   buildPalette,
   glassStyleFor,
@@ -1579,6 +1579,33 @@ export class StageRenderer {
    */
   /** ناحیه‌های کلیک‌پذیر آیتم‌های همین فریم (۱٫۹۹٫۰) */
   private hits: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
+  /**
+   * نگاشت مختصات مدل به صفحه برای صحنه‌هایی که دوربین روی محتوا زوم می‌کند
+   * (فهرست و آمار). خالی = بدون زوم (۱٫۹۹٫۲).
+   */
+  private contentMap: { scale: number; px: number; py: number; ox: number; oy: number } | null = null;
+
+  /** مختصات صفحه را به مختصات مدل (قبل از زوم دوربین) برمی‌گرداند */
+  private toModel(point: { x: number; y: number }): { x: number; y: number } {
+    const map = this.contentMap;
+    if (!map || Math.abs(map.scale - 1) < 1e-4) return point;
+    return {
+      x: map.ox + (point.x - map.px) / map.scale,
+      y: map.oy + (point.y - map.py) / map.scale,
+    };
+  }
+
+  /** بزرگ‌نمایی دوربین محتوا در آخرین فریم (۱ = بدون زوم) */
+  contentScale(): number {
+    return this.contentMap?.scale ?? 1;
+  }
+
+  /** نقطه‌ی اشاره‌گر در مختصات مدل صحنه (برای هاور و انتخاب) */
+  pointerToItem(clientX: number, clientY: number): { x: number; y: number } | null {
+    const point = this.pointerToScene(clientX, clientY);
+    return point ? this.toModel(point) : null;
+  }
+
   /** دوربین و بردارهای صفحه‌ی هر آیتم سه‌بعدی در آخرین فریم (۱٫۹۹٫۱) */
   private lastSpatialCamera: SpatialCamera | null = null;
   private lastSpatialFocus = 0;
@@ -1625,6 +1652,44 @@ export class StageRenderer {
     return true;
   }
 
+  /** کشیدن سطر فهرست / کارت آمار برای جابه‌جایی روی صحنه (۱٫۹۹٫۲) */
+  private offsetDrag: {
+    index: number;
+    modelStart: { x: number; y: number };
+    startOffset: { x: number; y: number };
+  } | null = null;
+
+  beginOffsetDrag(
+    hitId: string,
+    point: { x: number; y: number },
+    offset: { x: number; y: number },
+  ): boolean {
+    const match = /^item-(\d+)$/.exec(hitId);
+    if (!match) return false;
+    this.offsetDrag = {
+      index: Number(match[1]),
+      modelStart: this.toModel(point),
+      startOffset: { x: offset.x, y: offset.y },
+    };
+    this.revision += 1;
+    return true;
+  }
+
+  dragOffsetTo(point: { x: number; y: number }): { index: number; x: number; y: number } | null {
+    const drag = this.offsetDrag;
+    if (!drag) return null;
+    const model = this.toModel(point);
+    return {
+      index: drag.index,
+      x: drag.startOffset.x + (model.x - drag.modelStart.x),
+      y: drag.startOffset.y + (model.y - drag.modelStart.y),
+    };
+  }
+
+  endOffsetDrag(): void {
+    this.offsetDrag = null;
+  }
+
   /** آیا کارتی که کشیده می‌شود همان کارت فوکوس (وسط‌قاب) است؟ */
   dragTargetsFocus(): boolean {
     return Boolean(this.spatialDrag && this.spatialDrag.index === this.lastSpatialFocus);
@@ -1667,7 +1732,7 @@ export class StageRenderer {
    * بررسی می‌شود، چون همان چیزی است که روی بقیه کشیده شده.
    */
   hitTest(clientX: number, clientY: number): string | null {
-    const point = this.pointerToScene(clientX, clientY);
+    const point = this.pointerToItem(clientX, clientY);
     if (!point) return null;
     for (let i = this.hits.length - 1; i >= 0; i -= 1) {
       const hit = this.hits[i];
@@ -1878,6 +1943,7 @@ export class StageRenderer {
     // ناحیه‌های کلیک‌پذیر آیتم‌ها برای انتخاب روی صحنه (۱٫۹۹٫۰)
     this.hits.length = 0;
     this.spatialBasis = [];
+    this.contentMap = null;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#04070c';
     ctx.fillRect(0, 0, cw, ch);
@@ -8640,10 +8706,11 @@ export class StageRenderer {
       bottom: startY + Math.max(0, scene.bullets.length - 1) * rowGap + 62,
     };
     const columnCenterX = (colBox.left + colBox.right) / 2;
-    const bulletAnchors = scene.bullets.map((_, index) => ({
-      x: columnCenterX,
-      y: startY + index * rowGap + 8,
-    }));
+    const bulletAnchors = scene.bullets.map((_, index) => {
+      // لنگر دوربین/فوکس هم با جابه‌جایی دستی سطر همراه می‌شود (۱٫۹۹٫۲)
+      const shift = layerOffset(scene, index);
+      return { x: columnCenterX + shift.x, y: startY + index * rowGap + 8 + shift.y };
+    });
     // سقف زوم برای هر سطر حساب می‌شود؛ تنگ‌ترین سطر تعیین‌کننده است
     const requestedZoom = scene.cardTour?.zoom ?? (this.motion.rhythm > 0.01 ? 1 + 0.3 * this.motion.rhythm : 1);
     const fitZoom = Math.max(
@@ -8677,6 +8744,13 @@ export class StageRenderer {
       ctx.translate(bulletsCamera.x, bulletsCamera.y);
       ctx.scale(bulletsCamera.scale, bulletsCamera.scale);
       ctx.translate(-bulletsCamera.x, -bulletsCamera.y);
+      this.contentMap = {
+        scale: bulletsCamera.scale,
+        px: bulletsCamera.x,
+        py: bulletsCamera.y,
+        ox: bulletsCamera.x,
+        oy: bulletsCamera.y,
+      };
     }
     // ناحیه‌ی فوکس («محو = بلور») روی موردی که نوبتش است
     this.focusOnCards(
@@ -8718,12 +8792,14 @@ export class StageRenderer {
       const slide = (1 - appear) * 26;
       const exitX = -exit * (STAGE_W * 0.55);
       const exitAlpha = 1 - exit;
+      // جای دستی همین سطر روی صحنه (۱٫۹۹٫۲)
+      const off = layerOffset(scene, index);
       // هاور روی یک مورد: نوار پشت سطر روشن می‌شود و شماره پررنگ
       ctx.save();
       ctx.globalAlpha *= exitAlpha;
-      ctx.translate(exitX, 0);
+      ctx.translate(exitX + off.x, off.y);
       const hovered = this.hovering(150, y - 22 - slide, STAGE_W - 320, 84);
-      this.markHit(`item-${index}`, 150, y - 22 - slide, STAGE_W - 320, 84);
+      this.markHit(`item-${index}`, 150 + off.x, y - 22 - slide + off.y, STAGE_W - 320, 84);
       if (hovered) {
         rr(ctx, 138, y - 22 - slide, STAGE_W - 292, 84, 20);
         ctx.fillStyle = hexToRgba(accent, 0.09);
@@ -10033,10 +10109,13 @@ export class StageRenderer {
     ctx.save();
     ctx.globalAlpha *= alpha;
     // دوربین روی کارت‌ها: روی هر کارت زوم می‌کند، عقب می‌آید و به بعدی می‌رود
-    const anchors = scene.stats.slice(0, columns).map((_, index) => ({
-      x: startX + (columns - 1 - index) * (cardW + gap) + cardW / 2,
-      y: y + cardH / 2,
-    }));
+    const anchors = scene.stats.slice(0, columns).map((_, index) => {
+      const shift = layerOffset(scene, index);
+      return {
+        x: startX + (columns - 1 - index) * (cardW + gap) + cardW / 2 + shift.x,
+        y: y + cardH / 2 + shift.y,
+      };
+    });
     // دوربین بعد از جاافتادن کارت‌ها راه می‌افتد تا با ورودشان قاطی نشود
     const statStartEarly = Math.max(0, Math.min(4, scene.itemStart ?? 0.4)) + this.choreoItems(scene);
     const statStaggerEarly = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
@@ -10051,6 +10130,13 @@ export class StageRenderer {
       ctx.translate(STAGE_W / 2, STAGE_H / 2);
       ctx.scale(camera.scale, camera.scale);
       ctx.translate(-camera.x, -camera.y);
+      this.contentMap = {
+        scale: camera.scale,
+        px: STAGE_W / 2,
+        py: STAGE_H / 2,
+        ox: camera.x,
+        oy: camera.y,
+      };
     }
     // ناحیه‌ی فوکس (برای «محو = بلور») روی همان کارتی می‌نشیند که دوربین رویش است
     this.focusOnCards(
@@ -10068,8 +10154,9 @@ export class StageRenderer {
     scene.stats.forEach((stat, index) => {
       const appear = this.ease((local - sceneItemStart(scene, index)) / 0.55);
       // در چیدمان راست‌به‌چپ، نخستین شاخص در سمت راست قرار می‌گیرد
-      const x = startX + (columns - 1 - index) * (cardW + gap);
-      const lift = (1 - appear) * 24;
+      const off = layerOffset(scene, index);
+      const x = startX + (columns - 1 - index) * (cardW + gap) + off.x;
+      const lift = (1 - appear) * 24 + off.y;
       const hovered = this.hovering(x, y + lift, cardW, cardH);
       if (appear > 0.4) this.markHit(`item-${index}`, x, y + lift, cardW, cardH);
 
@@ -10176,10 +10263,13 @@ export class StageRenderer {
     ctx.save();
     ctx.globalAlpha *= alpha;
     // دوربین روی کارت‌ها: روی هر کارت زوم می‌کند، عقب می‌آید و به بعدی می‌رود
-    const anchors = scene.stats.slice(0, columns).map((_, index) => ({
-      x: startX + (columns - 1 - index) * (cardW + gap) + cardW / 2,
-      y: y + cardH / 2,
-    }));
+    const anchors = scene.stats.slice(0, columns).map((_, index) => {
+      const shift = layerOffset(scene, index);
+      return {
+        x: startX + (columns - 1 - index) * (cardW + gap) + cardW / 2 + shift.x,
+        y: y + cardH / 2 + shift.y,
+      };
+    });
     // دوربین بعد از جاافتادن کارت‌ها راه می‌افتد تا با ورودشان قاطی نشود
     const statStartEarly = Math.max(0, Math.min(4, scene.itemStart ?? 0.4)) + this.choreoItems(scene);
     const statStaggerEarly = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
@@ -10205,6 +10295,13 @@ export class StageRenderer {
       ctx.translate(STAGE_W / 2, STAGE_H / 2);
       ctx.scale(camera.scale, camera.scale);
       ctx.translate(-camera.x, -camera.y);
+      this.contentMap = {
+        scale: camera.scale,
+        px: STAGE_W / 2,
+        py: STAGE_H / 2,
+        ox: camera.x,
+        oy: camera.y,
+      };
     }
     // همان ناحیه‌ی فوکس در حالت کشویی هم لازم است («محو = بلور»)
     this.focusOnCards(
@@ -10243,10 +10340,12 @@ export class StageRenderer {
         },
         this.motion.easing,
       );
-      const x = baseX + pose.exit * (cardW + gap) * 1.3 * pose.side;
+      const off = layerOffset(scene, index);
+      const x = baseX + pose.exit * (cardW + gap) * 1.3 * pose.side + off.x;
       const cardHNow = CLOSED_H + (cardH - CLOSED_H) * pose.open;
-      const lift = (1 - appear) * 24;
+      const lift = (1 - appear) * 24 + off.y;
       const hovered = this.hovering(x, y + lift, cardW, cardHNow);
+      if (appear > 0.4) this.markHit(`item-${index}`, x, y + lift, cardW, cardHNow);
 
       ctx.save();
       this.scaleAbout(x + cardW / 2, y + cardHNow / 2 + lift, this.cardScale(appear));

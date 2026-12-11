@@ -5,8 +5,11 @@ import {
   customStart,
   hasCustomTiming,
   ITEM_TIMING_MAX,
+  layerOffset,
+  MOVABLE_ITEM_KINDS,
   sceneItemStart,
   sceneLayers,
+  withLayerOffset,
   withLayerStart,
   type SceneLayer,
 } from '../lib/layers';
@@ -267,9 +270,25 @@ function LayerEditor({
         <button type="button" className="link-btn" onClick={() => onChange(withLayerStart(scene, layer, 0))}>
           ۰
         </button>
+        {MOVABLE_ITEM_KINDS.has(scene.kind) ? (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => onChange(withLayerOffset(scene, layer, null))}
+            title="جابه‌جایی دستی این آیتم روی صحنه پاک می‌شود"
+          >
+            جای خودکار
+          </button>
+        ) : null}
       </div>
 
       <div className="layer-editor-grid">
+        {MOVABLE_ITEM_KINDS.has(scene.kind) ? (
+          <span className="layer-editor-note">
+            جای روی صحنه: {toFa(layerOffset(scene, layer.index).x)} /{' '}
+            {toFa(layerOffset(scene, layer.index).y)} پیکسل — روی بوم بگیر و بکش.
+          </span>
+        ) : null}
         <label className="layer-editor-field">
           <span>شروع (ثانیه)</span>
           <input

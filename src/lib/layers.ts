@@ -35,6 +35,62 @@ export interface SceneLayer {
   hint?: string;
 }
 
+/** بازه‌ی جابه‌جایی هر آیتم در پیکسل صحنه (هم‌اندازه‌ی بلوک بدنه) */
+export const ITEM_OFFSET_LIMITS = { x: 260, y: { min: -220, max: 180 } } as const;
+
+/** جابه‌جایی دستی یک آیتم (۰٬۰ یعنی جای خودکار) */
+export function layerOffset(scene: Scene, index: number): { x: number; y: number } {
+  const entry = scene.itemOffset?.[index];
+  if (!entry || !Number.isFinite(entry.x) || !Number.isFinite(entry.y)) return { x: 0, y: 0 };
+  return { x: entry.x, y: entry.y };
+}
+
+/** ثبت/پاک‌کردن جابه‌جایی دستی یک آیتم */
+export function withLayerOffset(
+  scene: Scene,
+  layer: SceneLayer,
+  offset: { x: number; y: number } | null,
+): Scene {
+  if (layer.kind !== 'item') return scene;
+  const count = Math.max(layer.index + 1, itemCount(scene), 1);
+  const list: ({ x: number; y: number } | null)[] = Array.from({ length: count }, (_, index) => {
+    const entry = scene.itemOffset?.[index];
+    return entry && Number.isFinite(entry.x) && Number.isFinite(entry.y) ? entry : null;
+  });
+  list[layer.index] = offset
+    ? {
+        x: Math.round(Math.min(ITEM_OFFSET_LIMITS.x, Math.max(-ITEM_OFFSET_LIMITS.x, offset.x))),
+        y: Math.round(
+          Math.min(ITEM_OFFSET_LIMITS.y.max, Math.max(ITEM_OFFSET_LIMITS.y.min, offset.y)),
+        ),
+      }
+    : null;
+  const next = {
+    ...scene,
+    itemOffset: list.some((entry) => entry !== null) ? list : null,
+  } as Scene;
+  return next;
+}
+
+/** نرمال‌سازی جابه‌جایی آیتم‌ها هنگام بازخوانی پروژه */
+export function normalizeItemOffset(input: unknown): ({ x: number; y: number } | null)[] | null {
+  if (!Array.isArray(input)) return null;
+  const out = input.map((entry) => {
+    if (!entry || typeof entry !== 'object') return null;
+    const raw = entry as { x?: unknown; y?: unknown };
+    const x = Number(raw.x);
+    const y = Number(raw.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return {
+      x: Math.round(Math.min(ITEM_OFFSET_LIMITS.x, Math.max(-ITEM_OFFSET_LIMITS.x, x))),
+      y: Math.round(
+        Math.min(ITEM_OFFSET_LIMITS.y.max, Math.max(ITEM_OFFSET_LIMITS.y.min, y)),
+      ),
+    };
+  });
+  return out.some((entry) => entry !== null) ? out : null;
+}
+
 export const ITEM_TIMING_MAX = 60;
 export const ITEM_TIMING_MIN = 0;
 
@@ -149,6 +205,12 @@ export function sceneItemStart(scene: Scene, index: number, options?: LayerOptio
  * (نمودار، چارت سازمانی، شبکه‌ی اجتماعی) با ریتم/پیشرفت صحنه جلو می‌روند و
  * ردیف‌هایشان در نوار زمان فقط نمایشی است.
  */
+/**
+ * آیتم‌هایی که می‌شود جایشان را روی صحنه کشید. ردیف جدول داخل کارت جدول
+ * چیده می‌شود و جابه‌جایی آزاد قاب را می‌شکند، پس عمداً این‌جا نیست.
+ */
+export const MOVABLE_ITEM_KINDS = new Set<Scene['kind']>(['bullets', 'stats']);
+
 const EDITABLE_ITEM_KINDS = new Set<Scene['kind']>([
   'bullets',
   'stats',
