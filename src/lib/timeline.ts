@@ -28,6 +28,7 @@ import type {
   TravelMode,
   GalleryLayoutData,
   OrgScene,
+  Marker,
 } from '../types';
 import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeLayoutState } from './layoutGrid';
@@ -541,6 +542,23 @@ export function normalizeFreeLayout(input: unknown): GalleryLayoutData | null {
   };
 }
 
+/** نشانگرها: زمان مثبت، برچسب کوتاه، حداکثر ۴۰ عدد و مرتب بر اساس زمان */
+export function normalizeMarkers(input: unknown): Marker[] {
+  const list = Array.isArray(input) ? input : [];
+  const markers: Marker[] = [];
+  list.slice(0, 40).forEach((entry, index) => {
+    const raw = (entry ?? {}) as Partial<Marker>;
+    const time = Number(raw.time);
+    if (!Number.isFinite(time) || time < 0) return;
+    markers.push({
+      id: String(raw.id ?? `marker-${index}`) || `marker-${index}`,
+      time: Math.round(Math.min(24 * 3600, time) * 100) / 100,
+      label: String(raw.label ?? '').slice(0, 40),
+    });
+  });
+  return markers.sort((a, b) => a.time - b.time);
+}
+
 export function normalizeProject(raw: unknown, fallback: Project): Project {
   if (!raw || typeof raw !== 'object') return fallback;
   const input = raw as Partial<Project>;
@@ -837,6 +855,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     caption: normalizeCaptionStyle(input.caption),
     // شبکه‌ی ضرب: خاموش یعنی هیچ تغییری در خروجی و نوار زمان
     beats: normalizeBeats(input.beats),
+    markers: normalizeMarkers(input.markers),
     narration: normalizeNarration(input.narration, fallback.narration),
     // حس حرکت و گوشه‌ها: مقدار نامعتبر یا پروژه‌ی قدیمی به پیش‌فرض برمی‌گردد
     motion: normalizeMotion(input.motion),

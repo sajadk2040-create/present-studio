@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type { Project, SceneSpan } from '../types';
+import type { Marker, Project, SceneSpan } from '../types';
 import { formatClock, toFa } from '../lib/timeline';
 import { KIND_LABEL, KindIcon, Select, Slider, Toggle } from './primitives';
+import { CloseIcon, PlusIcon, TargetIcon } from './icons';
 import {
   BEATS_PER_BAR_OPTIONS,
   MAX_BPM,
@@ -15,6 +16,7 @@ import {
 } from '../lib/beats';
 import { MetronomeIcon } from './icons';
 import { audioWindow, normalizeAudioTrack, type ClipAudioTrack } from '../lib/clip';
+import { normalizeLoop, type LoopRegion } from '../lib/loop';
 
 interface TimelineProps {
   spans: SceneSpan[];
@@ -32,6 +34,12 @@ interface TimelineProps {
   onAudioChange?: (index: number, patch: Partial<ClipAudioTrack>) => void;
   /** بریدن مدت صحنه از لبه‌ی بلوک روی نوار زمان */
   onResizeScene?: (index: number, duration: number) => void;
+  /** نشانگرهای نوار زمان */
+  markers?: Marker[];
+  onMarkersChange?: (markers: Marker[]) => void;
+  /** ناحیه‌ی تکرار A/B */
+  loop?: LoopRegion | null;
+  onLoopChange?: (loop: LoopRegion | null) => void;
 }
 
 export function Timeline({
@@ -46,8 +54,15 @@ export function Timeline({
   onAlignScenes,
   onAudioChange,
   onResizeScene,
+  markers = [],
+  onMarkersChange,
+  loop = null,
+  onLoopChange,
 }: TimelineProps) {
   const [open, setOpen] = useState(false);
+  const [marksOpen, setMarksOpen] = useState(false);
+  /** نقطه‌ی A که هنوز B نگرفته */
+  const [pendingA, setPendingA] = useState<number | null>(null);
   const settings = normalizeBeats(beats);
   const durations = useMemo(() => spans.map((span) => span.duration), [spans]);
   const starts = useMemo(() => spans.map((span) => span.start), [spans]);
@@ -240,6 +255,16 @@ export function Timeline({
           <MetronomeIcon size={14} />
           ضرب
         </button>
+        <button
+          type="button"
+          className={`timeline-beat-btn${marksOpen || markers.length ? ' is-on' : ''}`}
+          onClick={() => setMarksOpen((value) => !value)}
+          aria-expanded={marksOpen}
+          title="نشانگر و تکرار A/B"
+        >
+          <TargetIcon size={14} />
+          نشانگر{markers.length ? ` (${toFa(markers.length)})` : ''}
+        </button>
         <span className="timeline-meta" dir="ltr">
           {formatClock(time)} / {formatClock(total)}
         </span>
@@ -311,6 +336,107 @@ export function Timeline({
           ) : null}
         </div>
       ) : null}
+      {marksOpen ? (
+        <div className="marker-panel">
+          <div className="marker-row">
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={() => {
+                if (!onMarkersChange) return;
+                const label = `نشانه ${toFa(markers.length + 1)}`;
+                onMarkersChange([
+                  ...markers,
+                  { id: `marker-${Date.now().toString(36)}`, time: Math.round(time * 100) / 100, label },
+                ]);
+              }}
+            >
+              <PlusIcon size={12} /> افزودن نشانگر در این لحظه
+            </button>
+          </div>
+          {markers.length ? (
+            <div className="marker-list">
+              {markers.map((marker) => (
+                <div key={marker.id} className="marker-item">
+                  <button
+                    type="button"
+                    className="marker-jump"
+                    onClick={() => onSeek(marker.time)}
+                    title="پرش به این نشانگر"
+                  >
+                    {formatClock(marker.time)}
+                  </button>
+                  <input
+                    className="marker-label"
+                    value={marker.label}
+                    placeholder="نام نشانگر"
+                    onChange={(event) =>
+                      onMarkersChange?.(
+                        markers.map((entry) =>
+                          entry.id === marker.id ? { ...entry, label: event.target.value } : entry,
+                        ),
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="marker-remove"
+                    onClick={() => onMarkersChange?.(markers.filter((entry) => entry.id !== marker.id))}
+                    aria-label="حذف نشانگر"
+                  >
+                    <CloseIcon size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="field-hint">هنوز نشانگری نیست؛ در لحظه‌ی دلخواه یکی اضافه کن.</p>
+          )}
+          <div className="marker-row">
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={() => {
+                setPendingA(time);
+                onLoopChange?.(
+                  normalizeLoop(time, loop && loop.end > time ? loop.end : time + 2, total),
+                );
+              }}
+            >
+              شروع A = این لحظه
+            </button>
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={() => {
+                const start = pendingA ?? loop?.start ?? 0;
+                onLoopChange?.(normalizeLoop(start, time, total) ?? normalizeLoop(start, start + 2, total));
+                setPendingA(null);
+              }}
+            >
+              پایان B = این لحظه
+            </button>
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={() => {
+                setPendingA(null);
+                onLoopChange?.(null);
+              }}
+              disabled={!loop}
+            >
+              پاک‌کردن تکرار
+            </button>
+          </div>
+          {loop ? (
+            <p className="field-hint">
+              تکرار بین {formatClock(loop.start)} و {formatClock(loop.end)} — هنگام پخش، همین بازه
+              مدام تکرار می‌شود.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       <div
         className={`timeline-track${hasAudioLane ? ' has-lanes' : ''}`}
         ref={trackRef}
@@ -328,6 +454,31 @@ export function Timeline({
           endTrim();
         }}
       >
+        {loop ? (
+          <div
+            className="timeline-loop-band"
+            aria-hidden="true"
+            style={{
+              right: `${total > 0 ? (loop.start / total) * 100 : 0}%`,
+              width: `${total > 0 ? ((loop.end - loop.start) / total) * 100 : 0}%`,
+            }}
+          />
+        ) : null}
+        {markers.map((marker) => (
+          <button
+            key={`flag-${marker.id}`}
+            type="button"
+            className="timeline-marker"
+            style={{ right: `${total > 0 ? (marker.time / total) * 100 : 0}%` }}
+            title={`${marker.label || 'نشانگر'} — ${formatClock(marker.time)}`}
+            onPointerDown={(event) => {
+              event.stopPropagation();
+              onSeek(marker.time);
+            }}
+          >
+            <span className="timeline-marker-flag" />
+          </button>
+        ))}
         {settings.enabled ? (
           <div className="timeline-beats" aria-hidden="true">
             {ticks.map((tick) => (

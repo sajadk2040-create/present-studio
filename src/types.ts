@@ -600,6 +600,14 @@ export type ThemeId =
   | 'champagne'
   | 'emerald';
 
+/** نشانگر روی نوار زمان (از ۱٫۸۴٫۰) */
+export interface Marker {
+  id: string;
+  /** ثانیه روی خط زمان کل */
+  time: number;
+  label: string;
+}
+
 export interface Project {
   version: 2;
   title: string;
@@ -615,6 +623,10 @@ export interface Project {
    * شبکه‌ی ضرب و هم‌ترازی صحنه‌ها با موسیقی. خالی = خاموش (رفتار قبلی).
    */
   beats?: BeatSettings;
+  /**
+   * نشانگرهای نوار زمان (از ۱٫۸۴٫۰). خالی = بدون نشانگر.
+   */
+  markers?: Marker[];
   /**
    * زیرنویس رنگی و ایموجی. خالی = زیرنویس ساده‌ی همه‌ی نسخه‌های قبل.
    */

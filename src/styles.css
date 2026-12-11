@@ -6787,3 +6787,124 @@ textarea:focus-visible,
 .block-handle.is-end {
   left: 1px;
 }
+
+/* ---------- نشانگر و تکرار A/B روی نوار زمان (۱٫۸۴٫۰) ---------- */
+
+.timeline-loop-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-inline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.timeline-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  margin-right: -7px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  z-index: 4;
+}
+
+.timeline-marker-flag {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.marker-panel {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px;
+  margin-bottom: 8px;
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+}
+
+.marker-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.marker-row .ghost-button {
+  flex: 1;
+  min-width: 120px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 9px;
+  padding: 6px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.marker-row .ghost-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.marker-list {
+  display: grid;
+  gap: 5px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.marker-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.marker-jump {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent);
+  border-radius: 7px;
+  padding: 4px 7px;
+  font-size: 10.5px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.marker-label {
+  flex: 1;
+  min-width: 0;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: 11.5px;
+  padding: 4px 7px;
+}
+
+.marker-remove {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 7px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}

@@ -4,12 +4,15 @@ import { spanIndexAt, totalDuration } from '../lib/timeline';
 import type { StageRenderer } from '../lib/renderer';
 import { hasSpeechOverride, narrator, sceneSpeechText } from '../lib/narration';
 import { localTts } from '../lib/localTts';
+import { wrapLoop, type LoopRegion } from '../lib/loop';
 
 interface PlayerOptions {
   project: Project;
   spans: SceneSpan[];
   rendererRef: React.MutableRefObject<StageRenderer | null>;
   onSceneChange?: (index: number) => void;
+  /** ناحیه‌ی تکرار A/B؛ پخش مدام همین بازه را تکرار می‌کند */
+  loop?: LoopRegion | null;
 }
 
 export interface PlayerApi {
@@ -37,6 +40,7 @@ export function usePlayer({
   spans,
   rendererRef,
   onSceneChange,
+  loop,
 }: PlayerOptions): PlayerApi {
   const [playing, setPlaying] = useState(false);
   const [uiTime, setUiTime] = useState(0);
@@ -48,12 +52,14 @@ export function usePlayer({
   const dirtyRef = useRef(true);
   const restartRef = useRef(0);
   const onChangeRef = useRef(onSceneChange);
+  const loopRef = useRef<LoopRegion | null>(loop ?? null);
 
   const total = useMemo(() => totalDuration(spans), [spans]);
 
   projectRef.current = project;
   spansRef.current = spans;
   onChangeRef.current = onSceneChange;
+  loopRef.current = loop ?? null;
 
   useEffect(() => {
     dirtyRef.current = true;
@@ -157,6 +163,13 @@ export function usePlayer({
 
       if (playingRef.current) {
         timeRef.current += dt;
+        // ناحیه‌ی تکرار A/B: به شروع بازه برمی‌گردیم
+        const wrapped = wrapLoop(timeRef.current, loopRef.current);
+        if (wrapped !== null) {
+          timeRef.current = wrapped;
+          restartRef.current += 1;
+          narrator.stop();
+        }
         if (timeRef.current >= max) {
           timeRef.current = max;
           playingRef.current = false;

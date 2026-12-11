@@ -53,6 +53,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { CITIES, CITY_MAP } from './data/cities';
 import { toFa } from './lib/timeline';
 import { normalizeAudioTrack, normalizeClip, type ClipAudioTrack } from './lib/clip';
+import type { LoopRegion } from './lib/loop';
 import type { FocusScene, MapScene, MediaItem } from './types';
 import { KIND_LABEL, KindIcon } from './components/primitives';
 import {
@@ -153,12 +154,20 @@ export default function App() {
     [project.scenes],
   );
 
+  const [loop, setLoop] = useState<LoopRegion | null>(null);
+
   const player = usePlayer({
     project,
     spans,
     rendererRef,
     onSceneChange: handleSceneChange,
+    loop,
   });
+
+  /** نشانگرهای نوار زمان در خود پروژه ذخیره می‌شوند */
+  const changeMarkers = useCallback((markers: Project['markers']) => {
+    setProject((current) => ({ ...current, markers }));
+  }, []);
 
   /**
    * پیش‌پردازش نقشه: به‌محض آماده‌شدن «بسته‌ی محلی کاشی‌ها» (فایل‌هایی که خودمان
@@ -1328,6 +1337,10 @@ export default function App() {
             onAlignScenes={alignScenesToBars}
             onAudioChange={changeClipAudio}
             onResizeScene={resizeSceneDuration}
+            markers={project.markers ?? []}
+            onMarkersChange={changeMarkers}
+            loop={loop}
+            onLoopChange={setLoop}
           />
         </main>
 
