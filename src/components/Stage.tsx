@@ -30,6 +30,11 @@ interface StageProps {
    * مختصات خام مرورگر است و تبدیل به مختصات صحنه کار رندرر است.
    */
   onPointerStage?: (clientX: number, clientY: number, inside: boolean) => void;
+  /**
+   * کلیک روی یک آیتم صحنه (از ۱٫۹۹٫۰): اگر آیتمی زیر اشاره‌گر باشد `true`
+   * برمی‌گرداند تا کلیک به پخش/توقف تبدیل نشود.
+   */
+  onPickItem?: (clientX: number, clientY: number) => boolean;
 }
 
 export function Stage({
@@ -50,6 +55,7 @@ export function Stage({
   onResetLayout,
   onToggleLayerLock,
   onPointerStage,
+  onPickItem,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
 
@@ -73,7 +79,10 @@ export function Stage({
       className={`stage-frame aspect-${def.id}${present ? ' is-present' : ''}`}
       ref={frameRef}
       id="stage-frame"
-      onClick={onToggle}
+      onClick={(event) => {
+        if (onPickItem?.(event.clientX, event.clientY)) return;
+        onToggle();
+      }}
       onPointerMove={(event) => onPointerStage?.(event.clientX, event.clientY, true)}
       onPointerLeave={() => onPointerStage?.(0, 0, false)}
       role="presentation"

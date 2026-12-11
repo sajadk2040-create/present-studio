@@ -362,21 +362,44 @@ export interface SpatialTiming {
   enter: number;
   /** پایان ورود آخرین آیتم */
   end: number;
+  /** زمان دستی هر آیتم از تایم‌لاین لایه‌ها (۱٫۹۹٫۰)؛ خالی = چیدمان خودکار */
+  starts?: number[];
 }
 
-export function spatialTiming(data: SpatialData, sceneDuration: number): SpatialTiming {
+export function spatialTiming(
+  data: SpatialData,
+  sceneDuration: number,
+  starts?: (number | null)[] | null,
+): SpatialTiming {
   const count = Math.max(1, data.items.length);
   const enter = 0.6;
   const start = 0.35;
   // اگر آیتم‌ها در مدت صحنه جا نشوند، فاصله فشرده می‌شود (نه زمان ورود)
   const room = Math.max(0.6, sceneDuration - start - enter - 0.4);
   const stagger = count > 1 ? Math.min(data.stagger, room / (count - 1)) : data.stagger;
-  return { start, stagger, enter, end: start + stagger * (count - 1) + enter };
+  const custom = starts?.some((entry) => typeof entry === 'number') ?? false;
+  const list = custom
+    ? data.items.map((_, index) => {
+        const value = starts?.[index];
+        return typeof value === 'number' && Number.isFinite(value)
+          ? value
+          : start + index * stagger;
+      })
+    : undefined;
+  const end = list
+    ? Math.max(...list) + enter
+    : start + stagger * (count - 1) + enter;
+  return { start, stagger, enter, end, starts: list };
+}
+
+/** زمان ورود آیتم i (دستی یا خودکار) */
+export function itemStartTime(timing: SpatialTiming, index: number): number {
+  return timing.starts?.[index] ?? timing.start + index * timing.stagger;
 }
 
 /** پیشرفت ورود آیتم i (۰ تا ۱) */
 export function itemAppear(timing: SpatialTiming, index: number, local: number): number {
-  const from = timing.start + index * timing.stagger;
+  const from = itemStartTime(timing, index);
   const raw = (local - from) / timing.enter;
   const p = Math.min(1, Math.max(0, raw));
   return p * p * (3 - 2 * p);
@@ -387,7 +410,7 @@ export function itemAppear(timing: SpatialTiming, index: number, local: number):
  * حس «پرتاب‌شدن به نقطه‌ی خودش» بدهد.
  */
 export function badgeFlight(timing: SpatialTiming, index: number, local: number): number {
-  const from = timing.start + index * timing.stagger + 0.08;
+  const from = itemStartTime(timing, index) + 0.08;
   const span = 0.62;
   const raw = Math.min(1, Math.max(0, (local - from) / span));
   const c = 1.9;
@@ -415,7 +438,7 @@ export function spatialZoom(
 export function spatialFocus(timing: SpatialTiming, count: number, local: number): number {
   let focus = 0;
   for (let i = 0; i < count; i += 1) {
-    if (local >= timing.start + i * timing.stagger + timing.enter * 0.45) focus = i;
+    if (local >= itemStartTime(timing, i) + timing.enter * 0.45) focus = i;
   }
   return focus;
 }

@@ -317,6 +317,12 @@ export interface BaseScene {
    * خالی = رفتار همه‌ی نسخه‌های قبل (همه با هم).
    */
   choreo?: ChoreoOrder | null;
+  /**
+   * زمان شروع هر آیتم روی صحنه (از ۱٫۹۹٫۰): آرایه‌ای هم‌اندازه‌ی آیتم‌های
+   * همان صحنه؛ عدد = ثانیه از آغاز صحنه و `null` = همان چیدمان خودکار قبلی.
+   * برای ساخت لایه‌های تایم‌لاین استفاده می‌شود.
+   */
+  itemTiming?: (number | null)[] | null;
   title: string;
   subtitle: string;
   narration: string;

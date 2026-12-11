@@ -34,6 +34,7 @@ import type {
 } from '../types';
 import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeChoreo, normalizeSceneAnim } from './anim';
+import { normalizeItemTiming } from './layers';
 import { normalizeLayoutState } from './layoutGrid';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { haversineKm } from './geo';
@@ -666,6 +667,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         // پروژه‌های قدیمی همان JSON قبلی را بدهند
         // ترتیب اجرا (۱٫۹۷٫۰): فقط وقتی ذخیره می‌شود که کاربر تعیین کرده باشد
         choreo: normalizeChoreo(scene.choreo) ?? undefined,
+        // زمان آیتم‌ها (۱٫۹۹٫۰): فقط وقتی کاربر جابه‌جا کرده باشد ذخیره می‌شود
+        itemTiming: normalizeItemTiming(scene.itemTiming) ?? undefined,
         enter: scene.enter && scene.enter !== 'none' ? normalizeSceneAnim(scene.enter) : undefined,
         exit: scene.exit && scene.exit !== 'none' ? normalizeSceneAnim(scene.exit) : undefined,
         animStrength:

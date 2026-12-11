@@ -1,0 +1,430 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Scene } from '../types';
+import {
+  clearLayerTiming,
+  customStart,
+  hasCustomTiming,
+  ITEM_TIMING_MAX,
+  sceneItemStart,
+  sceneLayers,
+  withLayerStart,
+  type SceneLayer,
+} from '../lib/layers';
+import { normalizeSpatial, SPATIAL_ITEM_MOVE } from '../lib/spatial';
+import { toFa } from '../lib/timeline';
+import { RefreshIcon } from './icons';
+
+interface SceneLayersProps {
+  scene: Scene;
+  /** زمان شروع صحنه روی خط زمان کل پروژه */
+  sceneStart: number;
+  duration: number;
+  /** زمان پخش کل پروژه */
+  time: number;
+  selectedLayer: string | null;
+  onSelectLayer: (id: string | null) => void;
+  onChange: (scene: Scene) => void;
+  onSeek: (time: number) => void;
+}
+
+/**
+ * تایم‌لاین لایه‌های صحنه (از ۱٫۹۹٫۰).
+ *
+ * هر صحنه مثل یک اسلاید است: عنوان، رسانه و هر آیتمی که روی آن می‌نشیند یک
+ * ردیف جدا دارد. ردیف آیتم‌ها را می‌شود مستقیم کشید تا زمان ورودش عوض شود و
+ * با انتخاب هر ردیف، تنظیم‌های همان آیتم همین‌جا باز می‌شود — بدون رفتن به
+ * پنل تنظیمات.
+ */
+export function SceneLayers({
+  scene,
+  sceneStart,
+  duration,
+  time,
+  selectedLayer,
+  onSelectLayer,
+  onChange,
+  onSeek,
+}: SceneLayersProps) {
+  const layers = useMemo(() => sceneLayers(scene), [scene]);
+  const [open, setOpen] = useState(true);
+  const trackRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const drag = useRef<{
+    id: string;
+    start: number;
+    x: number;
+    width: number;
+    moved: boolean;
+  } | null>(null);
+
+  const selected = layers.find((layer) => layer.id === selectedLayer) ?? null;
+  const local = Math.max(0, Math.min(duration, time - sceneStart));
+  const safeDur = Math.max(0.4, duration);
+
+  useEffect(() => {
+    if (!selectedLayer) return;
+    if (!layers.some((layer) => layer.id === selectedLayer)) onSelectLayer(null);
+  }, [layers, selectedLayer, onSelectLayer]);
+
+  const beginDrag = useCallback(
+    (event: React.PointerEvent<HTMLElement>, layer: SceneLayer) => {
+      if (!layer.editable) return;
+      const track = trackRefs.current[layer.id];
+      if (!track) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const width = track.getBoundingClientRect().width || 1;
+      drag.current = { id: layer.id, start: layer.start, x: event.clientX, width, moved: false };
+      try {
+        (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+      } catch {
+        /* pointer capture در همه‌ی مرورگرها لازم نیست */
+      }
+    },
+    [],
+  );
+
+  const moveDrag = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      const state = drag.current;
+      if (!state) return;
+      const layer = layers.find((entry) => entry.id === state.id);
+      if (!layer) return;
+      // در چیدمان راست‌به‌چپ، کشیدن به چپ یعنی دیرتر
+      const delta = ((state.x - event.clientX) / state.width) * safeDur;
+      if (Math.abs(event.clientX - state.x) > 2) state.moved = true;
+      const next = Math.round(Math.min(ITEM_TIMING_MAX, Math.max(0, state.start + delta)) * 10) / 10;
+      const patch = withLayerStart(scene, layer, next);
+      if (patch !== scene) onChange(patch);
+    },
+    [layers, onChange, safeDur, scene],
+  );
+
+  const endDrag = useCallback(() => {
+    drag.current = null;
+  }, []);
+
+  return (
+    <section className={`scene-layers${open ? ' is-open' : ''}`} aria-label="لایه‌های صحنه">
+      <header className="scene-layers-head">
+        <button
+          type="button"
+          className="scene-layers-toggle"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+        >
+          <span className={`scene-layers-caret${open ? ' is-open' : ''}`} aria-hidden="true">
+            ▾
+          </span>
+          <span className="scene-layers-title">لایه‌های این صحنه</span>
+          <span className="scene-layers-count">{toFa(layers.length)} لایه</span>
+        </button>
+        <div className="scene-layers-actions">
+          {hasCustomTiming(scene) ? (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                onChange(clearLayerTiming(scene));
+                onSelectLayer(null);
+              }}
+              title="همه‌ی زمان‌های دستی این صحنه پاک می‌شود و چیدمان خودکار برمی‌گردد"
+            >
+              <RefreshIcon size={12} /> چیدمان خودکار
+            </button>
+          ) : (
+            <span className="scene-layers-hint">روی نوار هر آیتم بکش تا زمان ورودش عوض شود</span>
+          )}
+        </div>
+      </header>
+
+      {open ? (
+        <div
+          className="scene-layers-body"
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+        >
+          <div className="scene-layers-rows">
+            {layers.map((layer) => {
+              const percent = Math.max(0, Math.min(100, (layer.start / safeDur) * 100));
+              const width = Math.max(2, 100 - percent);
+              const active = layer.id === selectedLayer;
+              const playing = local >= layer.start && local < layer.start + 1.2;
+              return (
+                <div
+                  key={layer.id}
+                  className={`scene-layer-row${active ? ' is-selected' : ''}${
+                    layer.editable ? '' : ' is-locked'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    className="scene-layer-name"
+                    onClick={() => {
+                      onSelectLayer(layer.id);
+                      onSeek(sceneStart + layer.start + 0.02);
+                    }}
+                    title={layer.hint}
+                  >
+                    <span className={`scene-layer-dot kind-${layer.kind}`} aria-hidden="true" />
+                    <span className="scene-layer-label">{layer.label}</span>
+                  </button>
+                  <div
+                    className="scene-layer-track"
+                    ref={(element) => {
+                      trackRefs.current[layer.id] = element;
+                    }}
+                  >
+                    <span className="scene-layer-now" style={{ right: `${(local / safeDur) * 100}%` }} />
+                    <div
+                      className={`scene-layer-bar kind-${layer.kind}${active ? ' is-selected' : ''}${
+                        playing ? ' is-playing' : ''
+                      }`}
+                      style={{ right: `${percent}%`, width: `${width}%` }}
+                      onPointerDown={(event) => beginDrag(event, layer)}
+                      role="presentation"
+                    >
+                      <span className="scene-layer-bar-cap" />
+                      <span className="scene-layer-bar-text">{toFa(layer.start.toFixed(1))}s</span>
+                      {layer.editable ? (
+                        <span
+                          className="scene-layer-knob"
+                          onPointerDown={(event) => beginDrag(event, layer)}
+                          title="بکش تا زمان ورود عوض شود"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {selected ? (
+            <LayerEditor
+              scene={scene}
+              layer={selected}
+              duration={duration}
+              onChange={onChange}
+            />
+          ) : (
+            <p className="scene-layers-empty">
+              یک ردیف را انتخاب کن تا تنظیم‌های همان آیتم همین‌جا باز شود — بدون رفتن به پنل.
+            </p>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** ویرایشگر درجا برای لایه‌ی انتخاب‌شده */
+function LayerEditor({
+  scene,
+  layer,
+  duration,
+  onChange,
+}: {
+  scene: Scene;
+  layer: SceneLayer;
+  duration: number;
+  onChange: (scene: Scene) => void;
+}) {
+  const custom = customStart(scene, layer.index);
+  const startValue = layer.kind === 'item' ? sceneItemStart(scene, layer.index) : layer.start;
+
+  const setStart = (value: number) => {
+    const next = withLayerStart(scene, layer, Math.round(Math.max(0, Math.min(duration, value)) * 10) / 10);
+    onChange(next);
+  };
+
+  if (layer.kind !== 'item') {
+    return (
+      <div className="layer-editor is-readonly">
+        <div className="layer-editor-head">
+          <strong>{layer.label}</strong>
+          <span className="layer-editor-badge">فقط نمایش</span>
+        </div>
+        <p className="field-hint">{layer.hint}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="layer-editor">
+      <div className="layer-editor-head">
+        <strong>{layer.label}</strong>
+        <span className={`layer-editor-badge${custom !== null ? ' is-custom' : ''}`}>
+          {custom !== null ? 'زمان دستی' : 'خودکار'}
+        </span>
+        <button type="button" className="link-btn" onClick={() => onChange(withLayerStart(scene, layer, null))}>
+          زمان خودکار
+        </button>
+        <button type="button" className="link-btn" onClick={() => onChange(withLayerStart(scene, layer, 0))}>
+          ۰
+        </button>
+      </div>
+
+      <div className="layer-editor-grid">
+        <label className="layer-editor-field">
+          <span>شروع (ثانیه)</span>
+          <input
+            type="number"
+            min={0}
+            max={duration}
+            step={0.1}
+            value={Number(startValue.toFixed(1))}
+            onChange={(event) => setStart(Number(event.target.value))}
+          />
+        </label>
+        <span className="layer-editor-note">
+          تا پایان صحنه ({toFa(Math.max(0, duration - startValue).toFixed(1))}s) روی صفحه می‌ماند
+        </span>
+      </div>
+
+      <ItemFields scene={scene} index={layer.index} onChange={onChange} />
+    </div>
+  );
+}
+
+/** فیلدهای محتوای همان آیتم، بسته به نوع صحنه */
+function ItemFields({
+  scene,
+  index,
+  onChange,
+}: {
+  scene: Scene;
+  index: number;
+  onChange: (scene: Scene) => void;
+}) {
+  if (scene.kind === 'bullets') {
+    return (
+      <label className="layer-editor-field is-wide">
+        <span>متن سطر</span>
+        <textarea
+          rows={2}
+          value={scene.bullets[index] ?? ''}
+          onChange={(event) => {
+            const bullets = scene.bullets.slice();
+            bullets[index] = event.target.value;
+            onChange({ ...scene, bullets });
+          }}
+        />
+      </label>
+    );
+  }
+  if (scene.kind === 'stats') {
+    const stat = scene.stats[index];
+    if (!stat) return null;
+    return (
+      <div className="layer-editor-grid">
+        <label className="layer-editor-field">
+          <span>عنوان کارت</span>
+          <input
+            value={stat.label}
+            onChange={(event) => {
+              const stats = scene.stats.slice();
+              stats[index] = { ...stat, label: event.target.value };
+              onChange({ ...scene, stats });
+            }}
+          />
+        </label>
+        <label className="layer-editor-field">
+          <span>عدد</span>
+          <input
+            value={stat.value}
+            onChange={(event) => {
+              const stats = scene.stats.slice();
+              stats[index] = { ...stat, value: event.target.value };
+              onChange({ ...scene, stats });
+            }}
+          />
+        </label>
+      </div>
+    );
+  }
+  if (scene.kind === 'table') {
+    const row = scene.table.rows[index];
+    if (!row) return null;
+    return (
+      <label className="layer-editor-field is-wide">
+        <span>ستون اول ردیف</span>
+        <input
+          value={row[0] ?? ''}
+          onChange={(event) => {
+            const rows = scene.table.rows.map((entry) => entry.slice());
+            rows[index][0] = event.target.value;
+            onChange({ ...scene, table: { ...scene.table, rows } });
+          }}
+        />
+      </label>
+    );
+  }
+  if (scene.kind === 'spatial') {
+    const data = normalizeSpatial(scene.spatial);
+    const item = data.items[index];
+    if (!item) return null;
+    const patch = (next: Partial<typeof item>) => {
+      const items = data.items.map((entry, cursor) =>
+        cursor === index ? { ...entry, ...next } : entry,
+      );
+      onChange({ ...scene, spatial: { ...data, items } });
+    };
+    const coord = (axis: 'x' | 'y' | 'z') => (
+      <label className="layer-editor-field" key={axis}>
+        <span>{axis === 'x' ? 'افقی (x)' : axis === 'y' ? 'عمودی (y)' : 'عمق (z)'}</span>
+        <input
+          type="range"
+          min={-1}
+          max={1}
+          step={0.02}
+          value={item[axis] ?? 0}
+          onChange={(event) => patch({ [axis]: Number(event.target.value) } as Partial<typeof item>)}
+        />
+        <em>{toFa(Number(item[axis] ?? 0).toFixed(2))}</em>
+      </label>
+    );
+    return (
+      <div className="layer-editor-grid is-spatial">
+        <label className="layer-editor-field is-wide">
+          <span>عنوان آیتم</span>
+          <input value={item.title} onChange={(event) => patch({ title: event.target.value })} />
+        </label>
+        <label className="layer-editor-field">
+          <span>عدد / برچسب</span>
+          <input
+            value={item.value ?? ''}
+            onChange={(event) => patch({ value: event.target.value })}
+          />
+        </label>
+        {coord('x')}
+        {coord('y')}
+        {coord('z')}
+        <span className="layer-editor-note">
+          جابه‌جایی روی خود صحنه هم کار می‌کند: آیتم را روی بوم کلیک و بکش.
+          مقیاس: {toFa(String(SPATIAL_ITEM_MOVE.x))} / {toFa(String(SPATIAL_ITEM_MOVE.y))} /{' '}
+          {toFa(String(SPATIAL_ITEM_MOVE.z))}
+        </span>
+      </div>
+    );
+  }
+  if (scene.kind === 'board') {
+    const widget = scene.elements[index];
+    if (!widget) return null;
+    return (
+      <label className="layer-editor-field is-wide">
+        <span>عنوان ویجت</span>
+        <input
+          value={widget.title}
+          onChange={(event) => {
+            const elements = scene.elements.slice();
+            elements[index] = { ...widget, title: event.target.value };
+            onChange({ ...scene, elements });
+          }}
+        />
+      </label>
+    );
+  }
+  return null;
+}

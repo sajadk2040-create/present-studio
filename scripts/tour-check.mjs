@@ -72,6 +72,16 @@ add(
   }),
 );
 
+// تایم‌لاین لایه‌ها (۱٫۹۹٫۰): حداقل یک صحنه باید زمان دستی آیتم داشته باشد
+const timed = scenes.filter(
+  (scene) => Array.isArray(scene.itemTiming) && scene.itemTiming.some((entry) => typeof entry === 'number'),
+);
+add(
+  'زمان دستی آیتم‌ها در تور ثبت شده',
+  timed.length >= 1,
+  timed.map((scene) => `${scene.kind}:${JSON.stringify(scene.itemTiming)}`).join('، '),
+);
+
 add(
   'نسخه‌ی public با فایل مرجع یکی است',
   JSON.stringify(publicCopy) === JSON.stringify(project),

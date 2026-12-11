@@ -57,6 +57,7 @@ import {
   expandBBox,
 } from './geo';
 import { drawStreetLabels, drawVectorBasemap } from './basemap';
+import { sceneItemStart } from './layers';
 import {
   buildPalette,
   glassStyleFor,
@@ -1565,6 +1566,36 @@ export class StageRenderer {
    * مختصات اشاره‌گر مرورگر را به مختصات صحنه (۱۶۰۰×۹۰۰) تبدیل می‌کند؛
    * حاشیه‌ی قاب‌های عمودی و مربع هم حساب می‌شود تا هاور دقیق بماند.
    */
+  /** ناحیه‌های کلیک‌پذیر آیتم‌های همین فریم (۱٫۹۹٫۰) */
+  private hits: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
+
+  /** ثبت ناحیه‌ی یک آیتم برای انتخاب با کلیک روی صحنه */
+  private markHit(id: string, x: number, y: number, w: number, h: number): void {
+    if (!(w > 0) || !(h > 0)) return;
+    this.hits.push({ id, x, y, w, h });
+  }
+
+  /**
+   * آیتم زیر اشاره‌گر (شناسه‌ی لایه یا null). آخرین ناحیه‌ی ثبت‌شده اول
+   * بررسی می‌شود، چون همان چیزی است که روی بقیه کشیده شده.
+   */
+  hitTest(clientX: number, clientY: number): string | null {
+    const point = this.pointerToScene(clientX, clientY);
+    if (!point) return null;
+    for (let i = this.hits.length - 1; i >= 0; i -= 1) {
+      const hit = this.hits[i];
+      if (
+        point.x >= hit.x &&
+        point.x <= hit.x + hit.w &&
+        point.y >= hit.y &&
+        point.y <= hit.y + hit.h
+      ) {
+        return hit.id;
+      }
+    }
+    return null;
+  }
+
   pointerToScene(clientX: number, clientY: number): { x: number; y: number } | null {
     const element = this.canvas as unknown as HTMLElement;
     if (!element || typeof element.getBoundingClientRect !== 'function') return null;
@@ -1743,6 +1774,8 @@ export class StageRenderer {
     // پیش از هر چیز، stateهای جامانده‌ی فریم قبل بسته می‌شوند تا کلیپ یا
     // مقیاسِ نیمه‌کاره به این فریم نشت نکند (۱٫۹۷٫۱)
     this.drainState();
+    // ناحیه‌های کلیک‌پذیر آیتم‌ها برای انتخاب روی صحنه (۱٫۹۹٫۰)
+    this.hits.length = 0;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#04070c';
     ctx.fillRect(0, 0, cw, ch);
@@ -7089,10 +7122,11 @@ export class StageRenderer {
     const itemStart = Math.max(0, Math.min(3, scene.itemStart ?? 0.3)) + this.choreoItems(scene);
     const stagger = Math.max(0.03, Math.min(0.6, scene.itemStagger ?? 0.16));
     rows.forEach((row, rowIndex) => {
-      const appear = this.ease((local - itemStart - rowIndex * stagger) / 0.4);
+      const appear = this.ease((local - sceneItemStart(scene, rowIndex)) / 0.4);
       if (appear <= 0.001) return;
       const y = cardTop + headerH + rowIndex * rowH;
       const hovered = this.hovering(cardX, y, cardW, rowH);
+      this.markHit(`item-${rowIndex}`, cardX, y, cardW, rowH);
       const emphasize = table.emphasizeRow === rowIndex;
       if (hovered) {
         // ردیف فعال: نور لهجه + قاب روشن، مثل وقتی موس روی سطر جدول است
@@ -7350,7 +7384,7 @@ export class StageRenderer {
     this.drawSceneHeading(scene, scenePal, alpha, { y: 168, maxWidth: 1080 });
 
     const items = data.items;
-    const timing = spatialTiming(data, scene.duration);
+    const timing = spatialTiming(data, scene.duration, scene.itemTiming ?? null);
     const focus = spatialFocus(timing, items.length, local);
     const dataZoom = spatialZoom(data, timing, local);
     const worlds = spatialPositions(items, data);
@@ -7559,6 +7593,17 @@ export class StageRenderer {
       // کارت روی همان صفحه‌ی کج سه‌بعدی می‌نشیند؛ گوشه‌ها و متن با
       // ترانسفورم همان صفحه کشیده می‌شوند تا پرسپکتیو واقعی دیده شود.
       const card = spatialCard(worlds[index], camera, cardW, cardH, enterScale);
+      if (appear > 0.5) {
+        const xs = card.corners.map((corner) => corner.x);
+        const ys = card.corners.map((corner) => corner.y);
+        this.markHit(
+          `item-${index}`,
+          Math.min(...xs),
+          Math.min(...ys),
+          Math.max(...xs) - Math.min(...xs),
+          Math.max(...ys) - Math.min(...ys),
+        );
+      }
       ctx.save();
       ctx.globalAlpha *= alpha * appear * itemAlpha;
       ctx.transform(card.ex.x, card.ex.y, card.ey.x, card.ey.y, card.origin.x, card.origin.y);
@@ -8527,6 +8572,7 @@ export class StageRenderer {
       local,
       (Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + this.choreoItems(scene)),
       Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.32)),
+      scene.bullets.map((_, index) => sceneItemStart(scene, index)),
     );
     const bulletsExitStart = Math.max(1, scene.duration - bulletsExitWindow);
     // زمان‌بندی موردها قابل تنظیم است: تأخیر شروع و فاصله‌ی بین‌شان
@@ -8540,7 +8586,7 @@ export class StageRenderer {
         ? Math.max(1, this.speechSeconds / Math.max(1, scene.bullets.length))
         : 1.2;
     scene.bullets.forEach((bullet, index) => {
-      const from = itemStart + index * stagger;
+      const from = sceneItemStart(scene, index);
       const appear = this.ease((local - from) / 0.5);
       if (appear <= 0.001) return;
       const typeIn = scene.textEffect === 'typewriter' ? clamp((local - from) / 0.7) : 1;
@@ -8562,6 +8608,7 @@ export class StageRenderer {
       ctx.globalAlpha *= exitAlpha;
       ctx.translate(exitX, 0);
       const hovered = this.hovering(150, y - 22 - slide, STAGE_W - 320, 84);
+      this.markHit(`item-${index}`, 150, y - 22 - slide, STAGE_W - 320, 84);
       if (hovered) {
         rr(ctx, 138, y - 22 - slide, STAGE_W - 292, 84, 20);
         ctx.fillStyle = hexToRgba(accent, 0.09);
@@ -8793,15 +8840,22 @@ export class StageRenderer {
     local: number,
     start: number,
     stagger: number,
+    /** زمان دستی آیتم‌ها از تایم‌لاین لایه‌ها (۱٫۹۹٫۰)؛ خالی = همان فرمول قبلی */
+    starts?: number[],
   ): void {
     if (!anchors.length) {
       this.focusSpot = null;
       return;
     }
-    const byTime = Math.max(
-      0,
-      Math.min(anchors.length - 1, Math.floor((local - start) / Math.max(0.05, stagger))),
-    );
+    const byTime = starts?.length
+      ? Math.max(
+          0,
+          starts.reduce((last, entry, index) => (local >= entry ? index : last), 0),
+        )
+      : Math.max(
+          0,
+          Math.min(anchors.length - 1, Math.floor((local - start) / Math.max(0.05, stagger))),
+        );
     const index = Math.max(0, Math.min(anchors.length - 1, camera?.index ?? byTime));
     const anchor = anchors[index];
     const scale = camera && camera.scale > 1.0005 ? camera.scale : 1;
@@ -9479,7 +9533,7 @@ export class StageRenderer {
       const row = Math.floor(index / grid.cols);
       const x = grid.right - grid.w - col * (grid.w + grid.gapX);
       const y = grid.top + row * (grid.h + grid.gapY);
-      const appear = this.ease(clamp((local - start - index * stagger) / 0.55));
+      const appear = this.ease(clamp((local - sceneItemStart(scene, index)) / 0.55));
       const lift = (1 - appear) * 26;
       const active = index === activeIndex ? clamp(local / 1.2) : 0;
       const hovered = this.hovering(x, y + lift, grid.w, grid.h);
@@ -9892,15 +9946,17 @@ export class StageRenderer {
       local,
       statStartEarly,
       statStaggerEarly,
+      scene.stats.map((_, index) => sceneItemStart(scene, index)),
     );
     const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4)) + this.choreoItems(scene);
     const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     scene.stats.forEach((stat, index) => {
-      const appear = this.ease((local - statStart - index * statStagger) / 0.55);
+      const appear = this.ease((local - sceneItemStart(scene, index)) / 0.55);
       // در چیدمان راست‌به‌چپ، نخستین شاخص در سمت راست قرار می‌گیرد
       const x = startX + (columns - 1 - index) * (cardW + gap);
       const lift = (1 - appear) * 24;
       const hovered = this.hovering(x, y + lift, cardW, cardH);
+      if (appear > 0.4) this.markHit(`item-${index}`, x, y + lift, cardW, cardH);
 
       ctx.save();
       this.scaleAbout(x + cardW / 2, y + cardH / 2 + lift, this.cardScale(appear));
@@ -10044,6 +10100,7 @@ export class StageRenderer {
       local,
       statStartEarly,
       statStaggerEarly,
+      scene.stats.map((_, index) => sceneItemStart(scene, index)),
     );
     const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4)) + this.choreoItems(scene);
     const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
@@ -10052,7 +10109,7 @@ export class StageRenderer {
     const CLOSED_H = 62;
 
     scene.stats.forEach((stat, index) => {
-      const appear = this.ease((local - statStart - index * statStagger) / 0.55);
+      const appear = this.ease((local - sceneItemStart(scene, index)) / 0.55);
       // در چیدمان راست‌به‌چپ، نخستین شاخص در سمت راست قرار می‌گیرد
       const baseX = startX + (columns - 1 - index) * (cardW + gap);
       /**

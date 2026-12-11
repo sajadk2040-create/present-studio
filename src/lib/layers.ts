@@ -1,0 +1,264 @@
+/**
+ * لایه‌های صحنه (از ۱٫۹۹٫۰): هر صحنه مثل یک «اسلاید» رفتار می‌کند و هر چیزی که
+ * روی آن می‌نشیند یک ردیف در تایم‌لاین همان صحنه دارد.
+ *
+ * پیش از این، زمان ورود کارت‌ها فقط از دو عدد کلی می‌آمد («تأخیر شروع» و
+ * «فاصله‌ی بین‌شان») و برای جابه‌جا کردن تنها یک کارت باید به پنل تنظیمات
+ * می‌رفتیم. حالا هر آیتم می‌تواند زمان شروع خودش را داشته باشد:
+ * `scene.itemTiming[i]` — عدد = ثانیه از شروع صحنه، `null`/نبودن = همان
+ * چیدمان خودکار قبلی.
+ *
+ * این فایل تنها منبع حقیقت است: هم پنل لایه‌ها و هم رندرر از همین توابع
+ * استفاده می‌کنند، پس عددی که در نوار زمان می‌بینی دقیقاً همان چیزی است که
+ * رندر می‌شود.
+ */
+import type { Scene } from '../types';
+import { choreoDelay } from './anim';
+import { normalizeSpatial } from './spatial';
+
+/** لایه‌ی قابل نمایش در تایم‌لاین صحنه */
+export type LayerKind = 'heading' | 'media' | 'item' | 'overlay';
+
+export interface SceneLayer {
+  /** شناسه‌ی پایدار برای React و برای نگه‌داشتن انتخاب */
+  id: string;
+  kind: LayerKind;
+  /** جای لایه در فهرست همان نوع (۰-پایه) */
+  index: number;
+  /** برچسب کوتاه برای نوار زمان */
+  label: string;
+  /** زمان شروع (ثانیه از آغاز صحنه) */
+  start: number;
+  /** آیا کاربر می‌تواند زمانش را مستقیم روی نوار بکشد؟ */
+  editable: boolean;
+  /** توضیح کوتاه: چرا قابل ویرایش نیست (برای tooltip) */
+  hint?: string;
+}
+
+export const ITEM_TIMING_MAX = 60;
+export const ITEM_TIMING_MIN = 0;
+
+/** نرمال‌سازی آرایه‌ی زمان آیتم‌ها؛ ورودی نامعتبر حذف می‌شود */
+export function normalizeItemTiming(input: unknown): (number | null)[] | null {
+  if (!Array.isArray(input)) return null;
+  const out = input.map((entry) => {
+    const value = Number(entry);
+    if (entry === null || entry === undefined || !Number.isFinite(value)) return null;
+    return Math.round(Math.min(ITEM_TIMING_MAX, Math.max(ITEM_TIMING_MIN, value)) * 100) / 100;
+  });
+  return out.some((entry) => entry !== null) ? out : null;
+}
+
+/** زمان شروع آیتم `index`، با احترام به تنظیم دستی */
+export function layerStartAt(
+  scene: Scene,
+  index: number,
+  auto: number,
+): number {
+  const list = scene.itemTiming;
+  if (!list || index < 0 || index >= list.length) return auto;
+  const value = list[index];
+  return typeof value === 'number' && Number.isFinite(value) ? value : auto;
+}
+
+/** مقدار خام دستی (یا null) برای یک آیتم */
+export function customStart(scene: Scene, index: number): number | null {
+  const list = scene.itemTiming;
+  if (!list) return null;
+  const value = list[index];
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * زمان شروع خودکار آیتم‌ها برای هر نوع صحنه — همان فرمول‌هایی که رندرر
+ * استفاده می‌کند (پیش‌فرض‌ها، سقف‌ها و تأخیر «ترتیب اجرا»).
+ */
+export function autoItemStart(scene: Scene, index: number): number {
+  const timing = autoTiming(scene);
+  return timing.base + Math.max(0, index) * timing.stagger;
+}
+
+export function autoTiming(scene: Scene): { base: number; stagger: number } {
+  const itemsDelay = choreoDelay(scene.choreo, 'items');
+  const overlayDelay = choreoDelay(scene.choreo, 'overlays');
+  const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+  switch (scene.kind) {
+    case 'bullets':
+      return {
+        base: clamp(scene.itemStart ?? 0.45, 0, 4) + itemsDelay,
+        stagger: clamp(scene.itemStagger ?? 0.32, 0.05, 2),
+      };
+    case 'stats':
+    case 'report':
+      return {
+        base: clamp(scene.itemStart ?? 0.4, 0, 4) + itemsDelay,
+        stagger: clamp(scene.itemStagger ?? 0.18, 0.05, 2),
+      };
+    case 'table':
+      return {
+        base: clamp(scene.itemStart ?? 0.3, 0, 3),
+        stagger: clamp(scene.itemStagger ?? 0.16, 0.03, 0.6),
+      };
+    case 'board':
+      return {
+        base: clamp(scene.itemStart ?? 0.35, 0, 4) + itemsDelay,
+        stagger: clamp(scene.itemStagger ?? 0.16, 0.05, 1),
+      };
+    case 'spatial':
+      return spatialTimingStart(scene);
+    default:
+      return { base: clamp(scene.itemStart ?? 0.35, 0, 4), stagger: 0.3 };
+  }
+}
+
+/** زمان‌بندی آیتم‌های صحنه‌ی سه‌بعدی (هم‌خوان با spatialTiming) */
+function spatialTimingStart(scene: Scene): { base: number; stagger: number } {
+  if (scene.kind !== 'spatial') return { base: 0.35, stagger: 0.3 };
+  const data = normalizeSpatial(scene.spatial);
+  const count = Math.max(1, data.items.length);
+  const start = 0.35;
+  const enter = 0.6;
+  const room = Math.max(0.6, scene.duration - start - enter - 0.4);
+  const stagger = count > 1 ? Math.min(data.stagger, room / (count - 1)) : data.stagger;
+  return { base: start, stagger };
+}
+
+/** زمان شروع نهایی آیتم i در صحنه (تنظیم دستی یا خودکار) */
+export function sceneItemStart(scene: Scene, index: number): number {
+  return layerStartAt(scene, index, autoItemStart(scene, index));
+}
+
+/** عنوان کوتاه و خوانا برای یک آیتم روی نوار زمان */
+function clip(text: string, max = 34): string {
+  const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+function itemLabels(scene: Scene): string[] {
+  switch (scene.kind) {
+    case 'bullets':
+      return scene.bullets.map((bullet) => clip(bullet));
+    case 'stats':
+      return scene.stats.map((stat) => clip(stat.label || stat.value));
+    case 'report':
+      return (scene.report?.items ?? []).map((item) => clip(item.text));
+    case 'table':
+      return (scene.table?.rows ?? []).map((row, index) => clip(row[0] || `ردیف ${index + 1}`));
+    case 'spatial':
+      return normalizeSpatial(scene.spatial).items.map((item) =>
+        clip(item.title || item.value || ''),
+      );
+    case 'board':
+      return (scene.elements ?? []).map((widget) => clip(widget.title || widget.kind));
+    case 'gallery':
+      return (scene.gallery?.mediaIds ?? []).map((_, index) => `قاب ${index + 1}`);
+    case 'chart':
+      return (scene.chart?.items ?? []).map((item) => clip(item.label));
+    case 'org':
+      return (scene.org?.nodes ?? []).map((node) => clip(node.title));
+    case 'social':
+      return [clip(scene.social?.handle || 'کارت شبکه‌ی اجتماعی')];
+    default:
+      return [];
+  }
+}
+
+/** آیتم‌های این صحنه چند تا هستند؟ */
+export function itemCount(scene: Scene): number {
+  return itemLabels(scene).length;
+}
+
+/**
+ * فهرست لایه‌های یک صحنه، به همان ترتیبی که روی صحنه دیده می‌شوند.
+ * عنوان همیشه اول است (مثل لایه‌ی بالای یک اسلاید)، بعد آیتم‌ها.
+ */
+export function sceneLayers(scene: Scene): SceneLayer[] {
+  const layers: SceneLayer[] = [];
+  const headingStart = choreoDelay(scene.choreo, 'heading');
+  layers.push({
+    id: 'heading',
+    kind: 'heading',
+    index: 0,
+    label: scene.title?.trim() || 'عنوان صحنه',
+    start: 0,
+    editable: false,
+    hint: `از ترتیب اجرا می‌آید (${headingStart.toFixed(2)} ثانیه). فقط برای انتخاب.`,
+  });
+  const mediaStart = choreoDelay(scene.choreo, 'media');
+  if (hasMedia(scene)) {
+    layers.push({
+      id: 'media',
+      kind: 'media',
+      index: 0,
+      label: 'رسانه / تصویر',
+      start: mediaStart,
+      editable: false,
+      hint: 'زمان تصویر از «ترتیب اجرای اجزا» می‌آید.',
+    });
+  }
+  const labels = itemLabels(scene);
+  labels.forEach((label, index) => {
+    layers.push({
+      id: `item-${index}`,
+      kind: 'item',
+      index,
+      label: label || `آیتم ${index + 1}`,
+      start: sceneItemStart(scene, index),
+      editable: true,
+      hint: 'روی نوار بکش تا زمان ورودش عوض شود.',
+    });
+  });
+  (scene.overlays ?? []).forEach((overlay, index) => {
+    const auto = choreoDelay(scene.choreo, 'overlays') + (scene.itemStart ?? 0.35) + index * (scene.itemStagger ?? 0.4);
+    layers.push({
+      id: `overlay-${overlay.id ?? index}`,
+      kind: 'overlay',
+      index,
+      label: overlay.title?.trim() || 'المان رویدادی',
+      start: auto,
+      editable: false,
+      hint: 'المان‌های رویدادی از پنل المان‌ها تنظیم می‌شوند.',
+    });
+  });
+  return layers;
+}
+
+function hasMedia(scene: Scene): boolean {
+  switch (scene.kind) {
+    case 'gallery':
+      return (scene.gallery?.mediaIds ?? []).length > 0;
+    case 'highlight':
+      return Boolean(scene.highlight?.mediaId);
+    case 'social':
+      return Boolean(scene.social?.imageId);
+    case 'clip':
+      return Boolean(scene.clip?.mediaId);
+    default:
+      return false;
+  }
+}
+
+/** ثبت زمان دستی برای یک آیتم؛ `null` یعنی برگشتن به چیدمان خودکار */
+export function withLayerStart(scene: Scene, layer: SceneLayer, start: number | null): Scene {
+  if (layer.kind !== 'item') return scene;
+  const count = Math.max(layer.index + 1, itemCount(scene), 1);
+  const list: (number | null)[] = Array.from({ length: count }, (_, index) => {
+    const existing = scene.itemTiming?.[index];
+    return typeof existing === 'number' ? existing : null;
+  });
+  list[layer.index] =
+    start === null ? null : Math.round(Math.min(ITEM_TIMING_MAX, Math.max(ITEM_TIMING_MIN, start)) * 100) / 100;
+  const next = { ...scene, itemTiming: list.some((entry) => entry !== null) ? list : null };
+  return next as Scene;
+}
+
+/** پاک‌کردن همه‌ی زمان‌های دستی این صحنه */
+export function clearLayerTiming(scene: Scene): Scene {
+  return { ...scene, itemTiming: null } as Scene;
+}
+
+/** آیا این صحنه زمان دستی دارد؟ */
+export function hasCustomTiming(scene: Scene): boolean {
+  return Boolean(scene.itemTiming?.some((entry) => typeof entry === 'number'));
+}

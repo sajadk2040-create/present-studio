@@ -27,6 +27,7 @@ import { learnPatterns, migrateLexiconOnce, saveGlobalLexicon } from './lib/lexi
 import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
+import { SceneLayers } from './components/SceneLayers';
 import { SceneList } from './components/SceneList';
 import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
@@ -171,12 +172,19 @@ export default function App() {
   const learnSigRef = useRef('');
 
   const spans = useMemo(() => sceneSpans(project), [project]);
+  /** لایه‌ی انتخاب‌شده در تایم‌لاین همان صحنه (۱٫۹۹٫۰) */
+  const [selectedLayer, setSelectedLayer] = useState<string | null>(null);
   const quality = useMemo(() => auditProject(project, spans), [project, spans]);
   const selectedIndex = Math.max(
     0,
     project.scenes.findIndex((scene) => scene.id === selectedId),
   );
   const selectedScene = project.scenes[selectedIndex] ?? project.scenes[0];
+
+  // با عوض شدن صحنه، انتخاب لایه هم پاک می‌شود (هر صحنه لایه‌های خودش را دارد)
+  useEffect(() => {
+    setSelectedLayer(null);
+  }, [selectedScene?.id]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -1473,6 +1481,18 @@ export default function App() {
             onMoveLayoutBlock={moveLayoutBlock}
             onResetLayout={resetLayout}
             onToggleLayerLock={toggleLayerLock}
+            onPickItem={(clientX, clientY) => {
+              /**
+               * کلیک روی یک آیتم = انتخاب همان لایه (مثل پاورپوینت). کلیک دوم
+               * روی همان آیتم دیگر انتخاب نمی‌کند تا کلیک روی صحنه همچنان
+               * پخش/توقف باشد.
+               */
+              const renderer = rendererRef.current;
+              const hit = renderer?.hitTest(clientX, clientY) ?? null;
+              if (!hit || hit === selectedLayer) return false;
+              setSelectedLayer(hit);
+              return true;
+            }}
             onPointerStage={(clientX, clientY, inside) => {
               // هاور روی بوم: ردیف جدول / کارت / تصویر زیر موس روشن می‌شود
               const renderer = rendererRef.current;
@@ -1630,6 +1650,16 @@ export default function App() {
               ))}
             </div>
           ) : null}
+          <SceneLayers
+            scene={selectedScene}
+            sceneStart={spans[selectedIndex]?.start ?? 0}
+            duration={spans[selectedIndex]?.duration ?? selectedScene.duration}
+            time={player.time}
+            selectedLayer={selectedLayer}
+            onSelectLayer={setSelectedLayer}
+            onChange={updateScene}
+            onSeek={(value) => player.seek(value)}
+          />
           <Timeline
             spans={spans}
             selectedIndex={selectedIndex}
