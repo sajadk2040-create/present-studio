@@ -16,7 +16,8 @@
     "typecheck": "tsc -b",
     "tts": "python tools/chatterbox/server.py",
     "tts:lan": "python tools/chatterbox/server.py --lan",
-    "build:fa-tts": "vite build --config packages/fa-tts/vite.config.ts && tsc -p packages/fa-tts/tsconfig.build.json"
+    "build:fa-tts": "vite build --config packages/fa-tts/vite.config.ts && tsc -p packages/fa-tts/tsconfig.build.json",
+    "ui:audit": "node scripts/ui-audit.mjs"
   },
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",
