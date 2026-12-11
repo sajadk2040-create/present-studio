@@ -379,7 +379,7 @@ export function SceneLayers({
       </header>
 
       {open ? (
-        <div className="scene-layers-body">
+        <div className="scene-layers-shell">
           {galleryOpen && project && presets && presets.length ? (
             <div className="scene-layers-gallery">
               <LayoutPresetGallery
