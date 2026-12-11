@@ -20,7 +20,7 @@ import { activeSourceLabel, installBundleSource, preloadTiles, tileCache } from 
 import { loadTileBundle } from './lib/tileBundle';
 import { storedTileStats } from './lib/tileStore';
 
-import { narrator, type NarratorInfo } from './lib/narration';
+import { hasSpeechOverride, narrator, type NarratorInfo, type SpeechPiece } from './lib/narration';
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
 import { learnPatterns, migrateLexiconOnce, saveGlobalLexicon } from './lib/lexicon';
@@ -84,6 +84,18 @@ const TAB_LABELS: Record<Tab, string> = {
   project: 'پروژه',
   narration: 'نریشن',
 };
+
+/**
+ * قطعه‌های نریشن پروژه (از ۱٫۷۸٫۰): صحنه‌هایی که متن دستیِ صدا دارند بدون
+ * پیش‌پردازش و دقیقاً همان‌طور که کاربر نوشته خوانده می‌شوند؛ بقیه مثل قبل.
+ */
+function narrationPieces(project: Project): SpeechPiece[] {
+  return project.scenes.map((scene) =>
+    hasSpeechOverride(scene)
+      ? { text: (scene.speechOverride ?? '').trim(), raw: true }
+      : scene.narration,
+  );
+}
 
 export default function App() {
   const [initial] = useState(() => loadStoredProject(createDemoProject()));
@@ -769,7 +781,7 @@ export default function App() {
       project.narration.enabled &&
       (project.narration.engine === 'server' || project.narration.engine === 'local')
     ) {
-      const texts = project.scenes.map((scene) => scene.narration);
+      const texts = narrationPieces(project);
       const info = narrator.getInfo();
       if (!info.preparing && !narrator.isPrepared(texts, project.narration)) {
         void narrator.prepare(texts, project.narration);
@@ -787,8 +799,7 @@ export default function App() {
 
   /** پیش‌ساخت صدا برای همه‌ی صحنه‌ها (پخش بدون معطلی) */
   const prepareNarration = useCallback(() => {
-    const texts = project.scenes.map((scene) => scene.narration);
-    void narrator.prepare(texts, project.narration);
+    void narrator.prepare(narrationPieces(project), project.narration);
   }, [project]);
 
   const cancelPrepare = useCallback(() => narrator.cancelPrepare(), []);
@@ -1427,6 +1438,12 @@ export default function App() {
         onToast={showToast}
         onAspectChange={changeAspect}
         onOpenCover={() => setCoverOpen(true)}
+        onUseLocalVoice={() =>
+          setProject((current) => ({
+            ...current,
+            narration: { ...current.narration, enabled: true, engine: 'local' },
+          }))
+        }
       />
       {presenter === 'inline' ? (
         <PresenterPanel

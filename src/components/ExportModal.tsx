@@ -42,6 +42,8 @@ interface ExportModalProps {
   onAspectChange: (aspect: AspectId) => void;
   /** باز کردن سازنده‌ی کاور */
   onOpenCover: () => void;
+  /** اگر صدا با موتور مرورگر قابل ضبط نیست، با یک کلیک به مدل درون‌مرورگر برو */
+  onUseLocalVoice?: () => void;
 }
 
 /** اندازه‌ی قاب برای هر گزینه، با نسبت فعلی پروژه */
@@ -76,6 +78,7 @@ export function ExportModal({
   onToast,
   onAspectChange,
   onOpenCover,
+  onUseLocalVoice,
 }: ExportModalProps) {
   const [shortSide, setShortSide] = useState(1080);
   const [fps, setFps] = useState(30);
@@ -96,6 +99,20 @@ export function ExportModal({
   const sentences = useMemo(
     () => spans.reduce((sum, span) => sum + splitSentences(span.scene.narration).length, 0),
     [spans],
+  );
+  /** چند صحنه کلیپ، صدای ویدیو دارند که باید میکس شود */
+  const clipAudioCount = useMemo(
+    () =>
+      spans.filter((span) => {
+        if (span.scene.kind !== 'clip') return false;
+        const clip = span.scene.clip;
+        return (
+          clip.audio &&
+          Boolean(clip.mediaId) &&
+          (project.media ?? []).some((item) => item.id === clip.mediaId && item.kind === 'video')
+        );
+      }).length,
+    [spans, project.media],
   );
 
   if (!open) return null;
@@ -385,8 +402,26 @@ export function ExportModal({
                 ? 'نریشن با مدل عصبیِ درون مرورگر ساخته و روی ویدیو میکس می‌شود؛ نه سروری لازم است نه اینترنتی. ساخت قطعه‌ها چند ثانیه طول می‌کشد.'
                 : project.narration.engine === 'server' && project.narration.enabled
                   ? 'نریشن Chatterbox پیش از ضبط ساخته و روی ویدیو میکس می‌شود؛ فایل خروجی صدا دارد. آماده‌سازی اولیه چند ثانیه طول می‌کشد.'
-                  : 'صدای نریشن توسط موتور گفتار مرورگر پخش می‌شود و قابل ضبط در فایل ویدیو نیست؛ ویدیو بی‌صدا است. برای صداگذاری از فایل زیرنویس SRT استفاده کنید.'}
+                  : 'صدای نریشن توسط موتور گفتار مرورگر پخش می‌شود و مرورگر اجازه‌ی ضبطش را نمی‌دهد؛ ویدیو در این حالت فقط صدای کلیپ‌ها را دارد. برای صداگذاری کامل، نریشن را به مدل درون‌مرورگر یا سرور تغییر دهید.'}
             </p>
+            {clipAudioCount > 0 ? (
+              <p className="export-note">
+                صدای خودِ {toFa(clipAudioCount)}{' '}
+                {clipAudioCount === 1 ? 'کلیپ' : 'کلیپ'} (با آفست همان صحنه) روی ویدیو میکس
+                می‌شود؛ لازم نیست کاری بکنید.
+              </p>
+            ) : null}
+            {project.narration.engine === 'browser' &&
+            project.narration.enabled &&
+            onUseLocalVoice ? (
+              <button
+                type="button"
+                className="soft-btn"
+                onClick={onUseLocalVoice}
+              >
+                صداگذاری با مدل درون‌مرورگر (تا خروجی صدا داشته باشد)
+              </button>
+            ) : null}
           </section>
 
           <section className="export-section">

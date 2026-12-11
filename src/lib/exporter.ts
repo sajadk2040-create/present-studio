@@ -6,6 +6,7 @@ import { drawCover } from './coverRenderer';
 import { clampCoverTime, coverFrameProject, type CoverStyle } from './cover';
 import { spanIndexAt, splitSentences } from './timeline';
 import { synthesize } from './ttsServer';
+import { sceneSpeechText } from './narration';
 import { localTts } from './localTts';
 
 export function downloadBlob(blob: Blob, filename: string): void {
@@ -97,7 +98,30 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
   const audioEngine = project.narration.engine;
   const canRecordAudio =
     project.narration.enabled && (audioEngine === 'server' || audioEngine === 'local');
-  if (canRecordAudio) {
+
+  /**
+   * صدای خود کلیپ‌ها (از ۱٫۷۸٫۰): تا پیش از این، ویدیوی خروجی فقط نریشن
+   * داشت و صدای ویدیوی صحنه‌ی «کلیپ» شنیده نمی‌شد. حالا بایت‌های همان فایل
+   * ویدیو خوانده و با آفست خودِ کلیپ در استریم ضبط میکس می‌شود.
+   */
+  type ClipAudio = { start: number; offset: number; duration: number; buffer: AudioBuffer; gain: number };
+  const clipSources: Array<{ span: SceneSpan; src: string; offset: number; length: number; gain: number }> = [];
+  spans.forEach((span) => {
+    if (span.scene.kind !== 'clip') return;
+    const clip = span.scene.clip;
+    if (!clip.audio || !clip.mediaId) return;
+    const media = (project.media ?? []).find((item) => item.id === clip.mediaId);
+    if (!media || media.kind !== 'video') return;
+    clipSources.push({
+      span,
+      src: media.src,
+      offset: Math.max(0, clip.offset ?? 0),
+      length: Math.max(0.2, span.end - span.start),
+      gain: 1,
+    });
+  });
+
+  if (canRecordAudio || clipSources.length) {
     try {
       const Ctor: typeof AudioContext | undefined =
         typeof AudioContext !== 'undefined' ? AudioContext : undefined;
@@ -106,7 +130,8 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
         await audioCtx.resume();
         audioGain = Math.min(1, Math.max(0, project.narration.volume));
         const buildBuffer = async (span: SceneSpan): Promise<AudioBuffer | null> => {
-          const text = span.scene.narration.trim();
+          // متن دستیِ صدا (قفل‌شده) هم دقیقاً همان‌طور که هست خوانده می‌شود
+          const text = sceneSpeechText(span.scene, project.narration).trim();
           if (!text) return null;
           try {
             const blob =
@@ -131,7 +156,26 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
         } else {
           audioBuffers = await Promise.all(spans.map(buildBuffer));
         }
-        if (audioBuffers.some(Boolean)) {
+        // صدای کلیپ‌ها را هم پیش از ضبط رمزگشایی می‌کنیم
+        const clipAudio: ClipAudio[] = [];
+        for (const source of clipSources) {
+          try {
+            const response = await fetch(source.src);
+            const data = await response.arrayBuffer();
+            const buffer = await audioCtx.decodeAudioData(data);
+            clipAudio.push({
+              start: source.span.start,
+              offset: source.offset,
+              duration: source.length,
+              buffer,
+              gain: source.gain,
+            });
+          } catch {
+            /* این فایل صدا ندارد یا مرورگر نتوانست بخواند؛ بقیه میکس می‌شوند */
+          }
+        }
+
+        if (audioBuffers.some(Boolean) || clipAudio.length) {
           const destination = audioCtx.createMediaStreamDestination();
           stream.addTrack(destination.stream.getAudioTracks()[0]);
           const schedule = () => {
@@ -141,7 +185,9 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
             master.gain.value = audioGain;
             master.connect(destination);
             const startAt = ctx.currentTime + 0.2;
-            audioOrigin = { startAt, buffers: audioBuffers };
+            if (audioBuffers.some(Boolean)) {
+              audioOrigin = { startAt, buffers: audioBuffers };
+            }
             spans.forEach((span, index) => {
               const buffer = audioBuffers[index];
               if (!buffer) return;
@@ -149,6 +195,18 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
               source.buffer = buffer;
               source.connect(master);
               source.start(startAt + span.start);
+            });
+            // صدای ویدیوی کلیپ: از آفست تعیین‌شده تا پایان همان صحنه
+            clipAudio.forEach((entry) => {
+              if (entry.offset >= entry.buffer.duration) return;
+              const source = ctx.createBufferSource();
+              const gain = ctx.createGain();
+              gain.gain.value = entry.gain;
+              source.buffer = entry.buffer;
+              source.connect(gain);
+              gain.connect(master);
+              const available = entry.buffer.duration - entry.offset;
+              source.start(startAt + entry.start, entry.offset, Math.min(entry.duration, available));
             });
           };
           scheduleRef.current = schedule;

@@ -51,6 +51,8 @@ import {
 import { drawVectorBasemap } from './basemap';
 import {
   buildPalette,
+  glassStyleFor,
+  type GlassStyle,
   hexToRgba,
   readableOn,
   type ThemePalette,
@@ -146,6 +148,7 @@ import {
   normalizeSpatial,
   spatialCard,
   spatialFocus,
+  spatialNumber,
   spatialPositions,
   spatialProject,
   spatialTiming,
@@ -888,8 +891,9 @@ function drawGlassPanel(
   height: number,
   pal: Palette,
   accent: string,
-  radius = 28,
+  glass: GlassStyle,
 ): void {
+  const radius = glass.radius;
   // سایه‌ی محیطی نرم
   ctx.save();
   ctx.shadowColor = 'rgba(2,6,12,0.55)';
@@ -902,7 +906,7 @@ function drawGlassPanel(
 
   // هاله‌ی لهجه‌ای پشت کارت
   ctx.save();
-  ctx.shadowColor = hexToRgba(accent, 0.28);
+  ctx.shadowColor = hexToRgba(accent, glass.glow);
   ctx.shadowBlur = 38;
   ctx.shadowOffsetY = 6;
   rr(ctx, x, y, width, height, radius);
@@ -910,44 +914,97 @@ function drawGlassPanel(
   ctx.fill();
   ctx.restore();
 
-  // بدنه‌ی گرادیانی
+  // بدنه‌ی گرادیانی؛ روی پوسته‌های روشن، بالا سفید و پایین رگه‌ی مرکب است
   const body = ctx.createLinearGradient(x, y, x, y + height);
-  body.addColorStop(0, hexToRgba(pal.ink, 0.05));
+  const topColor = pal.dark ? hexToRgba(pal.ink, glass.bodyFrom) : `rgba(255,255,255,${glass.bodyFrom})`;
+  body.addColorStop(0, topColor);
   body.addColorStop(0.45, 'rgba(0,0,0,0)');
-  body.addColorStop(1, 'rgba(0,0,0,0.16)');
+  body.addColorStop(1, pal.dark ? `rgba(0,0,0,${glass.bodyTo})` : hexToRgba(pal.ink, glass.bodyTo));
   rr(ctx, x, y, width, height, radius);
   ctx.fillStyle = body;
   ctx.fill();
 
-  // شبکه‌ی نقطه‌ای کم‌رنگ، فقط داخل کارت
+  // بافت پوسته: نقطه، خط‌کش کاغذی، دانه‌ی شبنمی یا قاب لوکس
   ctx.save();
   rr(ctx, x, y, width, height, radius);
   ctx.clip();
-  ctx.fillStyle = hexToRgba(pal.ink, 0.05);
-  const step = 34;
-  for (let dotX = x + step; dotX < x + width; dotX += step) {
-    for (let dotY = y + step; dotY < y + height; dotY += step) {
+  if (glass.texture === 'dots') {
+    ctx.fillStyle = hexToRgba(pal.ink, glass.textureAlpha);
+    const step = glass.textureStep;
+    for (let dotX = x + step; dotX < x + width; dotX += step) {
+      for (let dotY = y + step; dotY < y + height; dotY += step) {
+        ctx.beginPath();
+        ctx.arc(dotX, dotY, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (glass.texture === 'lines') {
+    ctx.strokeStyle = hexToRgba(pal.ink, glass.textureAlpha);
+    ctx.lineWidth = 1;
+    for (let lineY = y + glass.textureStep; lineY < y + height; lineY += glass.textureStep) {
       ctx.beginPath();
-      ctx.arc(dotX, dotY, 1.1, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(x, lineY);
+      ctx.lineTo(x + width, lineY);
+      ctx.stroke();
+    }
+  } else if (glass.texture === 'grain') {
+    ctx.strokeStyle = hexToRgba(pal.ink, glass.textureAlpha);
+    ctx.lineWidth = 1;
+    const step = glass.textureStep;
+    for (let grainX = x + step; grainX < x + width + height; grainX += step) {
+      // رگه‌های مورب کوتاه، مثل بافت کاغذ پاستیلی
+      const offset = (grainX - x) % (height + step);
+      ctx.beginPath();
+      ctx.moveTo(grainX, y + offset * 0.5);
+      ctx.lineTo(grainX - step * 0.6, y + offset * 0.5 + step * 0.6);
+      ctx.stroke();
     }
   }
+  // درخشش نرم گوشه‌ی بالا-راست (همه‌ی پوسته‌ها)
+  const bloom = ctx.createRadialGradient(x + width * 0.82, y + 10, 0, x + width * 0.82, y + 10, width * 0.55);
+  bloom.addColorStop(0, hexToRgba(accent, pal.dark ? 0.1 : 0.07));
+  bloom.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = bloom;
+  ctx.fillRect(x, y, width, height);
   ctx.restore();
 
   // خط موی بالای کارت با رنگ لهجه
   const sheen = ctx.createLinearGradient(x, y, x + width, y);
   sheen.addColorStop(0, hexToRgba(accent, 0));
-  sheen.addColorStop(0.35, hexToRgba(accent, 0.5));
+  sheen.addColorStop(0.35, hexToRgba(accent, glass.hairline));
   sheen.addColorStop(1, hexToRgba(accent, 0));
   rr(ctx, x + 18, y + 0.5, width - 36, 1.6, 0.8);
   ctx.fillStyle = sheen;
   ctx.fill();
 
-  // قاب نازک
+  // قاب نازک (و قاب داخلی دوم در پوسته‌ی لوکس)
   rr(ctx, x, y, width, height, radius);
-  ctx.strokeStyle = hexToRgba(pal.ink, 0.1);
+  ctx.strokeStyle = pal.dark ? hexToRgba(pal.ink, 0.1) : hexToRgba(pal.ink, 0.14);
   ctx.lineWidth = 1;
   ctx.stroke();
+  if (glass.doubleFrame) {
+    rr(ctx, x + 7, y + 7, width - 14, height - 14, Math.max(4, radius - 6));
+    ctx.strokeStyle = hexToRgba(accent, 0.28);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // گوشه‌های برجسته
+    const corner = 22;
+    ctx.strokeStyle = hexToRgba(accent, 0.55);
+    ctx.lineWidth = 1.6;
+    [
+      [x + 7, y + 7, 1, 1],
+      [x + width - 7, y + 7, -1, 1],
+      [x + 7, y + height - 7, 1, -1],
+      [x + width - 7, y + height - 7, -1, -1],
+    ].forEach(([cx, cy, dx, dy]) => {
+      ctx.beginPath();
+      ctx.moveTo(cx + corner * 0.2 * dx, cy);
+      ctx.lineTo(cx + corner * dx, cy);
+      ctx.moveTo(cx, cy + corner * 0.2 * dy);
+      ctx.lineTo(cx, cy + corner * dy);
+      ctx.stroke();
+    });
+  }
 }
 
 /** قرص کوچک عدد/برچسب: پس‌زمینه‌ی گرد + متن، برای جایگزینی متنِ لخت */
@@ -1215,6 +1272,8 @@ export class StageRenderer {
   private captionBox = { width: 1160, size: 21, lineHeight: 32, maxLines: 2 };
   /** حس حرکت و گوشه‌های گرد این پروژه (از تنظیمات پروژه) */
   private motion: MotionSettings = normalizeMotion(null);
+  /** شخصیت کارت شیشه‌ای همین پوسته (از ۱٫۷۸٫۰) */
+  private glass: GlassStyle = glassStyleFor(undefined);
   /** اگر کل بدنه‌ی صحنه از قبل مقیاس گرفته، لایه‌های تودرتو دوباره مقیاس نگیرند */
   private uiScaleDepth = 0;
   /** چند فریم پشت‌سرهم هیچ کاشی‌ای نرسیده (برای کنار گذاشتن منبع خطادار) */
@@ -1601,6 +1660,7 @@ export class StageRenderer {
     const pal = buildPalette(project.theme, accent);
     // حس حرکت و گردی گوشه‌ها یک‌بار برای کل این فریم ست می‌شود
     this.motion = normalizeMotion(project.motion ?? null);
+    this.glass = glassStyleFor(project.theme);
     setCornerScale(this.motion.radius);
 
     /*
@@ -1739,7 +1799,7 @@ export class StageRenderer {
         this.drawClipScene(project, span.scene, local, alpha, pal, sceneAccent);
         break;
       case 'spatial':
-        this.drawSpatialScene(span.scene, local, alpha, pal, sceneAccent);
+        this.drawSpatialScene(project, span.scene, local, alpha, pal, sceneAccent);
         break;
       default:
         break;
@@ -4152,7 +4212,7 @@ export class StageRenderer {
     );
     ctx.save();
     ctx.globalAlpha *= alpha;
-    drawGlassPanel(ctx, panelX, panelY, panelW, panelH, pal, accent, 30);
+    drawGlassPanel(ctx, panelX, panelY, panelW, panelH, pal, accent, this.glass);
     ctx.restore();
 
     const inner = {
@@ -6585,6 +6645,7 @@ export class StageRenderer {
    * نقطه‌ای متفاوت) و همه‌ی محاسبات قطعی است.
    */
   private drawSpatialScene(
+    project: Project,
     scene: SpatialScene,
     local: number,
     alpha: number,
@@ -6617,10 +6678,25 @@ export class StageRenderer {
     const focusWorld = worlds[Math.max(0, focus)] ?? { x: 0, y: 0, z: 0 };
     const focusFlat = spatialProject(focusWorld, { tiltX, tiltY, zoom, centerY });
     const panX = (800 - focusFlat.x) * closeness + Math.sin(local * 0.5) * 18 * drift;
-    const panY = (centerY - focusFlat.y) * closeness;
+    // عمودی فقط ۵۵٪ لنگر می‌شود؛ وگرنه در زوم نزدیک، کارت‌ها روی سرصفحه می‌افتند
+    const panY = (centerY - focusFlat.y) * closeness * 0.8;
 
-    const camera = { tiltX, tiltY, zoom, panX, panY, centerY };
-    const projected = items.map((_, index) => spatialProject(worlds[index], camera));
+    const cardW = 336;
+    const cardH = 200;
+    let camera = { tiltX, tiltY, zoom, panX, panY, centerY };
+    let projected = items.map((_, index) => spatialProject(worlds[index], camera));
+    // حریم سرصفحه: اگر در نمای نزدیک بالاترین کارت به تیتر برسد، کل صفحه
+    // کمی پایین می‌آید تا متن تیتر همیشه خوانا بماند
+    const safeTop = 244;
+    const highest = Math.min(...projected.map((point) => point.y - (cardH / 2) * point.scale));
+    // جابه‌جایی پایین فقط تا جایی که کارت فوکوس‌دار از کادر پایین بیرون نزند
+    const focusBottom = focusFlat.y + camera.panY;
+    const maxShift = Math.max(0, 690 - focusBottom);
+    const shift = Math.min(Math.max(0, safeTop - highest), maxShift);
+    if (shift > 1) {
+      camera = { ...camera, panY: camera.panY + shift };
+      projected = items.map((_, index) => spatialProject(worlds[index], camera));
+    }
 
     // هاله‌ی نرم پشت صحنه، برای حس عمق
     const glow = ctx.createRadialGradient(800, centerY, 60, 800, centerY, 620);
@@ -6659,9 +6735,6 @@ export class StageRenderer {
       .map((_, index) => index)
       .sort((a, b) => projected[b].z - projected[a].z);
 
-    const cardW = 336;
-    const cardH = 200;
-
     order.forEach((index) => {
       const appear = itemAppear(timing, index, local);
       if (appear <= 0.001) return;
@@ -6669,9 +6742,21 @@ export class StageRenderer {
       const isFocus = index === focus;
       // در نمای نزدیک، آیتم‌های دیگر بیشتر محو می‌شوند تا کارت‌های بزرگ
       // اطراف کادر، صحنه را شلوغ نکنند
-      const itemAlpha = isFocus ? 1 : Math.max(0.1, dimFloor * (1 - 0.62 * closeness));
+      // در نمای نزدیک، آیتم‌های دیگر تقریباً کنار می‌روند تا فقط فوکوس بماند
+      const itemAlpha = isFocus ? 1 : Math.max(0.06, dimFloor * (1 - 0.88 * closeness));
       // آیتم فوکوس‌دار کمی بزرگ‌تر است تا لایه‌ی جلو را حس کند
       const enterScale = (0.86 + 0.14 * appear) * (isFocus ? 1.02 : 1);
+      // آیتمی که محو شده یا کامل از کادر بیرون افتاده، رسم نمی‌شود
+      if (!isFocus && itemAlpha < 0.09) return;
+      const margin = 160;
+      if (
+        point.x < -margin ||
+        point.x > STAGE_W + margin ||
+        point.y < -margin ||
+        point.y > STAGE_H + margin
+      ) {
+        return;
+      }
       const scale = point.scale * enterScale;
       if (scale <= 0.02) return;
       const item = items[index];
@@ -6715,29 +6800,144 @@ export class StageRenderer {
       ctx.fillStyle = isFocus ? accent : hexToRgba(accent, 0.45);
       ctx.fill();
 
-      // محتوا
+      // محتوا: کارت عددی، عکس، نمودار کوچک یا متن بزرگ (از ۱٫۷۸٫۰)
       const innerRight = cardW - 26;
-      drawText(ctx, item.title, innerRight, 72, {
-        size: 23,
-        weight: 700,
-        color: pal.ink,
-        maxWidth: cardW - 64,
-      });
-      if (item.value) {
-        drawText(ctx, item.value, innerRight, cardH - 58, {
-          size: 46,
+      const kind = item.kind ?? 'card';
+
+      if (kind === 'image') {
+        const image = this.mediaImage(project, item.mediaId ?? null);
+        ctx.save();
+        rr(ctx, 0, 0, cardW, cardH, 26);
+        ctx.clip();
+        if (image && image.width) {
+          const src = coverRect(image, cardW, cardH, 1.02, 0, 0);
+          ctx.drawImage(image, src.sx, src.sy, src.sw, src.sh, 0, 0, cardW, cardH);
+        } else {
+          ctx.fillStyle = hexToRgba(pal.ink, 0.07);
+          ctx.fillRect(0, 0, cardW, cardH);
+          drawText(ctx, 'عکسی انتخاب نشده', cardW / 2, cardH / 2, {
+            size: 15,
+            weight: 600,
+            color: pal.inkFaint,
+            align: 'center',
+          });
+        }
+        // پرده‌ی تیره‌ی پایین برای خوانایی عنوان روی عکس
+        const shade = ctx.createLinearGradient(0, cardH * 0.42, 0, cardH);
+        shade.addColorStop(0, 'rgba(4,8,14,0)');
+        shade.addColorStop(1, 'rgba(4,8,14,0.85)');
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, cardH * 0.42, cardW, cardH * 0.58);
+        ctx.restore();
+        rr(ctx, 0, 0, cardW, cardH, 26);
+        ctx.strokeStyle = isFocus ? hexToRgba(accent, 0.85) : hexToRgba(pal.ink, 0.18);
+        ctx.lineWidth = isFocus ? 2 : 1;
+        ctx.stroke();
+        drawText(ctx, item.title, innerRight, cardH - 36, {
+          size: 22,
+          weight: 700,
+          color: '#ffffff',
+          maxWidth: cardW - 60,
+        });
+        if (item.note) {
+          drawText(ctx, item.note, innerRight, cardH - 14, {
+            size: 13,
+            weight: 500,
+            color: 'rgba(255,255,255,0.78)',
+            maxWidth: cardW - 60,
+          });
+        }
+      } else if (kind === 'chart') {
+        const rows = item.rows ?? [];
+        drawText(ctx, item.title, innerRight, 58, {
+          size: 21,
+          weight: 700,
+          color: pal.ink,
+          maxWidth: cardW - 60,
+        });
+        const maxRow = Math.max(1, ...rows.map((row) => row.value));
+        const rowH = Math.min(44, (cardH - 104) / Math.max(1, rows.length));
+        const barW = cardW - 52;
+        rows.forEach((row, rowIndex) => {
+          const y = 84 + rowIndex * rowH;
+          drawText(ctx, row.label, innerRight, y + 13, {
+            size: 13.5,
+            weight: 600,
+            color: pal.inkDim,
+            maxWidth: barW - 90,
+          });
+          drawText(ctx, toFa(row.value), 26, y + 13, {
+            size: 13.5,
+            weight: 700,
+            color: isFocus ? accent : pal.inkDim,
+            align: 'left',
+          });
+          const railY = y + 22;
+          rr(ctx, 26, railY, barW, 6, 3);
+          ctx.fillStyle = hexToRgba(pal.ink, 0.1);
+          ctx.fill();
+          const grow = Math.max(0, Math.min(1, row.value / maxRow)) * appear;
+          if (grow > 0.01) {
+            rr(ctx, 26, railY, Math.max(4, barW * grow), 6, 3);
+            ctx.fillStyle = isFocus ? accent : hexToRgba(accent, 0.7);
+            ctx.fill();
+          }
+        });
+        if (!rows.length) {
+          drawText(ctx, 'ردیف نمودار اضافه نشده', cardW / 2, cardH / 2, {
+            size: 14,
+            weight: 500,
+            color: pal.inkFaint,
+            align: 'center',
+          });
+        }
+      } else if (kind === 'text') {
+        if (item.value) {
+          drawText(ctx, item.value, innerRight, 56, {
+            size: 15,
+            weight: 700,
+            color: isFocus ? accent : hexToRgba(accent, 0.75),
+            maxWidth: cardW - 60,
+          });
+        }
+        drawParagraph(ctx, item.title, innerRight, 116, cardW - 52, {
+          size: 30,
           weight: 800,
-          color: isFocus ? accent : pal.ink,
+          color: pal.ink,
+          lineHeight: 40,
+          maxLines: 2,
+        });
+        if (item.note) {
+          drawText(ctx, item.note, innerRight, cardH - 30, {
+            size: 13.5,
+            weight: 500,
+            color: pal.inkDim,
+            maxWidth: cardW - 60,
+          });
+        }
+      } else {
+        drawText(ctx, item.title, innerRight, 72, {
+          size: 23,
+          weight: 700,
+          color: pal.ink,
           maxWidth: cardW - 64,
         });
-      }
-      if (item.note) {
-        drawText(ctx, item.note, innerRight, cardH - 26, {
-          size: 14.5,
-          weight: 500,
-          color: pal.inkDim,
-          maxWidth: cardW - 64,
-        });
+        if (item.value) {
+          drawText(ctx, item.value, innerRight, cardH - 58, {
+            size: 46,
+            weight: 800,
+            color: isFocus ? accent : pal.ink,
+            maxWidth: cardW - 64,
+          });
+        }
+        if (item.note) {
+          drawText(ctx, item.note, innerRight, cardH - 26, {
+            size: 14.5,
+            weight: 500,
+            color: pal.inkDim,
+            maxWidth: cardW - 64,
+          });
+        }
       }
       ctx.restore();
 
@@ -6754,7 +6954,7 @@ export class StageRenderer {
         const by = centerPoint.y + (target.y - centerPoint.y) * flight;
         const radius = (17 + 12 * (1 - flight)) * Math.max(0.42, point.scale * enterScale);
         ctx.save();
-        ctx.globalAlpha *= alpha * appear * (isFocus ? 1 : Math.max(0.55, dimFloor));
+        ctx.globalAlpha *= alpha * appear * (isFocus ? 1 : Math.max(0.1, itemAlpha));
         ctx.shadowColor = 'rgba(2,6,12,0.45)';
         ctx.shadowBlur = 16;
         ctx.shadowOffsetY = 4;
@@ -6769,7 +6969,7 @@ export class StageRenderer {
         ctx.strokeStyle = isFocus ? hexToRgba(accent, 0.9) : hexToRgba(accent, 0.45);
         ctx.lineWidth = 1.2;
         ctx.stroke();
-        drawText(ctx, toFa(index + 1), bx, by + radius * 0.36, {
+        drawText(ctx, spatialNumber(index, data), bx, by + radius * 0.36, {
           size: radius * 1.05,
           weight: 800,
           color: isFocus ? '#04121a' : accent,

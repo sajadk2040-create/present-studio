@@ -95,7 +95,7 @@ export function ClipEditor({ data, media, duration, onChange, onUpdateMedia }: C
             }
             onUpdateMedia([...media, item]);
             patch({ mediaId: item.id });
-            setNotice('کلیپ اضافه شد. صدای کلیپ در خروجی ضبط نمی‌شود (فقط نریشن).');
+            setNotice('کلیپ اضافه شد. صدای همین کلیپ (اگر در پنل روشن باشد) در ویدیوی خروجی میکس می‌شود.');
             window.setTimeout(() => setNotice(''), 4200);
           }}
         />

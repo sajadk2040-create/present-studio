@@ -350,6 +350,32 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
             `${toFa(data.items.length)} آیتم در یک صفحه؛ برای خوانایی، شش آیتم یا کمتر بهتر است.`,
           );
         }
+        const imageWithoutMedia = data.items.find(
+          (item) => (item.kind ?? 'card') === 'image' && !item.mediaId,
+        );
+        if (imageWithoutMedia) {
+          push(
+            'warn',
+            `spatial-image-empty-${index}`,
+            index,
+            where,
+            'آیتم عکس، تصویر ندارد',
+            'برای آیتم «عکس» یک تصویر از کتابخانه انتخاب کنید.',
+          );
+        }
+        const chartWithoutRows = data.items.find(
+          (item) => (item.kind ?? 'card') === 'chart' && !(item.rows ?? []).length,
+        );
+        if (chartWithoutRows) {
+          push(
+            'warn',
+            `spatial-chart-empty-${index}`,
+            index,
+            where,
+            'آیتم نمودار، ردیف ندارد',
+            'برای آیتم «نمودار کوچک» حداقل یک ردیف برچسب/عدد اضافه کنید.',
+          );
+        }
         const longTitle = data.items.find((item) => item.title.length > 30);
         if (longTitle) {
           push(

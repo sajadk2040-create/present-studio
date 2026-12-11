@@ -8,6 +8,27 @@
  * نقطه‌ی متفاوتی. همه‌ی محاسبات قطعی‌اند.
  */
 
+/**
+ * نوع محتوای هر آیتم (از ۱٫۷۸٫۰): محیط سه‌بعدی فقط کارت عددی نیست؛ می‌تواند
+ * عکس، نمودار کوچک یا متن تایپوگرافی هم روی همان صفحه بنشاند.
+ */
+export type SpatialItemKind = 'card' | 'image' | 'chart' | 'text';
+
+export const SPATIAL_ITEM_KINDS: SpatialItemKind[] = ['card', 'image', 'chart', 'text'];
+
+export const SPATIAL_ITEM_KIND_LABELS: Record<SpatialItemKind, string> = {
+  card: 'کارت عددی',
+  image: 'عکس',
+  chart: 'نمودار کوچک',
+  text: 'متن بزرگ',
+};
+
+/** یک ردیف نمودار کوچک داخل کارت سه‌بعدی */
+export interface SpatialRow {
+  label: string;
+  value: number;
+}
+
 export interface SpatialItem {
   id: string;
   title: string;
@@ -15,6 +36,14 @@ export interface SpatialItem {
   value?: string;
   /** توضیح یک‌خطی */
   note?: string;
+  /** نوع محتوا؛ خالی یعنی کارت عددی */
+  kind?: SpatialItemKind;
+  /** شناسه‌ی تصویر کتابخانه برای آیتم عکس */
+  mediaId?: string;
+  /** ردیف‌های نمودار کوچک */
+  rows?: SpatialRow[];
+  /** جابه‌جایی عمق همین آیتم (‎−۱ تا ۱)؛ مثبت = جلوتر به دوربین */
+  z?: number;
 }
 
 export interface SpatialData {
@@ -39,6 +68,10 @@ export interface SpatialData {
   focusDim: number;
   /** نمایش شماره‌ی آیتم‌ها */
   numbers: boolean;
+  /** شماره‌گذاری از چه عددی شروع شود (۰ تا ۹) */
+  numberStart: number;
+  /** شماره‌ها دو‌رقمی (۰۱، ۰۲…) نوشته شوند */
+  numberPad: boolean;
   /** چرخش آرام صحنه در طول صحنه (۰ تا ۱) */
   drift: number;
 }
@@ -88,6 +121,8 @@ export const DEFAULT_SPATIAL: SpatialData = {
   stagger: 0.55,
   focusDim: 0.42,
   numbers: true,
+  numberStart: 1,
+  numberPad: false,
   drift: 0.35,
 };
 
@@ -97,12 +132,31 @@ export function normalizeSpatial(input: unknown): SpatialData {
   const items = Array.isArray(raw.items) ? raw.items : [];
   const normalizedItems: SpatialItem[] = items
     .slice(0, SPATIAL_LIMITS.items)
-    .map((item, index) => ({
-      id: String(item?.id ?? `sp-${index + 1}`),
-      title: String(item?.title ?? '').trim().slice(0, SPATIAL_LIMITS.titleChars),
-      value: String(item?.value ?? '').trim().slice(0, SPATIAL_LIMITS.valueChars) || undefined,
-      note: String(item?.note ?? '').trim().slice(0, SPATIAL_LIMITS.noteChars) || undefined,
-    }))
+    .map((item, index) => {
+      const kind: SpatialItemKind = SPATIAL_ITEM_KINDS.includes(item?.kind as SpatialItemKind)
+        ? (item.kind as SpatialItemKind)
+        : 'card';
+      const rows = Array.isArray(item?.rows)
+        ? item.rows
+            .slice(0, 3)
+            .map((row) => ({
+              label: String(row?.label ?? '').trim().slice(0, 18),
+              value: Math.min(1_000_000, Math.max(0, Number(row?.value) || 0)),
+            }))
+            .filter((row) => row.label.length > 0)
+        : [];
+      const mediaId = String(item?.mediaId ?? '').trim();
+      return {
+        id: String(item?.id ?? `sp-${index + 1}`),
+        title: String(item?.title ?? '').trim().slice(0, SPATIAL_LIMITS.titleChars),
+        value: String(item?.value ?? '').trim().slice(0, SPATIAL_LIMITS.valueChars) || undefined,
+        note: String(item?.note ?? '').trim().slice(0, SPATIAL_LIMITS.noteChars) || undefined,
+        kind,
+        mediaId: mediaId || undefined,
+        rows: rows.length ? rows : undefined,
+        z: clampNumber(item?.z, 0, -1, 1),
+      } satisfies SpatialItem;
+    })
     .filter((item) => item.title.length > 0);
   return {
     items: normalizedItems.length
@@ -123,6 +177,8 @@ export function normalizeSpatial(input: unknown): SpatialData {
     stagger: clampNumber(raw.stagger, DEFAULT_SPATIAL.stagger, SPATIAL_LIMITS.staggerMin, SPATIAL_LIMITS.staggerMax),
     focusDim: clampNumber(raw.focusDim, DEFAULT_SPATIAL.focusDim, SPATIAL_LIMITS.focusMin, SPATIAL_LIMITS.focusMax),
     numbers: raw.numbers !== false,
+    numberStart: Math.round(clampNumber(raw.numberStart, DEFAULT_SPATIAL.numberStart, 0, 9)),
+    numberPad: raw.numberPad === true,
     drift: clampNumber(raw.drift, DEFAULT_SPATIAL.drift, 0, 1),
   };
 }
@@ -162,10 +218,11 @@ export function spatialPositions(items: SpatialItem[], data: SpatialData): Spati
     // ردیف آخر که کامل نیست، وسط‌چین می‌شود تا ترکیب به یک طرف نچرخد
     const inRow = Math.min(columns, count - row * columns);
     const rowOffset = ((columns - inRow) / 2) * 520 * data.spread;
+    const ownDepth = (items[index]?.z ?? 0) * 300;
     return {
       x: (column - (columns - 1) / 2) * 520 * data.spread + rowOffset,
       y: (row - (rows - 1) / 2) * 265 * data.spread,
-      z: Math.sin(index * 1.7 + 0.4) * 260 * data.depth,
+      z: Math.sin(index * 1.7 + 0.4) * 260 * data.depth + ownDepth,
     };
   });
 }
@@ -214,6 +271,19 @@ export function spatialProject(
     scale,
     depthRatio: Math.min(1, Math.max(0, (SPATIAL_FOCAL - rotated.z) / (SPATIAL_FOCAL * 2))),
   };
+}
+
+/** برچسب شماره‌ی آیتم با تنظیمات شماره‌گذاری (از ۱٫۷۸٫۰) */
+export function spatialNumber(index: number, data: SpatialData): string {
+  const value = Math.max(0, Math.round(data.numberStart)) + index;
+  const digits = String(value);
+  const padded = data.numberPad && value < 10 ? `0${digits}` : digits;
+  return padded.replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
+}
+
+export interface SpatialNumberStyle {
+  start: number;
+  pad: boolean;
 }
 
 export interface SpatialTiming {

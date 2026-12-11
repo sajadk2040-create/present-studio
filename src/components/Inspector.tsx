@@ -303,11 +303,13 @@ export function Inspector({
   /** پک هایلایت: نشانگر رنگی پشت عبارت */
   const marker = normalizeMarker(scene.marker);
 
-  /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود */
-  const prepared = useMemo(
-    () => (scene.narration.trim() ? speechText(scene.narration, project.narration) : ''),
-    [scene.narration, project.narration],
-  );
+  /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود (دستی یا خودکار) */
+  const prepared = useMemo(() => {
+    const override = (scene.speechOverride ?? '').trim();
+    if (override) return override;
+    return scene.narration.trim() ? speechText(scene.narration, project.narration) : '';
+  }, [scene.narration, scene.speechOverride, project.narration]);
+  const speechLocked = Boolean((scene.speechOverride ?? '').trim());
 
   return (
     <div className="panel-section inspector">
@@ -730,6 +732,7 @@ export function Inspector({
         <SpatialEditor
           data={(scene as SpatialScene).spatial}
           duration={scene.duration}
+          media={project.media ?? []}
           onChange={(spatial) => onChange({ ...scene, spatial } as SpatialScene)}
         />
       ) : null}
@@ -869,14 +872,18 @@ export function Inspector({
           onChange={(event) => patch({ notes: event.target.value })}
         />
       </div>
-      {prepared && prepared !== scene.narration ? (
-        <div className="prepared-box">
+      {prepared && (prepared !== scene.narration || speechLocked) ? (
+        <div className={`prepared-box${speechLocked ? ' is-locked' : ''}`}>
           <button
             type="button"
             className="link-btn"
             onClick={() => setShowPrepared((value) => !value)}
           >
-            {showPrepared ? 'بستن متن آماده‌شده' : 'متن آماده‌شده برای صدا (خودکار)'}
+            {showPrepared
+              ? 'بستن متن آماده‌شده'
+              : speechLocked
+                ? 'متن دستیِ صدا (قفل‌شده)'
+                : 'متن آماده‌شده برای صدا (خودکار)'}
           </button>
           {showPrepared ? (
             <>
@@ -922,6 +929,38 @@ export function Inspector({
                   ),
                 )}
               </div>
+              <div className="prepared-lock-row">
+                <span className="prepared-lock-note">
+                  {speechLocked
+                    ? 'این متن دستی است؛ پیش‌پردازش خودکار دیگر رویش اعمال نمی‌شود.'
+                    : 'اگر این متن را ویرایش کنید، به‌عنوان متن نهایی صدا ذخیره می‌شود و دیگر خودکار عوض نمی‌شود.'}
+                </span>
+                {speechLocked ? (
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    onClick={() => patch({ speechOverride: null })}
+                  >
+                    بازگشت به پیش‌پردازش خودکار
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    onClick={() => patch({ speechOverride: prepared })}
+                  >
+                    قفل این متن برای صدا
+                  </button>
+                )}
+              </div>
+              <TextArea
+                className="prepared-input"
+                rows={3}
+                dir="rtl"
+                value={prepared}
+                placeholder="متن نهایی صدا…"
+                onChange={(event) => patch({ speechOverride: event.target.value })}
+              />
               {fixWord ? (
                 <div className="fix-word-row" dir="rtl">
                   <span className="fix-word-label">تلفظ «{fixWord}»</span>

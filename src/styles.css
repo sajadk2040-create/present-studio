@@ -6219,18 +6219,101 @@ textarea:focus-visible,
   gap: 6px;
 }
 
-.spatial-item-head strong {
-  min-width: 18px;
-  font-size: 11px;
+.spatial-item-head strong,
+.spatial-item-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 7px;
+  background: rgba(56, 232, 200, 0.12);
+  font-size: 10.5px;
+  font-weight: 700;
   color: var(--accent);
+}
+
+.spatial-item-head .select {
+  flex: 1;
+  min-width: 0;
 }
 
 .spatial-item-head .input {
   flex: 1;
 }
 
+.spatial-item-moves {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.spatial-item-moves .icon-btn {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+  line-height: 1;
+}
+
 .spatial-item-row {
   display: grid;
   grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
   gap: 6px;
+}
+
+.spatial-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spatial-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px 18px;
+  gap: 5px;
+  align-items: center;
+}
+
+.spatial-row .icon-btn {
+  width: 18px;
+  height: 18px;
+}
+
+.spatial-item-image {
+  border-color: rgba(74, 168, 255, 0.28);
+}
+
+.spatial-item-chart {
+  border-color: rgba(255, 159, 67, 0.26);
+}
+
+.spatial-item-text {
+  border-color: rgba(167, 139, 250, 0.26);
+}
+
+/* ---------------- متن دستیِ صدا و قفل پیش‌پردازش (از ۱٫۷۸٫۰) ---------------- */
+
+.prepared-box.is-locked {
+  border-color: rgba(56, 232, 200, 0.35);
+  background: rgba(56, 232, 200, 0.05);
+}
+
+.prepared-lock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 4px;
+}
+
+.prepared-lock-note {
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--faint);
+}
+
+.prepared-input {
+  font-size: 12px;
+  line-height: 1.9;
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Project, SceneSpan } from '../types';
 import { spanIndexAt, totalDuration } from '../lib/timeline';
 import type { StageRenderer } from '../lib/renderer';
-import { narrator } from '../lib/narration';
+import { hasSpeechOverride, narrator, sceneSpeechText } from '../lib/narration';
 import { localTts } from '../lib/localTts';
 
 interface PlayerOptions {
@@ -190,7 +190,8 @@ export function usePlayer({
                 ? localTts.getInfo().voiceId
                 : currentProject.narration.voiceURI ?? ''
           }`,
-          text: span.scene.narration,
+          text: sceneSpeechText(span.scene, currentProject.narration),
+          raw: hasSpeechOverride(span.scene),
           playing: playingRef.current,
           settings: currentProject.narration,
           restartToken: restartRef.current,

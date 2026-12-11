@@ -1,36 +1,69 @@
 /**
- * ویرایشگر صحنه‌ی سه‌بعدی — از ۱٫۷۶٫۰.
+ * ویرایشگر صحنه‌ی سه‌بعدی — از ۱٫۷۶٫۰، بازنویسی ۱٫۷۸٫۰.
  *
- * آیتم‌ها (عنوان، عدد، توضیح) و تنظیمات فضای سه‌بعدی: بازشدگی، عمق، زاویه‌ی
- * صفحه، زوم اولیه/پایانی، برعکس‌شدن حرکت، فاصله‌ی ورود آیتم‌ها، شدت محو شدن
- * آیتم‌های غیرفعال، شماره‌ها و چرخش آرام.
+ * آیتم‌ها می‌توانند کارت عددی، عکس، نمودار کوچک یا متن بزرگ باشند (همه روی
+ * همان صفحه‌ی کج سه‌بعدی). ترتیب نمایش با دکمه‌های بالا/پایین عوض می‌شود،
+ * عمق هر آیتم جدا تنظیم می‌شود و شماره‌گذاری (شروع و دو‌رقمی) هم دست کاربر
+ * است. تنظیمات صحنه: بازشدگی، عمق، زاویه‌ی صفحه، زوم اولیه/پایانی، جهت حرکت
+ * (زوم اوت یا زوم این)، فاصله‌ی ورود، محو آیتم‌های غیرفعال و چرخش آرام.
  */
 import { toFa } from '../lib/timeline';
 import {
+  SPATIAL_ITEM_KINDS,
+  SPATIAL_ITEM_KIND_LABELS,
   SPATIAL_LIMITS,
   normalizeSpatial,
   spatialTiming,
   type SpatialData,
+  type SpatialItem,
+  type SpatialItemKind,
 } from '../lib/spatial';
+import type { MediaItem } from '../types';
 import { CloseIcon, PlusIcon } from './icons';
-import { Field, Slider, TextInput, Toggle } from './primitives';
+import { Field, Select, Slider, TextInput, Toggle } from './primitives';
 
 interface SpatialEditorProps {
   data: SpatialData;
   duration: number;
+  media: MediaItem[];
   onChange: (data: SpatialData) => void;
 }
 
-export function SpatialEditor({ data, duration, onChange }: SpatialEditorProps) {
+const newItem = (index: number, kind: SpatialItemKind): SpatialItem => ({
+  id: `sp-${Date.now().toString(36)}-${index}`,
+  title: kind === 'text' ? 'یک جمله‌ی کوتاه' : 'آیتم تازه',
+  value: kind === 'card' ? '۰' : undefined,
+  note: '',
+  kind,
+  rows:
+    kind === 'chart'
+      ? [
+          { label: 'بخش اول', value: 60 },
+          { label: 'بخش دوم', value: 35 },
+        ]
+      : undefined,
+});
+
+export function SpatialEditor({ data, duration, media, onChange }: SpatialEditorProps) {
   const value = normalizeSpatial(data);
   const patch = (partial: Partial<SpatialData>) => onChange(normalizeSpatial({ ...value, ...partial }));
   const timing = spatialTiming(value, duration);
+  const images = media.filter((item) => item.kind !== 'video');
 
-  const setItem = (index: number, partial: Partial<{ title: string; value: string; note: string }>) => {
-    patch({
-      items: value.items.map((item, i) => (i === index ? { ...item, ...partial } : item)),
-    });
+  const setItem = (index: number, partial: Partial<SpatialItem>) => {
+    patch({ items: value.items.map((item, i) => (i === index ? { ...item, ...partial } : item)) });
   };
+
+  const move = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= value.items.length) return;
+    const items = value.items.slice();
+    const [moved] = items.splice(index, 1);
+    items.splice(target, 0, moved);
+    patch({ items });
+  };
+
+  const remove = (index: number) => patch({ items: value.items.filter((_, i) => i !== index) });
 
   return (
     <div className="spatial-editor">
@@ -42,63 +75,219 @@ export function SpatialEditor({ data, duration, onChange }: SpatialEditorProps) 
       </div>
 
       <div className="spatial-items">
-        {value.items.map((item, index) => (
-          <div className="spatial-item" key={item.id}>
-            <div className="spatial-item-head">
-              <strong>{toFa(index + 1)}</strong>
+        {value.items.map((item, index) => {
+          const kind: SpatialItemKind = item.kind ?? 'card';
+          return (
+            <div className={`spatial-item spatial-item-${kind}`} key={item.id}>
+              <div className="spatial-item-head">
+                <span className="spatial-item-index">{toFa(index + 1)}</span>
+                <Select
+                  value={kind}
+                  onChange={(event) =>
+                    setItem(index, {
+                      kind: event.target.value as SpatialItemKind,
+                      ...(event.target.value === 'chart' && !item.rows
+                        ? { rows: [{ label: 'بخش اول', value: 60 }] }
+                        : {}),
+                    })
+                  }
+                >
+                  {SPATIAL_ITEM_KINDS.map((entry) => (
+                    <option key={entry} value={entry}>
+                      {SPATIAL_ITEM_KIND_LABELS[entry]}
+                    </option>
+                  ))}
+                </Select>
+                <div className="spatial-item-moves">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="یک پله بالاتر (زودتر وارد می‌شود)"
+                    disabled={index === 0}
+                    onClick={() => move(index, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="یک پله پایین‌تر (دیرتر وارد می‌شود)"
+                    disabled={index === value.items.length - 1}
+                    onClick={() => move(index, 1)}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="حذف آیتم"
+                    disabled={value.items.length <= 1}
+                    onClick={() => remove(index)}
+                  >
+                    <CloseIcon size={12} />
+                  </button>
+                </div>
+              </div>
+
               <TextInput
                 value={item.title}
                 maxLength={SPATIAL_LIMITS.titleChars}
-                placeholder="عنوان آیتم"
+                placeholder={kind === 'text' ? 'متن بزرگ' : 'عنوان آیتم'}
                 onChange={(event) => setItem(index, { title: event.target.value })}
               />
-              <button
-                type="button"
-                className="icon-btn"
-                title="حذف آیتم"
-                disabled={value.items.length <= 1}
-                onClick={() => patch({ items: value.items.filter((_, i) => i !== index) })}
-              >
-                <CloseIcon size={12} />
-              </button>
-            </div>
-            <div className="spatial-item-row">
-              <TextInput
-                value={item.value ?? ''}
-                maxLength={SPATIAL_LIMITS.valueChars}
-                placeholder="عدد / برچسب"
-                onChange={(event) => setItem(index, { value: event.target.value })}
+
+              {kind === 'card' ? (
+                <div className="spatial-item-row">
+                  <TextInput
+                    value={item.value ?? ''}
+                    maxLength={SPATIAL_LIMITS.valueChars}
+                    placeholder="عدد / برچسب"
+                    onChange={(event) => setItem(index, { value: event.target.value })}
+                  />
+                  <TextInput
+                    value={item.note ?? ''}
+                    maxLength={SPATIAL_LIMITS.noteChars}
+                    placeholder="توضیح کوتاه"
+                    onChange={(event) => setItem(index, { note: event.target.value })}
+                  />
+                </div>
+              ) : null}
+
+              {kind === 'image' ? (
+                <>
+                  <Field
+                    label="عکس این آیتم"
+                    hint={
+                      images.length
+                        ? 'از تصویرهای کتابخانه'
+                        : 'کتابخانه عکس خالی است؛ اول یک تصویر اضافه کنید'
+                    }
+                  >
+                    <Select
+                      value={item.mediaId ?? ''}
+                      onChange={(event) => setItem(index, { mediaId: event.target.value || undefined })}
+                    >
+                      <option value="">— بدون عکس —</option>
+                      {images.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {entry.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <TextInput
+                    value={item.note ?? ''}
+                    maxLength={SPATIAL_LIMITS.noteChars}
+                    placeholder="زیرنویس عکس (اختیاری)"
+                    onChange={(event) => setItem(index, { note: event.target.value })}
+                  />
+                </>
+              ) : null}
+
+              {kind === 'chart' ? (
+                <div className="spatial-rows">
+                  {(item.rows ?? []).map((row, rowIndex) => (
+                    <div className="spatial-row" key={`${item.id}-row-${rowIndex}`}>
+                      <TextInput
+                        value={row.label}
+                        maxLength={18}
+                        placeholder="برچسب"
+                        onChange={(event) =>
+                          setItem(index, {
+                            rows: (item.rows ?? []).map((entry, i) =>
+                              i === rowIndex ? { ...entry, label: event.target.value } : entry,
+                            ),
+                          })
+                        }
+                      />
+                      <TextInput
+                        value={toFa(row.value)}
+                        inputMode="numeric"
+                        placeholder="عدد"
+                        onChange={(event) => {
+                          const digits = event.target.value.replace(/[۰-۹]/g, (digit) =>
+                            String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)),
+                          );
+                          const number = Math.max(0, Math.min(1_000_000, Number(digits.replace(/[^0-9]/g, '')) || 0));
+                          setItem(index, {
+                            rows: (item.rows ?? []).map((entry, i) =>
+                              i === rowIndex ? { ...entry, value: number } : entry,
+                            ),
+                          });
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="حذف ردیف"
+                        onClick={() =>
+                          setItem(index, { rows: (item.rows ?? []).filter((_, i) => i !== rowIndex) })
+                        }
+                      >
+                        <CloseIcon size={11} />
+                      </button>
+                    </div>
+                  ))}
+                  {(item.rows ?? []).length < 3 ? (
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() =>
+                        setItem(index, {
+                          rows: [...(item.rows ?? []), { label: 'ردیف تازه', value: 30 }],
+                        })
+                      }
+                    >
+                      <PlusIcon size={11} /> ردیف
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {kind === 'text' ? (
+                <>
+                  <TextInput
+                    value={item.value ?? ''}
+                    maxLength={SPATIAL_LIMITS.valueChars}
+                    placeholder="برچسب بالای متن (اختیاری)"
+                    onChange={(event) => setItem(index, { value: event.target.value })}
+                  />
+                  <TextInput
+                    value={item.note ?? ''}
+                    maxLength={SPATIAL_LIMITS.noteChars}
+                    placeholder="توضیح زیر متن (اختیاری)"
+                    onChange={(event) => setItem(index, { note: event.target.value })}
+                  />
+                </>
+              ) : null}
+
+              <Slider
+                label="عمق همین آیتم"
+                value={Math.round((item.z ?? 0) * 100)}
+                min={-100}
+                max={100}
+                step={5}
+                format={(v) => (v === 0 ? 'هم‌سطح' : v > 0 ? `${toFa(v)}٪ جلو` : `${toFa(-v)}٪ عقب`)}
+                onChange={(v) => setItem(index, { z: v / 100 })}
               />
-              <TextInput
-                value={item.note ?? ''}
-                maxLength={SPATIAL_LIMITS.noteChars}
-                placeholder="توضیح کوتاه"
-                onChange={(event) => setItem(index, { note: event.target.value })}
-              />
             </div>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="chip-btn"
-          disabled={value.items.length >= SPATIAL_LIMITS.items}
-          onClick={() =>
-            patch({
-              items: [
-                ...value.items,
-                { id: `sp-${value.items.length + 1}-${value.items.length}`, title: 'آیتم تازه', value: '۰', note: '' },
-              ],
-            })
-          }
-        >
-          <PlusIcon size={12} /> آیتم
-        </button>
+          );
+        })}
+        {value.items.length < SPATIAL_LIMITS.items ? (
+          <button
+            type="button"
+            className="chip-btn"
+            onClick={() => patch({ items: [...value.items, newItem(value.items.length, 'card')] })}
+          >
+            <PlusIcon size={12} /> آیتم تازه
+          </button>
+        ) : null}
       </div>
 
       <div className="spatial-editor-head">
         <span>فضای سه‌بعدی</span>
         <span className="notes-field-hint">
-          {value.reverse ? 'حرکت برعکس (از دور به نزدیک)' : 'زوم اوت (از نزدیک به دور)'}
+          {value.reverse ? 'زوم این (از دور به نزدیک)' : 'زوم اوت (از نزدیک به دور)'}
         </span>
       </div>
       <Slider
@@ -156,12 +345,24 @@ export function SpatialEditor({ data, duration, onChange }: SpatialEditorProps) 
         format={(v) => `${toFa(Math.round(v))}٪`}
         onChange={(v) => patch({ zoomEnd: v / 100 })}
       />
-      <Toggle
-        label="حرکت برعکس (زوم به داخل)"
-        checked={value.reverse}
-        hint="به‌جای عقب‌رفتن دوربین، از نمای دور شروع می‌شود و به آیتم تازه نزدیک می‌شود"
-        onChange={(reverse) => patch({ reverse })}
-      />
+      <Field label="جهت حرکت دوربین" hint="هر دو حالت قابل تنظیم است؛ فقط جای زوم اولیه و پایانی عوض می‌شود">
+        <div className="segmented">
+          <button
+            type="button"
+            className={value.reverse ? '' : 'is-active'}
+            onClick={() => patch({ reverse: false })}
+          >
+            زوم اوت
+          </button>
+          <button
+            type="button"
+            className={value.reverse ? 'is-active' : ''}
+            onClick={() => patch({ reverse: true })}
+          >
+            زوم این
+          </button>
+        </div>
+      </Field>
       <Slider
         label="فاصله‌ی ورود آیتم‌ها"
         value={Math.round(value.stagger * 100)}
@@ -193,9 +394,27 @@ export function SpatialEditor({ data, duration, onChange }: SpatialEditorProps) 
       <Toggle
         label="شماره‌ی آیتم‌ها"
         checked={value.numbers}
-        hint="شماره از مرکز صحنه به گوشه‌ی هر کارت پرواز می‌کند"
+        hint="شماره از مرکز صحنه به گوشه‌ی هر آیتم پرواز می‌کند"
         onChange={(numbers) => patch({ numbers })}
       />
+      {value.numbers ? (
+        <>
+          <Slider
+            label="شماره‌گذاری از"
+            value={value.numberStart}
+            min={0}
+            max={9}
+            step={1}
+            format={(v) => toFa(v)}
+            onChange={(v) => patch({ numberStart: v })}
+          />
+          <Toggle
+            label="شماره‌های دو‌رقمی (۰۱، ۰۲…)"
+            checked={value.numberPad}
+            onChange={(numberPad) => patch({ numberPad })}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

@@ -315,6 +315,85 @@ export interface ThemePalette {
   dark: boolean;
 }
 
+/**
+ * شخصیت «کارت شیشه‌ای» هر پوسته (از ۱٫۷۸٫۰).
+ *
+ * نمودارها روی یک کارت شیشه‌ای می‌نشینند، ولی هر خانواده‌ی پوسته بافت خودش را
+ * دارد: شبانه نقطه‌چین و درخشان، روشن خط‌کشی کاغذی، پاستیلی لکه‌ی نرم و
+ * شبنمی، لوکس قاب دوتایی و گوشه‌های برنجی‌رنگ.
+ */
+export type GlassTexture = 'dots' | 'lines' | 'grain' | 'frame';
+
+export interface GlassStyle {
+  texture: GlassTexture;
+  /** گردی گوشه‌ی کارت */
+  radius: number;
+  /** شدت پوشش روشن بالای کارت */
+  bodyFrom: number;
+  /** شدت تیرگی پایین کارت */
+  bodyTo: number;
+  /** شدت خط مویِ لهجه‌ای بالای کارت */
+  hairline: number;
+  /** هاله‌ی لهجه‌ای پشت کارت */
+  glow: number;
+  /** چگالی و شدت بافت */
+  textureStep: number;
+  textureAlpha: number;
+  /** قاب داخلی دوم (حس قاب‌سازی) */
+  doubleFrame: boolean;
+}
+
+const GLASS_BY_GROUP: Record<ThemeGroup, GlassStyle> = {
+  dark: {
+    texture: 'dots',
+    radius: 30,
+    bodyFrom: 0.05,
+    bodyTo: 0.18,
+    hairline: 0.5,
+    glow: 0.28,
+    textureStep: 34,
+    textureAlpha: 0.05,
+    doubleFrame: false,
+  },
+  light: {
+    texture: 'lines',
+    radius: 24,
+    bodyFrom: 0.5,
+    bodyTo: 0.05,
+    hairline: 0.35,
+    glow: 0.16,
+    textureStep: 46,
+    textureAlpha: 0.045,
+    doubleFrame: false,
+  },
+  pastel: {
+    texture: 'grain',
+    radius: 34,
+    bodyFrom: 0.42,
+    bodyTo: 0.06,
+    hairline: 0.28,
+    glow: 0.3,
+    textureStep: 26,
+    textureAlpha: 0.05,
+    doubleFrame: false,
+  },
+  luxe: {
+    texture: 'frame',
+    radius: 18,
+    bodyFrom: 0.06,
+    bodyTo: 0.22,
+    hairline: 0.8,
+    glow: 0.36,
+    textureStep: 0,
+    textureAlpha: 0,
+    doubleFrame: true,
+  },
+};
+
+export function glassStyleFor(theme: ThemeId | string | undefined): GlassStyle {
+  return GLASS_BY_GROUP[themeSpec(theme).group];
+}
+
 export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && THEMES.some((theme) => theme.id === value);
 }

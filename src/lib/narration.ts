@@ -131,6 +131,31 @@ export function speechText(text: string, settings: NarrationSettings): string {
   return diacritize(text, { extra, ezafe: ezafeEnabled(settings) });
 }
 
+/**
+ * متنی که واقعاً باید خوانده شود (از ۱٫۷۸٫۰).
+ *
+ * اگر کاربر در پنل، متن آماده‌شده را دستی ویرایش/قفل کرده باشد (`speechOverride`)،
+ * همان متن خوانده می‌شود و هیچ پیش‌پردازش خودکاری روی آن اجرا نمی‌شود؛
+ * بنابراین هایلایت، اعراب و مکث‌های دستی بعد از هر تغییر تنظیمات دست‌نخورده
+ * می‌مانند. در غیر این صورت متن صحنه با پیش‌پردازش خودکار خوانده می‌شود.
+ */
+export function sceneSpeechText(
+  scene: { narration?: string; speechOverride?: string | null },
+  settings: NarrationSettings,
+): string {
+  const override = (scene.speechOverride ?? '').trim();
+  if (override) return override;
+  return scene.narration ?? '';
+}
+
+/** آیا این صحنه متن دستیِ صدا دارد؟ */
+export function hasSpeechOverride(scene: { speechOverride?: string | null }): boolean {
+  return Boolean((scene.speechOverride ?? '').trim());
+}
+
+/** یک قطعه‌ی نریشن: متن و این‌که از پیش آماده است یا باید پیش‌پردازش شود */
+export type SpeechPiece = string | { text: string; raw?: boolean };
+
 const isPersian = (voice: SpeechSynthesisVoice) =>
   /^fa/i.test(voice.lang) || /persian|farsi|فارسی/i.test(voice.name);
 
@@ -167,6 +192,8 @@ export class Narrator {
 
   private lastKey = '';
   private lastRestart = -1;
+  /** متن دستیِ کاربر است و نباید پیش‌پردازش شود (از ۱٫۷۸٫۰) */
+  private rawSpeech = false;
   private lastSettings: NarrationSettings | null = null;
   private paused = false;
   private speaking = false;
@@ -548,7 +575,7 @@ export class Narrator {
 
   private speakNextServer(settings: NarrationSettings, token: number): void {
     this.playNextSentence(settings, token, 'server', (sentence) =>
-      synthesize(settings.serverUrl, speechText(sentence, settings), {
+      synthesize(settings.serverUrl, this.rawSpeech ? sentence : speechText(sentence, settings), {
         voice: settings.serverVoice,
         exaggeration: settings.exaggeration,
         temperature: settings.temperature,
@@ -572,7 +599,7 @@ export class Narrator {
         if (!localTts.ready) {
           return Promise.reject(new Error('مدل گفتار در مرورگر آماده نیست.'));
         }
-        return localTts.synthesize(speechText(sentence, settings));
+        return localTts.synthesize(this.rawSpeech ? sentence : speechText(sentence, settings));
       },
       () => {
         const parts: string[] = [];
@@ -936,7 +963,8 @@ export class Narrator {
     }
   }
 
-  private start(text: string, settings: NarrationSettings, force = false): void {
+  private start(text: string, settings: NarrationSettings, force = false, raw = false): void {
+    this.rawSpeech = raw;
     // اگر همین متن در حال خواندن است، از اول شروع نکن (پرش/تکرار صدا)
     if (!force && this.activeText === text && (this.speaking || this.paused)) return;
     this.stop();
@@ -974,14 +1002,16 @@ export class Narrator {
    * می‌یابند.
    */
   async prepare(
-    texts: string[],
+    texts: SpeechPiece[],
     settings: NarrationSettings,
     options: { engine?: 'server' | 'local' } = {},
   ): Promise<{ done: number; total: number; failed: number }> {
     const engine = options.engine ?? (settings.engine === 'local' ? 'local' : 'server');
-    const sentences: string[] = [];
-    for (const text of texts) {
-      for (const sentence of splitSentences(text)) sentences.push(sentence);
+    const sentences: Array<{ sentence: string; raw: boolean }> = [];
+    for (const piece of texts) {
+      const raw = typeof piece === 'string' ? false : Boolean(piece.raw);
+      const text = typeof piece === 'string' ? piece : piece.text;
+      for (const sentence of splitSentences(text)) sentences.push({ sentence, raw });
     }
     if (!sentences.length) return { done: 0, total: 0, failed: 0 };
 
@@ -995,9 +1025,10 @@ export class Narrator {
     this.emit();
 
     let failed = 0;
-    for (const sentence of sentences) {
+    for (const entry of sentences) {
       if (token !== this.prepareToken) break;
-      const prepared = speechText(sentence, settings);
+      // متن دستیِ کاربر دیگر پیش‌پردازش نمی‌شود (از ۱٫۷۸٫۰)
+      const prepared = entry.raw ? entry.sentence : speechText(entry.sentence, settings);
       const cached =
         engine === 'local'
           ? localTts.has(prepared)
@@ -1051,11 +1082,13 @@ export class Narrator {
   }
 
   /** آیا صداهای این متن‌ها (تقریباً) آماده‌اند؟ */
-  isPrepared(texts: string[], settings: NarrationSettings): boolean {
+  isPrepared(texts: SpeechPiece[], settings: NarrationSettings): boolean {
     const engine = settings.engine === 'local' ? 'local' : 'server';
-    for (const text of texts) {
+    for (const piece of texts) {
+      const raw = typeof piece === 'string' ? false : Boolean(piece.raw);
+      const text = typeof piece === 'string' ? piece : piece.text;
       for (const sentence of splitSentences(text)) {
-        const prepared = speechText(sentence, settings);
+        const prepared = raw ? sentence : speechText(sentence, settings);
         const cached =
           engine === 'local'
             ? localTts.has(prepared)
@@ -1140,8 +1173,10 @@ export class Narrator {
     playing: boolean;
     settings: NarrationSettings;
     restartToken: number;
+    /** متن دستیِ صدا؛ بدون پیش‌پردازش خوانده می‌شود */
+    raw?: boolean;
   }): void {
-    const { key, text, playing, settings, restartToken } = params;
+    const { key, text, playing, settings, restartToken, raw = false } = params;
     // در حال «خواندن نمونه» فقط همان متن صحنه خوانده می‌شود
     if (this.previewing) {
       if (!playing) return;
@@ -1188,7 +1223,7 @@ export class Narrator {
         }
       }
 
-      this.start(text, settings);
+      this.start(text, settings, false, raw);
       return;
     }
     if (this.finished) return;
