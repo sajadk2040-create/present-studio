@@ -254,8 +254,8 @@ const ROUTE_LINE_OPTIONS: Array<{ value: 'glow' | 'solid' | 'dashed'; label: str
 ];
 
 const BASEMAP_OPTIONS: Array<{ value: 'vector' | 'tiles'; label: string }> = [
-  { value: 'vector', label: 'برداری' },
-  { value: 'tiles', label: 'کاشی' },
+  { value: 'tiles', label: 'نقشه‌ی واقعی' },
+  { value: 'vector', label: 'شماتیک آفلاین' },
 ];
 
 const SHOT_OPTIONS: Array<{ value: 'aerial' | 'ahead' | 'behind' | 'side'; label: string }> = [
@@ -1404,11 +1404,11 @@ function MapFields({
       {Boolean(scene.map.street) || custom ? (
         <Field
           label="جنس زیربنا"
-          hint="برداری: بدون اینترنت و هم‌رنگ برنامه؛ کاشی: عکس خیابان‌ها از CARTO/OSM"
+          hint="«نقشه‌ی واقعی» کاشی OpenStreetMap را می‌آورد (از بسته‌ی محلی، بدون اینترنت هم تا زوم ۱۶)؛ «شماتیک آفلاین» بافتِ ساختگیِ برنامه است و نقشه‌ی واقعی نیست."
         >
           <Segmented
             options={BASEMAP_OPTIONS}
-            value={scene.map.basemap ?? 'vector'}
+            value={scene.map.basemap ?? 'tiles'}
             onChange={(basemap) => onPatch({ basemap })}
           />
         </Field>
@@ -2176,7 +2176,7 @@ function FocusFields({
         <Field label="جنس زیربنا" hint="برداری بدون اینترنت یا کاشی خیابانی">
           <Segmented
             options={BASEMAP_OPTIONS}
-            value={scene.focus.basemap ?? 'vector'}
+            value={scene.focus.basemap ?? 'tiles'}
             onChange={(basemap) => onPatch({ basemap })}
           />
         </Field>

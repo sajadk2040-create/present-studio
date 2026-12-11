@@ -2764,10 +2764,10 @@ export default function App() {
         accent={project.accent}
         basemap={
           pickingScene?.kind === 'map'
-            ? pickingScene.map.basemap ?? 'vector'
+            ? pickingScene.map.basemap ?? 'tiles'
             : pickingScene?.kind === 'focus'
-              ? pickingScene.focus.basemap ?? 'vector'
-              : 'vector'
+              ? pickingScene.focus.basemap ?? 'tiles'
+              : 'tiles'
         }
         onBasemapChange={(mode) => {
           if (pickingScene?.kind === 'map') {

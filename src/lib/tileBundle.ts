@@ -47,6 +47,15 @@ export interface TileBundleState {
 
 const state: TileBundleState = { loaded: false, base: './tiles/', manifest: null };
 
+/**
+ * بیشترین زومِ کاشی‌های محلی (۰ = بسته بارگذاری نشده). از ۲٫۰٫۳ رندرر از
+ * همین عدد استفاده می‌کند تا روی شهرهای بسته، از همان فریم اول نقشه‌ی
+ * واقعی دیده شود، نه شبکه‌ی خالی و بعد افتادن زوم.
+ */
+export function bundleMaxZoom(): number {
+  return state.manifest?.maxZoom ?? 0;
+}
+
 export function tileBundleState(): TileBundleState {
   return state;
 }

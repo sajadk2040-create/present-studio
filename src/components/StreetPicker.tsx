@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { createPortal } from 'react-dom';
 import { clearStoredTiles, exportTilePack, importTilePack } from '../lib/tileStore';
 import { project } from '../lib/geo';
-import { drawStreetLabels, drawVectorBasemap } from '../lib/basemap';
+import { drawVectorBasemap } from '../lib/basemap';
 import {
   defaultTileIndex,
   getCustomTileTemplate,
@@ -163,7 +163,7 @@ export function StreetPicker({
   initialLabels,
   theme = 'midnight',
   accent = '#38e8c8',
-  basemap = 'vector',
+  basemap = 'tiles',
   onBasemapChange,
   initialMode = 'points',
   onModeChange,
@@ -367,41 +367,39 @@ export function StreetPicker({
       for (let tx = x0; tx <= x1; tx += 1) {
         const wrapped = ((tx % tiles) + tiles) % tiles;
         for (let ty = y0; ty <= y1; ty += 1) {
-          const image = tileCache.getFrom(sourceIndex, zoom, wrapped, ty, 'plain');
           // مختصات جهانی کاشی = tx / tiles (نه tx / scale)؛ با مقیاس به پیکسل تبدیل می‌شود
           const sx = (tx / tiles - center.x) * scale + size.w / 2;
           const sy = (ty / tiles - center.y) * scale + size.h / 2;
-          if (image) {
-            drawMapTile(ctx, image, sx, sy, 256.8, look);
+          /**
+           * افتادن به کاشی زوم بالاتر (۲٫۰٫۳): بسته‌ی محلی تا زوم ۱۶ کاشی
+           * دارد؛ پیش‌تر در زوم نزدیک خانه‌ها خالی می‌ماند و فقط شبکه (که
+           * ممکن است بسته باشد) جواب می‌داد. حالا کاشی والد بزرگ‌شده کشیده
+           * می‌شود تا نقشه‌ی واقعی دیده شود.
+           */
+          for (let step = 0; step <= 2; step += 1) {
+            const level = zoom - step;
+            if (level < 2) break;
+            const factor = Math.pow(2, step);
+            const image = tileCache.getFrom(
+              sourceIndex,
+              level,
+              Math.floor(wrapped / factor),
+              Math.floor(ty / factor),
+              'plain',
+            );
+            if (!image) continue;
+            drawMapTile(ctx, image, sx, sy, 256.8 * factor, look);
+            break;
           }
         }
       }
 
       ctx.globalAlpha = 1;
       /**
-       * نام معابر در حالت کاشی (از ۲٫۰٫۱).
-       * اگر منبعِ فعال لایه‌ی نام نداشته باشد، در زوم نزدیک هیچ نوشته‌ای روی
-       * نقشه نبود و انتخاب نقطه کور می‌شد؛ همان نام‌های پایدارِ زیربنای برداری
-       * این‌جا هم کشیده می‌شوند (مثل خودِ بوم ارائه).
+       * لایه‌ی نامِ جدای نقشه — فقط برای منبعی که لایه‌ی برچسب دارد (esri).
+       * روی OSM و بسته‌ی محلی، نام‌ها خودشان داخل کاشی‌اند و نامِ ساختگی
+       * نمی‌نویسیم (۲٫۰٫۳).
        */
-      if (!activeSourceHasOverlay(surface.dark)) {
-        drawStreetLabels(ctx, {
-          camera: { x: center.x, y: center.y, z: zoom },
-          pal: {
-            ink: surface.dark ? palette.ink : '#16202c',
-            inkDim: surface.dark ? palette.inkDim : 'rgba(22,32,44,0.7)',
-            inkFaint: surface.dark ? palette.inkFaint : 'rgba(22,32,44,0.5)',
-            accent,
-            dark: surface.dark,
-          },
-          width: size.w,
-          height: size.h,
-          scale,
-          accent,
-          cityId: nearestCity?.id,
-        });
-      }
-      // لایه‌ی نام معابر (خوانا، بدون بازرنگ) — فقط اگر پایه‌ی فعال نوشته ندارد
       if (activeSourceHasOverlay(surface.dark)) {
         for (let tx = x0; tx <= x1; tx += 1) {
           const wrapped = ((tx % tiles) + tiles) % tiles;
@@ -985,17 +983,17 @@ export function StreetPicker({
               type="button"
               className={`chip-btn${basemap !== 'tiles' ? ' is-active' : ''}`}
               onClick={() => onBasemapChange?.('vector')}
-              title="بلوک‌ها و خیابان‌ها در برنامه کشیده می‌شوند؛ بی‌نیاز از اینترنت و هم‌رنگ تم"
+              title="بافتِ ساختگی و هم‌رنگ تم؛ نقشه‌ی واقعی نیست و فقط برای آفلاین است"
             >
-              زیربنا: برداری
+              زیربنا: شماتیک
             </button>
             <button
               type="button"
               className={`chip-btn${basemap === 'tiles' ? ' is-active' : ''}`}
               onClick={() => onBasemapChange?.('tiles')}
-              title="عکس خیابان‌ها از سرویس کاشی (نیازمند اینترنت)"
+              title="نقشه‌ی واقعی OpenStreetMap (از بسته‌ی محلی یا شبکه)"
             >
-              زیربنا: کاشی
+              زیربنا: نقشه‌ی واقعی
             </button>
             <button
               type="button"

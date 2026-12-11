@@ -48,7 +48,7 @@
         "fromLabel": "",
         "toLabel": "",
         "street": false,
-        "basemap": "vector",
+        "basemap": "tiles",
         "shot": "aerial",
         "shotStrength": 0.5,
         "callouts": [],
@@ -80,7 +80,7 @@
         "zoom": 0.72,
         "showArea": true,
         "street": true,
-        "basemap": "vector"
+        "basemap": "tiles"
       }
     },
     {

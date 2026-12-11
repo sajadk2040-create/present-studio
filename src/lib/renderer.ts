@@ -226,6 +226,7 @@ import {
   tileZoomForScale,
   type TileMode,
 } from './tiles';
+import { bundleMaxZoom } from './tileBundle';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import type { City } from '../types';
@@ -1311,6 +1312,24 @@ function buildProvinces(geojson: GeoJSONLike): ProvinceData {
 export class StageRenderer {
   /** آیا نقشه‌ی خیابانی فعلی روشن است؟ (برای انتخاب رنگ متن روی نقشه) */
   private mapIsLight = false;
+
+  /**
+   * مرکبِ نوشته روی نقشه (از ۲٫۰٫۳).
+   * پیش‌فرضِ نقشه‌ی واقعی، کاشیِ روشنِ OpenStreetMap است؛ نوشته‌ی سفید/کرمِ
+   * تمِ تیره روی آن خوانده نمی‌شد. هر جا متن روی خودِ نقشه می‌نشیند (عنوان
+   * صحنه، نوار بالا، نام شهر)، از این تابع رنگ می‌گیرد تا روی کاشیِ روشن تیره
+   * و روی نقشه‌ی تیره/شماتیک روشن بماند.
+   */
+  private mapInk(pal: Palette, tone: 'strong' | 'dim' | 'faint' = 'strong'): string {
+    if (!this.mapIsLight) {
+      return tone === 'strong' ? pal.ink : tone === 'dim' ? pal.inkDim : pal.inkFaint;
+    }
+    return tone === 'strong'
+      ? '#0b1220'
+      : tone === 'dim'
+        ? 'rgba(11,18,32,0.82)'
+        : 'rgba(11,18,32,0.6)';
+  }
   /** زمان محلی صحنه‌ی در حال رسم (برای افکت متن) */
   private localTime = 0;
   /** شدت زوم کارت‌های همین صحنه و پیشرفت خروج آن‌ها در همین فریم */
@@ -1357,6 +1376,8 @@ export class StageRenderer {
   private emptyTileFrames = 0;
   /** اگر کاشی‌های این زوم نیامدند، یک پله پایین‌تر درخواست می‌شود */
   private tileZoomDrop = 0;
+  /** فریم‌های پیاپیِ بدون کاشی؛ برای افتادن خودکار به بافت برداری (۲٫۰٫۳) */
+  private tileMissFrames = 0;
   /**
    * نمای موقتِ کاربر روی نقشه (از ۱٫۹۹٫۱۵): زوم دو انگشتی و چرخ ماوس روی بوم
    * ارائه. جابه‌جایی/زوم فقط روی همین دوربینِ نقشه اثر می‌گذارد و در فایل پروژه
@@ -1463,7 +1484,8 @@ export class StageRenderer {
     dark = true,
   ): Array<{ z: number; x: number; y: number }> {
     const collected = new Map<string, { z: number; x: number; y: number }>();
-    const maxZoom = activeSourceMaxZoom(dark);
+    const bundleZoom = bundleMaxZoom();
+    const maxZoom = bundleZoom ? Math.min(activeSourceMaxZoom(dark), bundleZoom + 2) : activeSourceMaxZoom(dark);
     for (const span of spans) {
       const scene = span.scene;
       if (scene.kind !== 'map') continue;
@@ -2249,6 +2271,12 @@ export class StageRenderer {
     this.spatialBasis = [];
     this.contentMap = null;
     this.mapActive = false;
+    /**
+     * پرچم «نقشه‌ی روشن» فقط مالِ صحنه‌های نقشه است (۲٫۰٫۳)؛ اگر پاک نشود،
+     * مرکبِ تیره‌ی لازم برای کاشیِ روشن به صحنهٔ بعدی (اسلاید تیره) هم می‌رسد
+     * و نوشته‌ها ناخوانا می‌شوند.
+     */
+    this.mapIsLight = false;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#04070c';
     ctx.fillRect(0, 0, cw, ch);
@@ -2823,7 +2851,7 @@ export class StageRenderer {
       drawText(ctx, city.name, spot[0], spot[1], {
         size: 30,
         weight: 600,
-        color: pal.inkDim,
+        color: this.mapInk(pal, 'dim'),
         align: 'center',
         baseline: 'bottom',
         maxWidth: 320,
@@ -2844,7 +2872,7 @@ export class StageRenderer {
     drawText(ctx, badge, 64, 150, {
       size: 17,
       weight: 500,
-      color: pal.inkDim,
+      color: this.mapInk(pal, 'dim'),
       align: 'left',
       baseline: 'bottom',
       maxWidth: 260,
@@ -3887,22 +3915,36 @@ export class StageRenderer {
      * کشیده می‌شود.
      */
     const detailZoom = streetScale > 260000;
+    /** نقشه‌ی برداری شماتیک روی بوم است (نه نقشه‌ی واقعی) */
+    let basemapFallback = basemapMode === 'vector';
     if (detailZoom) {
       if (basemapMode === 'tiles') {
-        this.drawStreetBase(camera, scenePal, alpha);
-        // نام معابر روی کاشی هم کشیده می‌شود (۱٫۹۸٫۰)
-        drawStreetLabels(ctx, {
-          camera,
-          pal: scenePal,
-          width: STAGE_W,
-          height: STAGE_H,
-          scale: streetScale,
-          alpha,
-          accent,
-          avoid: MAP_LABEL_ZONES,
-          cityId: cityHere,
-          avoidPoints: markerSpots,
-        });
+        const tileDrawn = this.drawStreetBase(camera, scenePal, alpha);
+        /**
+         * روی کاشیِ واقعی هیچ نامِ ساختگی نمی‌نویسیم (۲٫۰٫۳).
+         * ایراد واقعی: نام‌های تولیدی (که برای بافتِ برداری ساخته شده بودند)
+         * روی عکسِ واقعی خیابان‌ها می‌نشستند و خیابان را به نام غلط می‌خواندند.
+         * نام‌ها روی کاشی، همان نام‌های خودِ نقشه است.
+         *
+         * اگر هم هیچ کاشی‌ای نرسید (اینترنت بسته و شهر در بسته‌ی محلی نبود)،
+         * خودکار به بافتِ برداری می‌افتیم تا نقشه خالی نماند؛ آن بافت با نشانِ
+         * «شماتیک» مشخص می‌شود.
+         */
+        if (tileDrawn === 0 && this.tileMissFrames > 40) {
+          basemapFallback = true;
+          drawVectorBasemap(ctx, {
+            camera,
+            pal: scenePal,
+            width: STAGE_W,
+            height: STAGE_H,
+            scale: streetScale,
+            alpha,
+            accent,
+            avoid: MAP_LABEL_ZONES,
+            cityId: cityHere,
+            avoidPoints: markerSpots,
+          });
+        }
       } else {
         drawVectorBasemap(ctx, {
           camera,
@@ -3918,6 +3960,20 @@ export class StageRenderer {
         });
       }
       this.drawCityAnchor(cityHere, camera, scenePal, alpha, [fromPoint, toPoint]);
+      if (basemapFallback) {
+        // صادقانه: این بافت ساخته شده است و نقشه‌ی واقعی نیست (۲٫۰٫۳)
+        ctx.save();
+        ctx.globalAlpha *= alpha * 0.75;
+        drawText(ctx, 'شماتیک آفلاین — نقشه‌ی واقعی نیست', 64, 176, {
+          size: 12.5,
+          weight: 400,
+          color: scenePal.inkFaint,
+          align: 'left',
+          baseline: 'bottom',
+          maxWidth: 300,
+        });
+        ctx.restore();
+      }
       // در نمای نزدیک هم نام شهرهای اطراف می‌آید (۲٫۰٫۱): روی بافت خیابان
       // فقط نام معابر/محله کافی نیست و بی‌نام می‌شود که «کجا» را نشان نمی‌دهد.
       /**
@@ -4236,10 +4292,19 @@ export class StageRenderer {
 
 
   /** کاشی‌های نقشه‌ی خیابانی؛ اگر تصویری نرسیده باشد، جای آن را خالی می‌گذارد */
-  private drawStreetBase(camera: Camera, pal: Palette, alpha: number): void {
+  private drawStreetBase(camera: Camera, pal: Palette, alpha: number): number {
     const ctx = this.ctx;
     const scale = cameraScale(camera, STAGE_W, STAGE_H);
-    const baseZ = tileZoomForScale(scale, activeSourceMaxZoom(pal.dark));
+    /**
+     * سقف زومِ کاشی (از ۲٫۰٫۳): اگر بسته‌ی محلی بارگذاری شده باشد، از همان
+     * فریم اول نزدیک‌ترین زومِ موجودِ بسته خواسته می‌شود؛ پیش‌تر تا ۳۰ فریم
+     * خالی می‌ماند و بعد حلقه‌ی افتادن زوم تازه کاشی محلی را می‌آورد.
+     */
+    const bundleZoom = bundleMaxZoom();
+    const tileMax = bundleZoom
+      ? Math.min(activeSourceMaxZoom(pal.dark), bundleZoom + 2)
+      : activeSourceMaxZoom(pal.dark);
+    const baseZ = tileZoomForScale(scale, tileMax);
     // اگر کاشی‌های این سطح زوم موجود نباشند (بعضی سرورها z19 ندارند)، یک پله
     // پایین‌تر درخواست می‌شود تا نقشه به‌جای خالی‌ماندن، کشیده ولی دیده شود.
     const z = Math.max(2, baseZ - this.tileZoomDrop);
@@ -4298,7 +4363,7 @@ export class StageRenderer {
            * می‌شود تا تا رسیدن کاشی دقیق، نقشه‌ی واقعی دیده شود.
            */
           let filled = false;
-          for (let step = 1; step <= 2 && !filled; step += 1) {
+          for (let step = 1; step <= 4 && !filled; step += 1) {
             const level = z - step;
             if (level < 2) break;
             const factor = Math.pow(2, step);
@@ -4314,6 +4379,14 @@ export class StageRenderer {
             const psy = (py / pmax - camera.y) * scale + STAGE_H / 2;
             drawMapTile(ctx, parent, psx, psy, tileScreen * factor + 0.7, look);
             filled = true;
+            /**
+             * اصل ۲٫۰٫۳: کاشیِ والد هم «کاشیِ کشیده‌شده» است.
+             * باگ قدیمی: اینجا شمارنده بالا نمی‌رفت، پس `drawn` صفر می‌ماند و
+             * `drawInternalBasemap` روی کاشیِ واقعی کشیده می‌شد؛ نتیجه در زوم
+             * خیابانی: فقط شبکه‌ی مختصات، بدون هیچ خیابانی. همان چیزی که
+             * کاربر «نقشه‌ی ساختگی» می‌دید.
+             */
+            drawn += 1;
           }
           if (!filled) {
             ctx.fillStyle = darkMap ? 'rgba(255,255,255,0.05)' : hexToRgba(pal.ink, 0.035);
@@ -4348,7 +4421,7 @@ export class StageRenderer {
       this.tileZoomDrop = 0;
     } else {
       this.emptyTileFrames += 1;
-      if (this.emptyTileFrames % 30 === 0 && this.tileZoomDrop < 3) {
+      if (this.emptyTileFrames % 12 === 0 && this.tileZoomDrop < 4) {
         this.tileZoomDrop += 1;
         tileCache.resetFailed();
       }
@@ -4366,19 +4439,30 @@ export class StageRenderer {
     // هیچ کاشی‌ای نرسیده (اینترنت قطع/فیلتر): نقشه‌ی داخلی رسم می‌شود؛
     // نه شبکه‌ی سبز تزئینی، بلکه شبکه‌ی جغرافیایی واقعی (طول و عرض) با همان
     // زبان بصری نقشه‌ی کشور: زمینه‌ی تیره، خطوط محو، برچسب‌های کم‌رنگ.
+    if (drawn > 0) this.tileMissFrames = 0;
+    else this.tileMissFrames += 1;
     if (!drawn) {
       this.drawInternalBasemap(camera, pal, left, top, right, bottom, scale);
     }
-    ctx.restore();
+    /**
+     * نسبت‌دادن منبع (۲٫۰٫۳): این بلوک پس از `return` افتاده بود و هرگز اجرا
+     * نمی‌شد؛ حالا پیش از بازگرداندن، با مرکبِ خوانا روی نقشه‌ی روشن نوشته
+     * می‌شود (شرط استفاده از کاشی، لازمهٔ مجوز OpenStreetMap است).
+     */
     if (drawn) {
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.92;
       drawText(ctx, activeSourceAttribution(pal.dark) || '© OpenStreetMap', 26, STAGE_H - 22, {
         size: 10.5,
         weight: 500,
-        color: pal.inkFaint,
+        color: this.mapInk(pal, 'faint'),
         align: 'left',
         rtl: false,
       });
+      ctx.restore();
     }
+    ctx.restore();
+    return drawn;
   }
 
   /* ---------------- زوم روی محله ---------------- */
@@ -4418,18 +4502,21 @@ export class StageRenderer {
       // نام معابر/محله از استخر همان شهرِ صحنه (۲٫۰٫۲)
       const focusCity = this.cityAtCamera(camera, scene.focus.cityId);
       if ((scene.focus.basemap ?? 'vector') === 'tiles') {
-        this.drawStreetBase(camera, scenePal, alpha);
-        // نام معابر روی کاشی هم کشیده می‌شود (۱٫۹۸٫۰)
-        drawStreetLabels(ctx, {
-          camera,
-          pal: scenePal,
-          width: STAGE_W,
-          height: STAGE_H,
-          scale,
-          alpha,
-          accent,
-          cityId: focusCity,
-        });
+        const tileDrawn = this.drawStreetBase(camera, scenePal, alpha);
+        // روی کاشی واقعی نام ساختگی نمی‌نویسیم (۲٫۰٫۳)
+        if (tileDrawn === 0 && this.tileMissFrames > 40) {
+          // هیچ کاشی‌ای نرسید: بافت برداری به‌جای نقشه‌ی خالی
+          drawVectorBasemap(ctx, {
+            camera,
+            pal: scenePal,
+            width: STAGE_W,
+            height: STAGE_H,
+            scale,
+            alpha,
+            accent,
+            cityId: focusCity,
+          });
+        }
       } else {
         drawVectorBasemap(ctx, {
           camera,
@@ -11356,13 +11443,13 @@ export class StageRenderer {
     drawText(ctx, project.brand, STAGE_W - 104, 74, {
       size: 16,
       weight: 700,
-      color: pal.ink,
+      color: this.mapInk(pal, 'strong'),
       align: 'right',
     });
     drawText(ctx, project.title, STAGE_W - 104, 98, {
       size: 13,
       weight: 500,
-      color: pal.inkFaint,
+      color: this.mapInk(pal, 'faint'),
       align: 'right',
       maxWidth: 460,
     });
@@ -11371,14 +11458,14 @@ export class StageRenderer {
     drawText(ctx, `${toFa(index + 1)} / ${toFa(total)}`, 104, 74, {
       size: 15,
       weight: 600,
-      color: pal.inkDim,
+      color: this.mapInk(pal, 'dim'),
       align: 'left',
       rtl: false,
     });
     drawText(ctx, formatClock(time), 104, 98, {
       size: 13,
       weight: 500,
-      color: pal.inkFaint,
+      color: this.mapInk(pal, 'faint'),
       align: 'left',
       rtl: false,
     });

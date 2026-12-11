@@ -728,7 +728,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               fromLabel: map.fromLabel ?? '',
               toLabel: map.toLabel ?? '',
               street: Boolean(clean.street),
-              basemap: map.basemap === 'tiles' ? 'tiles' : 'vector',
+              // پیش‌فرض از ۲٫۰٫۳ «کاشی» است: نقشه‌ی واقعی، نه بافت شماتیک
+              basemap: map.basemap === 'vector' ? 'vector' : 'tiles',
               shot:
                 map.shot === 'ahead' || map.shot === 'behind' || map.shot === 'side'
                   ? map.shot
@@ -762,7 +763,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               zoom: clamp01(focused.zoom, 0.7),
               showArea: focused.showArea !== false,
               street: focused.street !== false,
-              basemap: focused.basemap === 'tiles' ? 'tiles' : 'vector',
+              basemap: focused.basemap === 'vector' ? 'vector' : 'tiles',
             },
           } as FocusScene;
         }
@@ -1030,12 +1031,42 @@ export function normalizeTable(value: unknown): TableData {
 
 const STORAGE_KEY = 'present-studio:project:v2';
 
+const BASEMAP_MIGRATION_KEY = 'present-studio:basemap:v203';
+
+/**
+ * پروژه‌های قدیمی که روی «برداری» مانده بودند (از ۲٫۰٫۳).
+ * کاربر ایراد گرفت که نقشه‌اش نقشه‌ی واقعی نیست؛ پرچم پیش‌فرضِ قبلی «برداری»
+ * بود، پس هر پروژه‌ی ذخیره‌شده هم همان بافتِ ساختگی را نشان می‌داد. یک بار
+ * (و فقط یک بار) به «نقشه‌ی واقعی» منتقل می‌شود؛ اگر کاربر خودش بعداً
+ * شماتیک را انتخاب کند، دیگر برگردانده نمی‌شود.
+ */
+function migrateBasemap(project: Project): Project {
+  try {
+    if (localStorage.getItem(BASEMAP_MIGRATION_KEY)) return project;
+    localStorage.setItem(BASEMAP_MIGRATION_KEY, '1');
+  } catch {
+    return project;
+  }
+  return {
+    ...project,
+    scenes: project.scenes.map((scene) => {
+      if (scene.kind === 'map') {
+        return { ...scene, map: { ...scene.map, basemap: 'tiles' as const } };
+      }
+      if (scene.kind === 'focus') {
+        return { ...scene, focus: { ...scene.focus, basemap: 'tiles' as const } };
+      }
+      return scene;
+    }),
+  };
+}
+
 export function loadStoredProject(fallback: Project): { project: Project; restored: boolean } {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { project: fallback, restored: false };
     const parsed = JSON.parse(raw);
-    return { project: normalizeProject(parsed, fallback), restored: true };
+    return { project: migrateBasemap(normalizeProject(parsed, fallback)), restored: true };
   } catch {
     return { project: fallback, restored: false };
   }
