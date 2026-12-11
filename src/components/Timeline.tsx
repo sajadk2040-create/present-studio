@@ -30,6 +30,8 @@ interface TimelineProps {
   onAlignScenes?: () => void;
   /** تغییر لاین صدای جداشده‌ی یک صحنه‌ی کلیپ (کشیدن/بریدن روی نوار) */
   onAudioChange?: (index: number, patch: Partial<ClipAudioTrack>) => void;
+  /** بریدن مدت صحنه از لبه‌ی بلوک روی نوار زمان */
+  onResizeScene?: (index: number, duration: number) => void;
 }
 
 export function Timeline({
@@ -43,6 +45,7 @@ export function Timeline({
   onBeatsChange,
   onAlignScenes,
   onAudioChange,
+  onResizeScene,
 }: TimelineProps) {
   const [open, setOpen] = useState(false);
   const settings = normalizeBeats(beats);
@@ -128,6 +131,52 @@ export function Timeline({
 
   const endAudioDrag = () => {
     audioDrag.current = null;
+  };
+
+  /** بریدن مدت صحنه: کشیدن لبه، با چسبیدن به ضرب */
+  const trimDrag = useRef<{
+    index: number;
+    startX: number;
+    blockW: number;
+    duration: number;
+  } | null>(null);
+
+  const startTrim = (event: React.PointerEvent<HTMLElement>, index: number, duration: number) => {
+    if (!onResizeScene) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const block = (event.currentTarget as HTMLElement).closest('.timeline-block');
+    const blockW = block ? block.getBoundingClientRect().width : 1;
+    trimDrag.current = {
+      index,
+      startX: event.clientX,
+      blockW: Math.max(1, blockW),
+      duration,
+    };
+    onSelect(index);
+    try {
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    } catch {
+      /* بی‌اثر */
+    }
+  };
+
+  const moveTrim = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = trimDrag.current;
+    if (!drag || !onResizeScene) return;
+    // محور راست‌به‌چپ: کشیدن به چپ یعنی بلندتر
+    const delta = -((event.clientX - drag.startX) / drag.blockW) * drag.duration;
+    let next = Math.min(60, Math.max(0.8, drag.duration + delta));
+    if (settings.enabled && bpm > 0) {
+      const beat = 60 / bpm;
+      const snapped = Math.round(next / beat) * beat;
+      if (snapped >= 0.8) next = snapped;
+    }
+    onResizeScene(drag.index, Math.round(next * 100) / 100);
+  };
+
+  const endTrim = () => {
+    trimDrag.current = null;
   };
 
   const seekFromEvent = useCallback(
@@ -266,9 +315,18 @@ export function Timeline({
         className={`timeline-track${hasAudioLane ? ' has-lanes' : ''}`}
         ref={trackRef}
         onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerMove={(event) => {
+          onPointerMove(event);
+          moveTrim(event);
+        }}
+        onPointerUp={(event) => {
+          onPointerUp(event);
+          endTrim();
+        }}
+        onPointerCancel={(event) => {
+          onPointerUp(event);
+          endTrim();
+        }}
       >
         {settings.enabled ? (
           <div className="timeline-beats" aria-hidden="true">
@@ -306,6 +364,17 @@ export function Timeline({
                   {toFa(span.duration.toFixed(1))}s
                 </span>
               </span>
+              <span
+                className="block-handle is-start"
+                onPointerDown={(event) => startTrim(event, index, span.duration)}
+                title="کشیدن برای بلندتر/کوتاه‌تر کردن صحنه"
+                aria-hidden="true"
+              />
+              <span
+                className="block-handle is-end"
+                onPointerDown={(event) => startTrim(event, index, span.duration)}
+                aria-hidden="true"
+              />
             </button>
           ))}
         </div>

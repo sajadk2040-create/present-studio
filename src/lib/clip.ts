@@ -24,6 +24,8 @@ export interface ClipCue {
  * صحنه بیاید. «ثبت» آخرین تنظیم‌ها را قفل می‌کند و میکس خروجی از همان
  * مقدارهای ثبت‌شده می‌خواند تا نتیجه‌ی شنیده‌شده با خروجی یکی باشد.
  */
+import { DEFAULT_STEM, normalizeStem, type StemSettings } from './stem';
+
 export interface ClipAudioTrack {
   /** صدا از تصویر جدا شده است */
   detached: boolean;
@@ -37,6 +39,8 @@ export interface ClipAudioTrack {
   gain: number;
   /** تنظیم‌های ثبت‌شده؛ میکس از این می‌خواند */
   committed: { offset: number; duration: number; delay: number; gain: number } | null;
+  /** حذف صدای خواننده / نگه‌داشتن فقط صدا (کارائوکه) */
+  stem: StemSettings;
 }
 
 export const DEFAULT_AUDIO_TRACK: ClipAudioTrack = {
@@ -46,6 +50,7 @@ export const DEFAULT_AUDIO_TRACK: ClipAudioTrack = {
   delay: 0,
   gain: 1,
   committed: null,
+  stem: { ...DEFAULT_STEM },
 };
 
 export interface ClipData {
@@ -114,6 +119,7 @@ export function normalizeAudioTrack(input: unknown): ClipAudioTrack {
     duration: clampNumber(raw.duration, 0, 0, LIMITS.cueMax),
     delay: clampNumber(raw.delay, 0, 0, LIMITS.cueMax),
     gain: clampNumber(raw.gain, 1, 0, 1.5),
+    stem: normalizeStem((raw as Partial<ClipAudioTrack>).stem),
     committed: commit
       ? {
           offset: clampNumber(commit.offset, 0, 0, LIMITS.offsetMax),

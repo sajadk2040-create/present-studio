@@ -6757,3 +6757,33 @@ textarea:focus-visible,
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* ---------- بریدن صحنه از لبه‌ی بلوک در تایم‌لاین (۱٫۸۳٫۰) ---------- */
+
+.timeline-block {
+  position: relative;
+}
+
+.block-handle {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 8px;
+  border-radius: 4px;
+  cursor: ew-resize;
+  background: transparent;
+  transition: background 0.15s;
+}
+
+.timeline-block:hover .block-handle,
+.timeline-block.is-selected .block-handle {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.block-handle.is-start {
+  right: 1px;
+}
+
+.block-handle.is-end {
+  left: 1px;
+}

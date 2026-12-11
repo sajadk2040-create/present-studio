@@ -9,6 +9,7 @@ import { synthesize } from './ttsServer';
 import { sceneSpeechText } from './narration';
 import { localTts } from './localTts';
 import { audioWindow, normalizeAudioTrack } from './clip';
+import { applyStemToBuffer } from './stem';
 
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -114,6 +115,7 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
     start: number;
     length: number;
     gain: number;
+    stem: ReturnType<typeof normalizeAudioTrack>['stem'];
   }> = [];
   spans.forEach((span) => {
     if (span.scene.kind !== 'clip') return;
@@ -132,6 +134,7 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
       start: span.start + window.start,
       length: window.duration,
       gain: window.gain,
+      stem: track.stem,
     });
   });
 
@@ -176,7 +179,9 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
           try {
             const response = await fetch(source.src);
             const data = await response.arrayBuffer();
-            const buffer = await audioCtx.decodeAudioData(data);
+            const decoded = await audioCtx.decodeAudioData(data);
+            // کارائوکه/جداسازی روی خود صدا، پیش از میکس
+            const buffer = applyStemToBuffer(audioCtx, decoded, source.stem);
             clipAudio.push({
               start: source.start,
               offset: source.offset,

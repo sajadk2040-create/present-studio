@@ -338,6 +338,18 @@ export default function App() {
     });
   }, []);
 
+  /** بریدن مدت صحنه از روی نوار زمان (دستی می‌شود تا خودکار بازنویسی نکند) */
+  const resizeSceneDuration = useCallback((index: number, duration: number) => {
+    setProject((current) => ({
+      ...current,
+      scenes: current.scenes.map((scene, position) =>
+        position === index
+          ? { ...scene, duration: Math.min(60, Math.max(0.8, duration)), autoDuration: false }
+          : scene,
+      ),
+    }));
+  }, []);
+
   /* ---------- شبکه‌ی ضرب ---------- */
   const beats = useMemo(() => normalizeBeats(project.beats), [project.beats]);
 
@@ -1315,6 +1327,7 @@ export default function App() {
             onBeatsChange={changeBeats}
             onAlignScenes={alignScenesToBars}
             onAudioChange={changeClipAudio}
+            onResizeScene={resizeSceneDuration}
           />
         </main>
 

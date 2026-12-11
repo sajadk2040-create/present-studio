@@ -30,7 +30,8 @@ import {
 } from '../lib/transcribe';
 import type { MediaItem } from '../types';
 import { CloseIcon, PlusIcon } from './icons';
-import { Field, Select, Slider, TextArea, TextInput, Toggle } from './primitives';
+import { Field, Segmented, Select, Slider, TextArea, TextInput, Toggle } from './primitives';
+import { stemActive } from '../lib/stem';
 
 interface ClipEditorProps {
   data: ClipData;
@@ -363,6 +364,33 @@ export function ClipEditor({ data, media, duration, serverUrl, onChange, onUpdat
                 </p>
               </>
             ) : null}
+            <div className="field">
+                <span className="field-label">
+                  صدای خواننده / موسیقی
+                  <span className="field-hint">کارائوکه‌ی بدون مدل: حذف صدا یا موسیقی از مرکز میکس</span>
+                </span>
+                <Segmented
+                  options={[
+                    { value: 'off', label: 'خاموش' },
+                    { value: 'instrumental', label: 'حذف صدا' },
+                    { value: 'vocal', label: 'فقط صدا' },
+                  ]}
+                  value={track.stem.mode}
+                  onChange={(mode) => setTrack({ stem: { ...track.stem, mode } })}
+                />
+              </div>
+              {stemActive(track.stem) ? (
+                <Slider
+                  label="شدت جداسازی"
+                  value={track.stem.strength}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  format={(v) => `${toFa(Math.round(v * 100))}٪`}
+                  onChange={(strength) => setTrack({ stem: { ...track.stem, strength } })}
+                  hint="۱۰۰٪ یعنی حذف کامل مؤلفه‌ی مرکزی؛ اگر موسیقی هم کم شد، کمی پایین بیاورید"
+                />
+              ) : null}
           </div>
         );
       })()}
