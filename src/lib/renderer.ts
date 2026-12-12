@@ -1389,6 +1389,33 @@ export class StageRenderer {
   private emptyTileFrames = 0;
   /** اگر کاشی‌های این زوم نیامدند، یک پله پایین‌تر درخواست می‌شود */
   private tileZoomDrop = 0;
+  /**
+   * سطحِ کاشیِ «پایدار» (۲٫۰٫۴۵).
+   *
+   * ایراد کاربر: «نقشه در طول مسیر در برخی نقاط پرش دارد». ریشه: انتخابِ سطح
+   * هر فریم از صفر انجام می‌شد و آستانهٔ ۷۰٪ آمادگی، حینِ حرکتِ دوربین بالا و
+   * پایین می‌رفت — نقشه یک فریم سطحِ تیز و فریمِ بعد سطحِ بزرگ‌شدهٔ والد را
+   * می‌کشید (و اگر هیچ سطحی به ۷۰٪ نمی‌رسید، برای یک فریم هیچ کاشی‌ای کشیده
+   * نمی‌شد و بافتِ شماتیک بیرون می‌زد). نتیجه: «پرش» در بعضی نقطه‌های مسیر.
+   * حالا سطحِ فعلی با هیسترزیس نگه داشته می‌شود و هیچ فریمی خالی نمی‌ماند.
+   */
+  private tileStickyZ: number | null = null;
+  private tileStickyAt = 0;
+  /** شناسهٔ صحنهٔ نقشهٔ جاری — با تغییرِ صحنه، سطحِ کاشیِ پایدار صفر می‌شود */
+  private lastFocusSceneId = '';
+  /** چارچوبِ جاری — برای حافظهٔ یک‌فریمیِ هندسهٔ مسیر */
+  private frameId = 0;
+  private routeCacheKey = '';
+  private routeCacheValue:
+    | {
+        points: Pt[];
+        cumulative: number[];
+        total: number;
+        real: boolean;
+        km: number;
+        marks: number[];
+      }
+    | null = null;
   /** فریم‌های پیاپیِ بدون کاشی؛ برای افتادن خودکار به بافت برداری (۲٫۰٫۳) */
   private tileMissFrames = 0;
   /**
@@ -2360,6 +2387,9 @@ export class StageRenderer {
 
   /** رندر کامل صحنه در زمان مشخص (خروجی: بوم 1600×900 منطقی) */
   draw(project: Project, spans: SceneSpan[], time: number): void {
+    this.frameId += 1;
+    this.routeCacheKey = '';
+    this.routeCacheValue = null;
     const ctx = this.ctx;
     const cw = this.canvas.width;
     const ch = this.canvas.height;
@@ -4506,21 +4536,59 @@ export class StageRenderer {
     };
     /** نسبتِ کاشی‌های آماده که «کافی» شمرده می‌شود */
     const READY_RATIO = 0.7;
+    /** آستانهٔ نگه‌داشتنِ سطحِ فعلی (پایین‌تر، چون هر کاشیِ نرسیده با والد پر می‌شود) */
+    const KEEP_RATIO = 0.45;
     const wanted = Math.max(2, baseZ - this.tileZoomDrop);
     /**
-     * ۱) شمارشِ بی‌اثر از عمیق‌ترین سطح تا پنج پله پایین‌تر.
-     * ۲) انتخابِ عمیق‌ترین سطحی که «کافی» آماده است — وگرنه هیچ سطحی کشیده
-     *    نمی‌شود (بافتِ داخلیِ یک‌دست می‌آید) تا هیچ‌وقت تکه‌تکه نشود.
-     * ۳) سطحِ خواسته‌شده (و یک پله پایین‌ترش) همیشه درخواست می‌شوند تا زوم
-     *    جلو برود و بالا بیاید.
+     * انتخابِ سطح (۲٫۰٫۴۵): با هیسترزیس، تا نقشه حینِ حرکتِ دوربین «نپرد».
+     *
+     * ۱) **سطحِ فعلی نگه داشته می‌شود** تا وقتی دستِ‌کم ۴۵٪ کاشی‌هایش آماده
+     *    باشد؛ بقیهٔ خانه‌ها با کاشیِ والدِ بزرگ‌شده پر می‌شوند (پرش ندارد).
+     * ۲) اگر سطحِ فعلی افت کرد، عمیق‌ترین سطحِ «کافی» (۷۰٪) انتخاب می‌شود.
+     * ۳) اگر هیچ سطحی به ۷۰٪ نرسید، **بهترین سطحِ موجود** (بیشترین آمادگی)
+     *    کشیده می‌شود؛ پیش‌تر در این حالت هیچ کاشی‌ای کشیده نمی‌شد و برای یک
+     *    فریم بافتِ شماتیک بیرون می‌زد — همان «پرش» در بعضی نقطه‌های مسیر.
+     * ۴) سطحِ خواسته‌شده و دو پله پایین‌ترش همیشه درخواست می‌شوند.
      */
+    const deepest = Math.max(2, wanted - 5);
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const stickyZ = this.tileStickyZ;
     let pick: LevelPlan | null = null;
-    for (let lz = wanted; lz >= Math.max(2, wanted - 5); lz -= 1) {
-      const plan = planLevel(lz, false);
-      if (plan.ratio >= READY_RATIO) {
-        pick = plan;
-        break;
+    // ۱) سطحِ فعلی تا وقتی ≥۴۵٪ آماده است نگه داشته می‌شود
+    if (stickyZ !== null && stickyZ >= deepest && stickyZ <= wanted + 1) {
+      const plan = planLevel(stickyZ, false);
+      if (plan.ratio >= KEEP_RATIO) pick = plan;
+    }
+    /**
+     * ۲) ارتقا به سطحِ تیزتر فقط وقتی آن سطح تقریباً کامل است و دستِ‌کم ۰٫۷
+     * ثانیه از تعویضِ قبلی گذشته؛ همین قاعده جلوی «تیز/تار شدنِ پشتِ سرِ هم»
+     * در طولِ مسیر را می‌گیرد.
+     */
+    if (pick && stickyZ !== null && wanted > stickyZ && nowMs - this.tileStickyAt > 700) {
+      const plan = planLevel(Math.min(wanted, stickyZ + 1), false);
+      if (plan.ratio >= 0.97) pick = plan;
+    }
+    if (!pick) {
+      for (let lz = wanted; lz >= deepest; lz -= 1) {
+        const plan = planLevel(lz, false);
+        if (plan.ratio >= READY_RATIO) {
+          pick = plan;
+          break;
+        }
       }
+    }
+    if (!pick) {
+      // هیچ سطحی «کافی» نیست: بی‌کاشی‌ترین حالت را انتخاب نکن؛ بهترین را بکش
+      let best: LevelPlan | null = null;
+      for (let lz = wanted; lz >= deepest; lz -= 1) {
+        const plan = planLevel(lz, false);
+        if (plan.ratio > 0 && (!best || plan.ratio > best.ratio)) best = plan;
+      }
+      pick = best;
+    }
+    if (pick && pick.z !== this.tileStickyZ) {
+      this.tileStickyZ = pick.z;
+      this.tileStickyAt = nowMs;
     }
     // بارگذاریِ سطحِ هدف و دو پله پایین‌تر: هم تا اگر هدف در بسته نبود والد
     // بیاید، هم سطحِ پشتیبان در زومِ سریع آماده باشد (۲٫۰٫۹).
@@ -4528,7 +4596,10 @@ export class StageRenderer {
     if (wanted - 1 >= 2) planLevel(wanted - 1, true);
     if (wanted - 2 >= 2) planLevel(wanted - 2, true);
     const chosen = pick ? planLevel(pick.z, true) : planLevel(wanted, true);
-    /** هیچ سطحی آماده نیست: چیزی کشیده نمی‌شود (بومِ یک‌دستِ داخلی می‌آید) */
+    /**
+     * خانه‌های نرسیده با والد پر می‌شوند؛ پس کشیدنِ سطحِ نیمه‌آماده بهتر از
+     * خالی گذاشتن است. فقط اگر هیچ سطحی هیچ کاشی‌ای ندارد چیزی کشیده نمی‌شود.
+     */
     const drawCells: LevelPlan['cells'] = pick ? chosen.cells : [];
     const z = chosen.z;
     const max = chosen.max;
@@ -4834,6 +4905,21 @@ export class StageRenderer {
     const from = scene.focus.target;
     const legs = this.focusRouteLegs(scene);
     if (!from || !legs.length) return null;
+    /**
+     * حافظهٔ یک‌فریمی (۲٫۰٫۴۵): این متد در هر فریم ۳ تا ۴ بار صدا زده می‌شود
+     * (دوربین، بوم، برچسب‌ها) و هر بار کلِ مسیر را از نو می‌ساخت. روی گوشی این
+     * کار فریم را می‌انداخت و همان «پرش» را می‌ساخت. حالا در هر فریم یک بار
+     * ساخته می‌شود؛ کلید شامل مختصات و حالتِ هندسه است، پس با تغییرِ پروژه یا
+     * رسیدنِ هندسهٔ تازه خودش باطل می‌شود.
+     */
+    const cacheKey = JSON.stringify([
+      scene.focus.routeGeometry ?? 'real',
+      scene.focus.routeRoundTrip ? 1 : 0,
+      from.lat,
+      from.lon,
+      legs.map((leg) => [leg.point.lat, leg.point.lon]),
+    ]);
+    if (this.routeCacheKey === cacheKey && this.routeCacheValue) return this.routeCacheValue;
     const useArc = scene.focus.routeGeometry === 'arc';
     const startWorld = project(from.lon, from.lat);
     let points: Pt[] = [startWorld];
@@ -4885,7 +4971,10 @@ export class StageRenderer {
     }
     const total = cumulative[cumulative.length - 1] || 0;
     marks = marks.map((index) => cumulative[index] ?? total);
-    return { points, cumulative, total, real: allReal, km, marks };
+    const result = { points, cumulative, total, real: allReal, km, marks };
+    this.routeCacheKey = cacheKey;
+    this.routeCacheValue = result;
+    return result;
   }
 
   /** نقطهٔ روی مسیر در نسبت `t` از طول مسیر */
@@ -5591,6 +5680,15 @@ export class StageRenderer {
     project?: Project,
   ): void {
     const ctx = this.ctx;
+    /**
+     * سطحِ کاشیِ پایدار (۲٫۰٫۴۵) به صحنه گره خورده است؛ با تغییرِ صحنه نباید
+     * از صحنهٔ قبلی به ارث برسد (وگرنه یک فریم با زومِ تازه، نقشهٔ تارِ صحنهٔ
+     * قبل را می‌کشد و «پرش» دیده می‌شود).
+     */
+    if (this.lastFocusSceneId !== scene.id) {
+      this.lastFocusSceneId = scene.id;
+      this.tileStickyZ = null;
+    }
     /** نمایشِ توقف؛ در پایانِ متد صدا زده می‌شود تا روی همهٔ لایه‌های صحنه بیفتد */
     let drawStopOverlay: (() => void) | null = null;
     const scenePal: Palette = { ...pal, accent };

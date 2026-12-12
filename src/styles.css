@@ -9007,3 +9007,225 @@ input[type='time'] {
     font-size: var(--fs-md);
   }
 }
+
+/* ======================================================================
+ * گوشی (۲٫۰٫۴۵) — چیدمانِ موبایل
+ *
+ * ایراد کاربر: «رابط کاربری را برای گوشی نیز تنظیم کن». تا این‌جا فقط دو
+ * بریک‌پوینتِ عمومی (۹۸۰ و ۶۴۰) وجود داشت و در گوشی: نوارِ بالا و نوارِ
+ * ابزارِ بوم چند سطر می‌شدند، پنل زیرِ بوم ارتفاعِ ثابتِ ۴۲۰px داشت و اسکرولِ
+ * داخلیِ جدا می‌ساخت، مودال‌ها از کادر بیرون می‌زدند و فونتِ کادرها ۱۳px بود
+ * که iOS با فوکوس، صفحه را زوم می‌کند. این بخش همه را یک‌جا می‌چیند.
+ * ====================================================================== */
+@media (max-width: 720px) {
+  .app {
+    overflow-x: hidden;
+  }
+
+  .topbar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+  }
+
+  .brand-text strong {
+    font-size: var(--fs-md);
+  }
+
+  /* نوارِ بالا: دکمه‌ها یک ردیفِ افقیِ اسکرول‌شدنی، نه سه سطر */
+  .topbar-actions {
+    gap: 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .topbar-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .stage-column {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  /* نوارِ ابزارِ بوم هم یک ردیفِ اسکرول‌شدنی است */
+  .stage-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding: 2px 0;
+  }
+
+  .stage-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .stage-toolbar > * {
+    flex: 0 0 auto;
+  }
+
+  .stage-toolbar-hint {
+    display: none;
+  }
+
+  .stage-frame {
+    border-radius: 12px;
+  }
+
+  .transport {
+    padding: 8px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+
+  .transport-main {
+    gap: 6px;
+  }
+
+  .play-btn {
+    padding: 8px 14px;
+    font-size: var(--fs-sm);
+  }
+
+  /* اسلایدرِ صدا جا می‌گیرد و روی گوشی کم استفاده است؛ تمام‌صفحه می‌ماند */
+  .transport-volume {
+    display: none;
+  }
+
+  .transport .ghost-btn {
+    padding: 6px 10px;
+    font-size: var(--fs-xs);
+  }
+
+  .transport-time {
+    font-size: var(--fs-sm);
+  }
+
+  /* پنل: بدونِ اسکرولِ تودرتو و با تب‌های چسبیده به بالای صفحه */
+  .sidebar {
+    min-height: 0;
+    border-inline-start: none;
+  }
+
+  .sidebar-body {
+    flex: 0 0 auto;
+    overflow: visible;
+    padding: 10px;
+  }
+
+  .tabs {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding: 8px;
+    background: rgba(9, 14, 21, 0.97);
+    backdrop-filter: blur(12px);
+  }
+
+  .tab {
+    min-height: 44px;
+  }
+
+  .sidebar-foot {
+    padding: 8px 12px;
+  }
+
+  /* مودال‌ها تمام‌صفحه؛ ریز‌ترین فیلد هم بیرون نمی‌زند */
+  .modal-backdrop {
+    padding: 0;
+  }
+
+  .modal,
+  .modal-narrow {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+  }
+
+  .modal-head {
+    padding: 12px 14px;
+  }
+
+  .modal-body {
+    padding: 12px 14px;
+  }
+
+  /* فهرست‌ها و شبکه‌های چندستونی در گوشی تک‌ستونی می‌شوند */
+  .field-grid,
+  .export-grid,
+  .stop-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* نوارِ زمان: ردیف‌های کوتاه‌تر و نوارِ مدتِ صحنه زیرِ هم */
+  .timeline-duration-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .timeline-duration-name {
+    max-width: 100%;
+    flex-basis: 100%;
+  }
+
+  .scene-duration-range {
+    flex-basis: 100%;
+    order: 3;
+  }
+
+  .scene-duration-input {
+    width: 84px;
+  }
+}
+
+/*
+ * دستگاه‌های لمسی (۲٫۰٫۴۵): هدفِ لمسِ کوچک‌تر از ۴۰px روی گوشی خطا می‌خورد،
+ * و فونتِ زیرِ ۱۶px در iOS باعثِ زومِ خودکارِ صفحه با فوکوسِ کادر می‌شود.
+ */
+@media (pointer: coarse) {
+  /* متنِ صفحه با چرخشِ گوشی بزرگ/کوچک نشود */
+  body {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* تأخیرِ ۳۰۰ میلی‌ثانیه‌ایِ لمس حذف شود */
+  button,
+  .tab,
+  .chip-btn,
+  .route-color-chip {
+    touch-action: manipulation;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .timeline-block .block-handle {
+    width: 20px;
+  }
+
+  .scene-duration-input,
+  .scene-duration-range {
+    min-height: 40px;
+  }
+
+  .range {
+    min-height: 36px;
+  }
+}

@@ -204,7 +204,21 @@ export function planStops(input: StopPlanInput): StopPlan {
       holdScale = Math.max(0.35, (available - movingSeconds) / holdsTotal);
     }
   }
-  const scaled = holds.map((hold) => ({ at: hold.at, hold: hold.hold * holdScale }));
+  let scaled = holds.map((hold) => ({ at: hold.at, hold: hold.hold * holdScale }));
+  /**
+   * فشرده‌سازیِ نهایی (۲٫۰٫۴۵): اگر با کم‌کردنِ زمانِ حرکت و مقیاسِ توقف‌ها هم
+   * مجموع از پنجرهٔ صحنه بیشتر بماند، همه با یک نسبت جمع می‌شوند تا نشانگر
+   * دقیقاً در پایانِ پردهٔ حرکت به انتهای مسیر برسد. پیش‌تر `travelEnd` به
+   * `duration × ۰٫۹۶` بریده می‌شد ولی زمان‌بندی توقف‌ها کوچک نمی‌شد؛ یعنی
+   * نشانگر وسطِ راه بود که ناگهان به مقصد می‌پرید — همان «پرش» در مسیر.
+   */
+  const holdsNow = scaled.reduce((sum, hold) => sum + hold.hold, 0);
+  const availableNow = Math.max(0.5, duration * 0.96 - zoomInEnd);
+  if (movingSeconds + holdsNow > availableNow) {
+    const k = availableNow / Math.max(0.001, movingSeconds + holdsNow);
+    movingSeconds = Math.max(0.1, movingSeconds * k);
+    scaled = scaled.map((hold) => ({ at: hold.at, hold: hold.hold * k }));
+  }
   const travelEnd = Math.min(
     duration * 0.96,
     zoomInEnd + movingSeconds + scaled.reduce((sum, hold) => sum + hold.hold, 0),
