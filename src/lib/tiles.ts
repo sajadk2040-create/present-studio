@@ -841,6 +841,8 @@ class TileCache {
   private listeners = new Set<() => void>();
   /** صف درخواست‌ها: بیش از MAX_IN_FLIGHT درخواست هم‌زمان فرستاده نمی‌شود */
   private inFlight = 0;
+  /** سقفِ هم‌زمانی؛ دروازهٔ آماده‌سازی موقتاً بالا می‌بردش (۲٫۰٫۳۶) */
+  private maxInFlight = MAX_IN_FLIGHT;
   private queue: Array<() => void> = [];
   /** وقتی روشن باشد، هر کاشی که از شبکه می‌رسد در IndexedDB ذخیره می‌شود */
   private persist = false;
@@ -1228,8 +1230,24 @@ class TileCache {
     this.pump();
   }
 
+  /**
+   * سقفِ هم‌زمانیِ صف را عوض می‌کند (۲٫۰٫۳۶).
+   *
+   * پیش از پخش، صدها کاشی باید بیاید؛ با سقفِ ۱۲ تایی، دروازه روی اینترنتِ
+   * معمولی دقیقه‌ای می‌شد. سرورهای کاشی HTTP/2 هستند و چند ده جریانِ
+   * هم‌زمان را می‌کشند، پس دروازه سقف را موقتاً بالا می‌برد و برمی‌گرداند.
+   */
+  setConcurrency(value: number): void {
+    this.maxInFlight = Math.max(4, Math.min(48, Math.round(value)));
+    this.pump();
+  }
+
+  getConcurrency(): number {
+    return this.maxInFlight;
+  }
+
   private pump(): void {
-    while (this.inFlight < MAX_IN_FLIGHT && this.queue.length) {
+    while (this.inFlight < this.maxInFlight && this.queue.length) {
       const task = this.queue.shift();
       if (!task) break;
       this.inFlight += 1;
@@ -1455,6 +1473,26 @@ export interface TileRequest {
 }
 
 /**
+ * چند کاشی از این فهرست از قبل در کش آماده است (۲٫۰٫۳۶).
+ *
+ * برای «دروازهٔ آماده‌سازی» پیش از پخش: تا وقتی این عدد به طولِ فهرست نرسیده،
+ * پخش شروع نمی‌شود و نوارِ پیشرفت نشان داده می‌شود.
+ */
+export function countReadyTiles(
+  requests: TileRequest[],
+  options: { dark?: boolean; mode?: TileMode } = {},
+): number {
+  const { dark = true, mode = 'plain' } = options;
+  const index = tileSourceOrder(dark)[0] ?? 0;
+  let ready = 0;
+  for (const tile of requests) {
+    if (tileCache.status(tile.z, tile.x, tile.y, mode, index) === 'ready') ready += 1;
+  }
+  return ready;
+}
+
+/**
+ * پیش‌بارگذاری کاشی‌های لازم برای یک صحنه، پیش از پخش./**
  * پیش‌بارگذاری کاشی‌های لازم برای یک صحنه، پیش از پخش.
  *
  * با اینترنت کند، اگر کاشی‌ها هنگام پخش درخواست شوند نقشه تکه‌تکه و با تأخیر
@@ -1487,6 +1525,9 @@ export async function preloadTiles(
   const index = tileSourceOrder(dark)[0] ?? 0;
   const previousPersist = tileCache.isPersisting();
   if (persist) tileCache.setPersist(true);
+  /** صفِ پهن‌تر تا دروازهٔ پیش از پخش پشتِ سقفِ ۱۲تایی نماند (۲٫۰٫۳۶) */
+  const previousConcurrency = tileCache.getConcurrency();
+  tileCache.setConcurrency(Math.max(previousConcurrency, 24));
   let done = 0;
   let loaded = 0;
   let failed = 0;
@@ -1527,6 +1568,7 @@ export async function preloadTiles(
   );
 
   if (persist) tileCache.setPersist(previousPersist);
+  tileCache.setConcurrency(previousConcurrency);
   return { done, total, loaded, failed };
 }
 

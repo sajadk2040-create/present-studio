@@ -603,6 +603,60 @@ button {
   color: #ffc2ca;
 }
 
+/*
+ * آماده‌سازی نقشه پیش از پخش (۲٫۰٫۳۶): نوارِ پیشرفت وسطِ بوم تا کاربر بداند
+ * چرا پخش هنوز شروع نشده است.
+ */
+.stage-prep {
+  gap: 10px;
+  background: rgba(5, 8, 15, 0.9);
+  z-index: 5;
+}
+
+.stage-prep-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stage-prep-head .spinner {
+  width: 20px;
+  height: 20px;
+}
+
+.stage-prep-title {
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.stage-prep-bar {
+  width: min(320px, 62%);
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.stage-prep-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2, var(--accent)));
+  transition: width 0.18s ease;
+}
+
+.stage-prep-count {
+  font-size: var(--fs-sm);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-prep-hint {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
 .spinner {
   width: 26px;
   height: 26px;

@@ -226,7 +226,7 @@ import {
   tileZoomForScale,
   type TileMode,
 } from './tiles';
-import { bundleMaxZoom } from './tileBundle';
+import { bundleCoversTile, bundleMaxZoom, isTileBaked } from './tileBundle';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import { focusPace, planStops } from '../lib/focusPace';
@@ -1500,10 +1500,8 @@ export class StageRenderer {
     const collected = new Map<string, { z: number; x: number; y: number }>();
     const bundleZoom = bundleMaxZoom();
     const maxZoom = bundleZoom ? Math.min(activeSourceMaxZoom(dark), bundleZoom + 1) : activeSourceMaxZoom(dark);
-    /** کاشی‌های یک دوربین در همه‌ی سطوحِ لازم برای این زوم */
-    const collect = (camera: Camera): void => {
-      const scale = cameraScale(camera, STAGE_W, STAGE_H);
-      const z = tileZoomForScale(scale, maxZoom);
+    /** کاشی‌های یک سطحِ مشخص در کادرِ این دوربین */
+    const collectLevel = (camera: Camera, scale: number, z: number): void => {
       const tiles = Math.pow(2, z);
       const tileWorld = 1 / tiles;
       const worldPerPx = 1 / scale;
@@ -1514,9 +1512,41 @@ export class StageRenderer {
       for (let tx = x0; tx <= x1; tx += 1) {
         const wrapped = ((tx % tiles) + tiles) % tiles;
         for (let ty = y0; ty <= y1; ty += 1) {
+          /**
+           * کاشی‌ای که بستهٔ محلی پوشش می‌دهد ولی برای این زوم ساخته نشده را
+           * رندرر هرگز نمی‌کشد (همان‌جا سطح را یک پله پایین می‌آورد)؛ پس
+           * خواستنش فقط دروازهٔ آماده‌سازی را کند می‌کند (۲٫۰٫۳۶).
+           */
+          if (
+            bundleZoom &&
+            !isTileBaked(z, wrapped, ty) &&
+            bundleCoversTile(z, wrapped, ty)
+          ) {
+            continue;
+          }
           collected.set(`${z}/${wrapped}/${ty}`, { z, x: wrapped, y: ty });
         }
       }
+    };
+    /**
+     * کاشی‌های لازمِ یک دوربین (۲٫۰٫۳۶).
+     *
+     * دو تغییر نسبت به قبل، هر دو برای این‌که «دروازهٔ آماده‌سازی» دقیقاً همان
+     * چیزی را بگیرد که رندرر می‌کشد:
+     *  ۱) نمای کشور/استان (مقیاسِ کم) کاشی نمی‌کشد؛ قبلاً همان‌جا هم کاشی
+     *     خواسته می‌شد و صدها درخواست بی‌مصرف وارد صف می‌شد.
+     *  ۲) رندرر سطحِ هدف و **تا پنج پله پایین‌تر** را می‌کشد (اگر سطحِ هدف
+     *     به ۷۰٪ آماده نباشد، والد را بزرگ می‌کند)؛ پس سطحِ هدف و دو پله
+     *     پایین‌ترش هم گرفته می‌شوند تا هیچ فریمی «شماتیک» نماند.
+     */
+    const collect = (camera: Camera): void => {
+      const scale = cameraScale(camera, STAGE_W, STAGE_H);
+      /** آستانهٔ نقشهٔ نزدیک، همان آستانهٔ رندرر (detailZoom) */
+      if (scale <= 260000) return;
+      const z = tileZoomForScale(scale, maxZoom);
+      collectLevel(camera, scale, z);
+      collectLevel(camera, scale, z - 1);
+      collectLevel(camera, scale, z - 2);
     };
     for (const span of spans) {
       const scene = span.scene;

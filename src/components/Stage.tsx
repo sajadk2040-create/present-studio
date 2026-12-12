@@ -4,6 +4,7 @@ import { LayoutHandles } from './LayoutHandles';
 import type { LayoutBlock, Offset, SceneLayout } from '../lib/layout';
 import { aspectDef, type AspectId } from '../lib/aspect';
 import { pinchMetrics, pinchZoomDelta } from '../lib/mapView';
+import { toFa } from '../lib/timeline';
 
 interface StageProps {
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -49,6 +50,11 @@ interface StageProps {
   onMapResetView?: () => void;
   /** لایه‌ی روی بوم (ویرایشگر آیتم) داخل قاب صحنه رندر می‌شود (۲٫۰٫۰) */
   overlay?: React.ReactNode;
+  /**
+   * آماده‌سازی نقشه پیش از پخش (۲٫۰٫۳۶): تا کامل نشدن، پخش شروع نمی‌شود و
+   * همین قاب نوارِ پیشرفت را نشان می‌دهد.
+   */
+  preparing?: { done: number; total: number } | null;
 }
 
 export function Stage({
@@ -76,6 +82,7 @@ export function Stage({
   onMapPanBy,
   onMapResetView,
   overlay,
+  preparing,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<{
@@ -239,6 +246,26 @@ export function Stage({
           <p>در حال آماده‌سازی نقشه…</p>
         </div>
       ) : null}
+      {preparing && !loading && !error ? (
+        <div className="stage-overlay stage-prep" role="status" aria-live="polite">
+          <div className="stage-prep-head">
+            <span className="spinner" />
+            <span className="stage-prep-title">آماده‌سازی نقشه</span>
+          </div>
+          <div className="stage-prep-bar" dir="ltr">
+            <i
+              style={{
+                width: `${preparing.total ? Math.round((preparing.done / preparing.total) * 100) : 0}%`,
+              }}
+            />
+          </div>
+          <p className="stage-prep-count">
+            {toFa(preparing.done)} از {toFa(preparing.total)} کاشی ·{' '}
+            {toFa(preparing.total ? Math.round((preparing.done / preparing.total) * 100) : 0)}٪
+          </p>
+          <p className="stage-prep-hint">پخش بعد از کامل‌شدنِ نقشه خودکار شروع می‌شود.</p>
+        </div>
+      ) : null}
       {error ? (
         <div className="stage-overlay stage-error">
           <WarningIcon size={26} />
@@ -254,7 +281,7 @@ export function Stage({
           onClose={() => onToggleLayoutEdit?.()}
         />
       ) : null}
-      {!loading && !error && !playing && atStart && !editingLayout ? (
+      {!loading && !error && !preparing && !playing && atStart && !editingLayout ? (
         <div className="stage-hint">
           <span className="stage-hint-play">
             <PlayIcon size={22} />

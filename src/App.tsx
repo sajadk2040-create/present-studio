@@ -16,7 +16,13 @@ import {
 import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
 import { isDarkTheme } from './lib/themes';
 import { APP_VERSION } from './lib/version';
-import { activeSourceLabel, installBundleSource, preloadTiles, tileCache } from './lib/tiles';
+import {
+  activeSourceLabel,
+  countReadyTiles,
+  installBundleSource,
+  preloadTiles,
+  tileCache,
+} from './lib/tiles';
 import { loadTileBundle } from './lib/tileBundle';
 import { isTileStoreAvailable, storedTileStats } from './lib/tileStore';
 
@@ -1640,9 +1646,13 @@ export default function App() {
       );
     };
     sync();
-    const unsubscribe = tileCache.onLoad(sync);
+    const unsubscribe = tileCache.onLoad(() => {
+      sync();
+      /** کاشی تازه رسیده؛ فریمِ ایستاده باید دوباره کشیده شود (۲٫۰٫۳۶) */
+      player.redraw();
+    });
     return unsubscribe;
-  }, []);
+  }, [player.redraw]);
 
   /** «برش و ذخیره»: کاشی‌های همه‌ی صحنه‌های نقشه دانلود و دائمی ذخیره می‌شوند */
   const saveOffline = useCallback(async () => {
@@ -1721,6 +1731,94 @@ export default function App() {
         (result.failed ? ` (${toFa(result.failed)} کاشی نرسید)` : ''),
     );
   }, [preloadState.running, project, spans, showToast]);
+
+  /**
+   * دروازهٔ آماده‌سازی نقشه پیش از پخش (۲٫۰٫۳۶).
+   *
+   * ایراد کاربر: «نقشهٔ کاشی در ابتدا لود نمی‌شود و اول نقشهٔ شماتیک دیده
+   * می‌شود». پیش‌تر پخش بی‌درنگ شروع می‌شد و کاشی‌ها وسطِ نمایش می‌رسیدند.
+   * حالا پیش از شروع، فهرستِ کاشی‌های همهٔ دوربین‌های پروژه حساب و کامل
+   * گرفته می‌شود و تا آماده‌شدنشان نوارِ پیشرفت روی بوم نشان داده می‌شود.
+   */
+  const [mapPrep, setMapPrep] = useState<{ done: number; total: number } | null>(null);
+  const mapPrepRef = useRef(false);
+  /** هر بار زدنِ پخش، شمارنده را بالا می‌برد تا درخواستِ قبلی باطل شود */
+  const playTokenRef = useRef(0);
+
+  const ensureMapTiles = useCallback(async () => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    /**
+     * کلیدِ کش باید دقیقاً همان منبعی باشد که رسم استفاده می‌کند؛ بستهٔ محلی
+     * پیش از شمارش نصب می‌شود تا کاشی‌ها زیرِ کلیدِ دیگری نروند.
+     */
+    const manifest = await loadTileBundle().catch(() => null);
+    if (manifest) installBundleSource();
+    const dark = isDarkTheme(project.theme);
+    /**
+     * ۱۲ نمونه به‌جای ۷: سطوحِ میانیِ زوم هم پوشش داده می‌شوند؛ با نمونه‌برداریِ
+     * کم، وسطِ زوم کاشیِ آن سطح در کش نبود و همان‌جا بافتِ شماتیک می‌آمد.
+     */
+    const requests = renderer.mapTileRequests(project, spans, 12, dark);
+    if (!requests.length) return;
+    const ready = countReadyTiles(requests, { dark, mode: 'plain' });
+    if (ready >= requests.length) return;
+    /** اگر آماده‌سازیِ دیگری در جریان است، منتظرِ همان می‌مانیم */
+    if (mapPrepRef.current) {
+      await new Promise<void>((resolve) => {
+        const id = window.setInterval(() => {
+          if (!mapPrepRef.current) {
+            window.clearInterval(id);
+            resolve();
+          }
+        }, 120);
+      });
+      return;
+    }
+    mapPrepRef.current = true;
+    warmedRef.current = true;
+    setMapPrep({ done: ready, total: requests.length });
+    setPreloadState({ running: true, done: ready, total: requests.length });
+    try {
+      const result = await preloadTiles(requests, {
+        dark,
+        mode: 'plain',
+        /** سقفِ انتظار برای هر کاشی؛ اگر شبکه بسته باشد پخش بی‌پایان معطل نماند */
+        timeoutMs: 15000,
+        onProgress: (done, total) => {
+          const shown = Math.max(ready, done);
+          setMapPrep({ done: shown, total });
+          setPreloadState({ running: true, done: shown, total });
+        },
+      });
+      setPreloadState({ running: false, done: result.done, total: result.total });
+      if (result.failed) {
+        showToast(
+          `آماده‌سازی نقشه: ${toFa(result.loaded)} از ${toFa(result.total)} کاشی رسید؛ ` +
+            'بقیه در دسترس نبود و همان بخش با بافتِ داخلی نمایش داده می‌شود.',
+        );
+      }
+    } catch {
+      setPreloadState({ running: false, done: 0, total: requests.length });
+    } finally {
+      mapPrepRef.current = false;
+      setMapPrep(null);
+    }
+  }, [project, spans, showToast]);
+
+  /**
+   * در بازشدنِ برنامه یک بار، بی‌درنگ، دروازهٔ آماده‌سازی اجرا می‌شود تا
+   * اولین چیزی که کاربر می‌بیند نوارِ پیشرفتِ نقشه باشد، نه فریمِ شماتیک.
+   */
+  const autoPrepRef = useRef(false);
+  useEffect(() => {
+    if (autoPrepRef.current) return;
+    const id = window.setTimeout(() => {
+      autoPrepRef.current = true;
+      void ensureMapTiles();
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [ensureMapTiles]);
 
   /** یک بار پیش از نمایش، کاشی‌های نقشه آماده می‌شوند (اینترنت کند) */
   const warmedRef = useRef(false);
@@ -1825,53 +1923,65 @@ export default function App() {
 
   const togglePlayback = useCallback(() => {
     narrator.unlock();
-    if (!player.playing && !warmedRef.current && !preloadState.running) {
-      const requests =
-        rendererRef.current?.mapTileRequests(project, spans, 7, isDarkTheme(project.theme)) ?? [];
-      if (requests.length) {
-        warmedRef.current = true;
-        void runPreload().then(() => player.toggle());
-        return;
-      }
+    /** توقف فوری؛ هیچ دروازه‌ای بینِ «توقف» و کاربر نیست */
+    if (player.playing) {
+      /** درخواستِ پخشی که هنوز در دروازه است هم باطل می‌شود */
+      playTokenRef.current += 1;
+      player.toggle();
+      return;
     }
-    /**
-     * پیش‌پردازش صدا (از ۱٫۹۲٫۰): اگر «پیش‌پردازش خودکار» روشن باشد و صدا
-     * هنوز آماده نباشد، اول ساخته می‌شود و بعد پخش شروع می‌شود؛ همین کار
-     * توقف‌های پیاپی و ناهم‌گامی تصویر و صدا را از بین می‌برد. اگر کاربر
-     * وسط آماده‌سازی دوباره بزند، پخش فوراً شروع می‌شود.
-     */
-    if (
-      !player.playing &&
-      narrationNeedsPrep(project) &&
-      project.narration.prewarm !== false
-    ) {
-      const texts = narrationPieces(project);
-      const info = narrator.getInfo();
-      if (!info.preparing && !narrator.isPrepared(texts, project.narration)) {
-        if (needsLocalModel(project)) {
-          showToast('مدل گفتار درون‌مرورگر آماده نیست؛ در تب «نریشن» دکمه‌ی «آماده‌سازی مدل» را بزن.');
-        } else {
-          void narrator.prepare(texts, project.narration).then(() => player.toggle());
-          return;
+    /** هر بار زدنِ پخش، درخواستِ قبلی را باطل می‌کند */
+    const token = playTokenRef.current + 1;
+    playTokenRef.current = token;
+    const stillWanted = () => playTokenRef.current === token;
+    void (async () => {
+      /**
+       * **دروازهٔ آماده‌سازی نقشه (۲٫۰٫۳۶)**: پیش از شروعِ پخش، همهٔ کاشی‌های
+       * مسیرِ دوربین‌های پروژه گرفته می‌شوند و نوارِ پیشرفت نشان داده
+       * می‌شود؛ تا کامل نشدن، پخش شروع نمی‌شود. پیش‌تر پخش بلافاصله شروع
+       * می‌شد و چند ثانیهٔ اول نقشهٔ شماتیک دیده می‌شد.
+       */
+      await ensureMapTiles();
+      if (!stillWanted()) return;
+      /**
+       * پیش‌پردازش صدا (از ۱٫۹۲٫۰): اگر «پیش‌پردازش خودکار» روشن باشد و صدا
+       * هنوز آماده نباشد، اول ساخته می‌شود و بعد پخش شروع می‌شود؛ همین کار
+       * توقف‌های پیاپی و ناهم‌گامی تصویر و صدا را از بین می‌برد.
+       */
+      if (narrationNeedsPrep(project) && project.narration.prewarm !== false) {
+        const texts = narrationPieces(project);
+        const info = narrator.getInfo();
+        if (!info.preparing && !narrator.isPrepared(texts, project.narration)) {
+          if (needsLocalModel(project)) {
+            showToast(
+              'مدل گفتار درون‌مرورگر آماده نیست؛ در تب «نریشن» دکمه‌ی «آماده‌سازی مدل» را بزن.',
+            );
+          } else {
+            await narrator.prepare(texts, project.narration);
+            if (!stillWanted()) return;
+          }
         }
       }
-    }
-    if (!player.playing && narrator.getInfo().voiceCount === 0) {
-      window.setTimeout(() => {
-        if (narrator.getInfo().voiceCount === 0) {
-          showToast('مرورگر هنوز هیچ صدای گفتاری برنگردانده؛ در تب «نریشن» دکمه‌ی «آزمایش صدا» را بزنید.');
-        }
-      }, 1200);
-    }
-    /**
-     * اگر نشانگر داخلِ یک توقف باشد (وسطِ ایست)، پخش از **ابتدای همان ایست**
-     * شروع می‌شود (۲٫۰٫۲۶)؛ وگرنه کاربر فقط نیمهٔ دومِ نمایش را می‌دید و
-     * می‌گفت «انیمیشن بازشو و ease-in-out اجرا نمی‌شود».
-     */
-    const rewind = stopEntranceTime();
-    if (rewind !== null) player.seek(rewind);
-    player.toggle();
-  }, [player, showToast, preloadState.running, project, spans, runPreload, stopEntranceTime]);
+      if (narrator.getInfo().voiceCount === 0) {
+        window.setTimeout(() => {
+          if (narrator.getInfo().voiceCount === 0) {
+            showToast(
+              'مرورگر هنوز هیچ صدای گفتاری برنگردانده؛ در تب «نریشن» دکمه‌ی «آزمایش صدا» را بزنید.',
+            );
+          }
+        }, 1200);
+      }
+      /**
+       * اگر نشانگر داخلِ یک توقف باشد (وسطِ ایست)، پخش از **ابتدای همان ایست**
+       * شروع می‌شود (۲٫۰٫۲۶).
+       */
+      const rewind = stopEntranceTime();
+      if (rewind !== null) player.seek(rewind);
+      player.toggle();
+    })();
+    // narrationNeedsPrep پایین‌تر تعریف شده و پایدار است (useCallback با [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [player, showToast, project, narrator, ensureMapTiles, stopEntranceTime]);
 
   /**
    * آیا این پروژه صدا را باید پیش از پخش بسازد؟ فقط موتورهای درون‌مرورگر و
@@ -2376,6 +2486,7 @@ export default function App() {
             canvasRef={canvasRef}
             loading={!provinces && !mapError}
             error={mapError}
+            preparing={mapPrep}
             playing={player.playing}
             atStart={player.time < 0.05}
             onToggle={togglePlayback}
@@ -3016,7 +3127,7 @@ export default function App() {
           state={presenterInfo}
           playing={player.playing}
           upcoming={presenterUpcoming}
-          onToggle={() => player.toggle()}
+          onToggle={togglePlayback}
           onRewind={() => player.seek(player.time - 2)}
           onNext={() => player.next()}
           onGo={(index) => player.seekScene(index)}
@@ -3033,7 +3144,7 @@ export default function App() {
               state={presenterInfo}
               playing={player.playing}
               upcoming={presenterUpcoming}
-              onToggle={() => player.toggle()}
+              onToggle={togglePlayback}
               onRewind={() => player.seek(player.time - 2)}
               onNext={() => player.next()}
               onGo={(index) => player.seekScene(index)}

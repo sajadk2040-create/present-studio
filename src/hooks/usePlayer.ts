@@ -29,6 +29,8 @@ export interface PlayerApi {
   playUntil: (end: number) => void;
   pause: () => void;
   toggle: () => void;
+  /** یک فریمِ تازه بخواه (کاشی تازه‌رسیده در حالتِ ایستاده — ۲٫۰٫۳۶) */
+  redraw: () => void;
   seek: (time: number) => void;
   seekScene: (index: number) => void;
   next: () => void;
@@ -122,6 +124,14 @@ export function usePlayer({
     playingRef.current = false;
     setPlaying(false);
     narrator.pause();
+  }, []);
+
+  /**
+   * یک فریمِ تازه بخواه (۲٫۰٫۳۶): وقتی کاشی‌های نقشه از راه می‌رسند و پخش
+   * ایستاده است، بدون این فراخوانی همان فریمِ شماتیک روی بوم می‌ماند.
+   */
+  const redraw = useCallback(() => {
+    dirtyRef.current = true;
   }, []);
 
   const toggle = useCallback(() => {
@@ -285,6 +295,7 @@ export function usePlayer({
     playUntil,
     pause,
     toggle,
+    redraw,
     seek,
     seekScene,
     next,
