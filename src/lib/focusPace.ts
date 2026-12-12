@@ -46,13 +46,15 @@ export interface FocusPace {
   travelFrac: number;
   /** طول صحنهٔ پیشنهادی برای همین سرعت‌ها (۲٫۰٫۱۸) */
   suggestedDuration: number;
+  /** سرعتِ واقعیِ حرکت با همین طولِ صحنه (متر بر ثانیه — ۲٫۰٫۴۳) */
+  targetSpeed: number;
 }
 
 /**
- * بازهٔ «سرعت حرکت روی مسیر» (۲٫۰٫۴۲): کاربر گفت «سرعت زیاد است و امکان کم
- * کردنش نیست؛ خواستم با بلندکردن صحنه کندش کنم». کفِ ۰٫۴× هنوز کند نبود، پس
- * کف به ۰٫۲× آمد (خیلی کند، تقریباً قدم‌زدن) و سقف هم برای مسیرهای بلند به
- * ۸× رفت.
+ * بازهٔ «سرعت حرکت روی مسیر» (۲٫۰٫۴۲/۴۳): کاربر گفت «سرعت زیاد است و امکان کم
+ * کردنش نیست؛ خواستم با بلندکردن صحنه کندش کنم». با ضریبِ سرعتِ مرجعِ ۹۰
+ * متر بر ثانیه، ۰٫۲× یعنی ۱۸ متر بر ثانیه (کند و آرام) و ۸× یعنی ۷۲۰ متر بر
+ * ثانیه (عبورِ سریعِ مسیرهای بلند).
  */
 export const FOCUS_SPEED_MIN = 0.2;
 export const FOCUS_SPEED_MAX = 8;
@@ -66,89 +68,78 @@ const clamp = (value: number, min = 0, max = 1) =>
  * تقسیم زمان صحنه به سه پرده: زوم روی مبدأ، حرکت روی مسیر، زوم اوت.
  * خروجی خالص است (بدون وابستگی به بوم) تا آزمون‌پذیر باشد.
  */
+/**
+ * سرعتِ مرجعِ حرکت (۲٫۰٫۴۳): ۱× یعنی ۹۰ متر بر ثانیه (۳۲۴ کیلومتر بر ساعت).
+ *
+ * پیش‌تر «سرعت» فقط یک ضریبِ بی‌معنا بود که سهمِ زمانِ حرکت را بین ۱۰٪ و ۶۶٪
+ * تکان می‌داد؛ نتیجه این بود که مسیرِ دو کیلومتری در یک صحنهٔ ۱۰ ثانیه‌ای در
+ * ~۷ ثانیه طی می‌شد (حدود ۳۰۰ متر بر ثانیه) و کاربر می‌گفت «سرعت زیاد است و
+ * راهِ کم‌کردنش نیست». حالا زمانِ حرکت از **طولِ واقعیِ مسیر ÷ سرعت** می‌آید.
+ */
+export const FOCUS_BASE_SPEED = 90;
+
+/**
+ * تقسیم زمان صحنه به سه پرده: زوم روی مبدأ، حرکت روی مسیر، زوم اوت.
+ *
+ * قاعدهٔ تازه (۲٫۰٫۴۳): سه پرده با **ثانیه** حساب می‌شوند (زوم ۳٫۴/سرعت‌زوم،
+ * حرکت = متر ÷ سرعت، اوت = ۲/√سرعت‌زوم) و بعد همه به نسبتِ طولِ واقعیِ صحنه
+ * مقیاس می‌شوند. یعنی:
+ * - اگر صحنه را بلندتر کنی، همان مسیر زمانِ بیشتری می‌گیرد و **کندتر** دیده
+ *   می‌شود (همان چیزی که کاربر می‌خواست).
+ * - اگر اسلایدرِ سرعت را کم کنی، طولِ صحنهٔ پیشنهادی بلندتر می‌شود
+ *   (`suggestedDuration`) و پنل همان را روی صحنه می‌گذارد.
+ *
+ * خروجی خالص است (بدون وابستگی به بوم) تا آزمون‌پذیر باشد.
+ */
 export function focusPace(input: FocusPaceInput): FocusPace {
   const duration = Math.max(0.5, Number.isFinite(input.duration) ? input.duration : 6);
-  if (input.autoDuration) return autoPace(input, duration);
   const meters = Math.max(0, Number.isFinite(input.meters) ? input.meters : 0);
   const speed = clamp(input.speed, FOCUS_SPEED_MIN, FOCUS_SPEED_MAX) || 1;
   const zoomSpeed = clamp(input.zoomSpeed, 0.25, 4) || 1;
 
-  // ۰ = کندترین جای اسلایدر (۰٫۴×)، ۱ = تندترین (۳٫۰×)
-  const norm = clamp((speed - FOCUS_SPEED_MIN) / (FOCUS_SPEED_MAX - FOCUS_SPEED_MIN));
-  // مسیر بلندتر در همان صحنه، سهم بیشتری از زمان می‌خواهد
-  const lengthFactor = clamp(meters / 260 / duration);
+  const zoomIn = clamp(3.4 / zoomSpeed, 1.2, 8);
+  const out = clamp(2 / Math.sqrt(zoomSpeed), 0.8, 4);
+
+  if (meters <= 0) {
+    // طولِ مسیر نامعلوم (نقطهٔ دوم انتخاب نشده): همان تقسیمِ نسبیِ ساده
+    const zoomInSeconds = duration * 0.34;
+    const travelSeconds = duration * 0.4;
+    const travelEnd = Math.min(duration * 0.94, zoomInSeconds + travelSeconds);
+    return {
+      zoomInEnd: zoomInSeconds,
+      travelEnd,
+      outSeconds: Math.max(0.3, duration - travelEnd),
+      travelSeconds: travelEnd - zoomInSeconds,
+      zoomInSeconds,
+      travelFrac: (travelEnd - zoomInSeconds) / duration,
+      suggestedDuration: Math.round(duration * 10) / 10,
+      targetSpeed: 0,
+    };
+  }
+
+  const travel = clamp(meters / (FOCUS_BASE_SPEED * speed), 0.4, 240);
+  const total = zoomIn + travel + out;
 
   /**
-   * سهمِ حرکت: در کندترین حالت ۶۶٪ صحنه و در تندترین ۱۰٪؛ مسیر بلندتر سهم
-   * بیشتری می‌گیرد. چون فرمول مستقیماً از جای اسلایدر ساخته می‌شود، هیچ
-   * ضریبی به سقف نمی‌چسبد (برخلاف فرمول قبلی).
+   * طولِ صحنه دستِ کاربر است؛ سه پرده به همان نسبت باز/بسته می‌شوند. پس
+   * بلندکردنِ صحنه = کندترشدنِ حرکت (و کوتاه‌کردنش = تندتر).
    */
-  const travelFrac = clamp(
-    0.1 + 0.56 * (1 - norm) * (0.45 + 0.55 * lengthFactor),
-    0.1,
-    0.66,
-  );
-
-  /**
-   * زومِ ورودی: پیش‌فرض ۳۴٪ صحنه (آرام‌تر از ۲۲٪ نسخهٔ پیش)، با اسلایدر
-   * «سرعت زوم» بین ۰٫۵× و ۲× و دست‌کم ۲۶٪ برای اینکه زوم تند نشود.
-   */
-  const wantedZoomIn = clamp(0.34 / zoomSpeed, 0.12, 0.7);
-  const zoomInFrac = Math.min(Math.max(0.26, wantedZoomIn), Math.max(0.12, 0.92 - travelFrac));
-
-  const zoomInSeconds = duration * zoomInFrac;
-  const travelSeconds = duration * travelFrac;
-  const travelEnd = Math.min(duration * 0.94, zoomInSeconds + travelSeconds);
-  const outSeconds = Math.max(0.35, duration - travelEnd);
+  const scale = duration / total;
+  const zoomInSeconds = zoomIn * scale;
+  const travelSeconds = travel * scale;
+  const travelEnd = Math.min(duration, zoomInSeconds + travelSeconds);
+  const outSeconds = Math.max(0.3, duration - travelEnd);
+  /** سرعتِ واقعیِ حرکت با همین طولِ صحنه (متر بر ثانیه) */
+  const achieved = travelSeconds > 0.05 ? meters / travelSeconds : 0;
   return {
     zoomInEnd: zoomInSeconds,
     travelEnd,
     outSeconds,
     travelSeconds: travelEnd - zoomInSeconds,
     zoomInSeconds,
-    travelFrac,
-    suggestedDuration: Math.round((zoomInSeconds + travelSeconds + outSeconds) * 10) / 10,
-  };
-}
-
-/**
- * پرده‌بندیِ ثانیه‌محور (۲٫۰٫۱۸): برای «طول صحنه از سرعت ساخته شود».
- *
- * - حرکت: `طول ÷ (۲۶۰ × سرعت)` ثانیه (بین ۰٫۹ و ۱۲۰ ثانیه)
- * - زوم ورودی: `۳٫۴ ÷ سرعت زوم` ثانیه (بین ۱٫۲ و ۸)
- * - زوم اوت: `۲ ÷ √سرعت زوم` ثانیه (بین ۰٫۸ و ۴)
- *
- * سپس هر سه پرده به نسبتِ زمان واقعی صحنه مقیاس می‌شوند، پس اسلایدر سرعت در
- * هر طول صحنه‌ای (از جمله با نریشن بلند) اثر خودش را نگه می‌دارد.
- */
-function autoPace(input: FocusPaceInput, duration: number): FocusPace {
-  const meters = Math.max(0, Number.isFinite(input.meters) ? input.meters : 0);
-  const speed = clamp(input.speed, FOCUS_SPEED_MIN, FOCUS_SPEED_MAX) || 1;
-  const zoomSpeed = clamp(input.zoomSpeed, 0.25, 4) || 1;
-  const zoomIn = clamp(3.4 / zoomSpeed, 1.2, 8);
-  const travel = clamp(meters / (260 * speed), 0.9, 120);
-  const out = clamp(2 / Math.sqrt(zoomSpeed), 0.8, 4);
-  const total = zoomIn + travel + out;
-  /**
-   * همیشه **به نسبت** مقیاس می‌شود؛ اگر طول صحنه از جمعِ پیشنهادی کمتر باشد
-   * کوتاه می‌شود و اگر بیشتر باشد (نریشن بلند) همه‌ی پرده‌ها به همان نسبت باز
-   * می‌شوند. این‌طور برخلاف تقسیمِ «وقتِ اضافه به حرکت»، اسلایدر سرعت در
-   * صحنه‌های با نریشن بلند هم اثر خودش را نگه می‌دارد (آزمون‌شده).
-   */
-  const scale = duration / total;
-  const zoomInSeconds = zoomIn * scale;
-  const travelSeconds = travel * scale;
-  const outSeconds = out * scale;
-  const zoomInEnd = zoomInSeconds;
-  const travelEnd = Math.min(duration, zoomInEnd + travelSeconds);
-  return {
-    zoomInEnd,
-    travelEnd,
-    outSeconds: Math.max(0.3, duration - travelEnd),
-    travelSeconds: travelEnd - zoomInEnd,
-    zoomInSeconds,
-    travelFrac: (travelEnd - zoomInEnd) / duration,
+    travelFrac: (travelEnd - zoomInSeconds) / duration,
     suggestedDuration: Math.round(total * 10) / 10,
+    targetSpeed: Math.round(achieved),
   };
 }
 

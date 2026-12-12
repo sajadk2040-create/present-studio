@@ -1306,9 +1306,10 @@ export function Inspector({
         label="مدت نمایش"
         value={scene.duration}
         min={2}
-        max={40}
+        max={60}
         step={0.5}
-        format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+        format={(value) => `${toFa(value.toFixed(2)).replace('.', '٫')} ثانیه`}
+        hint="بلندترکردنِ صحنه، حرکتِ مسیر را کندتر می‌کند؛ بیشتر از ۶۰ ثانیه نمی‌شود"
         onChange={(value) => patch({ duration: value, autoDuration: false })}
       />
 
@@ -2349,7 +2350,13 @@ export function FocusFields({
    */
   const applySpeed = (patch: Partial<FocusSceneData>) => {
     onPatch(patch);
-    if (!scene.focus.paceDuration || !onScene) return;
+    /**
+     * از ۲٫۰٫۴۳ پیش‌فرض این است که طولِ صحنه با سرعت هماهنگ شود: کاربر می‌گفت
+     * «سرعت زیاد است و راهِ کم‌کردنش نیست»؛ حالا سرعت را کم می‌کند و صحنه
+     * خودش بلندتر می‌شود تا همان مسیر آرام‌تر طی شود. با خاموش‌کردنِ کلید،
+     * طولِ دستی دست‌نخورده می‌ماند.
+     */
+    if (scene.focus.paceDuration === false || !onScene) return;
     const speed = patch.routeSpeed ?? scene.focus.routeSpeed ?? 1;
     const zoomSpeed = patch.zoomSpeed ?? scene.focus.zoomSpeed ?? 1;
     const suggested = focusPace({
@@ -2361,7 +2368,8 @@ export function FocusFields({
     }).suggestedDuration;
     const narration = autoDuration(scene.narration, project.narration.rate);
     onScene({
-      duration: Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10,
+      /* سقفِ صحنه ۶۰ ثانیه است (هم‌خوان با برشِ نوارِ زمان) */
+      duration: Math.min(60, Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10),
       autoDuration: false,
     });
   };
@@ -2425,7 +2433,7 @@ export function FocusFields({
       need = Math.round((need + (holds - planned) * 1.7) * 10) / 10;
     }
     if (need > scene.duration + 0.05) {
-      onScene({ duration: need, autoDuration: false });
+      onScene({ duration: Math.min(60, need), autoDuration: false });
     }
   };
 
@@ -2441,7 +2449,8 @@ export function FocusFields({
     }).suggestedDuration;
     const narration = autoDuration(scene.narration, project.narration.rate);
     onScene({
-      duration: Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10,
+      /* سقفِ صحنه ۶۰ ثانیه است (هم‌خوان با برشِ نوارِ زمان) */
+      duration: Math.min(60, Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10),
       autoDuration: false,
     });
   };
@@ -2661,13 +2670,11 @@ export function FocusFields({
                 max={80}
                 step={1}
                 format={(value) => `${toFa((value / 10).toFixed(1))}×`}
-                hint={`حرکت ${toFa(paceNow.travelSeconds.toFixed(1))} ثانیه (${toFa(
-                  Math.round(paceNow.travelFrac * 100),
-                )}٪ صحنه)${
-                  paceMeters > 0 && paceNow.travelSeconds > 0.05
-                    ? ` ≈ ${toFa(Math.round(paceMeters / paceNow.travelSeconds))} متر بر ثانیه`
+                hint={`حرکت ${toFa(paceNow.travelSeconds.toFixed(1))} ثانیه${
+                  paceMeters > 0 && paceNow.targetSpeed > 0
+                    ? ` · ${toFa(paceNow.targetSpeed)} متر بر ثانیه`
                     : ''
-                }؛ کندترین حالت ۰٫۲× و تندترین ۸× است و بلندکردن صحنه هم حرکت را کندتر می‌کند`}
+                } · با کم‌کردنِ سرعت، طولِ صحنه بلندتر می‌شود تا همان مسیر آرام‌تر طی شود (۰٫۲× کندترین، ۸× تندترین)`}
                 onChange={(value) => applySpeed({ routeSpeed: value / 10 })}
               />
               <Slider
@@ -2681,11 +2688,22 @@ export function FocusFields({
                 onChange={(value) => applySpeed({ zoomSpeed: value / 10 })}
               />
               <Toggle
-                label="طول صحنه از سرعت ساخته شود"
-                checked={Boolean(scene.focus.paceDuration)}
+                label="طول صحنه با سرعت هماهنگ شود"
+                checked={scene.focus.paceDuration !== false}
                 onChange={setPaceDuration}
-                hint={`طول پیشنهادی: ${toFa(paceNow.suggestedDuration.toFixed(1))} ثانیه — با تغییر سرعت‌ها، زمان صحنه خودکار تنظیم می‌شود (نریشن کوتاه نمی‌شود)`}
+                hint={`طولِ لازم برای این سرعت: ${toFa(paceNow.suggestedDuration.toFixed(1))} ثانیه — با تغییرِ سرعت، زمانِ صحنه خودکار تنظیم می‌شود (نریشن کوتاه نمی‌شود)`}
               />
+              {onScene ? (
+                <button
+                  type="button"
+                  className="soft-btn"
+                  onClick={() => setPaceDuration(true)}
+                  title="طولِ صحنه را همان‌قدر می‌کند که این مسیر با این سرعت و این توقف‌ها طی شود"
+                >
+                  <RefreshIcon size={13} /> طولِ صحنه = {toFa(paceNow.suggestedDuration.toFixed(1))}{' '}
+                  ثانیه برای این سرعت
+                </button>
+              ) : null}
               <div className="route-color-row">
                 <span className="field-label">رنگ مسیر</span>
                 <div className="route-color-chips">

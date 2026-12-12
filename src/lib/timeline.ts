@@ -288,7 +288,8 @@ export const DEFAULT_SCENE_TEMPLATES = {
         toLabel: '',
         routeSpeed: 1,
         zoomSpeed: 1,
-        paceDuration: false,
+        /* پیش‌فرض از ۲٫۰٫۴۳ روشن است: با تغییرِ سرعت، طولِ صحنه هم می‌آید */
+        paceDuration: true,
         routeColor: '',
         routeGeometry: 'real',
         routeView: 'street',
@@ -1048,12 +1049,16 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                   };
                 })
                 .slice(0, 8),
-              paceDuration: Boolean(focused.paceDuration),
+              paceDuration: focused.paceDuration !== false,
               zoomSpeed: Number.isFinite(focused.zoomSpeed)
                 ? Math.min(2, Math.max(0.5, Number(focused.zoomSpeed)))
                 : 1,
+              /**
+               * بازهٔ سرعت (۲٫۰٫۴۳): پیش‌تر ۰٫۲۵ تا ۴ ذخیره/بازخوانی می‌شد و
+               * اسلایدرِ ۰٫۲× تا ۸× روی پروژهٔ ذخیره‌شده بی‌اثر می‌شد.
+               */
               routeSpeed: Number.isFinite(focused.routeSpeed)
-                ? Math.min(4, Math.max(0.25, Number(focused.routeSpeed)))
+                ? Math.min(8, Math.max(0.2, Number(focused.routeSpeed)))
                 : 1,
               routeColor:
                 typeof focused.routeColor === 'string' ? focused.routeColor : '',

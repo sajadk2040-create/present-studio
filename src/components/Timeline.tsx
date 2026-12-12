@@ -181,7 +181,7 @@ export function Timeline({
   const trimDrag = useRef<{
     index: number;
     startX: number;
-    blockW: number;
+    pxPerSecond: number;
     duration: number;
   } | null>(null);
 
@@ -189,17 +189,26 @@ export function Timeline({
     if (!onResizeScene) return;
     event.preventDefault();
     event.stopPropagation();
-    const block = (event.currentTarget as HTMLElement).closest('.timeline-block');
-    const blockW = block ? block.getBoundingClientRect().width : 1;
+    const handle = event.currentTarget as HTMLElement;
+    const row = handle.closest('.timeline-scene-row');
+    const block = handle.closest('.timeline-block');
+    /**
+     * مقیاسِ کشیدن (۲٫۰٫۴۳): داخلِ ردیف، عرضِ کلِ ردیف = کلِ زمانِ پروژه است،
+     * پس کشیدن روی محورِ زمان معنا دارد (هر پیکسل = درصدی از پروژه). پیش‌تر
+     * مقیاس، عرضِ خودِ بلوکِ کوچک بود؛ روی بلوکِ ۲۰ پیکسلی، یک پیکسل لرزش
+     * چند ثانیه مدت را عوض می‌کرد و کاربر می‌گفت «دستگیره‌ها کار نمی‌کنند».
+     */
+    const width = Math.max(1, (row ?? block)?.getBoundingClientRect().width ?? 1);
+    const span = row ? Math.max(0.5, total) : Math.max(0.5, duration);
     trimDrag.current = {
       index,
       startX: event.clientX,
-      blockW: Math.max(1, blockW),
+      pxPerSecond: Math.max(1, width) / span,
       duration,
     };
     onSelect(index);
     try {
-      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+      handle.setPointerCapture(event.pointerId);
     } catch {
       /* بی‌اثر */
     }
@@ -209,7 +218,7 @@ export function Timeline({
     const drag = trimDrag.current;
     if (!drag || !onResizeScene) return;
     // محور راست‌به‌چپ: کشیدن به چپ یعنی بلندتر
-    const delta = -((event.clientX - drag.startX) / drag.blockW) * drag.duration;
+    const delta = -(event.clientX - drag.startX) / drag.pxPerSecond;
     let next = Math.min(60, Math.max(0.8, drag.duration + delta));
     if (settings.enabled && bpm > 0) {
       const beat = 60 / bpm;
@@ -848,11 +857,31 @@ export function Timeline({
               <span className="scene-duration-value">
                 {toFa(selectedSpan.duration.toFixed(1)).replace('.', '٫')} ثانیه
               </span>
+              {/*
+                عددِ دستی (۲٫۰٫۴۳): اسلایدر برای لمس خوب است، ولی برای رسیدن به
+                عددِ دقیق (مثلاً ۴۵ ثانیه) کادرِ عدد سریع‌تر است.
+              */}
+              <input
+                className="input scene-duration-input"
+                type="number"
+                inputMode="decimal"
+                min={0.8}
+                max={60}
+                step={0.1}
+                value={Math.round(selectedSpan.duration * 10) / 10}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  if (!Number.isFinite(value) || value <= 0) return;
+                  setSceneDuration(selectedIndex, value, true);
+                }}
+                aria-label="مدت صحنه به ثانیه (عددی)"
+                title="مدت صحنه به ثانیه — مستقیم تایپ کن"
+              />
               <input
                 className="range scene-duration-range"
                 type="range"
                 min={0.8}
-                max={Math.max(20, Math.ceil(selectedSpan.duration * 1.5))}
+                max={60}
                 step={0.1}
                 value={selectedSpan.duration}
                 onChange={(event) => setSceneDuration(selectedIndex, Number(event.target.value), true)}

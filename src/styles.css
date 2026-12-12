@@ -8915,6 +8915,13 @@ input[type='time'] {
   min-width: 0;
 }
 
+.scene-duration-input {
+  flex: 0 0 auto;
+  width: 74px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 760px) {
   .timeline-blocks {
     height: 40px;
@@ -8948,6 +8955,11 @@ input[type='time'] {
 
   .scene-duration-range {
     min-height: 34px;
+    flex-basis: 100%;
+  }
+
+  .scene-duration-input {
+    width: 86px;
   }
 }
 
