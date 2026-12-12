@@ -4,9 +4,10 @@ import { KIND_LABEL } from './primitives';
 import { LayerEditor } from './SceneLayerRows';
 import {
   ITEM_DURATION_MIN,
-  layerDurationAt,
-  layerVisibleSeconds,
-  sceneItemStart,
+  layerCustomDuration,
+  layerHasCustomTiming,
+  layerStart,
+  layerVisible,
   sceneLayers,
   withLayerDuration,
   withLayerStart,
@@ -79,7 +80,8 @@ export function SceneSchedule({
   const seekDrag = useRef<{ x: number; moved: boolean } | null>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
 
-  const items = layers.filter((layer) => layer.kind === 'item');
+  /** لایه‌هایی که زمانشان با کشیدنِ نوار عوض می‌شود (نقشه، المان‌ها و آیتم‌ها) */
+  const movable = layers.filter((layer) => layer.editable);
 
   const focus = scene.kind === 'focus' ? (scene as FocusScene).focus : null;
   const stopRows = useMemo(() => {
@@ -144,23 +146,21 @@ export function SceneSchedule({
     });
   };
 
-  const startOf = (layer: SceneLayer) =>
-    layer.kind === 'item' ? sceneItemStart(scene, layer.index) : layer.start;
+  const startOf = (layer: SceneLayer) => layerStart(scene, layer, duration);
 
-  const visibleOf = (layer: SceneLayer) =>
-    layer.kind === 'item'
-      ? layerVisibleSeconds(scene, layer.index, startOf(layer), duration)
-      : Math.max(0.2, duration - startOf(layer));
+  const visibleOf = (layer: SceneLayer) => layerVisible(scene, layer, duration);
 
   const applyStart = (layer: SceneLayer, next: number) => {
-    if (layer.kind !== 'item') return;
+    if (!layer.editable) return;
     const start = Math.min(duration, Math.max(0, round(next)));
-    onChange(withLayerStart(scene, layer, start));
+    onChange(withLayerStart(scene, layer, start, duration));
   };
 
   const applyDuration = (layer: SceneLayer, next: number) => {
-    if (layer.kind !== 'item') return;
-    onChange(withLayerDuration(scene, layer.index, Math.max(ITEM_DURATION_MIN, round(next))));
+    if (!layer.editable) return;
+    onChange(
+      withLayerDuration(scene, layer, Math.max(ITEM_DURATION_MIN, round(next)), duration),
+    );
   };
 
   const beginDrag = (
@@ -168,7 +168,7 @@ export function SceneSchedule({
     layer: SceneLayer,
     mode: 'move' | 'end',
   ) => {
-    if (layer.kind !== 'item') return;
+    if (!layer.editable) return;
     event.preventDefault();
     event.stopPropagation();
     const area = (event.currentTarget as HTMLElement).closest('.schedule-bar-area') as HTMLElement | null;
@@ -223,9 +223,9 @@ export function SceneSchedule({
 
   const resetAll = () => {
     let next = scene;
-    for (const layer of items) {
-      next = withLayerStart(next, layer, null);
-      next = withLayerDuration(next, layer.index, null);
+    for (const layer of movable) {
+      next = withLayerStart(next, layer, null, duration);
+      next = withLayerDuration(next, layer, null, duration);
     }
     onChange(next);
   };
@@ -242,18 +242,21 @@ export function SceneSchedule({
     >
       <div className="schedule-head">
         <strong className="schedule-title">
-          اجزای صحنه
+          خطِ زمانِ اجزا
           <span className="schedule-sub">
             {scene.title?.trim() || KIND_LABEL[scene.kind] || 'صحنه'} ·{' '}
             {toFa(duration.toFixed(1)).replace('.', '٫')} ثانیه
           </span>
         </strong>
-        <span className="schedule-hint">نوارِ هر المان را افقی بکش تا زمانِ ورودش را تعیین کنی</span>
+        <span className="schedule-hint">
+          ردیفِ اول خودِ نقشه است؛ هر المانی که اضافه کنی ردیفِ خودش را می‌گیرد — نوارش را
+          افقی بکش تا زمانِ نمایشش در صحنه جلو/عقب برود
+        </span>
         <button
           type="button"
           className="ghost-button schedule-action"
           onClick={resetAll}
-          disabled={!items.length}
+          disabled={!movable.length}
           title="زمان و مدتِ همهٔ المان‌ها به چیدمانِ خودکار برمی‌گردد"
         >
           <RefreshIcon size={12} /> بازنشانی
@@ -298,14 +301,15 @@ export function SceneSchedule({
               const right = duration > 0 ? Math.min(100, (start / duration) * 100) : 0;
               const width =
                 duration > 0 ? Math.max(1.5, Math.min(100 - right, (visible / duration) * 100)) : 0;
-              const custom = layer.kind === 'item' && layerDurationAt(scene, layer.index) !== null;
+              const custom = layerHasCustomTiming(scene, layer);
               const active = activeId === layer.id;
+              const fixed = !layer.editable;
               return (
                 <div
                   key={layer.id}
                   role="listitem"
-                  className={`schedule-row${active ? ' is-selected' : ''}${
-                    layer.kind !== 'item' ? ' is-fixed' : ''
+                  className={`schedule-row kind-${layer.kind}${active ? ' is-selected' : ''}${
+                    fixed ? ' is-fixed' : ''
                   }`}
                   /* انتخاب فقط با «زدن» (click)، نه با شروعِ لمس — تا اسکرولِ
                      انگشتی یک ردیف را انتخاب نکند (۲٫۰٫۴۸) */
@@ -318,16 +322,16 @@ export function SceneSchedule({
                     </span>
                     <span className="schedule-row-name">{layer.label}</span>
                     <span className={`schedule-row-badge${custom ? ' is-custom' : ''}`}>
-                      {layer.kind !== 'item' ? 'ثابت' : custom ? 'دستی' : 'خودکار'}
+                      {fixed ? 'ثابت' : custom ? 'دستی' : 'خودکار'}
                     </span>
                   </div>
                   <div className="schedule-bar-area">
                     <div
-                      className={`schedule-bar${layer.kind !== 'item' ? ' is-fixed' : ''}`}
+                      className={`schedule-bar kind-${layer.kind}${fixed ? ' is-fixed' : ''}`}
                       style={{ right: `${right}%`, width: `${width}%` }}
                       onPointerDown={(event) => beginDrag(event, layer, 'move')}
                       title={
-                        layer.kind === 'item'
+                        layer.editable
                           ? `از ثانیهٔ ${toFa(start.toFixed(1))} تا ${toFa(
                               (start + visible).toFixed(1),
                             )} — برای جابه‌جایی بکش`
@@ -335,7 +339,7 @@ export function SceneSchedule({
                       }
                     >
                       <span className="schedule-bar-label">{layer.label}</span>
-                      {layer.kind === 'item' ? (
+                      {layer.editable ? (
                         <span
                           className="schedule-bar-handle is-end"
                           onPointerDown={(event) => beginDrag(event, layer, 'end')}

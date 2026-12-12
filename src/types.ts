@@ -572,6 +572,17 @@ export interface BaseScene {
   accent?: string;
   /** المان‌های رویدادی روی صحنه (کالاوت، حلقه، چت، تایمر، آدمک) */
   overlays?: OverlayItem[];
+  /**
+   * پنجره‌ی زمانیِ «کلِ نقشه» (۲٫۰٫۴۹).
+   *
+   * خواستهٔ کاربر: «کل نقشه و نقاط و توقف و هرچه در نقشه انجام دادیم باید
+   * بعنوان یک آیتم در نظر گرفته شود و در لاین اول بتوانم با جلو و عقب بردنش
+   * زمان نمایش در صحنه را تنظیم کنم». این پنجره همان ردیفِ اولِ نوار زمان است:
+   * از `start` تا `start + duration` نقشه (مسیر، نشانگر، توقف‌ها) دیده می‌شود و
+   * کل انیمیشنِ دوربین داخل همین بازه می‌گذرد؛ بیرونِ آن فقط پس‌زمینهٔ صحنه
+   * می‌ماند. خالی = کل صحنه (رفتار پروژه‌های قدیمی).
+   */
+  mapWindow?: { start: number; duration: number } | null;
   /** افکت نمایش متن صحنه (سرفصل و موردها) */
   textEffect?: 'none' | 'typewriter';
   /** عبارتی که هم‌زمان با گزارش هایلایت می‌شود */
@@ -783,7 +794,13 @@ export interface Widget {
 }
 
 /** انواع المان رویدادی که روی هر صحنه‌ای می‌نشیند (از ۱٫۹۵٫۰) */
-export type OverlayKind = 'callout' | 'rings' | 'chat' | 'timer' | 'people';
+export type OverlayKind =
+  | 'callout'
+  | 'rings'
+  | 'chart'
+  | 'chat'
+  | 'timer'
+  | 'people';
 
 export interface OverlayRow {
   label: string;
@@ -815,8 +832,24 @@ export interface OverlayItem {
   side?: 'start' | 'end' | 'top' | 'bottom';
   /** بزرگ‌نمایی المان */
   scale?: number;
+  /** چرخش المان (درجه) — ۲٫۰٫۴۹ */
+  rotate?: number;
+  /** شفافیت نهایی المان (۰ تا ۱) — ۲٫۰٫۴۹ */
+  opacity?: number;
+  /** افکت ورود المان (خالی = همان رفتار نوعِ المان) — ۲٫۰٫۴۹ */
+  anim?: OverlayAnim;
+  /**
+   * زمانِ ورود روی محورِ همین صحنه (ثانیه) — ۲٫۰٫۴۹.
+   * `null`/نبودن = همان چیدمانِ خودکارِ قبلی (تأخیرِ ترتیب اجرا + فاصله).
+   */
+  start?: number | null;
+  /** مدتِ نمایش (ثانیه)؛ `null`/نبودن = تا پایانِ صحنه — ۲٫۰٫۴۹ */
+  duration?: number | null;
   rows?: OverlayRow[];
 }
+
+/** افکت ورود المان‌های رویدادی */
+export type OverlayAnim = 'fade' | 'slide' | 'pop' | 'zoom';
 
 export interface BoardScene extends BaseScene {
   kind: 'board';

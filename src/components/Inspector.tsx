@@ -150,6 +150,8 @@ import { MAP_PRESETS, activeMapPreset } from '../lib/mapPresets';
 import { routing, routeProviderLabel } from '../lib/routing';
 import { CityPicker } from './CityPicker';
 import { ImageIcon, MapIcon, SparkIcon, TargetIcon } from './icons';
+import { OverlayFields } from './OverlayEditor';
+import { normalizeOverlays } from '../lib/overlays';
 import {
   FOCUS_ZOOM_MAX,
   FOCUS_ZOOM_MIN,
@@ -314,6 +316,32 @@ const TONE_LABEL: Record<'natural' | 'spoken' | 'formal', string> = {
   formal: 'رسمی',
 };
 
+/**
+ * صحنه‌هایی که کارتِ «المان‌های اضافه‌شده» همیشه در پنلشان هست تا کاربر
+ * بداند می‌تواند المان اضافه کند (۲٫۰٫۴۹) — بقیهٔ صحنه‌ها فقط وقتی چیزی
+ * اضافه شده باشد.
+ */
+const ALWAYS_SHOW_OVERLAYS = new Set<Scene['kind']>([
+  'map',
+  'focus',
+  'title',
+  'bullets',
+  'stats',
+  'chart',
+  'highlight',
+  'gallery',
+  'quote',
+  'report',
+  'table',
+  'social',
+  'trail',
+  'board',
+  'spatial',
+  'newspaper',
+  'clip',
+  'org',
+]);
+
 export function Inspector({
   scene,
   project,
@@ -332,6 +360,11 @@ export function Inspector({
   stopMoments,
 }: InspectorProps) {
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
+  /**
+   * المان‌های اضافه‌شده (۲٫۰٫۴۹): شمارش از همان نرمال‌سازیِ خودِ برنامه تا
+   * کارتِ خالی/خراب باعث نمایشِ پنلِ بی‌مورد نشود.
+   */
+  const overlayCount = normalizeOverlays(scene.overlays).length;
   const speechSeconds = estimateSpeechSeconds(scene.narration, project.narration.rate);
   const narrationRef = useRef<HTMLTextAreaElement | null>(null);
   const [manualTip, setManualTip] = useState('');
@@ -912,8 +945,7 @@ export function Inspector({
         <FocusFields
           scene={scene}
           project={project}
-          onPatch={(patch) => onChange({ ...scene, focus: { ...scene.focus, ...patch } } as FocusScene)}
-          onScene={(patch) => onChange({ ...scene, ...patch } as FocusScene)}
+          onUpdate={(next) => onChange(next)}
           onPreviewStop={onPreviewStop}
           stopMoments={stopMoments}
           onPick={() => onPick('focus')}
@@ -1063,6 +1095,21 @@ export function Inspector({
 
       {scene.kind === 'title' || scene.kind === 'quote' ? (
         <TypeFields scene={scene} onPatch={(typePatch) => patch(typePatch)} />
+      ) : null}
+
+      {/*
+        تنظیماتِ المان‌های اضافه‌شده (۲٫۰٫۴۹): برای هر نوع صحنه‌ای که المان
+        دارد. پیش‌تر المان فقط اضافه می‌شد و هیچ پنلی برای اندازه، جا، چرخش،
+        شفافیت، افکتِ ورود و زمانش نبود.
+      */}
+      {overlayCount > 0 || ALWAYS_SHOW_OVERLAYS.has(scene.kind) ? (
+        <>
+          <div className="divider" />
+          <div className="panel-title small">
+            <SparkIcon size={15} /> المان‌های اضافه‌شده
+          </div>
+          <OverlayFields scene={scene} onChange={onChange} duration={scene.duration} />
+        </>
       ) : null}
 
       <div className="divider" />
@@ -2236,18 +2283,23 @@ function targetLabelFor(scene: FocusScene): string {
 export function FocusFields({
   scene,
   project,
-  onPatch,
+  onUpdate,
   onPick,
-  onScene,
   onPreviewStop,
   stopMoments,
 }: {
   scene: FocusScene;
   project: Project;
-  onPatch: (patch: Partial<FocusScene['focus']>) => void;
+  /**
+   * نوشتنِ کلِ صحنه (۲٫۰٫۴۹).
+   *
+   * ایرادِ ریشه‌ای: پیش‌تر تغییرِ سرعت/زوم با `onPatch` روی `focus` نوشته
+   * می‌شد و بلافاصله `onScene` صحنه را از همان پراپِ کهنه بازمی‌ساخت؛ یعنی
+   * مقدارِ اسلایدر پاک می‌شد و «هیچ چیز عوض نمی‌شد». حالا هر تغییر یک‌جا و از
+   * روی همین صحنه ساخته و یک‌بار نوشته می‌شود.
+   */
+  onUpdate: (next: FocusScene) => void;
   onPick: () => void;
-  /** تغییرِ خودِ صحنه (مثل طول صحنه) از داخل کارت مسیر (۲٫۰٫۱۸) */
-  onScene?: (patch: Partial<FocusScene>) => void;
   /**
    * پیش‌نمایش یک توقف (۲٫۰٫۲۱/۲۵): `center` = فریمِ کاملِ نمایش،
    * `enter` = پخش از کمی قبل از ایستادن تا انیمیشن ورود دیده شود.
@@ -2264,6 +2316,12 @@ export function FocusFields({
     duration: number;
   } | null;
 }) {
+  /** صحنهٔ تازه با یک وصله روی `focus` — بدون نوشتن (برای ترکیب با تغییرهای دیگر) */
+  const withFocus = (patch: Partial<FocusSceneData>): FocusScene =>
+    ({ ...scene, focus: { ...scene.focus, ...patch } } as FocusScene);
+  /** نوشتنِ یک وصله روی `focus` */
+  const onPatch = (patch: Partial<FocusSceneData>) => onUpdate(withFocus(patch));
+
   /**
    * باز/بستهٔ کارتِ هر توقف (۲٫۰٫۴۲): پیش‌تر همهٔ کارت‌ها با همهٔ فیلدهایشان باز
    * بودند و بخشِ «نقاط توقف» ده‌ها کنترلِ پشت‌سرهم داشت. حالا هر کارت پیش‌فرض
@@ -2350,29 +2408,38 @@ export function FocusFields({
    * می‌کند؛ نریشن اما کوتاه نمی‌شود (حداقل به اندازهٔ نریشن می‌ماند).
    */
   const applySpeed = (patch: Partial<FocusSceneData>) => {
-    onPatch(patch);
+    /**
+     * همیشه یک‌جا نوشته می‌شود (۲٫۰٫۴۹): خودِ ضریب + طولِ صحنه در یک شیء.
+     * قبلاً دو نوشتنِ پشتِ‌سرهم بود و دومی مقدارِ اولی را پاک می‌کرد؛ نتیجه
+     * این بود که اسلایدرِ «سرعت حرکت» و «سرعت زوم» هیچ اثری نمی‌گذاشت.
+     */
+    const nextFocus = { ...scene.focus, ...patch };
+    let next = { ...scene, focus: nextFocus } as FocusScene;
     /**
      * از ۲٫۰٫۴۳ پیش‌فرض این است که طولِ صحنه با سرعت هماهنگ شود: کاربر می‌گفت
      * «سرعت زیاد است و راهِ کم‌کردنش نیست»؛ حالا سرعت را کم می‌کند و صحنه
      * خودش بلندتر می‌شود تا همان مسیر آرام‌تر طی شود. با خاموش‌کردنِ کلید،
      * طولِ دستی دست‌نخورده می‌ماند.
      */
-    if (scene.focus.paceDuration === false || !onScene) return;
-    const speed = patch.routeSpeed ?? scene.focus.routeSpeed ?? 1;
-    const zoomSpeed = patch.zoomSpeed ?? scene.focus.zoomSpeed ?? 1;
-    const suggested = focusPace({
-      duration: scene.duration,
-      meters: paceMeters,
-      speed,
-      zoomSpeed,
-      autoDuration: true,
-    }).suggestedDuration;
-    const narration = autoDuration(scene.narration, project.narration.rate);
-    onScene({
-      /* بی‌سقف (۲٫۰٫۴۴): طولِ صحنه محدودیت ندارد */
-      duration: Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10,
-      autoDuration: false,
-    });
+    if (scene.focus.paceDuration !== false) {
+      const speed = patch.routeSpeed ?? nextFocus.routeSpeed ?? 1;
+      const zoomSpeed = patch.zoomSpeed ?? nextFocus.zoomSpeed ?? 1;
+      const suggested = focusPace({
+        duration: scene.duration,
+        meters: paceMeters,
+        speed,
+        zoomSpeed,
+        autoDuration: true,
+      }).suggestedDuration;
+      const narration = autoDuration(scene.narration, project.narration.rate);
+      next = {
+        ...next,
+        /* بی‌سقف (۲٫۰٫۴۴): طولِ صحنه محدودیت ندارد */
+        duration: Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10,
+        autoDuration: false,
+      };
+    }
+    onUpdate(next);
   };
   /**
    * جا باز کردن برای توقف‌های بلند (۲٫۰٫۲۸): تا وقتی سقفِ مدت توقف ۶ ثانیه
@@ -2381,10 +2448,10 @@ export function FocusFields({
    * فقط بلندتر می‌کند، هرگز کوتاه نمی‌کند.
    */
   const makeRoomForHolds = (
+    base: FocusScene,
     waypoints: Array<{ hold?: number }>,
     stops: Array<{ at?: number; hold?: number }>,
-  ) => {
-    if (!onScene) return;
+  ): FocusScene => {
     const holds = travelDuration(
       [
         ...waypoints.map((item) => ({ at: 0.5, hold: Number(item.hold ?? 0) })),
@@ -2433,27 +2500,31 @@ export function FocusFields({
       if (planned >= holds * 0.98) break;
       need = Math.round((need + (holds - planned) * 1.7) * 10) / 10;
     }
-    if (need > scene.duration + 0.05) {
-      onScene({ duration: need, autoDuration: false });
+    if (need > base.duration + 0.05) {
+      return { ...base, duration: need, autoDuration: false };
     }
+    return base;
   };
 
   const setPaceDuration = (value: boolean) => {
-    onPatch({ paceDuration: value });
-    if (!value || !onScene) return;
-    const suggested = focusPace({
-      duration: scene.duration,
-      meters: paceMeters,
-      speed: scene.focus.routeSpeed ?? 1,
-      zoomSpeed: scene.focus.zoomSpeed ?? 1,
-      autoDuration: true,
-    }).suggestedDuration;
-    const narration = autoDuration(scene.narration, project.narration.rate);
-    onScene({
-      /* بی‌سقف (۲٫۰٫۴۴): طولِ صحنه محدودیت ندارد */
-      duration: Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10,
-      autoDuration: false,
-    });
+    let next = withFocus({ paceDuration: value });
+    if (value) {
+      const suggested = focusPace({
+        duration: scene.duration,
+        meters: paceMeters,
+        speed: scene.focus.routeSpeed ?? 1,
+        zoomSpeed: scene.focus.zoomSpeed ?? 1,
+        autoDuration: true,
+      }).suggestedDuration;
+      const narration = autoDuration(scene.narration, project.narration.rate);
+      next = {
+        ...next,
+        /* بی‌سقف (۲٫۰٫۴۴): طولِ صحنه محدودیت ندارد */
+        duration: Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10,
+        autoDuration: false,
+      };
+    }
+    onUpdate(next);
   };
   return (
     <>
@@ -2694,8 +2765,7 @@ export function FocusFields({
                 onChange={setPaceDuration}
                 hint={`طولِ لازم برای این سرعت: ${toFa(paceNow.suggestedDuration.toFixed(1))} ثانیه — با تغییرِ سرعت، زمانِ صحنه خودکار تنظیم می‌شود (نریشن کوتاه نمی‌شود)`}
               />
-              {onScene ? (
-                <button
+              <button
                   type="button"
                   className="soft-btn"
                   onClick={() => setPaceDuration(true)}
@@ -2704,7 +2774,6 @@ export function FocusFields({
                   <RefreshIcon size={13} /> طولِ صحنه = {toFa(paceNow.suggestedDuration.toFixed(1))}{' '}
                   ثانیه برای این سرعت
                 </button>
-              ) : null}
               <div className="route-color-row">
                 <span className="field-label">رنگ مسیر</span>
                 <div className="route-color-chips">
@@ -2813,10 +2882,17 @@ export function FocusFields({
                 const patchPoint = (patch: Partial<typeof waypoint>) => {
                   const next = [...(scene.focus.waypoints ?? [])];
                   next[index] = { ...next[index], ...patch };
-                  onPatch({ waypoints: next });
-                  if (patch.hold !== undefined) {
-                    makeRoomForHolds(next, scene.focus.routeStops ?? []);
-                  }
+                  const base = withFocus({ waypoints: next });
+                  /**
+                   * یک‌جا نوشتن (۲٫۰٫۴۹): مقدارِ توقف و طولِ صحنه با هم می‌روند؛
+                   * پیش‌تر نوشتنِ دوم مقدارِ اول را پاک می‌کرد و «توقف» ذخیره
+                   * نمی‌شد.
+                   */
+                  onUpdate(
+                    patch.hold !== undefined
+                      ? makeRoomForHolds(base, next, scene.focus.routeStops ?? [])
+                      : base,
+                  );
                 };
                 const move = (delta: number) => {
                   const list = [...(scene.focus.waypoints ?? [])];
@@ -3265,10 +3341,12 @@ export function FocusFields({
                 const patchStop = (patch: Partial<typeof stop>) => {
                   const next = [...(scene.focus.routeStops ?? [])];
                   next[index] = { ...next[index], ...patch };
-                  onPatch({ routeStops: next });
-                  if (patch.hold !== undefined) {
-                    makeRoomForHolds(scene.focus.waypoints ?? [], next);
-                  }
+                  const base = withFocus({ routeStops: next });
+                  onUpdate(
+                    patch.hold !== undefined
+                      ? makeRoomForHolds(base, scene.focus.waypoints ?? [], next)
+                      : base,
+                  );
                 };
                 return (
                   <div className="stop-card" key={index}>

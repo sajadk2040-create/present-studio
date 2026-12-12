@@ -12,12 +12,12 @@
  * استفاده می‌کنند، پس عددی که در نوار زمان می‌بینی دقیقاً همان چیزی است که
  * رندر می‌شود.
  */
-import type { Scene } from '../types';
+import type { OverlayItem, Scene } from '../types';
 import { choreoDelay } from './anim';
 import { normalizeSpatial } from './spatial';
 
 /** لایه‌ی قابل نمایش در تایم‌لاین صحنه */
-export type LayerKind = 'heading' | 'media' | 'item' | 'overlay';
+export type LayerKind = 'map' | 'heading' | 'media' | 'item' | 'overlay';
 
 export interface SceneLayer {
   /** شناسه‌ی پایدار برای React و برای نگه‌داشتن انتخاب */
@@ -134,7 +134,7 @@ export function layerVisibleSeconds(
 }
 
 /** ثبت/پاک‌کردنِ مدتِ نمایشِ آیتم */
-export function withLayerDuration(scene: Scene, index: number, duration: number | null): Scene {
+export function withLayerDurationAt(scene: Scene, index: number, duration: number | null): Scene {
   const count = Math.max(index + 1, itemCount(scene), 1);
   const list: (number | null)[] = Array.from({ length: count }, (_, position) => {
     const entry = scene.itemDuration?.[position];
@@ -319,21 +319,226 @@ export function itemCount(scene: Scene): number {
   return itemLabels(scene).length;
 }
 
+/* ======================================================================
+ * پنجرهٔ «کلِ نقشه» (۲٫۰٫۴۹)
+ *
+ * خواستهٔ کاربر: «کل نقشه و نقاط و توقف و هرچه در نقشه انجام دادیم بعنوان یک
+ * آیتم در نظر گرفته شود و در لاینِ اول بتوانم با جلو و عقب بردنش زمانِ نمایش
+ * در صحنه را تنظیم کنم». پس نقشه هم یک «آیتم» با شروع و مدت است، نه پس‌زمینهٔ
+ * ثابت: بیرونِ پنجره چیزی از نقشه/مسیر/توقف دیده نمی‌شود و کلِ انیمیشنِ دوربین
+ * داخل همان بازه می‌گذرد.
+ * ====================================================================== */
+export const MAP_WINDOW_MIN = 0.6;
+
+/** پنجرهٔ نقشه؛ خالی = کل صحنه */
+export function sceneWindow(
+  scene: Scene,
+  sceneDuration?: number,
+): { start: number; duration: number } {
+  const total = Math.max(0.3, Number(sceneDuration ?? scene.duration) || 0.3);
+  const raw = scene.mapWindow;
+  if (!raw || !Number.isFinite(raw.start) || !Number.isFinite(raw.duration)) {
+    return { start: 0, duration: total };
+  }
+  const start = Math.min(Math.max(0, total - MAP_WINDOW_MIN), Math.max(0, raw.start));
+  const duration = Math.min(
+    Math.max(MAP_WINDOW_MIN, raw.duration),
+    Math.max(MAP_WINDOW_MIN, total - start),
+  );
+  return { start, duration };
+}
+
+/** ثبت/تغییر پنجرهٔ نقشه؛ `{start: 0, duration: total}` یعنی «کل صحنه» و پاک می‌شود */
+export function withSceneWindow(
+  scene: Scene,
+  patch: { start?: number; duration?: number },
+  sceneDuration?: number,
+): Scene {
+  const total = Math.max(0.3, Number(sceneDuration ?? scene.duration) || 0.3);
+  const current = sceneWindow(scene, total);
+  const start = Math.min(
+    Math.max(0, total - MAP_WINDOW_MIN),
+    Math.max(0, Number(patch.start ?? current.start) || 0),
+  );
+  const duration = Math.min(
+    Math.max(MAP_WINDOW_MIN, total - start),
+    Math.max(MAP_WINDOW_MIN, Number(patch.duration ?? current.duration) || MAP_WINDOW_MIN),
+  );
+  const plain = start <= 0.01 && duration >= total - 0.02;
+  return {
+    ...scene,
+    mapWindow: plain
+      ? null
+      : {
+          start: Math.round(start * 100) / 100,
+          duration: Math.round(duration * 100) / 100,
+        },
+  } as Scene;
+}
+
+/** آیا زمان‌بندیِ نقشه دستی است؟ */
+export function hasCustomWindow(scene: Scene): boolean {
+  return Boolean(scene.mapWindow);
+}
+
+/* ======================================================================
+ * زمان‌بندیِ المان‌های رویدادی (۲٫۰٫۴۹)
+ *
+ * هر المان (کالاوت، حلقه، چت، تایمر، آدمک) مثل یک آیتم، شروع و مدتِ خودش را
+ * دارد و روی نوارِ زمان با کشیدنِ افقی جابه‌جا می‌شود.
+ * ====================================================================== */
+export function overlayAutoStart(scene: Scene, index: number): number {
+  const base = choreoDelay(scene.choreo, 'overlays') + (scene.itemStart ?? 0.35);
+  const stagger = Math.max(0.15, Math.min(1.2, scene.itemStagger ?? 0.4));
+  return base + Math.max(0, index) * stagger;
+}
+
+/** زمانِ ورودِ المان: دستی (`item.start`) یا خودکار */
+export function overlayStart(scene: Scene, index: number): number {
+  const item = scene.overlays?.[index] as OverlayItem | undefined;
+  const manual = item?.start;
+  if (typeof manual === 'number' && Number.isFinite(manual)) {
+    return Math.max(0, manual);
+  }
+  return overlayAutoStart(scene, index);
+}
+
+/** مدتِ نمایشِ المان؛ `null` = تا پایانِ صحنه */
+export function overlayDurationAt(scene: Scene, index: number): number | null {
+  const item = scene.overlays?.[index] as OverlayItem | undefined;
+  const value = item?.duration;
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0.1, value) : null;
+}
+
+/** مدتِ نمایشِ المان با احتسابِ پایانِ صحنه */
+export function overlayVisibleSeconds(
+  scene: Scene,
+  index: number,
+  start: number,
+  sceneDuration: number,
+): number {
+  const custom = overlayDurationAt(scene, index);
+  const room = Math.max(0.2, sceneDuration - start);
+  if (custom === null) return room;
+  return Math.max(0.2, Math.min(custom, room));
+}
+
+/** ثبتِ تغییرِ یک المان (متن، جا، اندازه، انیمیشن، زمان…) */
+export function withOverlayPatch(
+  scene: Scene,
+  index: number,
+  patch: Partial<OverlayItem>,
+): Scene {
+  const list = [...(scene.overlays ?? [])];
+  const item = list[index];
+  if (!item) return scene;
+  list[index] = { ...item, ...patch };
+  return { ...scene, overlays: list } as Scene;
+}
+
+/** زمانِ دستیِ یک المان؛ `null` = برگشت به چیدمان خودکار */
+export function withOverlayStart(scene: Scene, index: number, start: number | null): Scene {
+  return withOverlayPatch(scene, index, {
+    start:
+      start === null
+        ? null
+        : Math.round(Math.min(ITEM_TIMING_MAX, Math.max(ITEM_TIMING_MIN, start)) * 100) / 100,
+  });
+}
+
+/** مدتِ نمایشِ یک المان؛ `null` = تا پایانِ صحنه */
+export function withOverlayDuration(scene: Scene, index: number, duration: number | null): Scene {
+  return withOverlayPatch(scene, index, {
+    duration:
+      duration === null
+        ? null
+        : Math.round(
+            Math.min(ITEM_TIMING_MAX, Math.max(ITEM_DURATION_MIN, duration)) * 100,
+          ) / 100,
+  });
+}
+
+/**
+ * شروعِ هر لایه — تنها منبعِ حقیقت برای نوار زمان، ویرایشگرِ لایه و رندرر.
+ * `sceneDuration` را می‌دهیم چون دامنهٔ صحنه گاهی از spans می‌آید (گرد‌شده).
+ */
+export function layerStart(scene: Scene, layer: SceneLayer, sceneDuration?: number): number {
+  switch (layer.kind) {
+    case 'item':
+      return sceneItemStart(scene, layer.index);
+    case 'map':
+      return sceneWindow(scene, sceneDuration).start;
+    case 'overlay':
+      return overlayStart(scene, layer.index);
+    default:
+      return layer.start;
+  }
+}
+
+/** آیا زمانِ این لایه دستی است؟ */
+export function layerHasCustomTiming(scene: Scene, layer: SceneLayer): boolean {
+  if (layer.kind === 'item') return customStart(scene, layer.index) !== null;
+  if (layer.kind === 'overlay') {
+    const item = scene.overlays?.[layer.index] as OverlayItem | undefined;
+    return typeof item?.start === 'number';
+  }
+  if (layer.kind === 'map') return hasCustomWindow(scene);
+  return false;
+}
+
+/** مدتِ نمایشِ لایه؛ `null` = تا پایانِ صحنه */
+export function layerCustomDuration(scene: Scene, layer: SceneLayer): number | null {
+  if (layer.kind === 'item') return layerDurationAt(scene, layer.index);
+  if (layer.kind === 'overlay') return overlayDurationAt(scene, layer.index);
+  if (layer.kind === 'map') {
+    return scene.mapWindow ? sceneWindow(scene).duration : null;
+  }
+  return null;
+}
+
+/** مدتِ نهاییِ نمایشِ لایه با احتسابِ پایانِ صحنه */
+export function layerVisible(
+  scene: Scene,
+  layer: SceneLayer,
+  sceneDuration: number,
+): number {
+  const start = layerStart(scene, layer, sceneDuration);
+  if (layer.kind === 'map') {
+    return Math.max(0.2, sceneWindow(scene, sceneDuration).duration);
+  }
+  if (layer.kind === 'overlay') {
+    return overlayVisibleSeconds(scene, layer.index, start, sceneDuration);
+  }
+  if (layer.kind === 'item') {
+    return layerVisibleSeconds(scene, layer.index, start, sceneDuration);
+  }
+  return Math.max(0.2, sceneDuration - start);
+}
+
 /**
  * فهرست لایه‌های یک صحنه، به همان ترتیبی که روی صحنه دیده می‌شوند.
- * عنوان همیشه اول است (مثل لایه‌ی بالای یک اسلاید)، بعد آیتم‌ها.
+ * برای صحنه‌های نقشه‌ای، ردیفِ اول «کل نقشه» است (خواستهٔ ۲٫۰٫۴۹)؛ بعد
+ * المان‌های اضافه‌شده (کالاوت، نمودار، هر چیز دیگر) و در آخر عنوان/رسانه.
  */
 export function sceneLayers(scene: Scene, options?: LayerOptions): SceneLayer[] {
   const layers: SceneLayer[] = [];
-  const headingStart = choreoDelay(scene.choreo, 'heading');
+  /**
+   * ردیفِ اولِ همیشگی (۲٫۰٫۴۹): خودِ صحنه. در صحنه‌های نقشه‌ای این ردیف «کل
+   * نقشه با نقاط و توقف‌ها» است و جابه‌جایی‌اش پنجرهٔ نمایشِ نقشه را عوض
+   * می‌کند؛ در بقیهٔ صحنه‌ها فقط برای انتخاب است.
+   */
+  const isMapScene = scene.kind === 'map' || scene.kind === 'focus';
+  const win = sceneWindow(scene);
   layers.push({
-    id: 'heading',
-    kind: 'heading',
+    id: 'stage',
+    kind: 'map',
     index: 0,
-    label: scene.title?.trim() || 'عنوان صحنه',
-    start: 0,
-    editable: false,
-    hint: `از ترتیب اجرا می‌آید (${headingStart.toFixed(2)} ثانیه). فقط برای انتخاب.`,
+    label: isMapScene ? 'کلِ نقشه (مسیر، نقاط و توقف‌ها)' : `کلِ صحنه · ${scene.title?.trim() || ''}`.trim(),
+    start: win.start,
+    editable: isMapScene,
+    hint: isMapScene
+      ? 'این یک آیتم است: با کشیدنِ افقی، زمانِ نمایشِ نقشه در صحنه را جابه‌جا کن و با لبهٔ پایان، مدت را.'
+      : 'کل صحنه؛ برای جابه‌جاییِ زمانِ صحنه از نمای «همهٔ صحنه‌ها» استفاده کن.',
   });
   const mediaStart = choreoDelay(scene.choreo, 'media');
   if (hasMedia(scene)) {
@@ -347,6 +552,22 @@ export function sceneLayers(scene: Scene, options?: LayerOptions): SceneLayer[] 
       hint: 'زمان تصویر از «ترتیب اجرای اجزا» می‌آید.',
     });
   }
+  /**
+   * المان‌های اضافه‌شده (کالاوت، نمودار، هر چیز دیگر) در ردیف‌های بعدی و
+   * **قابل کشیدن** هستند — خواستهٔ ۲٫۰٫۴۹: «ردیف دوم تایم‌لاین قرار گیرد و
+   * بتوانم با جلو و عقب بردنش زمان نمایش در صحنه را تنظیم کنم».
+   */
+  (scene.overlays ?? []).forEach((overlay, index) => {
+    layers.push({
+      id: `overlay-${overlay.id ?? index}`,
+      kind: 'overlay',
+      index,
+      label: overlay.title?.trim() || 'المان رویدادی',
+      start: overlayStart(scene, index),
+      editable: true,
+      hint: 'روی نوار بکش تا زمانِ ورودش عوض شود؛ لبهٔ پایان = مدتِ نمایش.',
+    });
+  });
   const labels = itemLabels(scene);
   const editable = EDITABLE_ITEM_KINDS.has(scene.kind);
   labels.forEach((label, index) => {
@@ -362,17 +583,15 @@ export function sceneLayers(scene: Scene, options?: LayerOptions): SceneLayer[] 
         : 'این صحنه با ریتم/پیشرفت خودش جلو می‌رود؛ ردیف فقط برای انتخاب است.',
     });
   });
-  (scene.overlays ?? []).forEach((overlay, index) => {
-    const auto = choreoDelay(scene.choreo, 'overlays') + (scene.itemStart ?? 0.35) + index * (scene.itemStagger ?? 0.4);
-    layers.push({
-      id: `overlay-${overlay.id ?? index}`,
-      kind: 'overlay',
-      index,
-      label: overlay.title?.trim() || 'المان رویدادی',
-      start: auto,
-      editable: false,
-      hint: 'المان‌های رویدادی از پنل المان‌ها تنظیم می‌شوند.',
-    });
+  const headingStart = choreoDelay(scene.choreo, 'heading');
+  layers.push({
+    id: 'heading',
+    kind: 'heading',
+    index: 0,
+    label: scene.title?.trim() || 'عنوان صحنه',
+    start: headingStart,
+    editable: false,
+    hint: `از ترتیب اجرا می‌آید (${headingStart.toFixed(2)} ثانیه). فقط برای انتخاب.`,
   });
   return layers;
 }
@@ -393,7 +612,21 @@ function hasMedia(scene: Scene): boolean {
 }
 
 /** ثبت زمان دستی برای یک آیتم؛ `null` یعنی برگشتن به چیدمان خودکار */
-export function withLayerStart(scene: Scene, layer: SceneLayer, start: number | null): Scene {
+export function withLayerStart(
+  scene: Scene,
+  layer: SceneLayer,
+  start: number | null,
+  sceneDuration?: number,
+): Scene {
+  /**
+   * سه نوع لایه زمانِ آزاد دارند (۲٫۰٫۴۹): آیتم‌های معمولی، المان‌های اضافه‌شده
+   * و خودِ نقشه. بقیه (عنوان/رسانه) از ترتیب اجرا می‌آیند.
+   */
+  if (layer.kind === 'overlay') return withOverlayStart(scene, layer.index, start);
+  if (layer.kind === 'map') {
+    if (start === null) return { ...scene, mapWindow: null } as Scene;
+    return withSceneWindow(scene, { start }, sceneDuration);
+  }
   if (layer.kind !== 'item') return scene;
   const count = Math.max(layer.index + 1, itemCount(scene), 1);
   const list: (number | null)[] = Array.from({ length: count }, (_, index) => {
@@ -404,6 +637,24 @@ export function withLayerStart(scene: Scene, layer: SceneLayer, start: number | 
     start === null ? null : Math.round(Math.min(ITEM_TIMING_MAX, Math.max(ITEM_TIMING_MIN, start)) * 100) / 100;
   const next = { ...scene, itemTiming: list.some((entry) => entry !== null) ? list : null };
   return next as Scene;
+}
+
+/**
+ * مدتِ نمایشِ یک لایه از راهِ نوار زمان (۲٫۰٫۴۹): برای آیتم‌ها آرایهٔ
+ * `itemDuration`، برای المان‌ها خودِ المان و برای نقشه پنجرهٔ نقشه.
+ */
+export function withLayerDuration(
+  scene: Scene,
+  layer: SceneLayer,
+  duration: number | null,
+  sceneDuration?: number,
+): Scene {
+  if (layer.kind === 'overlay') return withOverlayDuration(scene, layer.index, duration);
+  if (layer.kind === 'map') {
+    if (duration === null) return { ...scene, mapWindow: null } as Scene;
+    return withSceneWindow(scene, { duration }, sceneDuration);
+  }
+  return withLayerDurationAt(scene, layer.index, duration);
 }
 
 /** نرمال‌سازی فهرست آیتم‌های قفل‌شده */

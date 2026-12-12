@@ -38,6 +38,7 @@ import type {
 import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeChoreo, normalizeSceneAnim } from './anim';
 import {
+  ITEM_TIMING_MAX,
   normalizeItemDuration,
   normalizeItemLock,
   normalizeItemOffset,
@@ -866,6 +867,23 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         itemDuration: normalizeItemDuration(scene.itemDuration) ?? undefined,
         itemOffset: normalizeItemOffset(scene.itemOffset) ?? undefined,
         itemLock: normalizeItemLock(scene.itemLock, 64) ?? undefined,
+        /**
+         * پنجرهٔ نقشه (۲٫۰٫۴۹): فقط وقتی ذخیره می‌شود که کاربر جابه‌جا کرده
+         * باشد؛ پروژه‌های قدیمی همان JSON قبلی را می‌دهند.
+         */
+        mapWindow: (() => {
+          const raw = (scene as { mapWindow?: unknown }).mapWindow;
+          if (!raw || typeof raw !== 'object') return undefined;
+          const entry = raw as { start?: unknown; duration?: unknown };
+          const start = Number(entry.start);
+          const duration = Number(entry.duration);
+          if (!Number.isFinite(start) || !Number.isFinite(duration)) return undefined;
+          if (start <= 0.01 && duration >= Number(scene.duration) - 0.02) return undefined;
+          return {
+            start: Math.round(Math.min(ITEM_TIMING_MAX, Math.max(0, start)) * 100) / 100,
+            duration: Math.round(Math.min(ITEM_TIMING_MAX, Math.max(0.6, duration)) * 100) / 100,
+          };
+        })(),
         enter: scene.enter && scene.enter !== 'none' ? normalizeSceneAnim(scene.enter) : undefined,
         exit: scene.exit && scene.exit !== 'none' ? normalizeSceneAnim(scene.exit) : undefined,
         animStrength:

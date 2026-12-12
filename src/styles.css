@@ -9709,3 +9709,135 @@ input[type='time'] {
 .timeline-ruler {
   height: 26px;
 }
+
+/* ======================================================================
+ * ۲٫۰٫۴۹ — نقشه به‌عنوان آیتمِ اولِ نوارِ زمان + تنظیماتِ المان‌ها
+ *
+ * ایرادِ کاربر: «کل نقشه و نقاط و توقف بعنوان یک آیتم در لاینِ اول باشد و
+ * المان‌های اضافه‌شده در ردیفِ بعدی، با جلو و عقب بردنشان زمانِ نمایش را تنظیم
+ * کنم؛ و هر المان تنظیماتِ اندازه/جا/انیمیشن داشته باشد».
+ * ====================================================================== */
+
+.schedule-row.kind-map {
+  background: color-mix(in srgb, var(--accent) 5%, rgba(255, 255, 255, 0.03));
+  border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.schedule-row.kind-overlay {
+  background: rgba(148, 196, 255, 0.05);
+}
+
+.schedule-bar.kind-map {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.schedule-bar.kind-overlay {
+  border-color: rgba(148, 196, 255, 0.55);
+  background: rgba(148, 196, 255, 0.18);
+}
+
+.schedule-row.kind-map .schedule-row-name,
+.schedule-row.kind-overlay .schedule-row-name {
+  font-weight: 600;
+}
+
+/* ---------------- ویرایشگرِ المان‌های اضافه‌شده ---------------- */
+
+.overlay-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.overlay-editor-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
+.overlay-editor-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+}
+
+.overlay-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.overlay-add-row .chip-btn,
+.overlay-editor > .soft-btn {
+  font-size: var(--fs-2xs);
+}
+
+.overlay-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.028);
+}
+
+.overlay-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.overlay-card-head .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.overlay-kind-chip {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+
+.overlay-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 6px;
+}
+
+.overlay-card-grid .field {
+  gap: 3px;
+}
+
+.overlay-card-grid.is-time {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+
+.overlay-editor.is-empty {
+  padding: 9px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+@media (max-width: 720px) {
+  .overlay-card-grid.is-time {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .schedule-rows {
+    max-height: 196px;
+  }
+}

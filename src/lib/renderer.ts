@@ -64,7 +64,15 @@ import {
   zoomCameraAt,
   type MapCamera,
 } from './mapView';
-import { layerDurationAt, layerOffset, layerStartAt, sceneItemStart } from './layers';
+import {
+  layerDurationAt,
+  layerOffset,
+  layerStartAt,
+  overlayStart,
+  overlayVisibleSeconds,
+  sceneItemStart,
+  sceneWindow,
+} from './layers';
 import {
   buildPalette,
   glassStyleFor,
@@ -2569,23 +2577,35 @@ export class StageRenderer {
       }
     }
     switch (span.scene.kind) {
-      case 'map':
+      case 'map': {
+        /*
+         * پنجرهٔ نقشه (۲٫۰٫۴۹): کاربر گفت «کل نقشه و نقاط و توقف بعنوان یک آیتم
+         * در خطِ اول باشد و بتوانم زمانِ نمایشش را جلو و عقب ببرم». پس کلِ
+         * محتوای نقشه داخلِ همین پنجره رسم می‌شود و انیمیشنِ دوربین با مدتِ
+         * خودِ پنجره حساب می‌شود (نه با مدتِ کلِ صحنه).
+         */
+        const slice = this.mapWindowSlice(span.scene, span.duration, local);
+        if (!slice) break;
         this.drawMapScene(
-          span.scene,
-          local,
-          alpha,
+          slice.scene,
+          slice.local,
+          alpha * slice.alpha,
           pal,
           sceneAccent,
           spans[index + 1],
           project,
         );
         break;
+      }
       case 'title':
         this.drawTitleScene(project, span.scene, local, alpha, pal, sceneAccent);
         break;
-      case 'focus':
-        this.drawFocusScene(span.scene, local, alpha, pal, sceneAccent, project);
+      case 'focus': {
+        const slice = this.mapWindowSlice(span.scene, span.duration, local);
+        if (!slice) break;
+        this.drawFocusScene(slice.scene, slice.local, alpha * slice.alpha, pal, sceneAccent, project);
         break;
+      }
       case 'highlight':
         this.drawHighlightScene(project, span.scene, local, alpha, pal, sceneAccent);
         break;
@@ -11721,6 +11741,33 @@ export class StageRenderer {
    * ردیف آدمک. بعد از فوکس رسم می‌شوند تا همیشه تیز بمانند — پس‌زمینه می‌تواند
    * بلور شود و المان روی آن خوانا بماند.
    */
+  /**
+   * برشِ زمانیِ «پنجرهٔ نقشه» (۲٫۰٫۴۹).
+   *
+   * خروجی `null` یعنی الان بیرونِ پنجره‌ایم و هیچ‌چیز از نقشه نباید کشیده شود.
+   * داخلِ پنجره، همان صحنه با مدتِ پنجره به رسم داده می‌شود تا دوربین/مسیر
+   * دقیقاً در همین بازه تمام شوند؛ `alpha` هم محوِ نرمِ ابتدا/انتهای پنجره است.
+   */
+  private mapWindowSlice<T extends Scene>(
+    scene: T,
+    spanDuration: number,
+    local: number,
+  ): { scene: T; local: number; alpha: number } | null {
+    const win = sceneWindow(scene, spanDuration);
+    const inside = local - win.start;
+    if (inside < -0.001 || inside > win.duration + 0.001) return null;
+    const fadeIn = clamp(inside / 0.35);
+    const fadeOut = clamp((win.duration - inside) / 0.35);
+    const alpha = Math.min(1, Math.max(0, Math.min(fadeIn, fadeOut)));
+    if (alpha <= 0.001) return null;
+    const whole = win.start <= 0.01 && win.duration >= spanDuration - 0.02;
+    return {
+      scene: whole ? scene : ({ ...scene, duration: win.duration } as T),
+      local: Math.max(0, Math.min(win.duration, inside)),
+      alpha,
+    };
+  }
+
   private drawOverlays(
     scene: Scene,
     local: number,
@@ -11730,30 +11777,73 @@ export class StageRenderer {
   ): void {
     const list = scene.overlays ?? [];
     if (!list.length) return;
-    const start = Math.max(0, Math.min(4, scene.itemStart ?? 0.35)) + this.choreoOverlays(scene);
-    const stagger = Math.max(0.15, Math.min(1.2, scene.itemStagger ?? 0.4));
     const ctx = this.ctx;
+    const sceneDuration = Math.max(0.3, Number(scene.duration) || 0.3);
     ctx.save();
     ctx.globalAlpha *= alpha;
     list.forEach((item, index) => {
-      const t = clamp((local - start - index * stagger) / 0.6);
+      /*
+       * زمان‌بندیِ هر المان مستقل است (۲٫۰٫۴۹): `start`/`duration` روی خودِ
+       * المان ذخیره می‌شوند و از همین توابع می‌آیند — همان چیزی که نوارِ زمان
+       * نشان می‌دهد، پس عددِ نوار و پخش هیچ‌وقت دو تا نمی‌شود.
+       */
+      const start = overlayStart(scene, index);
+      const visible = overlayVisibleSeconds(scene, index, start, sceneDuration);
+      const t = clamp((local - start) / 0.6);
       if (t <= 0.001) return;
-      this.drawOverlayItem(item, this.ease(t), pal, accent);
+      const out = clamp((start + visible - local) / 0.3);
+      if (out <= 0.001) return;
+      const opacity = clamp(item.opacity ?? 1, 0, 1);
+      this.drawOverlayItem(item, this.ease(t), pal, accent, {
+        alpha: out * opacity,
+        age: Math.max(0, local - start),
+      });
     });
     ctx.restore();
   }
 
-  private drawOverlayItem(item: OverlayItem, t: number, pal: Palette, accent: string): void {
+  private drawOverlayItem(
+    item: OverlayItem,
+    t: number,
+    pal: Palette,
+    accent: string,
+    options: { alpha?: number; age?: number } = {},
+  ): void {
     const ctx = this.ctx;
     const cx = clamp(item.x ?? 0.5, 0, 1) * STAGE_W;
     const cy = clamp(item.y ?? 0.46, 0, 1) * STAGE_H;
-    const scale = clamp(item.scale ?? 1, 0.5, 1.6);
+    const scale = clamp(item.scale ?? 1, 0.4, 2.4);
+    const alpha = clamp(options.alpha ?? 1, 0, 1);
+    /**
+     * افکتِ ورود به انتخابِ کاربر (۲٫۰٫۴۹): محو، سریدن از پهلو، ترکیدن از
+     * کوچک به بزرگ، یا زومِ آرام. پیش‌فرض همان رفتارِ قدیمی (محو + رشدِ خودِ
+     * نوع) است تا پروژه‌های قبلی تغییر نکنند.
+     */
+    const anim = item.anim ?? 'fade';
+    let dx = 0;
+    let dy = 0;
+    let entryScale = 1;
+    if (anim === 'slide') {
+      const fromRight = (item.x ?? 0.5) >= 0.5;
+      dx = (fromRight ? 1 : -1) * (1 - t) * 46;
+      dy = (1 - t) * 10;
+    } else if (anim === 'pop') {
+      entryScale = 0.7 + 0.3 * t;
+    } else if (anim === 'zoom') {
+      entryScale = 0.55 + 0.45 * t;
+    }
+    const rotate = clamp(item.rotate ?? 0, -45, 45) * (Math.PI / 180);
     ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(scale, scale);
+    ctx.globalAlpha *= alpha;
+    ctx.translate(cx + dx, cy + dy);
+    if (rotate) ctx.rotate(rotate);
+    ctx.scale(scale * entryScale, scale * entryScale);
     switch (item.kind) {
       case 'callout':
         this.drawCalloutOverlay(item, t, pal, accent);
+        break;
+      case 'chart':
+        this.drawChartOverlay(item, t, pal, accent);
         break;
       case 'rings':
         this.drawRingsOverlay(item, t, pal, accent);
@@ -11919,6 +12009,84 @@ export class StageRenderer {
   }
 
   /** حلقه‌های درصد با عنوان و برچسب (نمونه‌ی «عوامل عملکرد») */
+  /**
+   * نمودار ستونی (۲٫۰٫۴۹): کاربر گفت «نمودار یا هر چیز دیگر هم باید بتواند
+   * المان باشد و در ردیفِ دومِ نوارِ زمان زمان‌بندی شود». ستون‌های افقی از
+   * `rows` (برچسب + درصد) کشیده می‌شوند و با `t` رشد می‌کنند.
+   */
+  private drawChartOverlay(item: OverlayItem, t: number, pal: Palette, accent: string): void {
+    const ctx = this.ctx;
+    const rows = item.rows?.length
+      ? item.rows.slice(0, 5)
+      : [
+          { label: 'مورد اول', percent: 78 },
+          { label: 'مورد دوم', percent: 54 },
+          { label: 'مورد سوم', percent: 32 },
+        ];
+    const palette = accentHarmony(accent, Math.max(2, rows.length));
+    const boxW = 300;
+    const rowH = 34;
+    const boxH = 46 + rows.length * rowH + 14;
+    const head = this.ease(clamp(t / 0.4));
+    ctx.save();
+    ctx.globalAlpha *= clamp(head, 0, 1);
+    ctx.fillStyle = 'rgba(8,14,22,0.62)';
+    ctx.strokeStyle = hexToRgba(accent, 0.28);
+    ctx.lineWidth = 1.4;
+    rr(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 14);
+    ctx.fill();
+    ctx.stroke();
+    drawText(ctx, item.title, boxW / 2 - 16, -boxH / 2 + 24, {
+      size: 15,
+      weight: 700,
+      color: pal.ink,
+      align: 'right',
+      maxWidth: boxW - 32,
+    });
+    if (item.body) {
+      drawText(ctx, item.body, boxW / 2 - 16, -boxH / 2 + 41, {
+        size: 11,
+        weight: 500,
+        color: pal.inkDim,
+        align: 'right',
+        maxWidth: boxW - 32,
+      });
+    }
+    const barW = boxW - 132;
+    rows.forEach((row, index) => {
+      const appear = this.ease(clamp((t - 0.1 - index * 0.09) / 0.45));
+      if (appear <= 0.01) return;
+      const percent = clamp(row.percent ?? 0, 0, 100) / 100;
+      const y = -boxH / 2 + 58 + index * rowH;
+      const color = palette[index % palette.length];
+      ctx.save();
+      ctx.globalAlpha *= appear;
+      drawText(ctx, row.label, boxW / 2 - 16, y + 4, {
+        size: 12.5,
+        weight: 600,
+        color: pal.inkDim,
+        align: 'right',
+        maxWidth: 96,
+      });
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      rr(ctx, boxW / 2 - 16 - 100 - barW, y - 5, barW, 11, 6);
+      ctx.fill();
+      const filled = Math.max(4, barW * percent * appear);
+      ctx.fillStyle = color;
+      rr(ctx, boxW / 2 - 16 - 100 - filled, y - 5, filled, 11, 6);
+      ctx.fill();
+      drawText(ctx, `${Math.round(percent * 100)}٪`, -boxW / 2 + 14, y + 4, {
+        size: 12,
+        weight: 700,
+        color: pal.ink,
+        align: 'left',
+        maxWidth: 46,
+      });
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
   private drawRingsOverlay(item: OverlayItem, t: number, pal: Palette, accent: string): void {
     const ctx = this.ctx;
     const rows = item.rows?.length

@@ -5,17 +5,21 @@ import {
   ITEM_TIMING_MAX,
   MOVABLE_ITEM_KINDS,
   isItemLocked,
+  layerCustomDuration,
   layerDurationAt,
+  layerHasCustomTiming,
   layerOffset,
+  layerStart,
+  layerVisible,
   sceneItemStart,
   sceneLayers,
   withItemLock,
   withLayerDuration,
   withLayerOffset,
   withLayerStart,
-  customStart,
   type SceneLayer,
 } from '../lib/layers';
+import { OverlayFields } from './OverlayEditor';
 import { normalizeSpatial, SPATIAL_ITEM_MOVE } from '../lib/spatial';
 import { toFa } from '../lib/timeline';
 
@@ -96,7 +100,13 @@ export function SceneLayerRows({
       event.preventDefault();
       event.stopPropagation();
       const width = track.getBoundingClientRect().width || 1;
-      drag.current = { id: layer.id, start: layer.start, x: event.clientX, width, moved: false };
+      drag.current = {
+        id: layer.id,
+        start: layerStart(scene, layer, safeDur),
+        x: event.clientX,
+        width,
+        moved: false,
+      };
       if (!selectedSet.has(layer.id)) onSelectLayers([layer.id]);
       try {
         (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -105,7 +115,7 @@ export function SceneLayerRows({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectedSet, onSelectLayers, readOnly],
+    [selectedSet, onSelectLayers, readOnly, scene, safeDur],
   );
 
   const moveDrag = useCallback(
@@ -118,7 +128,7 @@ export function SceneLayerRows({
       const delta = ((state.x - event.clientX) / state.width) * safeDur;
       if (Math.abs(event.clientX - state.x) > 2) state.moved = true;
       const next = Math.round(Math.min(ITEM_TIMING_MAX, Math.max(0, state.start + delta)) * 10) / 10;
-      const patch = withLayerStart(scene, layer, next);
+      const patch = withLayerStart(scene, layer, next, safeDur);
       if (patch !== scene) onChange(patch);
     },
     [layers, onChange, safeDur, scene],
@@ -137,9 +147,10 @@ export function SceneLayerRows({
     >
           <div className="scene-layers-rows">
             {layers.map((layer) => {
-              const { percent, width } = layerRowMetrics(layer.start, safeDur);
+              const startAt = layerStart(scene, layer, safeDur);
+              const { percent, width } = layerRowMetrics(startAt, safeDur);
               const active = selectedSet.has(layer.id);
-              const playing = local >= layer.start && local < layer.start + 1.2;
+              const playing = local >= startAt && local < startAt + 1.2;
               return (
                 <div
                   key={layer.id}
@@ -160,7 +171,7 @@ export function SceneLayerRows({
                         return;
                       }
                       onSelectLayers([layer.id]);
-                      onSeek(sceneStart + layer.start + 0.02);
+                      onSeek(sceneStart + startAt + 0.02);
                     }}
                     title={layer.hint}
                   >
@@ -188,7 +199,7 @@ export function SceneLayerRows({
                       role="presentation"
                     >
                       <span className="scene-layer-bar-cap" />
-                      <span className="scene-layer-bar-text">{toFa(layer.start.toFixed(1))}s</span>
+                      <span className="scene-layer-bar-text">{toFa(startAt.toFixed(1))}s</span>
                       {layer.editable ? (
                         <span
                           className="scene-layer-knob"
@@ -225,13 +236,120 @@ export function LayerEditor({
   duration: number;
   onChange: (scene: Scene) => void;
 }) {
-  const custom = customStart(scene, layer.index);
-  const startValue = layer.kind === 'item' ? sceneItemStart(scene, layer.index) : layer.start;
+  const custom = layerHasCustomTiming(scene, layer);
+  const startValue = layerStart(scene, layer, duration);
+  const visible = layerVisible(scene, layer, duration);
+  const customDuration = layerCustomDuration(scene, layer);
 
   const setStart = (value: number) => {
-    const next = withLayerStart(scene, layer, Math.round(Math.max(0, Math.min(duration, value)) * 10) / 10);
-    onChange(next);
+    const next = Math.round(Math.max(0, Math.min(duration, value)) * 10) / 10;
+    onChange(withLayerStart(scene, layer, next, duration));
   };
+  const setDuration = (value: number | null) => {
+    onChange(
+      withLayerDuration(
+        scene,
+        layer,
+        value === null ? null : Math.max(ITEM_DURATION_MIN, Math.round(value * 10) / 10),
+        duration,
+      ),
+    );
+  };
+
+  /**
+   * ردیفِ نقشه (۲٫۰٫۴۹): خودِ نقشه یک آیتم است. تنظیماتش همان پنجرهٔ نمایش
+   * است — کی بیاید و چقدر بماند — و بقیهٔ کارها (نقاط، توقف، ضخامت خط، سرعت)
+   * در پنلِ «مکان و مسیر» می‌ماند.
+   */
+  if (layer.kind === 'map') {
+    if (!layer.editable) {
+      return (
+        <div className="layer-editor is-readonly">
+          <div className="layer-editor-head">
+            <strong>{layer.label}</strong>
+            <span className="layer-editor-badge">کل صحنه</span>
+          </div>
+          <p className="field-hint">{layer.hint}</p>
+        </div>
+      );
+    }
+    return (
+      <div className="layer-editor">
+        <div className="layer-editor-head">
+          <strong>کلِ نقشه (مسیر، نقاط و توقف‌ها)</strong>
+          <span className={`layer-editor-badge${custom ? ' is-custom' : ''}`}>
+            {custom ? 'زمان دستی' : 'کل صحنه'}
+          </span>
+          <button
+            type="button"
+            className="link-btn"
+            /* یک‌جا نوشتن (۲٫۰٫۴۹): دو onChangeِ پشتِ‌سرهم، دومی اولی را پاک می‌کند */
+            onClick={() => onChange(withLayerDuration(scene, layer, null, duration))}
+            title="نقشه دوباره کل صحنه را می‌گیرد"
+          >
+            کل صحنه
+          </button>
+        </div>
+        <div className="layer-editor-grid">
+          <label className="layer-editor-field">
+            <span>شروع (ثانیه)</span>
+            <input
+              type="number"
+              min={0}
+              max={Math.max(0, duration - 0.6)}
+              step={0.1}
+              value={Number(startValue.toFixed(1))}
+              onChange={(event) => setStart(Number(event.target.value))}
+            />
+          </label>
+          <label className="layer-editor-field">
+            <span>مدت نمایش (ثانیه)</span>
+            <input
+              type="number"
+              min={0.6}
+              max={Math.max(0.6, duration - startValue)}
+              step={0.1}
+              placeholder="تا پایان صحنه"
+              value={customDuration ?? ''}
+              onChange={(event) => {
+                const raw = event.target.value;
+                if (raw === '') {
+                  setDuration(null);
+                  return;
+                }
+                const value = Number(raw);
+                if (!Number.isFinite(value)) return;
+                setDuration(value);
+              }}
+            />
+          </label>
+          <span className="layer-editor-note">
+            نقشه از ثانیهٔ {toFa(startValue.toFixed(1))} تا{' '}
+            {toFa((startValue + visible).toFixed(1))} دیده می‌شود؛ کلِ حرکتِ دوربین و
+            مسیر داخلِ همین بازه می‌گذرد.
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  /** ردیفِ المان‌های اضافه‌شده (کالاوت، حلقه، چت، تایمر، آدمک) */
+  if (layer.kind === 'overlay') {
+    return (
+      <div className="layer-editor">
+        <div className="layer-editor-head">
+          <strong>{layer.label}</strong>
+          <span className={`layer-editor-badge${custom ? ' is-custom' : ''}`}>
+            {custom ? 'زمان دستی' : 'خودکار'}
+          </span>
+          <button type="button" className="link-btn" onClick={() => onChange(withLayerStart(scene, layer, null, duration))}>
+            زمان خودکار
+          </button>
+        </div>
+        <OverlayFields scene={scene} index={layer.index} onChange={onChange} duration={duration} />
+      </div>
+    );
+  }
 
   if (layer.kind !== 'item') {
     return (
@@ -249,13 +367,13 @@ export function LayerEditor({
     <div className="layer-editor">
       <div className="layer-editor-head">
         <strong>{layer.label}</strong>
-        <span className={`layer-editor-badge${custom !== null ? ' is-custom' : ''}`}>
-          {custom !== null ? 'زمان دستی' : 'خودکار'}
+        <span className={`layer-editor-badge${custom ? ' is-custom' : ''}`}>
+          {custom !== null && custom ? 'زمان دستی' : 'خودکار'}
         </span>
-        <button type="button" className="link-btn" onClick={() => onChange(withLayerStart(scene, layer, null))}>
+        <button type="button" className="link-btn" onClick={() => onChange(withLayerStart(scene, layer, null, duration))}>
           زمان خودکار
         </button>
-        <button type="button" className="link-btn" onClick={() => onChange(withLayerStart(scene, layer, 0))}>
+        <button type="button" className="link-btn" onClick={() => onChange(withLayerStart(scene, layer, 0, duration))}>
           ۰
         </button>
         {MOVABLE_ITEM_KINDS.has(scene.kind) ? (
@@ -314,12 +432,12 @@ export function LayerEditor({
             onChange={(event) => {
               const raw = event.target.value;
               if (raw === '') {
-                onChange(withLayerDuration(scene, layer.index, null));
+                setDuration(null);
                 return;
               }
               const value = Number(raw);
               if (!Number.isFinite(value)) return;
-              onChange(withLayerDuration(scene, layer.index, value));
+              setDuration(value);
             }}
           />
         </label>

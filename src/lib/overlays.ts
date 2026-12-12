@@ -8,12 +8,21 @@
  */
 
 import type { OverlayItem, OverlayKind, OverlayRow } from '../types';
+import { ITEM_TIMING_MAX } from './layers';
 
-export const OVERLAY_KINDS: OverlayKind[] = ['callout', 'rings', 'chat', 'timer', 'people'];
+export const OVERLAY_KINDS: OverlayKind[] = [
+  'callout',
+  'chart',
+  'rings',
+  'chat',
+  'timer',
+  'people',
+];
 
 export const OVERLAY_LABEL: Record<OverlayKind, string> = {
   callout: 'کالاوت با خط راهنما',
   rings: 'حلقه‌های درصد',
+  chart: 'نمودار ستونی',
   chat: 'حباب‌های گفتگو',
   timer: 'تایمر و کرنومتر',
   people: 'ردیف آدمک آماری',
@@ -22,6 +31,7 @@ export const OVERLAY_LABEL: Record<OverlayKind, string> = {
 export const OVERLAY_NOTE: Record<OverlayKind, string> = {
   callout: 'نقطه، خط راهنما و جعبه‌ی برچسب',
   rings: 'سه حلقه با عدد در مرکز',
+  chart: 'ستون‌های افقی با درصد — برای مقایسهٔ چند عدد',
   chat: 'پیام‌های پشت‌سرهم با آواتار',
   timer: 'دو بلوک عدد بزرگ با برچسب',
   people: 'ده آدمک در هر ردیف تا درصد',
@@ -48,6 +58,20 @@ export function overlayDemo(kind: OverlayKind): OverlayItem {
         x: 0.62,
         y: 0.46,
         side: 'end',
+      };
+    case 'chart':
+      return {
+        id: overlayId('chart'),
+        kind,
+        title: 'سهم فروش',
+        body: 'مقایسهٔ سریعِ سه قلم',
+        x: 0.5,
+        y: 0.52,
+        rows: [
+          { label: 'آنلاین', percent: 78 },
+          { label: 'حضوری', percent: 54 },
+          { label: 'نمایندگی', percent: 32 },
+        ],
       };
     case 'rings':
       return {
@@ -161,6 +185,34 @@ export function normalizeOverlay(value: unknown): OverlayItem | null {
   }
   const rows = cleanRows(input.rows);
   if (rows.length) overlay.rows = rows;
+  /**
+   * ظاهرِ آزاد و زمان‌بندیِ المان (۲٫۰٫۴۹): چرخش، شفافیت، افکتِ ورود و
+   * شروع/مدت. خالی‌بودن‌شان یعنی همان رفتارِ خودکارِ قبلی.
+   */
+  const rotate = Number(input.rotate);
+  if (Number.isFinite(rotate) && Math.abs(rotate) > 0.01) {
+    overlay.rotate = Math.round(clamp(rotate, -45, 45) * 10) / 10;
+  }
+  const opacity = Number(input.opacity);
+  if (Number.isFinite(opacity) && opacity < 0.99) {
+    overlay.opacity = Math.round(clamp(opacity, 0.1, 1) * 100) / 100;
+  }
+  if (
+    input.anim === 'fade' ||
+    input.anim === 'slide' ||
+    input.anim === 'pop' ||
+    input.anim === 'zoom'
+  ) {
+    overlay.anim = input.anim;
+  }
+  const start = Number(input.start);
+  if (input.start !== null && input.start !== undefined && Number.isFinite(start)) {
+    overlay.start = Math.round(clamp(start, 0, ITEM_TIMING_MAX) * 100) / 100;
+  }
+  const duration = Number(input.duration);
+  if (input.duration !== null && input.duration !== undefined && Number.isFinite(duration)) {
+    overlay.duration = Math.round(clamp(duration, 0.1, ITEM_TIMING_MAX) * 100) / 100;
+  }
   return overlay;
 }
 
