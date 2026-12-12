@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react';
-import type { FocusScene, Scene } from '../types';
+import type { Scene } from '../types';
 import { KIND_LABEL } from './primitives';
 import { LayerEditor } from './SceneLayerRows';
 import {
@@ -82,69 +82,6 @@ export function SceneSchedule({
 
   /** لایه‌هایی که زمانشان با کشیدنِ نوار عوض می‌شود (نقشه، المان‌ها و آیتم‌ها) */
   const movable = layers.filter((layer) => layer.editable);
-
-  const focus = scene.kind === 'focus' ? (scene as FocusScene).focus : null;
-  const stopRows = useMemo(() => {
-    if (!focus) return [] as Array<{
-      id: string;
-      label: string;
-      at: number;
-      hold: number;
-      type: 'waypoint' | 'stop';
-      index: number;
-    }>;
-    const list: Array<{
-      id: string;
-      label: string;
-      at: number;
-      hold: number;
-      type: 'waypoint' | 'stop';
-      index: number;
-    }> = [];
-    (focus.waypoints ?? []).forEach((waypoint, index) => {
-      list.push({
-        id: `wp-${index}`,
-        label: waypoint.label?.trim() || `ایست ${toFa(index + 2)}`,
-        at: (index + 1) / Math.max(1, focus.waypoints?.length ?? 1),
-        hold: Number(waypoint.hold ?? 0) || 0,
-        type: 'waypoint',
-        index,
-      });
-    });
-    (focus.routeStops ?? []).forEach((stop, index) => {
-      list.push({
-        id: `st-${index}`,
-        label: stop.label?.trim() || `توقف ${toFa(index + 1)}`,
-        at: Math.max(0, Math.min(1, Number(stop.at) || 0)),
-        hold: Number(stop.hold ?? 0) || 0,
-        type: 'stop',
-        index,
-      });
-    });
-    return list.sort((a, b) => a.at - b.at);
-  }, [focus]);
-
-  const patchFocus = (mutate: (data: NonNullable<typeof focus>) => void) => {
-    if (scene.kind !== 'focus') return;
-    const data = { ...(scene as FocusScene).focus };
-    mutate(data);
-    onChange({ ...(scene as FocusScene), focus: data });
-  };
-
-  const setStopHold = (row: { type: 'waypoint' | 'stop'; index: number }, hold: number) => {
-    const value = Math.max(0, Math.min(60, round(hold)));
-    patchFocus((data) => {
-      if (row.type === 'waypoint') {
-        const list = [...(data.waypoints ?? [])];
-        list[row.index] = { ...list[row.index], hold: value };
-        data.waypoints = list;
-      } else {
-        const list = [...(data.routeStops ?? [])];
-        list[row.index] = { ...list[row.index], at: list[row.index].at, hold: value };
-        data.routeStops = list;
-      }
-    });
-  };
 
   const startOf = (layer: SceneLayer) => layerStart(scene, layer, duration);
 
@@ -249,8 +186,9 @@ export function SceneSchedule({
           </span>
         </strong>
         <span className="schedule-hint">
-          ردیفِ اول خودِ نقشه است؛ هر المانی که اضافه کنی ردیفِ خودش را می‌گیرد — نوارش را
-          افقی بکش تا زمانِ نمایشش در صحنه جلو/عقب برود
+          {scene.kind === 'map' || scene.kind === 'focus'
+            ? 'کلِ نقشه (مسیر، نقاط و توقف‌ها) یک ردیف است و نقاط در تایم‌لاین نمی‌آیند؛ هر المانِ اضافه‌شده ردیفِ خودش را می‌گیرد'
+            : 'هر المانی که اضافه کنی یک ردیف می‌گیرد — نوارش را افقی بکش تا زمانِ نمایشش جلو/عقب برود'}
         </span>
         <button
           type="button"
@@ -353,39 +291,6 @@ export function SceneSchedule({
               );
             })}
 
-            {stopRows.map((row) => (
-              <div key={row.id} className="schedule-row is-stop">
-                <div className="schedule-row-head">
-                  <label className="schedule-hold">
-                    <input
-                      type="number"
-                      min={0}
-                      max={60}
-                      step={0.5}
-                      value={row.hold}
-                      onChange={(event) => setStopHold(row, Number(event.target.value))}
-                      aria-label="مدتِ ایستادن"
-                    />
-                    <span>ثانیه</span>
-                  </label>
-                  <span className="schedule-row-name">{row.label}</span>
-                  <span className="schedule-row-badge">کارت/کالاوت</span>
-                  <span className="schedule-row-time">{toFa(Math.round(row.at * 100))}٪ مسیر</span>
-                </div>
-                <div className="schedule-bar-area">
-                  <div
-                    className="schedule-bar is-fixed"
-                    style={{
-                      right: `${Math.min(100, row.at * 100)}%`,
-                      width: `${Math.max(2, Math.min(100, (row.hold / Math.max(1, duration)) * 100))}%`,
-                    }}
-                    title="جای این کارت روی مسیر؛ اندازه/رنگ/انیمیشنش در پنلِ «مکان و مسیر» است"
-                  >
-                    <span className="schedule-bar-label">{row.label}</span>
-                  </div>
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       </div>

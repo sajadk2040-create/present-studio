@@ -533,7 +533,7 @@ export function sceneLayers(scene: Scene, options?: LayerOptions): SceneLayer[] 
     id: 'stage',
     kind: 'map',
     index: 0,
-    label: isMapScene ? 'کلِ نقشه (مسیر، نقاط و توقف‌ها)' : `کلِ صحنه · ${scene.title?.trim() || ''}`.trim(),
+    label: isMapScene ? 'کلِ نقشه (مسیر و توقف‌ها)' : `کلِ صحنه · ${scene.title?.trim() || ''}`.trim(),
     start: win.start,
     editable: isMapScene,
     hint: isMapScene
@@ -583,16 +583,24 @@ export function sceneLayers(scene: Scene, options?: LayerOptions): SceneLayer[] 
         : 'این صحنه با ریتم/پیشرفت خودش جلو می‌رود؛ ردیف فقط برای انتخاب است.',
     });
   });
-  const headingStart = choreoDelay(scene.choreo, 'heading');
-  layers.push({
-    id: 'heading',
-    kind: 'heading',
-    index: 0,
-    label: scene.title?.trim() || 'عنوان صحنه',
-    start: headingStart,
-    editable: false,
-    hint: `از ترتیب اجرا می‌آید (${headingStart.toFixed(2)} ثانیه). فقط برای انتخاب.`,
-  });
+  /**
+   * عنوانِ صحنه در صحنه‌های نقشه‌ای ردیفِ جدا نمی‌گیرد (۲٫۰٫۵۰): خواستهٔ کاربر
+   * «کل نقشه و تنظیماتش در یک ردیف باشد و نقاطِ مبدأ/مقصد و توقف‌ها در
+   * تایم‌لاین نیایند». پس برای نقشه/زوم محله فقط یک ردیف (خودِ نقشه) و بعد
+   * المان‌های اضافه‌شده می‌ماند.
+   */
+  if (!isMapScene) {
+    const headingStart = choreoDelay(scene.choreo, 'heading');
+    layers.push({
+      id: 'heading',
+      kind: 'heading',
+      index: 0,
+      label: scene.title?.trim() || 'عنوان صحنه',
+      start: headingStart,
+      editable: false,
+      hint: `از ترتیب اجرا می‌آید (${headingStart.toFixed(2)} ثانیه). فقط برای انتخاب.`,
+    });
+  }
   return layers;
 }
 
