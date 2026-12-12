@@ -2919,6 +2919,100 @@ kbd {
   white-space: nowrap;
 }
 
+/* ---------- دو اسلاتِ مبدأ/مقصد در پنجره‌ی نقشه (۲٫۰٫۱۱) ---------- */
+.picker-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.picker-slot {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(8, 13, 20, 0.6);
+  overflow: hidden;
+}
+
+.picker-slot.is-active {
+  border-color: rgba(56, 232, 200, 0.85);
+  box-shadow: 0 0 0 1px rgba(56, 232, 200, 0.35) inset;
+}
+
+.picker-slot.is-end.is-active {
+  border-color: rgba(255, 159, 67, 0.85);
+  box-shadow: 0 0 0 1px rgba(255, 159, 67, 0.32) inset;
+}
+
+.picker-slot-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.picker-slot-num {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: #04070c;
+  background: #38e8c8;
+}
+
+.picker-slot.is-end .picker-slot-num {
+  background: #ff9f43;
+}
+
+.picker-slot-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.picker-slot-text b {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.picker-slot-text i {
+  font-style: normal;
+  font-size: var(--fs-xs);
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.picker-slot-clear {
+  flex: none;
+  width: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.picker-slot-clear:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
 .picker-badge {
   position: absolute;
   inset-inline-start: 12px;

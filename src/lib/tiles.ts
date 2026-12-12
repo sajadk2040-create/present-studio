@@ -323,6 +323,33 @@ export function getBlockedSources(): string[] {
   return [...blockedNames];
 }
 
+/**
+ * منابعی که بدون کلید کار می‌کنند (۲٫۰٫۱۱).
+ *
+ * ایراد کاربر: در پنجره‌ی انتخاب نقطه بعضی منابع واترمارک «API KEY REQUIRED»
+ * می‌گذاشتند و کاربر باید دستی منبع را عوض می‌کرد. سازوکار: فهرستِ چرخش و
+ * انتخابِ خودکار فقط از همین نمایه‌ها می‌گذرد؛ منبعِ کلیددار فقط وقتی می‌آید
+ * که خود کاربر آگاهانه انتخابش کرده باشد.
+ */
+export function usableSourceIndexes(): number[] {
+  const all = TILE_SOURCES.map((_, index) => index);
+  const usable = all.filter(
+    (index) =>
+      !TILE_SOURCES[index].requiresKey && !blockedNames.includes(TILE_SOURCES[index].name),
+  );
+  return usable.length ? usable : all;
+}
+
+/** منبع بی‌کلیدِ بعدی/قبلی؛ اگر منبع فعلی در فهرست نبود، اولین منبع بی‌کلید */
+export function nextUsableSourceIndex(current: number, step = 1): number {
+  const list = usableSourceIndexes();
+  if (!list.length) return current;
+  const at = list.indexOf(current);
+  if (at < 0) return list[0];
+  const offset = ((at + step) % list.length + list.length) % list.length;
+  return list[offset];
+}
+
 /** نمایه‌ی منابعي که فعلاً امتحان می‌شوند (به ترتیب اولویت) */
 function orderedIndexes(priority: string[]): number[] {
   const seen = new Set<number>();

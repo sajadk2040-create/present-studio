@@ -1083,6 +1083,12 @@ export default function App() {
   const pickerInitial = (() => {
     if (pickingScene && pickingScene.kind === 'map') {
       const point = pickingScene.map.fromPoint;
+      // ویرایشِ مسیر موجود: دوربین وسطِ مبدأ و مقصد باز شود تا هر دو در کادر
+      // باشند (۲٫۰٫۱۱)
+      const end = pickingScene.map.toPoint;
+      if (point && end) {
+        return { lat: (point.lat + end.lat) / 2, lon: (point.lon + end.lon) / 2 };
+      }
       if (point) return { lat: point.lat, lon: point.lon };
       const city = CITY_MAP[pickingScene.map.from] ?? CITIES[0];
       return { lat: city.lat, lon: city.lon };
@@ -1093,6 +1099,41 @@ export default function App() {
       return { lat: city.lat, lon: city.lon };
     }
     return { lat: 29.5918, lon: 52.5837 };
+  })();
+
+  /**
+   * نقطه‌های فعلیِ صحنه (۲٫۰٫۱۱) تا پنجره‌ی نقشه از قبل پر باز شود و کاربر
+   * بتواند فقط مقصد را عوض کند، نه اینکه هر دو نقطه را از نو بزند.
+   */
+  const pickerInitialPoints = (() => {
+    if (pickingScene && pickingScene.kind === 'map') {
+      const list: PickedPoint[] = [];
+      if (pickingScene.map.fromPoint) {
+        list.push({
+          lat: pickingScene.map.fromPoint.lat,
+          lon: pickingScene.map.fromPoint.lon,
+          label: pickingScene.map.fromLabel || 'مبدأ',
+        });
+      }
+      if (pickingScene.map.toPoint) {
+        list.push({
+          lat: pickingScene.map.toPoint.lat,
+          lon: pickingScene.map.toPoint.lon,
+          label: pickingScene.map.toLabel || 'مقصد',
+        });
+      }
+      return list;
+    }
+    if (pickingScene && pickingScene.kind === 'focus' && pickingScene.focus.target) {
+      return [
+        {
+          lat: pickingScene.focus.target.lat,
+          lon: pickingScene.focus.target.lon,
+          label: pickingScene.focus.targetLabel || 'مکان هدف',
+        },
+      ];
+    }
+    return [];
   })();
 
   const pickerLabels = (() => {
@@ -2757,11 +2798,15 @@ export default function App() {
         initial={pickerInitial}
         maxPoints={picking?.mode === 'focus' ? 1 : 2}
         initialMode={
-          pickingScene?.kind === 'map' && !pickingScene.map.fromPoint && !pickingScene.map.toPoint
+          pickingScene?.kind === 'map' &&
+          !pickingScene.map.fromPoint &&
+          !pickingScene.map.toPoint &&
+          pickingScene.map.from !== pickingScene.map.to
             ? 'cities'
             : 'points'
         }
         initialLabels={pickerLabels}
+        initialPoints={pickerInitialPoints}
         onClose={() => setPicking(null)}
         onApply={applyPicked}
         onSaveOffline={() => void saveOffline()}

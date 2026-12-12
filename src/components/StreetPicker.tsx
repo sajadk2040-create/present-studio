@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { clearStoredTiles, exportTilePack, importTilePack } from '../lib/tileStore';
-import { project } from '../lib/geo';
+import { fitCamera, project } from '../lib/geo';
 import { drawCityNameChips, drawVectorBasemap } from '../lib/basemap';
 import {
   defaultTileIndex,
@@ -16,6 +16,7 @@ import {
   setCustomTileTemplate,
   setPreferredSource,
   TILE_SOURCES,
+  nextUsableSourceIndex,
   activeSourceHasOverlay,
   tileCache,
   type SourceProbe,
@@ -34,6 +35,7 @@ import {
 } from '../lib/mapView';
 import type { ThemeId } from '../lib/themes';
 import { getCustomRoutingBase, routing, setCustomRoutingBase } from '../lib/routing';
+import { nextSlotAfterFill, placeInSlot, slotAfterClear } from '../lib/pickerSlots';
 import { toFa } from '../lib/timeline';
 import { CityPicker } from './CityPicker';
 import { CloseIcon, MinusIcon, PlusIcon, TargetIcon, WarningIcon } from './icons';
@@ -58,6 +60,12 @@ interface StreetPickerProps {
   /** حداکثر تعداد نقطه (۱ برای محدوده/مکان، ۲ برای مبدأ و مقصد) */
   maxPoints: 1 | 2;
   initialLabels: string[];
+  /**
+   * نقطه‌های فعلیِ صحنه (۲٫۰٫۱۱). پیش‌تر پنجره همیشه خالی باز می‌شد و برای
+   * اصلاحِ مقصد باید هر دو نقطه از نو زده می‌شد؛ حالا مبدأ و مقصدِ صحنه از
+   * قبل پر هستند و هر اسلات را می‌توان جدا جای‌گذاری کرد.
+   */
+  initialPoints?: PickedPoint[];
   /** جنس زیربنا: برداری درون‌برنامه‌ای (پیش‌فرض) یا کاشی خیابانی */
   basemap?: 'vector' | 'tiles';
   /** خبر دادن تغییر زیربنا به بالادست تا پخش و انتخاب‌گر یکی بمانند */
@@ -161,6 +169,7 @@ export function StreetPicker({
   initial,
   maxPoints,
   initialLabels,
+  initialPoints = [],
   theme = 'midnight',
   accent = '#38e8c8',
   basemap = 'tiles',
@@ -203,6 +212,13 @@ export function StreetPicker({
     [],
   );
   const [points, setPoints] = useState<PickedPoint[]>([]);
+  /**
+   * اسلاتِ فعال (۲٫۰٫۱۱): کلیک بعدی روی نقشه همین نقطه را می‌نشاند — مبدأ یا
+   * مقصد. پیش‌تر کلیک‌ها پشتِ سر هم به آرایه اضافه می‌شدند و وقتی هر دو پر
+   * بود، کلیک تازه اولی را حذف می‌کرد؛ یعنی «نقطه‌ی دوم» عملاً قابل انتخاب
+   * نبود. حالا هر اسلات مستقل است.
+   */
+  const [activeSlot, setActiveSlot] = useState(0);
   const [labels, setLabels] = useState<string[]>(
     initialMode === 'cities'
       ? ['شهر مبدأ', 'شهر مقصد']
@@ -260,10 +276,29 @@ export function StreetPicker({
   useEffect(() => {
     if (!open) return;
     const point = project(initial.lon, initial.lat);
-    const startZoom = maxPoints === 2 ? 15 : 14;
-    viewRef.current = { center: { x: point.x, y: point.y }, zoom: startZoom };
-    setCenter({ x: point.x, y: point.y });
-    setZoom(startZoom);
+    /**
+     * ویرایشِ صحنه‌ای که دو نقطه دارد: دوربین طوری باز شود که هر دو نقطه در
+     * کادر باشند (۲٫۰٫۱۱)؛ پیش‌تر همیشه روی مبدأ با زوم ۱۵ باز می‌شد و مقصد
+     * بیرونِ کادر می‌افتاد و کاربر فکر می‌کرد مقصد اصلاً انتخاب نشده است.
+     */
+    const seeds = initialPoints.slice(0, maxPoints).map((item) => project(item.lon, item.lat));
+    if (seeds.length >= 2) {
+      const box = {
+        minX: Math.min(...seeds.map((item) => item.x)),
+        maxX: Math.max(...seeds.map((item) => item.x)),
+        minY: Math.min(...seeds.map((item) => item.y)),
+        maxY: Math.max(...seeds.map((item) => item.y)),
+      };
+      const fitted = fitCamera(box, size.w, size.h, 80, 16);
+      viewRef.current = { center: { x: fitted.x, y: fitted.y }, zoom: fitted.z };
+      setCenter({ x: fitted.x, y: fitted.y });
+      setZoom(fitted.z);
+    } else {
+      const startZoom = maxPoints === 2 ? 15 : 14;
+      viewRef.current = { center: { x: point.x, y: point.y }, zoom: startZoom };
+      setCenter({ x: point.x, y: point.y });
+      setZoom(startZoom);
+    }
     // نزدیک‌ترین شهر به مرکز شروع
     let nearest = CITIES[0];
     let nearestDistance = Infinity;
@@ -276,8 +311,26 @@ export function StreetPicker({
       }
     });
     setCityId(nearest.id);
-    setPoints([]);
+    /**
+     * حالتِ پنجره باید هر بار از بالادست بیاید (۲٫۰٫۱۱). پیش‌تر فقط یک‌بار
+     * در mount اولیه خوانده می‌شد؛ اگر یک‌بار «دو شهر» انتخاب شده بود، پنجره
+     * برای صحنه‌ی درون‌شهری هم در همان حالت می‌ماند و هر کلیک به نزدیک‌ترین
+     * شهر می‌چسبید — یعنی نقطه‌ی دوم قابل انتخاب نبود.
+     */
+    setMode(initialMode);
+    const seeded = initialPoints
+      .slice(0, maxPoints)
+      .map((point, index) => ({
+        ...point,
+        label: (point.label ?? '').trim() || initialLabels[index] || (index === 0 ? 'مبدأ' : 'مقصد'),
+      }));
+    setPoints(seeded);
+    setActiveSlot(seeded.length >= maxPoints ? maxPoints - 1 : seeded.length);
     setLabels((current) => (current.length ? current : initialLabels));
+    // منبعی که بدون کلید واترمارک می‌گذارد (CARTO) نباید در این پنجره بماند
+    if (TILE_SOURCES[sourceIndex]?.requiresKey) {
+      setSourceIndex(nextUsableSourceIndex(sourceIndex, 1));
+    }
     setTick((value) => value + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initial.lat, initial.lon, maxPoints]);
@@ -559,8 +612,48 @@ export function StreetPicker({
       };
     };
 
+    /**
+     * خطِ راهنما بین مبدأ و مقصد (۲٫۰٫۱۱): کاربر بی‌درنگ می‌بیند مسیر از کدام
+     * نقطه به کدام می‌رود؛ پیش‌تر دو نشانگر بی‌ربط به هم دیده می‌شد.
+     */
+    if (points.length >= 2) {
+      const a = toScreen(points[0]);
+      const b = toScreen(points[1]);
+      ctx.save();
+      ctx.setLineDash([9, 7]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,159,67,0.75)';
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      const tip = 16;
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,159,67,0.9)';
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x - Math.cos(angle - 0.42) * tip, b.y - Math.sin(angle - 0.42) * tip);
+      ctx.lineTo(b.x - Math.cos(angle + 0.42) * tip, b.y - Math.sin(angle + 0.42) * tip);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     points.forEach((point, index) => {
       const screen = toScreen(point);
+      // حلقهٔ خط‌چین دورِ اسلاتِ فعال: کلیک بعدی همین نقطه را جابه‌جا می‌کند
+      if (index === activeSlot && maxPoints === 2) {
+        ctx.save();
+        ctx.setLineDash([6, 5]);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = index === 0 ? 'rgba(56,232,200,0.95)' : 'rgba(255,159,67,0.95)';
+        ctx.beginPath();
+        ctx.arc(screen.x, screen.y, 19, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.save();
       ctx.beginPath();
       ctx.arc(screen.x, screen.y, 26, 0, Math.PI * 2);
@@ -616,6 +709,7 @@ export function StreetPicker({
     basemap,
     cityMode,
     points,
+    activeSlot,
     accent,
   ]);
 
@@ -800,6 +894,9 @@ export function StreetPicker({
     }
     // پایان پینچ/کشیدن، کلیک حساب نمی‌شود
     if (wasGesture) return;
+    // در نمای نزدیک، حالت از «دو شهر» به «دو نقطه» می‌رود تا نتیجه هم مسیر
+    // درون‌شهری ثبت شود (۲٫۰٫۱۱)
+    if (cityMode && viewRef.current.zoom > 11) setMode('points');
     const current = viewRef.current;
     const camera = { x: current.center.x, y: current.center.y, z: current.zoom };
     const scale = tileScaleOfZoom(camera.z);
@@ -807,29 +904,34 @@ export function StreetPicker({
     const geo = unproject(world.x, world.y);
     // در حالت «دو شهر» کلیک به نزدیک‌ترین شهر می‌چسبد
     let city: (typeof CITIES)[number] | null = null;
-    if (cityMode) {
+    /**
+     * چسبیدن به شهر فقط در نمای شهر (زوم ≤ ۱۱) معنا دارد (۲٫۰٫۱۱)؛ در زوم
+     * خیابان، کاربر دقیقاً همان نقطه را می‌خواهد، نه مرکزِ شهر.
+     */
+    if (cityMode && camera.z <= 11) {
       let bestDistance = Infinity;
-      CITIES.forEach((item) => {
+      // حلقه‌ی ساده (نه forEach): تحلیل جریانِ تایپ مقدار را دنبال می‌کند
+      for (const item of CITIES) {
         const cityPoint = project(item.lon, item.lat);
         const distance = Math.hypot(cityPoint.x - world.x, cityPoint.y - world.y);
         if (distance < bestDistance) {
           bestDistance = distance;
           city = item;
         }
-      });
+      }
     }
-    setPoints((current2) => {
-      const next = [...current2];
-      if (next.length >= maxPoints) next.shift();
-      const label = city?.name ?? labels[next.length] ?? `نقطه ${next.length + 1}`;
-      next.push({
-        lat: city?.lat ?? geo.lat,
-        lon: city?.lon ?? geo.lon,
-        label,
-        ...(city ? { cityId: city.id } : {}),
-      });
-      return next;
-    });
+    const slot = Math.min(activeSlot, maxPoints - 1);
+    const label = city?.name ?? labels[slot] ?? `نقطه ${slot + 1}`;
+    const entry: PickedPoint = {
+      lat: city?.lat ?? geo.lat,
+      lon: city?.lon ?? geo.lon,
+      label,
+      ...(city ? { cityId: city.id } : {}),
+    };
+    setPoints((current2) => placeInSlot(current2, slot, entry, maxPoints));
+    // پس از پرکردنِ اسلاتِ خالی، خودکار به اسلاتِ خالیِ بعد می‌رویم تا کلیک
+    // بعدی مقصد را بگذارد؛ اگر هر دو پر بودند، همان اسلات فعال می‌ماند.
+    setActiveSlot(() => nextSlotAfterFill(points.length, slot, maxPoints));
   };
 
   /**
@@ -901,12 +1003,10 @@ export function StreetPicker({
       return;
     }
     const { lat, lon } = parsed;
-    setPoints((current) => {
-      const next = [...current];
-      if (next.length >= maxPoints) next.shift();
-      next.push({ lat, lon, label: labels[next.length] ?? `نقطه ${next.length + 1}` });
-      return next;
-    });
+    const slot = Math.min(activeSlot, maxPoints - 1);
+    const entry: PickedPoint = { lat, lon, label: labels[slot] ?? `نقطه ${slot + 1}` };
+    setPoints((current) => placeInSlot(current, slot, entry, maxPoints));
+    setActiveSlot(() => nextSlotAfterFill(points.length, slot, maxPoints));
     const world = project(lon, lat);
     setView({ center: { x: world.x, y: world.y } });
     setManual('');
@@ -921,12 +1021,20 @@ export function StreetPicker({
     setMode(next);
     onModeChange?.(next);
     setPoints([]);
+    setActiveSlot(0);
     if (next === 'cities') {
       setLabels(['شهر مبدأ', 'شهر مقصد']);
       const center2500 = project(54, 32.4);
       setView({ center: { x: center2500.x, y: center2500.y }, zoom: 5 });
     } else {
       setLabels(initialLabels.length ? initialLabels : ['مبدأ', 'مقصد']);
+      // در حالت «دو نقطه» نمای خیابانِ نزدیک‌ترین شهر، وگرنه کاربر در نمای
+      // شهر باید کلیک کند و نقطه‌ی دقیق نمی‌گیرد (۲٫۰٫۱۱)
+      const city = CITY_MAP[cityId];
+      if (city && viewRef.current.zoom < 13) {
+        const point = project(city.lon, city.lat);
+        setView({ center: { x: point.x, y: point.y }, zoom: 14 });
+      }
     }
     setTick((value) => value + 1);
   };
@@ -1042,13 +1150,16 @@ export function StreetPicker({
               onClick={() => {
                 // منبع انتخاب‌شده در همین‌جا برای پخش هم ذخیره می‌شود تا نقشه‌ی
                 // ارائه و نقشه‌ی انتخاب نقطه همیشه یکی باشند
-                const next = (sourceIndex + 1) % TILE_SOURCES.length;
+                // فقط منابعِ بی‌کلید (۲٫۰٫۱۱): پیش‌تر چرخه به CARTO هم می‌رسید
+                // و کاربر واترمارک «API KEY REQUIRED» می‌دید و باید دستی
+                // منبع را عوض می‌کرد.
+                const next = nextUsableSourceIndex(sourceIndex, 1);
                 setSourceIndex(next);
                 setPreferredSource(TILE_SOURCES[next]?.name ?? null);
                 tileCache.resetFailed();
                 setTick((value) => value + 1);
               }}
-              title="منبع نقشه برای پخش هم همین می‌شود"
+              title="منبع نقشه برای پخش هم همین می‌شود؛ منابعی که بدون کلید واترمارک می‌گذارند در این چرخه نمی‌آیند"
             >
               منبع نقشه: {TILE_SOURCES[sourceIndex]?.label ?? '—'}
             </button>
@@ -1171,6 +1282,66 @@ export function StreetPicker({
             </div>
           </div>
 
+          {maxPoints === 2 ? (
+            /**
+             * دو اسلاتِ مستقل (۲٫۰٫۱۱): مبدأ و مقصد. کلیک روی هر کارت آن را
+             * «فعال» می‌کند و کلیک بعدی روی نقشه همان نقطه را می‌نشاند؛ یعنی
+             * مقصد هم بدون پاک‌کردنِ مبدأ قابل انتخاب و اصلاح است.
+             */
+            <div className="picker-slots">
+              {Array.from({ length: maxPoints }).map((_, index) => {
+                const point = points[index];
+                return (
+                  <div
+                    key={index}
+                    className={`picker-slot ${index === 0 ? 'is-start' : 'is-end'}${
+                      activeSlot === index ? ' is-active' : ''
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      className="picker-slot-main"
+                      onClick={() => {
+                        setActiveSlot(index);
+                        if (point) {
+                          const world = project(point.lon, point.lat);
+                          setView({ center: { x: world.x, y: world.y } });
+                        }
+                        setTick((value) => value + 1);
+                      }}
+                      title={point ? 'کلیک: این نقطه فعال شود و نقشه رویش بیاید' : 'کلیک: این نقطه را روی نقشه بگذارم'}
+                    >
+                      <span className="picker-slot-num">{toFa(index + 1)}</span>
+                      <span className="picker-slot-text">
+                        <b>{labels[index] || (index === 0 ? 'مبدأ' : 'مقصد')}</b>
+                        <i>
+                          {point
+                            ? point.label || `${point.lat.toFixed(5)}، ${point.lon.toFixed(5)}`
+                            : 'روی نقشه کلیک کنید'}
+                        </i>
+                      </span>
+                    </button>
+                    {point ? (
+                      <button
+                        type="button"
+                        className="picker-slot-clear"
+                        onClick={() => {
+                          setPoints((current) => current.filter((_, item) => item !== index));
+                          setActiveSlot(() => slotAfterClear(points.length, maxPoints));
+                          setTick((value) => value + 1);
+                        }}
+                        aria-label="پاک‌کردن این نقطه"
+                        title="پاک‌کردن این نقطه"
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
           <div className="picker-canvas-wrap" ref={wrapRef}>
             <canvas
               ref={canvasRef}
@@ -1213,8 +1384,8 @@ export function StreetPicker({
             ) : null}
             <div className="picker-badge">
               {points.length < maxPoints
-                ? `روی نقشه کلیک کنید: ${labels[points.length] ?? 'نقطه‌ی بعدی'}`
-                : 'هر دو نقطه انتخاب شد'}
+                ? `روی نقشه کلیک کنید: ${labels[activeSlot] ?? 'نقطه‌ی بعدی'}`
+                : `کلیک روی نقشه، ${labels[activeSlot] ?? 'نقطه‌ی فعال'} را جابه‌جا می‌کند`}
               {status.loaded === 0 ? (
                 <span className="picker-badge-sub">
                   {nearestCity
@@ -1269,21 +1440,30 @@ export function StreetPicker({
                   </button>
                 </div>
                 {probes.length ? (
-                  <ul className="picker-probe-list">
-                    {probes.map((item) => (
-                      <li key={item.name} className={item.ok && !item.requiresKey ? 'is-ok' : 'is-fail'}>
-                        <span>{item.label}</span>
-                        <b>
-                          {item.requiresKey
-                            ? 'کلید می‌خواهد'
-                            : item.ok
-                              ? 'رسید ✓'
-                              : 'نرسید ✕'}
-                        </b>
-                        {item.ok && !item.requiresKey ? <i>{toFa(item.ms)} م‌ث</i> : null}
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    {/**
+                     * منابعِ کلیددار از این فهرست بیرون می‌مانند (۲٫۰٫۱۱):
+                     * کاربر نمی‌خواهد وسط انتخاب نقطه، پیام «کلید می‌خواهد»
+                     * ببیند؛ این منابع خودکار هم انتخاب نمی‌شوند.
+                     */}
+                    <ul className="picker-probe-list">
+                      {probes
+                        .filter((item) => !item.requiresKey)
+                        .map((item) => (
+                          <li key={item.name} className={item.ok ? 'is-ok' : 'is-fail'}>
+                            <span>{item.label}</span>
+                            <b>{item.ok ? 'رسید ✓' : 'نرسید ✕'}</b>
+                            {item.ok ? <i>{toFa(item.ms)} م‌ث</i> : null}
+                          </li>
+                        ))}
+                    </ul>
+                    {probes.some((item) => item.requiresKey) ? (
+                      <span className="picker-adv-note">
+                        {toFa(probes.filter((item) => item.requiresKey).length)} منبعِ کلیددار
+                        (CARTO) در این فهرست نیامده است؛ بدون کلید، واترمارک می‌گذارد.
+                      </span>
+                    ) : null}
+                  </>
                 ) : null}
               </div>
             ) : null}
