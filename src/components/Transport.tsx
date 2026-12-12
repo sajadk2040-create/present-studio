@@ -69,14 +69,19 @@ export function Transport({
           فلش‌ها هم هم‌جهت با جهت حرکت در RTL‌اند: بعد ← و قبل →.
         */}
         <div className="transport-group">
-          <IconButton label="صحنه‌ی بعد" onClick={onNext}>
-            <NextIcon size={17} />
+          {/*
+            جای دکمه‌های قبل/بعد (۲٫۰٫۴۸): خواستهٔ کاربر «دکمه‌های قبل و بعد در
+            پخش را جابجا کن» — در چیدمان راست‌به‌چپ، «قبل» سمت راست (ابتدای
+            ردیف) و «بعد» سمت چپ می‌نشیند تا جهتِ حرکت با جهتِ خواندن هم‌سو باشد.
+          */}
+          <IconButton label="صحنه‌ی قبل" onClick={onPrev}>
+            <PrevIcon size={17} />
           </IconButton>
           <IconButton label="شروع دوباره" onClick={onRestart}>
             <RestartIcon size={17} />
           </IconButton>
-          <IconButton label="صحنه‌ی قبل" onClick={onPrev}>
-            <PrevIcon size={17} />
+          <IconButton label="صحنه‌ی بعد" onClick={onNext}>
+            <NextIcon size={17} />
           </IconButton>
         </div>
 

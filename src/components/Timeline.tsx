@@ -85,7 +85,12 @@ export function Timeline({
    * پیش‌فرض «صحنه‌ها» (۲٫۰٫۴۲): کاربر تایم‌لاین را برای زمانِ صحنه‌ها می‌خواست
    * و اگر روی «آیتم‌های این صحنه» می‌ماند، ردیف‌های صحنه را نمی‌دید.
    */
-  const [mode, setMode] = useState<'items' | 'scenes'>('scenes');
+  /**
+   * پیش‌فرض از ۲٫۰٫۴۸ «اجزای همین صحنه» است (خواستهٔ کاربر: «نوارِ تایم‌لاین را
+   * برای هر صحنه مجزا کن و هر المان را در یک ردیف بگذار»). نمای کلِ پروژه
+   * به‌عنوانِ نمای دوم برای پیمایش مانده است.
+   */
+  const [mode, setMode] = useState<'items' | 'scenes'>('items');
   const [open, setOpen] = useState(false);
   const [marksOpen, setMarksOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -102,6 +107,18 @@ export function Timeline({
     [settings.enabled, total, bpm, settings.beatsPerBar, phase],
   );
   const tempo = useMemo(() => autoTempo(durations, settings.beatsPerBar), [durations, settings.beatsPerBar]);
+  /**
+   * اعدادِ خطِ زمانِ نمای کل (۲٫۰٫۴۸): خواستهٔ کاربر «نوار تایم‌لاین اعدادش را
+   * سمتِ راست بگذار» — خط‌کش حالا اعدادِ ثانیه را از سمتِ راست (شروع) نشان
+   * می‌دهد و با بزرگ‌نمایی هم همراه می‌شود.
+   */
+  const rulerTicks = useMemo(() => {
+    if (total <= 0) return [] as number[];
+    const step = total <= 12 ? 1 : total <= 30 ? 2 : total <= 60 ? 5 : total <= 180 ? 15 : 30;
+    const list: number[] = [];
+    for (let value = 0; value <= total + 1e-6; value += step) list.push(Math.round(value * 100) / 100);
+    return list;
+  }, [total]);
   const trackRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   /** کشیدن لاین صدا: جابه‌جایی یا برش از دو طرف */
@@ -428,17 +445,17 @@ export function Timeline({
             type="button"
             className={mode === 'items' ? 'is-active' : ''}
             onClick={() => setMode('items')}
-            title="زمان‌بندیِ اجزای همین صحنه: کدام اول، کدام بعد یا هم‌زمان — با شروع و مدتِ دلخواه"
+            title="نوارِ زمانِ همین صحنه: هر المان یک ردیف، با کشیدنِ افقی زمانِ ورودش را تعیین کن"
           >
-            زمان‌بندیِ اجزا
+            اجزای این صحنه
           </button>
           <button
             type="button"
             className={mode === 'scenes' ? 'is-active' : ''}
             onClick={() => setMode('scenes')}
-            title="هر صحنه یک سطر روی محور زمان مشترک — طولِ صحنه با دستگیره‌های دو طرف"
+            title="نمای کلِ پروژه: هر صحنه یک سطر روی محورِ زمانِ مشترک — طولِ صحنه با دستگیره‌های دو طرف"
           >
-            صحنه‌ها و طول
+            همهٔ صحنه‌ها
           </button>
         </span>
         {settings.enabled ? (
@@ -457,19 +474,23 @@ export function Timeline({
           <MetronomeIcon size={14} />
           ضرب
         </button>
-        <span className="timeline-zoom" role="group" aria-label="بزرگ‌نمایی نوار زمان">
-          {[1, 2, 4].map((level) => (
-            <button
-              key={level}
-              type="button"
-              className={zoom === level ? 'is-active' : ''}
-              onClick={() => setZoom(level)}
-              title={level === 1 ? 'نمای کامل' : `بزرگ‌نمایی ${toFa(level)} برابر`}
-            >
-              {level === 1 ? 'کامل' : `${toFa(level)}×`}
-            </button>
-          ))}
-        </span>
+        {/*
+          بزرگ‌نمایی (۲٫۰٫۴۸): کاربر گفت «حالتِ بزرگ‌نمایی با ضریب‌های ۱×/۲×/۴× خوب
+          نیست؛ با یک نوارِ تنظیم بگذار و محدودیت نداشته باشد». حالا یک اسلایدرِ
+          پیوسته از ۱× تا ۲۰× است.
+        */}
+        <label className="timeline-zoom-slider" title="بزرگ‌نماییِ نوار زمان">
+          <span className="timeline-zoom-value">{toFa(zoom.toFixed(1)).replace('.', '٫')}×</span>
+          <input
+            type="range"
+            min={1}
+            max={20}
+            step={0.5}
+            value={zoom}
+            onChange={(event) => setZoom(Number(event.target.value))}
+            aria-label="بزرگ‌نمایی نوار زمان"
+          />
+        </label>
         <button
           type="button"
           className={`timeline-beat-btn${marksOpen || markers.length ? ' is-on' : ''}`}
@@ -661,6 +682,8 @@ export function Timeline({
           selectedLayers={selectedLayers}
           onSelectLayers={onSelectLayers}
           onChange={onSceneChange}
+          onSeek={onSeek}
+          zoom={zoom}
         />
       ) : null}
       {mode === 'scenes' ? (
@@ -714,6 +737,16 @@ export function Timeline({
                   ))}
                 </div>
               ) : null}
+              {rulerTicks.map((tick) => (
+                <span
+                  key={`ruler-${tick}`}
+                  className="timeline-ruler-tick"
+                  style={{ right: `${total > 0 ? (tick / total) * 100 : 0}%` }}
+                  aria-hidden="true"
+                >
+                  {toFa(Math.round(tick))}
+                </span>
+              ))}
               {markers.map((marker) => (
                 <button
                   key={`flag-${marker.id}`}
@@ -822,7 +855,7 @@ export function Timeline({
                     className={`timeline-scene-row${index === selectedIndex ? ' is-selected' : ''}${
                       active ? ' is-active' : ''
                     }`}
-                    onPointerDown={() => onSelect(index)}
+                    onClick={() => onSelect(index)}
                   >
                     <span
                       className="timeline-row-index"
@@ -839,7 +872,7 @@ export function Timeline({
                         right: `${total > 0 ? (span.start / total) * 100 : 0}%`,
                         width: `${total > 0 ? (span.duration / total) * 100 : 0}%`,
                       }}
-                      onPointerDown={(event) => {
+                      onClick={(event) => {
                         event.stopPropagation();
                         onSelect(index);
                       }}
