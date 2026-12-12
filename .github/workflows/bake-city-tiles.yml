@@ -1,17 +1,18 @@
 # ساخت و ذخیره‌ی بسته‌ی محلی کاشی‌های نقشه برای شهرها (بدون وابستگی به سرویس بیرونی)
 #
-# اجرا: تب Actions → «bake city tiles» → Run workflow
+# اجرا: تب Actions → «bake city tiles» → Run workflow (یا با gh):
+#   gh workflow run bake-city-tiles.yml --ref <branch> \
+#     -f zooms=10,11,12,13,14,15,16 -f radius=9 -f cities=shiraz -f concurrency=2
+#
 # کاشی‌ها در `public/tiles/` ساخته و به همان شاخه commit می‌شوند؛ از آن پس
 # برنامه نقشه را اول از همین فایل‌ها می‌سازد (آفلاین و پایدار).
+#
+# چرا Actions؟ سندباکس توسعه به اینترنت باز دسترسی ندارد؛ اجرای گیت‌هاب
+# اینترنت دارد و همان چیزی را می‌سازد که داخل مخزن می‌ماند.
 name: bake city tiles
 
 on:
   workflow_dispatch:
-  # اجرای خودکار وقتی فایل نشانه‌گر عوض شود (چون workflow_dispatch فقط از شاخه‌ی
-  # پیش‌فرض قابل صدا زدن است). برای ساخت/به‌روزرسانی بسته، این فایل را push کنید.
-  push:
-    paths:
-      - '.github/bake-tiles-trigger'
     inputs:
       zooms:
         description: 'زوم‌ها (با کاما)'
@@ -22,14 +23,26 @@ on:
       cities:
         description: 'شهرها (خالی = همه‌ی پیش‌فرض‌ها)'
         default: ''
+      concurrency:
+        description: 'تعداد دانلود هم‌زمان (سیاست OSM: ۲)'
+        default: '2'
+  # اجرای خودکار وقتی فایل نشانه‌گر عوض شود (چون workflow_dispatch فقط از شاخه‌ی
+  # پیش‌فرض قابل صدا زدن است). برای ساخت/به‌روزرسانی بسته، این فایل را push کنید.
+  push:
+    paths:
+      - '.github/bake-tiles-trigger'
 
 permissions:
   contents: write
 
+concurrency:
+  group: bake-city-tiles
+  cancel-in-progress: false
+
 jobs:
   bake:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -39,11 +52,12 @@ jobs:
 
       - name: ساخت کاشی‌ها
         env:
-          ZOOMS: ${{ inputs.zooms || '12,13,14,15,16' }}
-          RADIUS: ${{ inputs.radius || '2.5' }}
-          CITIES: ${{ inputs.cities || '' }}
+          ZOOMS: ${{ github.event.inputs.zooms || '12,13,14,15,16' }}
+          RADIUS: ${{ github.event.inputs.radius || '2.5' }}
+          CITIES: ${{ github.event.inputs.cities || '' }}
+          CONCURRENCY: ${{ github.event.inputs.concurrency || '2' }}
         run: |
-          node scripts/build-city-tiles.mjs --zooms "$ZOOMS" --radius "$RADIUS" ${CITIES:+--cities "$CITIES"}
+          node scripts/build-city-tiles.mjs --zooms "$ZOOMS" --radius "$RADIUS" --concurrency "$CONCURRENCY" ${CITIES:+--cities "$CITIES"}
 
       - name: commit بسته به شاخه
         run: |

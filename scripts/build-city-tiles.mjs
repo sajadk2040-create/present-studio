@@ -181,12 +181,17 @@ async function run() {
 
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
-  // اندازه‌ی بسته
+  // اندازه‌ی بسته — از روی دیسک و برای همه‌ی زوم‌های موجود، نه فقط زوم‌های این اجرا
   let bytes = 0;
   let count = 0;
-  for (const z of ZOOMS) {
+  const zoomDirs = fs.existsSync(OUT_DIR)
+    ? fs
+        .readdirSync(OUT_DIR)
+        .map((entry) => Number(entry))
+        .filter((value) => Number.isInteger(value) && value >= 1 && value <= 19)
+    : [];
+  for (const z of zoomDirs) {
     const dir = path.join(OUT_DIR, String(z));
-    if (!fs.existsSync(dir)) continue;
     for (const xEntry of fs.readdirSync(dir)) {
       const xDir = path.join(dir, xEntry);
       if (!fs.statSync(xDir).isDirectory()) continue;
@@ -198,20 +203,66 @@ async function run() {
     }
   }
 
+  /**
+   * فهرست، «افزایشی» ساخته می‌شود (از ۲٫۰٫۵).
+   * پیش‌تر اجرای محدود (مثلاً فقط شیراز) فهرست را از نو می‌نوشت و بقیه‌ی
+   * شهرها پوشش‌شان را از دست می‌دادند، در حالی که کاشی‌هایشان روی دیسک بود.
+   * حالا شهرها و مستطیل‌های پوشش با فهرست قبلی ادغام می‌شوند و برای هر
+   * شهر/زوم، بزرگ‌ترین مستطیل نگه داشته می‌شود.
+   */
+  const indexPath = path.join(OUT_DIR, 'index.json');
+  let previous = null;
+  try {
+    previous = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+  } catch {
+    previous = null;
+  }
+  const mergedCities = Array.isArray(previous?.cities) ? [...previous.cities] : [];
+  for (const city of cities) {
+    const entry = { slug: city.slug, name: city.name, lat: city.lat, lon: city.lon };
+    const at = mergedCities.findIndex((item) => item.slug === city.slug);
+    if (at >= 0) mergedCities[at] = entry;
+    else mergedCities.push(entry);
+  }
+  const coverageKey = (rect) => `${rect.city}|${rect.z}`;
+  const coverageMap = new Map();
+  for (const rect of Array.isArray(previous?.coverage) ? previous.coverage : []) {
+    coverageMap.set(coverageKey(rect), rect);
+  }
+  for (const rect of coverage) {
+    const before = coverageMap.get(coverageKey(rect));
+    coverageMap.set(
+      coverageKey(rect),
+      before
+        ? {
+            city: rect.city,
+            z: rect.z,
+            minX: Math.min(before.minX, rect.minX),
+            minY: Math.min(before.minY, rect.minY),
+            maxX: Math.max(before.maxX, rect.maxX),
+            maxY: Math.max(before.maxY, rect.maxY),
+          }
+        : rect,
+    );
+  }
+  const mergedCoverage = [...coverageMap.values()].sort(
+    (a, b) => a.city.localeCompare(b.city) || a.z - b.z,
+  );
+
   const manifest = {
     version: 1,
     generatedAt: new Date().toISOString(),
     source: TEMPLATE,
     attribution: '© OpenStreetMap contributors',
-    minZoom: Math.min(...ZOOMS),
-    maxZoom: Math.max(...ZOOMS),
+    minZoom: zoomDirs.length ? Math.min(...zoomDirs) : Math.min(...ZOOMS),
+    maxZoom: zoomDirs.length ? Math.max(...zoomDirs) : Math.max(...ZOOMS),
     tileCount: count,
     sizeBytes: bytes,
-    cities: cities.map(({ slug, name, lat, lon }) => ({ slug, name, lat, lon })),
-    coverage,
+    cities: mergedCities,
+    coverage: mergedCoverage,
   };
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  fs.writeFileSync(path.join(OUT_DIR, 'index.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  fs.writeFileSync(indexPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
   console.log(
     `تمام شد: ${count} کاشی، ${(bytes / (1024 * 1024)).toFixed(1)} مگابایت، ${failures.length} خطا`,
