@@ -9,6 +9,8 @@ export interface FocusLegsSnapshot {
   real: boolean;
   /** هنوز دست‌کم یک قطعه در حال گرفتن است */
   loading: boolean;
+  /** طول هر قطعه به کیلومتر، به ترتیب نقطه‌ها (۲٫۰٫۲۱) */
+  legsKm: number[];
   status: 'idle' | 'loading' | 'ready' | 'partial' | 'error';
 }
 
@@ -57,14 +59,16 @@ export function useFocusLegsSnapshot(scene: FocusScene): FocusLegsSnapshot {
     real: false,
     loading: false,
     status: 'idle',
+    legsKm: [],
   });
 
   useEffect(() => {
     if (!legs.length) {
-      setSnapshot({ km: 0, real: false, loading: false, status: 'idle' });
+      setSnapshot({ km: 0, real: false, loading: false, status: 'idle', legsKm: [] });
       return;
     }
     const compute = () => {
+      const legsKm: number[] = [];
       let km = 0;
       let real = true;
       let loading = false;
@@ -73,8 +77,11 @@ export function useFocusLegsSnapshot(scene: FocusScene): FocusLegsSnapshot {
         const leg = routing.getPoints(a, b, 'road');
         if (leg.geometry) {
           km += leg.geometry.km;
+          legsKm.push(leg.geometry.km);
         } else {
-          km += distanceKm(a, b);
+          const fallback = distanceKm(a, b);
+          km += fallback;
+          legsKm.push(fallback);
           real = false;
           if (leg.status === 'error') error = true;
           else loading = true;
@@ -86,6 +93,7 @@ export function useFocusLegsSnapshot(scene: FocusScene): FocusLegsSnapshot {
         real,
         loading,
         status: real ? 'ready' : error && !loading ? 'error' : 'partial',
+        legsKm,
       });
     };
     compute();

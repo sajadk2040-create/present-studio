@@ -239,6 +239,8 @@ interface InspectorProps {
   onToggleLayerLock?: (block: LayoutBlock) => void;
   /** حالت جابه‌جایی روشن است */
   layoutEditing?: boolean;
+  /** پرشِ نمایش به وسطِ توقف (پیش‌نمایش توقف، ۲٫۰٫۲۱) */
+  onPreviewStop?: (kind: 'waypoint' | 'stop', index: number) => void;
 }
 
 const MODE_OPTIONS: Array<{ value: TravelMode; label: string }> = [
@@ -302,6 +304,7 @@ export function Inspector({
   onEditLayout,
   onToggleLayerLock,
   layoutEditing = false,
+  onPreviewStop,
 }: InspectorProps) {
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
   const speechSeconds = estimateSpeechSeconds(scene.narration, project.narration.rate);
@@ -886,6 +889,7 @@ export function Inspector({
           project={project}
           onPatch={(patch) => onChange({ ...scene, focus: { ...scene.focus, ...patch } } as FocusScene)}
           onScene={(patch) => onChange({ ...scene, ...patch } as FocusScene)}
+          onPreviewStop={onPreviewStop}
           onPick={() => onPick('focus')}
         />
       ) : null}
@@ -2201,12 +2205,13 @@ function targetLabelFor(scene: FocusScene): string {
   return scene.focus.targetLabel || 'مکان هدف';
 }
 
-function FocusFields({
+export function FocusFields({
   scene,
   project,
   onPatch,
   onPick,
   onScene,
+  onPreviewStop,
 }: {
   scene: FocusScene;
   project: Project;
@@ -2214,6 +2219,8 @@ function FocusFields({
   onPick: () => void;
   /** تغییرِ خودِ صحنه (مثل طول صحنه) از داخل کارت مسیر (۲٫۰٫۱۸) */
   onScene?: (patch: Partial<FocusScene>) => void;
+  /** پرشِ نمایش به وسطِ یک توقف، برای دیدن سریع آن روی بوم (۲٫۰٫۲۱) */
+  onPreviewStop?: (kind: 'waypoint' | 'stop', index: number) => void;
 }) {
   const target = scene.focus.target;
   /**
@@ -2251,6 +2258,26 @@ function FocusFields({
     zoomSpeed: scene.focus.zoomSpeed ?? 1,
     autoDuration: scene.focus.paceDuration === true,
   });
+  /**
+   * شمارش توقف‌ها (۲٫۰٫۲۱): فقط برای خلاصهٔ پنل و روشن‌کردن دکمهٔ پیش‌نمایش.
+   * عددِ ثانیه‌ای که روی بوم اجرا می‌شود را رندرر می‌دهد
+   * (`focusStopMoment`)، تا پنل و پخش هیچ‌وقت دو عدد متفاوت نگویند.
+   */
+  const activeStops: Array<{ kind: 'waypoint' | 'stop'; index: number; hold: number }> = [];
+  (scene.focus.waypoints ?? []).forEach((waypoint, index) => {
+    const hold = Number(waypoint.hold ?? 0);
+    if (hold > 0.02) activeStops.push({ kind: 'waypoint', index, hold });
+  });
+  (scene.focus.routeStops ?? []).forEach((stop, index) => {
+    const hold = Number(stop.hold ?? 2);
+    if (hold > 0.02) activeStops.push({ kind: 'stop', index, hold });
+  });
+  const scheduledHold = activeStops.reduce((sum, stop) => sum + stop.hold, 0);
+  const hasStop = (kind: 'waypoint' | 'stop', index: number) =>
+    activeStops.some((stop) => stop.kind === kind && stop.index === index);
+  const previewStop = (kind: 'waypoint' | 'stop', index: number) => {
+    onPreviewStop?.(kind, index);
+  };
   /**
    * با روشن‌بودن «طول صحنه از سرعت»، هر تغییر سرعت طول صحنه را هم به‌روز
    * می‌کند؛ نریشن اما کوتاه نمی‌شود (حداقل به اندازهٔ نریشن می‌ماند).
@@ -2458,60 +2485,67 @@ function FocusFields({
                 hint="به مبدأ برمی‌گردد؛ زمان حرکت خودکار دو برابر می‌شود"
               />
               {/**
-               * نقطه‌های مسیر (۲٫۰٫۱۹): بی‌محدودیت (تا ۸ نقطه) — نقطهٔ دوم،
-               * سوم و … با ترتیب، توقف روی هر نقطه، متن کارت و تصویر.
+               * نقطه‌های مسیر + توقف‌ها (۲٫۰٫۲۱): هر نقطه یک کارت باز دارد —
+               * نام، کلید «توقف روی این نقطه»، نوع نمایش (کارت/کالاوت/تصویر)،
+               * متن، تصویر، سمت و مدت توقف. پیش‌تر فیلدها در یک ردیفِ تنگ
+               * می‌افتادند و عملاً دیده نمی‌شدند («تنظیماتش نمی‌آید»).
                */}
-              <div className="route-stops-head">
+              <div className="stop-section-head">
                 <span className="field-label">
                   نقطه‌های مسیر ({toFa((scene.focus.waypoints ?? []).length)})
                 </span>
                 <button
                   type="button"
                   className="chip-btn"
-                  onClick={() =>
+                  onClick={() => {
+                    /**
+                     * نقطهٔ تازه (۲٫۰٫۲۱): قبلاً روی مبدأ می‌افتاد و با نقطهٔ
+                     * اول یکی می‌شد (فاصلهٔ ۰ متر). حالا ~۱۵۰ متر بعدِ آخرین
+                     * نقطه می‌نشیند تا روی مسیر دیده شود و قابل جابه‌جایی باشد.
+                     */
+                    const list = scene.focus.waypoints ?? [];
+                    const base = list[list.length - 1]?.point ?? target ?? { lat: 29.61, lon: 52.52 };
+                    const hasPrevious = list.length > 0;
                     onPatch({
                       waypoints: [
-                        ...(scene.focus.waypoints ?? []),
+                        ...list,
                         {
                           id: `wp-${Date.now().toString(36)}`,
-                          label: `نقطهٔ ${toFa((scene.focus.waypoints ?? []).length + 2)}`,
-                          point: target ?? { lat: 29.61, lon: 52.52 },
-                          hold: 2,
+                          label: `نقطهٔ ${toFa(list.length + 2)}`,
+                          point: {
+                            lat: base.lat + (hasPrevious ? 0.0009 : 0.0016),
+                            lon: base.lon + (hasPrevious ? 0.0011 : 0.0011),
+                          },
+                          hold: 2.5,
                           card: '',
                           mediaId: null,
                           mode: 'card' as const,
                           side: 'auto' as const,
                         },
                       ],
-                    })
-                  }
-                  title="نقطهٔ تازه را روی نقشه جابه‌جا کن یا با «انتخاب مکان روی نقشه» همه را یک‌جا بگذار"
+                    });
+                  }}
                 >
                   + افزودن نقطه
                 </button>
               </div>
-              {(scene.focus.waypoints ?? []).length ? (
-                <p className="route-note-text">
-                  مسیر به ترتیب از این نقطه‌ها می‌گذرد ({toFa(legsSnapshot.km.toFixed(2))} کیلومتر
-                  {legsSnapshot.real ? ' روی خیابان‌های واقعی' : ' — بخشی خط مستقیم'}). روی هر
-                  نقطه‌ای «توقف» بگذاری، دوربین همان‌جا می‌ایستد و کارت/تصویر را نشان می‌دهد.
-                </p>
-              ) : null}
+              <p className="route-note-text">
+                {toFa(legsSnapshot.km.toFixed(2))} کیلومتر مسیر
+                {legsSnapshot.real ? ' روی خیابان‌های واقعی' : ' — بخشی خط مستقیم'}. مسیر از
+                نقطهٔ اول به دوم، سوم و … می‌رود؛ روی نقطه‌ای که «توقف» دارد می‌ایستد و نمایش
+                انتخابی را نشان می‌دهد.
+              </p>
+              <div className={`stop-plan-summary${activeStops.length ? ' is-on' : ''}`}>
+                {activeStops.length
+                  ? `${toFa(activeStops.length)} توقف فعال · مجموع ${toFa(
+                      scheduledHold.toFixed(1),
+                    )} ثانیه ایستادن · با «پیش‌نمایش» همان لحظه را روی بوم ببین`
+                  : 'هنوز توقفی فعال نیست — کلید «توقف روی این نقطه» را روشن کن یا «+ افزودن توقف» بزن.'}
+              </div>
               {(scene.focus.waypoints ?? []).map((waypoint, index) => {
                 const patchPoint = (patch: Partial<typeof waypoint>) => {
                   const next = [...(scene.focus.waypoints ?? [])];
-                  const merged = { ...next[index], ...patch };
-                  /**
-                   * اگر کاربر برای نقطه‌ای تصویر یا متن گذاشت ولی «توقف» صفر
-                   * بود، خودکار توقف می‌گذاریم؛ وگرنه کارت هرگز دیده نمی‌شود
-                   * (ایراد کاربر: «توقف نکرد و تصویر بزرگ نشد»).
-                   */
-                  const wantsShow =
-                    (patch.mediaId !== undefined && patch.mediaId) ||
-                    (patch.card !== undefined && String(patch.card).trim().length > 0) ||
-                    (patch.mode !== undefined);
-                  if (wantsShow && Number(merged.hold ?? 0) <= 0.05) merged.hold = 2.5;
-                  next[index] = merged;
+                  next[index] = { ...next[index], ...patch };
                   onPatch({ waypoints: next });
                 };
                 const move = (delta: number) => {
@@ -2521,9 +2555,10 @@ function FocusFields({
                   [list[index], list[to]] = [list[to], list[index]];
                   onPatch({ waypoints: list });
                 };
+                const hold = Number(waypoint.hold ?? 0);
                 return (
-                  <div className="route-waypoint" key={waypoint.id ?? index}>
-                    <div className="route-waypoint-head">
+                  <div className={`stop-card${hold > 0 ? ' is-stopped' : ''}`} key={waypoint.id ?? index}>
+                    <div className="stop-card-head">
                       <span className="route-waypoint-num">{toFa(index + 2)}</span>
                       <input
                         className="input"
@@ -2539,7 +2574,7 @@ function FocusFields({
                       </button>
                       <button
                         type="button"
-                        className="link-btn"
+                        className="link-btn is-danger"
                         onClick={() => {
                           const list = (scene.focus.waypoints ?? []).filter((_, item) => item !== index);
                           onPatch({
@@ -2552,69 +2587,103 @@ function FocusFields({
                         حذف
                       </button>
                     </div>
-                    <div className="route-waypoint-body">
-                      <label className="route-waypoint-cell">
-                        <span className="field-label">توقف (ثانیه)</span>
-                        <input
-                          className="range"
-                          type="range"
-                          min={0}
-                          max={4}
-                          step={0.2}
-                          value={Number(waypoint.hold ?? 0)}
-                          onChange={(event) => patchPoint({ hold: Number(event.target.value) })}
+                    <Toggle
+                      label={hold > 0 ? `توقف روی این نقطه (${toFa(hold.toFixed(1))} ثانیه)` : 'بدون توقف — عبور از این نقطه'}
+                      checked={hold > 0}
+                      onChange={(value) => patchPoint({ hold: value ? 2.5 : 0 })}
+                    />
+                    {hold > 0 ? (
+                      <>
+                        <div className="stop-card-label">نوع نمایش روی این نقطه</div>
+                        <Segmented
+                          options={[
+                            { value: 'card', label: 'کارت' },
+                            { value: 'callout', label: 'کالاوت' },
+                            { value: 'image', label: 'تصویر' },
+                          ]}
+                          value={waypoint.mode ?? 'card'}
+                          onChange={(value) =>
+                            patchPoint({ mode: value as 'card' | 'callout' | 'image' })
+                          }
                         />
-                        <b className="route-waypoint-value">
-                          {toFa(Number(waypoint.hold ?? 0).toFixed(1))}
-                        </b>
-                      </label>
-                      <input
-                        className="input route-waypoint-card"
-                        value={waypoint.card ?? ''}
-                        placeholder="متن کارت/کالاوت روی این نقطه"
-                        onChange={(event) => patchPoint({ card: event.target.value })}
-                      />
-                      <Select
-                        value={waypoint.mediaId ?? ''}
-                        onChange={(event) => patchPoint({ mediaId: event.target.value || null })}
-                      >
-                        <option value="">بدون تصویر</option>
-                        {(project.media ?? []).map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                    <div className="route-waypoint-body">
-                      <Segmented
-                        options={[
-                          { value: 'card', label: 'کارت' },
-                          { value: 'callout', label: 'کالاوت' },
-                          { value: 'image', label: 'تصویر' },
-                        ]}
-                        value={waypoint.mode ?? 'card'}
-                        onChange={(value) =>
-                          patchPoint({ mode: value as 'card' | 'callout' | 'image' })
-                        }
-                      />
-                      <Select
-                        value={waypoint.side ?? 'auto'}
-                        onChange={(event) =>
-                          patchPoint({ side: event.target.value as 'auto' | 'left' | 'right' })
-                        }
-                      >
-                        <option value="auto">سمت: خودکار</option>
-                        <option value="left">سمت: چپ</option>
-                        <option value="right">سمت: راست</option>
-                      </Select>
-                    </div>
+                        <textarea
+                          className="input stop-card-text"
+                          rows={2}
+                          value={waypoint.card ?? ''}
+                          placeholder={
+                            (waypoint.mode ?? 'card') === 'callout'
+                              ? 'متن کالاوت — مثلاً: اینجا توقف می‌کنیم؛ نانوایی محله'
+                              : (waypoint.mode ?? 'card') === 'image'
+                                ? 'متن زیر تصویر — مثلاً: نمای مغازه در سال ۱۴۰۳'
+                                : 'متن کارت — توضیح کوتاه این نقطه'
+                          }
+                          onChange={(event) => patchPoint({ card: event.target.value })}
+                        />
+                        <div className="stop-card-row">
+                          <Select
+                            value={waypoint.mediaId ?? ''}
+                            onChange={(event) => patchPoint({ mediaId: event.target.value || null })}
+                          >
+                            <option value="">بدون تصویر</option>
+                            {(project.media ?? []).map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.name}
+                              </option>
+                            ))}
+                          </Select>
+                          <Select
+                            value={waypoint.side ?? 'auto'}
+                            onChange={(event) =>
+                              patchPoint({ side: event.target.value as 'auto' | 'left' | 'right' })
+                            }
+                          >
+                            <option value="auto">سمت: خودکار</option>
+                            <option value="left">سمت: چپ</option>
+                            <option value="right">سمت: راست</option>
+                          </Select>
+                        </div>
+                        <label className="stop-card-duration">
+                          <span className="field-label">مدت توقف</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={0.5}
+                            max={6}
+                            step={0.5}
+                            value={hold}
+                            onChange={(event) => patchPoint({ hold: Number(event.target.value) })}
+                          />
+                          <b>{toFa(hold.toFixed(1))} ثانیه</b>
+                        </label>
+                        <div className="stop-quick">
+                          {[1, 2, 3, 4].map((value) => (
+                            <button
+                              key={value}
+                              type="button"
+                              className={`chip-btn${Math.abs(hold - value) < 0.05 ? ' is-on' : ''}`}
+                              onClick={() => patchPoint({ hold: value })}
+                            >
+                              {toFa(value)} ثانیه
+                            </button>
+                          ))}
+                        </div>
+                        {hasStop('waypoint', index) ? (
+                          <button
+                            type="button"
+                            className="chip-btn stop-preview-btn"
+                            onClick={() => previewStop('waypoint', index)}
+                          >
+                            ▶ پیش‌نمایش همین توقف روی بوم
+                          </button>
+                        ) : null}
+                      </>
+                    ) : null}
                   </div>
                 );
               })}
 
-              <div className="route-stops-head">
-                <span className="field-label">توقف‌های مسیر</span>
+              <div className="stop-section-head">
+                <span className="field-label">توقف‌های روی مسیر (نسبت طول)</span>
                 <button
                   type="button"
                   className="chip-btn"
@@ -2638,96 +2707,102 @@ function FocusFields({
                   + افزودن توقف
                 </button>
               </div>
-              {(scene.focus.routeStops ?? []).map((stop, index) => (
-                <div className="route-stop-row" key={index}>
-                  <input
-                    className="input"
-                    value={stop.card ?? ''}
-                    placeholder="متن کالاوت/کارت"
-                    onChange={(event) => {
-                      const next = [...(scene.focus.routeStops ?? [])];
-                      next[index] = { ...next[index], card: event.target.value };
-                      onPatch({ routeStops: next });
-                    }}
-                  />
-                  <input
-                    className="input"
-                    value={stop.label}
-                    placeholder="نام توقف"
-                    onChange={(event) => {
-                      const next = [...(scene.focus.routeStops ?? [])];
-                      next[index] = { ...next[index], label: event.target.value };
-                      onPatch({ routeStops: next });
-                    }}
-                  />
-                  <Select
-                    value={stop.mediaId ?? ''}
-                    onChange={(event) => {
-                      const next = [...(scene.focus.routeStops ?? [])];
-                      next[index] = { ...next[index], mediaId: event.target.value || null };
-                      onPatch({ routeStops: next });
-                    }}
-                  >
-                    <option value="">بدون تصویر</option>
-                    {(project.media ?? []).map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </Select>
-                  <input
-                    className="range"
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={Math.round(stop.at * 100)}
-                    onChange={(event) => {
-                      const next = [...(scene.focus.routeStops ?? [])];
-                      next[index] = { ...next[index], at: Number(event.target.value) / 100 };
-                      onPatch({ routeStops: next });
-                    }}
-                    title="جای توقف روی مسیر"
-                  />
-                  <input
-                    className="range"
-                    type="range"
-                    min={0}
-                    max={4}
-                    step={0.2}
-                    value={Number(stop.hold ?? 1.2)}
-                    onChange={(event) => {
-                      const next = [...(scene.focus.routeStops ?? [])];
-                      next[index] = { ...next[index], hold: Number(event.target.value) };
-                      onPatch({ routeStops: next });
-                    }}
-                    title="مدت ایستادن روی این توقف (ثانیه)"
-                  />
-                  <Select
-                    value={stop.mode ?? 'card'}
-                    onChange={(event) => {
-                      const next = [...(scene.focus.routeStops ?? [])];
-                      next[index] = { ...next[index], mode: event.target.value as 'card' | 'callout' | 'image' };
-                      onPatch({ routeStops: next });
-                    }}
-                  >
-                    <option value="card">کارت</option>
-                    <option value="callout">کالاوت</option>
-                    <option value="image">تصویر</option>
-                  </Select>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() =>
-                      onPatch({
-                        routeStops: (scene.focus.routeStops ?? []).filter((_, item) => item !== index),
-                      })
-                    }
-                  >
-                    حذف
-                  </button>
-                </div>
-              ))}
+              {(scene.focus.routeStops ?? []).map((stop, index) => {
+                const patchStop = (patch: Partial<typeof stop>) => {
+                  const next = [...(scene.focus.routeStops ?? [])];
+                  next[index] = { ...next[index], ...patch };
+                  onPatch({ routeStops: next });
+                };
+                return (
+                  <div className="stop-card" key={index}>
+                    <div className="stop-card-head">
+                      <span className="route-waypoint-num">{toFa(index + 1)}</span>
+                      <input
+                        className="input"
+                        value={stop.label}
+                        placeholder="نام توقف"
+                        onChange={(event) => patchStop({ label: event.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="link-btn is-danger"
+                        onClick={() =>
+                          onPatch({
+                            routeStops: (scene.focus.routeStops ?? []).filter((_, item) => item !== index),
+                          })
+                        }
+                      >
+                        حذف
+                      </button>
+                    </div>
+                    <label className="stop-card-duration">
+                      <span className="field-label">جای توقف روی مسیر</span>
+                      <input
+                        className="range"
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={Math.round(stop.at * 100)}
+                        onChange={(event) => patchStop({ at: Number(event.target.value) / 100 })}
+                      />
+                      <b>{toFa(Math.round(stop.at * 100))}٪</b>
+                    </label>
+                    <label className="stop-card-duration">
+                      <span className="field-label">مدت توقف</span>
+                      <input
+                        className="range"
+                        type="range"
+                        min={0.5}
+                        max={6}
+                        step={0.5}
+                        value={Number(stop.hold ?? 2)}
+                        onChange={(event) => patchStop({ hold: Number(event.target.value) })}
+                      />
+                      <b>{toFa(Number(stop.hold ?? 2).toFixed(1))} ثانیه</b>
+                    </label>
+                    <div className="stop-card-label">نوع نمایش</div>
+                    <Segmented
+                      options={[
+                        { value: 'card', label: 'کارت' },
+                        { value: 'callout', label: 'کالاوت' },
+                        { value: 'image', label: 'تصویر' },
+                      ]}
+                      value={stop.mode ?? 'card'}
+                      onChange={(value) => patchStop({ mode: value as 'card' | 'callout' | 'image' })}
+                    />
+                    <textarea
+                      className="input stop-card-text"
+                      rows={2}
+                      value={stop.card ?? ''}
+                      placeholder="متن کالاوت/کارت این توقف"
+                      onChange={(event) => patchStop({ card: event.target.value })}
+                    />
+                    <div className="stop-card-row">
+                      <Select
+                        value={stop.mediaId ?? ''}
+                        onChange={(event) => patchStop({ mediaId: event.target.value || null })}
+                      >
+                        <option value="">بدون تصویر</option>
+                        {(project.media ?? []).map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </Select>
+                      <button
+                        type="button"
+                        className="chip-btn"
+                        disabled={!hasStop('stop', index)}
+                        onClick={() => previewStop('stop', index)}
+                      >
+                        ▶ پیش‌نمایش
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
               <Slider
                 label="سرعت حرکت روی مسیر"
                 value={Math.round((scene.focus.routeSpeed ?? 1) * 10)}

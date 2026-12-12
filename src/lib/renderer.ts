@@ -229,7 +229,7 @@ import {
 import { bundleMaxZoom } from './tileBundle';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
-import { focusPace } from '../lib/focusPace';
+import { focusPace, planStops } from '../lib/focusPace';
 import { routeHoldState, sceneHolds } from '../lib/focusRouteTimeline';
 import type { City } from '../types';
 import {
@@ -4805,6 +4805,68 @@ export class StageRenderer {
     return { x: a.x + (b.x - a.x) * local, y: a.y + (b.y - a.y) * local };
   }
 
+  /**
+   * ثانیهٔ وسطِ «توقف» یک نقطه/توقف روی مسیر (۲٫۰٫۲۱).
+   *
+   * پنل با این متد نمایش را مستقیم روی همان لحظه می‌برد، پس کاربر با یک کلیک
+   * می‌بیند که توقف واقعاً هست و کارت/کالاوت/تصویر روی بوم می‌آید. عمداً از
+   * همان `focusRouteWorld`/`sceneHolds`/`planStops`ی استفاده می‌کند که
+   * `focusCameraAt` به کار می‌برد تا عددِ پنل و پخش یکی باشند.
+   */
+  focusStopMoment(
+    scene: FocusScene,
+    kind: 'waypoint' | 'stop',
+    index: number,
+  ): number | null {
+    const route = this.focusRouteWorld(scene);
+    const legsMeta = this.focusRouteLegs(scene);
+    const marks = route?.marks ?? [];
+    const totalWorld = route?.total ?? 0;
+    let at: number | null = null;
+    if (kind === 'waypoint') {
+      const mark = marks[index];
+      if (mark === undefined || totalWorld <= 0) return null;
+      at = clamp(mark / totalWorld);
+    } else {
+      const stop = (scene.focus.routeStops ?? [])[index];
+      if (!stop) return null;
+      at = clamp(Number(stop.at) || 0);
+    }
+    if (at === null) return null;
+    const meters = route && route.km > 0 ? route.km * 1000 : 0;
+    const pace = focusPace({
+      duration: scene.duration,
+      meters,
+      speed: scene.focus.routeSpeed ?? 1,
+      zoomSpeed: scene.focus.zoomSpeed ?? 1,
+      autoDuration: scene.focus.paceDuration === true,
+    });
+    const holds = sceneHolds(
+      marks.map((mark, item) => ({
+        at: totalWorld > 0 ? mark / totalWorld : 0,
+        hold: legsMeta[item]?.hold ?? 0,
+      })),
+      (scene.focus.routeStops ?? []).map((stop) => ({
+        at: clamp(stop.at),
+        hold: Math.max(0, Number(stop.hold ?? 2)),
+      })),
+    );
+    const plan = planStops({
+      duration: scene.duration,
+      zoomInEnd: pace.zoomInEnd,
+      travelSeconds: pace.travelSeconds,
+      holds,
+    });
+    let best = -1;
+    for (let item = 0; item < plan.holds.length; item += 1) {
+      const distance = Math.abs(plan.holds[item].at - at);
+      if (distance > 0.03) continue;
+      if (best < 0 || distance < Math.abs(plan.holds[best].at - at)) best = item;
+    }
+    if (best < 0) return null;
+    return plan.starts[best] + plan.holds[best].hold * 0.5;
+  }
+
   private focusCameraAt(
     scene: FocusScene,
     local: number,
@@ -4987,31 +5049,20 @@ export class StageRenderer {
         side: stop.side === 'left' || stop.side === 'right' ? stop.side : ('auto' as const),
       })),
     ];
-    const holdsTotal = holds.reduce((sum, hold) => sum + hold.hold, 0);
     /**
-     * تقسیم وقتِ موجود (۲٫۰٫۲۰): اول از **حرکت** کم می‌شود (تا ۶۵٪) و توقف‌ها
-     * تا ۳۵٪ مدت خودشان حفظ می‌شوند. پیش‌تر وقتِ کم همه را نسبتاً فشرده
-     * می‌کرد و در صحنه‌های کوتاه توقف عملاً محو می‌شد — همان «توقف نکرد».
+     * چیدنِ توقف‌ها در بودجهٔ زمانی صحنه (۲٫۰٫۲۱) در `planStops` است تا پنل
+     * و رندرر یک عدد بدهند: اول از زمان حرکت کم می‌شود و توقف‌ها حفظ می‌شوند.
      */
-    const available = Math.max(0.8, scene.duration * 0.96 - zoomInEnd);
-    let movingSeconds = Math.max(0.1, pace.travelSeconds);
-    let holdScale = 1;
-    let planned = movingSeconds + holdsTotal;
-    if (planned > available) {
-      const cut = Math.min(planned - available, movingSeconds * 0.65);
-      movingSeconds -= cut;
-      planned -= cut;
-      if (planned > available && holdsTotal > 0.01) {
-        holdScale = Math.max(0.35, (available - movingSeconds) / holdsTotal);
-      }
-    }
-    const scaledHolds = holds.map((hold) => ({ ...hold, hold: hold.hold * holdScale }));
-    const holdsTotalScaled = holdsTotal * holdScale;
-    const travelEnd = Math.min(
-      scene.duration * 0.96,
-      zoomInEnd + movingSeconds + holdsTotalScaled,
-    );
-    const outSeconds = Math.max(0.35, scene.duration - travelEnd);
+    const plan = planStops({
+      duration: scene.duration,
+      zoomInEnd,
+      travelSeconds: pace.travelSeconds,
+      holds,
+    });
+    const scaledHolds = plan.holds;
+    const movingSeconds = plan.movingSeconds;
+    const travelEnd = plan.travelEnd;
+    const outSeconds = plan.outSeconds;
     if (seconds < zoomInEnd) {
       const eased = this.uniformRamp(clamp(seconds / zoomInEnd));
       const span = startSpan * Math.pow(streetSpan / startSpan, eased);
@@ -5499,6 +5550,34 @@ export class StageRenderer {
             ctx.lineWidth = 1.5;
             ctx.stroke();
             ctx.restore();
+            /**
+             * نشانگر نقطه (۲٫۰٫۲۱): تصویر بزرگ معمولاً روی نقطه می‌افتد و
+             * معلوم نمی‌شود مال کدام نقطه است. اگر نقطه زیر کارت رفت، خطِ
+             * چین با نقطهٔ سفید-حلقه‌دار روی کارت کشیده می‌شود.
+             */
+            const covered =
+              dot.x > left && dot.x < left + boxW && dot.y > top && dot.y < top + boxH;
+            if (covered) {
+              const edgeX = dot.x < left + boxW / 2 ? left : left + boxW;
+              const edgeY = Math.max(top + 22, Math.min(top + boxH - 22, dot.y));
+              ctx.save();
+              ctx.beginPath();
+              ctx.moveTo(edgeX, edgeY);
+              ctx.lineTo(dot.x, dot.y);
+              ctx.strokeStyle = hexToRgba(routeColor, 0.95);
+              ctx.lineWidth = 2.5;
+              ctx.setLineDash([7, 7]);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.beginPath();
+              ctx.arc(dot.x, dot.y, 9, 0, Math.PI * 2);
+              ctx.fillStyle = routeColor;
+              ctx.fill();
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+              ctx.stroke();
+              ctx.restore();
+            }
           } else if (holding.mode === 'callout') {
             /**
              * کالاوت: حبابِ اشاره با دُم به سمت نقطه؛ بدون تصویر، متن بزرگ‌تر.

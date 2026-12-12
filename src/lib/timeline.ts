@@ -764,6 +764,36 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         }
         case 'focus': {
           const focused = { ...DEFAULT_SCENE_TEMPLATES.focus().focus, ...((scene as FocusScene).focus ?? {}) };
+          /**
+           * پروژه‌های قدیمی فقط `toPoint` داشتند و پنل هیچ «نقطه‌ای» نشان
+           * نمی‌داد (نه تنظیمات توقف، نه متن). حالا همان نقطهٔ دوم به یک عضو
+           * `waypoints` تبدیل می‌شود تا ویرایش‌پذیر باشد (۲٫۰٫۲۱).
+           */
+          const legacyTo = point(focused.toPoint);
+          const rawWaypoints = Array.isArray(focused.waypoints)
+            ? focused.waypoints.filter(
+                (item) =>
+                  item &&
+                  item.point &&
+                  Number.isFinite(Number(item.point.lat)) &&
+                  Number.isFinite(Number(item.point.lon)),
+              )
+            : [];
+          const seededWaypoints =
+            rawWaypoints.length || !legacyTo
+              ? rawWaypoints
+              : [
+                  {
+                    id: 'wp-legacy',
+                    label: String(focused.toLabel ?? '').trim() || 'نقطهٔ ۲',
+                    point: legacyTo,
+                    hold: 0,
+                    card: '',
+                    mediaId: null,
+                    mode: 'card' as const,
+                    side: 'auto' as const,
+                  },
+                ];
           return {
             ...base,
             kind: 'focus',
@@ -812,35 +842,35 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                * نقطه‌های مسیر به ترتیب (۲٫۰٫۱۹): مبدأ همان `target` است و این
                * فهرست نقطهٔ دوم تا آخر است. `toPoint` برای سازگاری می‌ماند.
                */
-              waypoints: Array.isArray(focused.waypoints)
-                ? focused.waypoints
-                    .filter(
-                      (item) =>
-                        item &&
-                        item.point &&
-                        Number.isFinite(Number(item.point.lat)) &&
-                        Number.isFinite(Number(item.point.lon)),
-                    )
-                    .map((item, index) => ({
-                      id: String(item.id ?? `wp-${index}`),
-                      label: String(item.label ?? ''),
-                      point: { lat: Number(item.point.lat), lon: Number(item.point.lon) },
-                      hold: Number.isFinite(Number(item.hold))
-                        ? Math.min(8, Math.max(0, Number(item.hold)))
-                        : 0,
-                      card: String(item.card ?? ''),
-                      mediaId: item.mediaId ?? null,
-                      mode:
-                        item.mode === 'callout' || item.mode === 'image'
-                          ? item.mode
-                          : 'card',
-                      side:
-                        item.side === 'left' || item.side === 'right'
-                          ? item.side
-                          : 'auto',
-                    }))
-                    .slice(0, 8)
-                : [],
+              waypoints: seededWaypoints
+                .map((item, index) => {
+                  const card = String(item.card ?? '');
+                  const mediaId = item.mediaId ?? null;
+                  const mode =
+                    item.mode === 'callout' || item.mode === 'image' ? item.mode : 'card';
+                  const requested = Number.isFinite(Number(item.hold))
+                    ? Math.min(8, Math.max(0, Number(item.hold)))
+                    : 0;
+                  /**
+                   * تضمین ۲٫۰٫۲۱: نقطه‌ای که متن یا تصویر یا نوع نمایش دارد
+                   * ولی `hold` صفر ذخیره شده (پروژه‌های ۲٫۰٫۱۹/۲۰) نباید
+                   * بی‌صدا از کنارش رد شود — حداقل ۲٫۵ ثانیه می‌ایستد.
+                   */
+                  const wantsPresentation = Boolean(card.trim() || mediaId);
+                  const hold = requested <= 0.02 && wantsPresentation ? 2.5 : requested;
+                  return {
+                    id: String(item.id ?? `wp-${index}`),
+                    label: String(item.label ?? ''),
+                    point: { lat: Number(item.point.lat), lon: Number(item.point.lon) },
+                    hold,
+                    card,
+                    mediaId,
+                    mode,
+                    side:
+                      item.side === 'left' || item.side === 'right' ? item.side : 'auto',
+                  };
+                })
+                .slice(0, 8),
               paceDuration: Boolean(focused.paceDuration),
               zoomSpeed: Number.isFinite(focused.zoomSpeed)
                 ? Math.min(2, Math.max(0.5, Number(focused.zoomSpeed)))

@@ -145,3 +145,74 @@ function autoPace(input: FocusPaceInput, duration: number): FocusPace {
     suggestedDuration: Math.round(total * 10) / 10,
   };
 }
+
+export interface StopPlanInput {
+  duration: number;
+  zoomInEnd: number;
+  /** زمان حرکتِ خالص از `focusPace` */
+  travelSeconds: number;
+  /** توقف‌های خواسته‌شده (نسبت روی مسیر + ثانیه) */
+  holds: ReadonlyArray<{ at: number; hold: number }>;
+}
+
+export interface StopPlan {
+  movingSeconds: number;
+  /** توقف‌ها با مدتِ نهایی (ممکن است در صحنهٔ کوتاه فشرده شوند) */
+  holds: Array<{ at: number; hold: number }>;
+  travelEnd: number;
+  outSeconds: number;
+  /** ثانیهٔ شروع هر توقف از ابتدای صحنه — برای پیش‌نمایش در پنل */
+  starts: number[];
+}
+
+/**
+ * چیدنِ توقف‌ها در بودجهٔ زمانی صحنه (۲٫۰٫۲۱).
+ *
+ * ایراد کاربر: «نقاط توقف همچنان کار نمی‌کند.» یک علت این بود که در صحنهٔ
+ * کوتاه، وقتِ کم همهٔ پرده‌ها را با هم فشرده می‌کرد و توقف محو می‌شد. حالا اول
+ * از **زمان حرکت** کم می‌شود (تا ۶۵٪) و توقف‌ها دست‌کم ۳۵٪ مدت خود را نگه
+ * می‌دارند. پنل و رندرر هر دو از همین تابع استفاده می‌کنند، پس عددی که کاربر
+ * می‌بیند همان چیزی است که پخش می‌شود.
+ */
+export function planStops(input: StopPlanInput): StopPlan {
+  const duration = Math.max(0.5, Number.isFinite(input.duration) ? input.duration : 6);
+  const zoomInEnd = Math.max(0, input.zoomInEnd);
+  const holds = input.holds
+    .filter((hold) => Number.isFinite(hold.at) && Number.isFinite(hold.hold) && hold.hold > 0.02)
+    .map((hold) => ({ at: clamp(hold.at, 0, 1), hold: Math.max(0, hold.hold) }))
+    .sort((a, b) => a.at - b.at);
+  const holdsTotal = holds.reduce((sum, hold) => sum + hold.hold, 0);
+  const available = Math.max(0.8, duration * 0.96 - zoomInEnd);
+  let movingSeconds = Math.max(0.1, input.travelSeconds);
+  let holdScale = 1;
+  let planned = movingSeconds + holdsTotal;
+  if (planned > available) {
+    const cut = Math.min(planned - available, movingSeconds * 0.65);
+    movingSeconds -= cut;
+    planned -= cut;
+    if (planned > available && holdsTotal > 0.01) {
+      holdScale = Math.max(0.35, (available - movingSeconds) / holdsTotal);
+    }
+  }
+  const scaled = holds.map((hold) => ({ at: hold.at, hold: hold.hold * holdScale }));
+  const travelEnd = Math.min(
+    duration * 0.96,
+    zoomInEnd + movingSeconds + scaled.reduce((sum, hold) => sum + hold.hold, 0),
+  );
+  const starts: number[] = [];
+  let cursor = zoomInEnd;
+  let previous = 0;
+  for (const hold of scaled) {
+    cursor += movingSeconds * Math.max(0, hold.at - previous);
+    starts.push(cursor);
+    cursor += hold.hold;
+    previous = hold.at;
+  }
+  return {
+    movingSeconds,
+    holds: scaled,
+    travelEnd,
+    outSeconds: Math.max(0.35, duration - travelEnd),
+    starts,
+  };
+}

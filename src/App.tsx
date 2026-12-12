@@ -2740,6 +2740,22 @@ export default function App() {
                 layoutEditing={layoutEdit && !player.playing}
                 onResetLayout={resetLayout}
                 onToggleLayerLock={toggleLayerLock}
+                onPreviewStop={(kind, index) => {
+                  /**
+                   * پرش به وسطِ توقف (۲٫۰٫۲۱): زمان را خودِ رندرر می‌دهد
+                   * (`focusStopMoment`) — یعنی همان لحظه‌ای که در پخش واقعاً
+                   * ایستاده است؛ کاربر بی‌درنگ کارت/کالاوت/تصویر را می‌بیند.
+                   */
+                  const span = spans[selectedIndex];
+                  if (!span) return;
+                  const moment = rendererRef.current?.focusStopMoment(
+                    selectedScene as FocusScene,
+                    kind,
+                    index,
+                  );
+                  if (moment === null || moment === undefined) return;
+                  player.seek(span.start + Math.max(0, moment));
+                }}
                 onUpdateMedia={(media: MediaItem[]) => updateProject({ media })}
                 onPick={(mode) => {
                   setPicking({ mode, sceneId: selectedScene.id });

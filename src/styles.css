@@ -2925,6 +2925,105 @@ kbd {
   gap: 8px;
 }
 
+/* ---------- کارت بازِ توقف/نقطه (۲٫۰٫۲۱) ---------- */
+.stop-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.stop-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid rgba(120, 170, 230, 0.16);
+  border-radius: 12px;
+  padding: 10px;
+  margin-top: 8px;
+  background: rgba(120, 170, 230, 0.04);
+}
+
+.stop-card.is-stopped {
+  border-color: rgba(56, 232, 200, 0.42);
+  background: rgba(56, 232, 200, 0.06);
+}
+
+.stop-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stop-card-head .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.stop-card-label {
+  font-size: var(--fs-xs);
+  color: var(--ink-dim, rgba(222, 238, 255, 0.72));
+}
+
+.stop-card-text {
+  width: 100%;
+  resize: vertical;
+  min-height: 46px;
+  line-height: 1.5;
+}
+
+.stop-card-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.stop-card-duration {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stop-card-duration b {
+  font-size: var(--fs-xs);
+  min-width: 52px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.stop-quick {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stop-plan-summary {
+  margin-top: 8px;
+  font-size: var(--fs-xs);
+  color: var(--ink-dim, rgba(222, 238, 255, 0.72));
+  border-right: 2px solid rgba(120, 170, 230, 0.3);
+  padding: 4px 8px;
+}
+
+.stop-plan-summary.is-on {
+  color: #9fe8d6;
+  border-right-color: rgba(56, 232, 200, 0.7);
+}
+
+.stop-preview-btn {
+  align-self: flex-start;
+}
+
+.chip-btn.is-on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.link-btn.is-danger {
+  color: #ff8f8f;
+}
+
 /* ---------- نقطه‌های مسیر درون‌محله‌ای (۲٫۰٫۱۹) ---------- */
 .route-waypoint {
   border: 1px solid rgba(120, 170, 230, 0.16);
