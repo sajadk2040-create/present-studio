@@ -183,9 +183,18 @@ export function Timeline({
     startX: number;
     pxPerSecond: number;
     duration: number;
+    /** مدتِ صحنهٔ قبلی — برای بُرشِ دوطرفه از لبهٔ چپ (۲٫۰٫۴۴) */
+    previous: number;
+    edge: 'start' | 'end';
   } | null>(null);
 
-  const startTrim = (event: React.PointerEvent<HTMLElement>, index: number, duration: number) => {
+  const startTrim = (
+    event: React.PointerEvent<HTMLElement>,
+    index: number,
+    duration: number,
+    edge: 'start' | 'end' = 'end',
+    previous = 0,
+  ) => {
     if (!onResizeScene) return;
     event.preventDefault();
     event.stopPropagation();
@@ -205,6 +214,8 @@ export function Timeline({
       startX: event.clientX,
       pxPerSecond: Math.max(1, width) / span,
       duration,
+      previous,
+      edge,
     };
     onSelect(index);
     try {
@@ -219,7 +230,33 @@ export function Timeline({
     if (!drag || !onResizeScene) return;
     // محور راست‌به‌چپ: کشیدن به چپ یعنی بلندتر
     const delta = -(event.clientX - drag.startX) / drag.pxPerSecond;
-    let next = Math.min(60, Math.max(0.8, drag.duration + delta));
+    /**
+     * بُرشِ دوطرفه (۲٫۰٫۴۴): کاربر گفت دکمه‌های ± اضافی‌اند و باید از **دو
+     * طرفِ همان صحنه** در نوارِ زمان طول را کم/زیاد کرد.
+     * - دستگیرهٔ راست (پایانِ صحنه): فقط مدتِ همین صحنه عوض می‌شود.
+     * - دستگیرهٔ چپ (مرزِ با صحنهٔ قبلی): مرز جابه‌جا می‌شود — به همان اندازه
+     *   که این صحنه بلندتر می‌شود، صحنهٔ قبلی کوتاه‌تر می‌شود (بُرشِ سینمایی).
+     * سقفِ ۶۰ ثانیه هم برداشته شد.
+     */
+    if (drag.edge === 'start' && drag.index > 0) {
+      const min = 0.8;
+      let next = drag.duration + delta;
+      let prev = drag.previous - delta;
+      if (prev < min) {
+        next -= min - prev;
+        prev = min;
+      }
+      next = Math.max(min, next);
+      if (settings.enabled && bpm > 0) {
+        const beat = 60 / bpm;
+        next = Math.max(min, Math.round(next / beat) * beat);
+        prev = Math.max(min, drag.previous + drag.duration - next);
+      }
+      onResizeScene(drag.index - 1, Math.round(prev * 100) / 100);
+      onResizeScene(drag.index, Math.round(next * 100) / 100);
+      return;
+    }
+    let next = Math.max(0.8, drag.duration + delta);
     if (settings.enabled && bpm > 0) {
       const beat = 60 / bpm;
       const snapped = Math.round(next / beat) * beat;
@@ -239,7 +276,7 @@ export function Timeline({
    */
   const setSceneDuration = (index: number, value: number, exact = false) => {
     if (!onResizeScene) return;
-    let next = Math.min(60, Math.max(0.8, value));
+    let next = Math.max(0.8, value);
     if (!exact && settings.enabled && bpm > 0) {
       const beat = 60 / bpm;
       const snapped = Math.round(next / beat) * beat;
@@ -815,16 +852,20 @@ export function Timeline({
                             {span.scene.title || KIND_LABEL[span.scene.kind]}
                           </span>
                         </span>
-                        <span
-                          className="block-handle is-start"
-                          onPointerDown={(event) => startTrim(event, index, span.duration)}
-                          title="کشیدن برای بلندتر/کوتاه‌تر کردن صحنه"
-                          aria-hidden="true"
-                        />
+                        {index > 0 ? (
+                          <span
+                            className="block-handle is-start"
+                            onPointerDown={(event) =>
+                              startTrim(event, index, span.duration, 'start', spans[index - 1].duration)
+                            }
+                            title="کشیدنِ لبهٔ چپ: طولِ همین صحنه (و مرزِ صحنهٔ قبلی) کم/زیاد می‌شود"
+                            aria-hidden="true"
+                          />
+                        ) : null}
                         <span
                           className="block-handle is-end"
-                          onPointerDown={(event) => startTrim(event, index, span.duration)}
-                          title="کشیدن برای بلندتر/کوتاه‌تر کردن صحنه"
+                          onPointerDown={(event) => startTrim(event, index, span.duration, 'end')}
+                          title="کشیدنِ لبهٔ راست: صحنه بلندتر/کوتاه‌تر می‌شود"
                           aria-hidden="true"
                         />
                       </button>
@@ -845,15 +886,6 @@ export function Timeline({
                 صحنهٔ {toFa(selectedIndex + 1)} ·{' '}
                 {selectedSpan.scene.title || KIND_LABEL[selectedSpan.scene.kind]}
               </span>
-              <button
-                type="button"
-                className="scene-duration-step"
-                onClick={() => setSceneDuration(selectedIndex, selectedSpan.duration - 0.5)}
-                aria-label="نیم ثانیه کوتاه‌تر"
-                title="نیم ثانیه کوتاه‌تر"
-              >
-                −
-              </button>
               <span className="scene-duration-value">
                 {toFa(selectedSpan.duration.toFixed(1)).replace('.', '٫')} ثانیه
               </span>
@@ -866,7 +898,6 @@ export function Timeline({
                 type="number"
                 inputMode="decimal"
                 min={0.8}
-                max={60}
                 step={0.1}
                 value={Math.round(selectedSpan.duration * 10) / 10}
                 onChange={(event) => {
@@ -881,21 +912,16 @@ export function Timeline({
                 className="range scene-duration-range"
                 type="range"
                 min={0.8}
-                max={60}
+                /*
+                 * بی‌سقف (۲٫۰٫۴۴): محورِ اسلایدر با طولِ صحنه باز می‌شود (برای
+                 * عددهای بزرگ‌تر، کادرِ عددی یا دستگیره‌های دوطرفه را بکش).
+                 */
+                max={Math.max(60, Math.ceil(selectedSpan.duration * 1.2))}
                 step={0.1}
                 value={selectedSpan.duration}
                 onChange={(event) => setSceneDuration(selectedIndex, Number(event.target.value), true)}
                 aria-label="مدت صحنه به ثانیه"
               />
-              <button
-                type="button"
-                className="scene-duration-step"
-                onClick={() => setSceneDuration(selectedIndex, selectedSpan.duration + 0.5)}
-                aria-label="نیم ثانیه بلندتر"
-                title="نیم ثانیه بلندتر"
-              >
-                +
-              </button>
             </div>
           ) : null}
         </>

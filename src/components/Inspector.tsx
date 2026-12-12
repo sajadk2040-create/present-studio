@@ -1305,11 +1305,12 @@ export function Inspector({
       <Slider
         label="مدت نمایش"
         value={scene.duration}
-        min={2}
-        max={60}
+        min={0.8}
+        /* بی‌سقف (۲٫۰٫۴۴): محور با طولِ فعلیِ صحنه باز می‌شود */
+        max={Math.max(40, Math.ceil(scene.duration * 1.2))}
         step={0.5}
-        format={(value) => `${toFa(value.toFixed(2)).replace('.', '٫')} ثانیه`}
-        hint="بلندترکردنِ صحنه، حرکتِ مسیر را کندتر می‌کند؛ بیشتر از ۶۰ ثانیه نمی‌شود"
+        format={(value) => `${toFa(value.toFixed(1)).replace('.', '٫')} ثانیه`}
+        hint="بلندترکردنِ صحنه، حرکتِ مسیر را کندتر می‌کند (بدونِ سقف)"
         onChange={(value) => patch({ duration: value, autoDuration: false })}
       />
 
@@ -2368,8 +2369,8 @@ export function FocusFields({
     }).suggestedDuration;
     const narration = autoDuration(scene.narration, project.narration.rate);
     onScene({
-      /* سقفِ صحنه ۶۰ ثانیه است (هم‌خوان با برشِ نوارِ زمان) */
-      duration: Math.min(60, Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10),
+      /* بی‌سقف (۲٫۰٫۴۴): طولِ صحنه محدودیت ندارد */
+      duration: Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10,
       autoDuration: false,
     });
   };
@@ -2433,7 +2434,7 @@ export function FocusFields({
       need = Math.round((need + (holds - planned) * 1.7) * 10) / 10;
     }
     if (need > scene.duration + 0.05) {
-      onScene({ duration: Math.min(60, need), autoDuration: false });
+      onScene({ duration: need, autoDuration: false });
     }
   };
 
@@ -2449,8 +2450,8 @@ export function FocusFields({
     }).suggestedDuration;
     const narration = autoDuration(scene.narration, project.narration.rate);
     onScene({
-      /* سقفِ صحنه ۶۰ ثانیه است (هم‌خوان با برشِ نوارِ زمان) */
-      duration: Math.min(60, Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10),
+      /* بی‌سقف (۲٫۰٫۴۴): طولِ صحنه محدودیت ندارد */
+      duration: Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10,
       autoDuration: false,
     });
   };
@@ -2680,11 +2681,11 @@ export function FocusFields({
               <Slider
                 label="سرعت زوم"
                 value={Math.round((scene.focus.zoomSpeed ?? 1) * 10)}
-                min={5}
-                max={20}
+                min={2}
+                max={30}
                 step={1}
                 format={(value) => `${toFa((value / 10).toFixed(1))}×`}
-                hint={`زوم روی مبدأ ${toFa(paceNow.zoomInSeconds.toFixed(1))} ثانیه؛ کمتر = آرام‌تر`}
+                hint={`زوم روی مبدأ ${toFa(paceNow.zoomInSeconds.toFixed(1))} ثانیه — هرچه کمتر، آرام‌تر (۰٫۲× کندترین)`}
                 onChange={(value) => applySpeed({ zoomSpeed: value / 10 })}
               />
               <Toggle

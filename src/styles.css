@@ -8833,11 +8833,27 @@ input[type='time'] {
 .timeline-block .block-handle {
   top: 0;
   bottom: 0;
-  width: 14px;
+  width: 16px;
   z-index: 3;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
   touch-action: none;
+}
+
+/*
+ * بُرشِ دوطرفه (۲٫۰٫۴۴): هر صحنه در نوارِ زمان از لبهٔ راست (پایان) و لبهٔ چپ
+ * (مرزِ با صحنهٔ قبلی) کشیده می‌شود؛ خطِ روشنِ وسط دستگیره کمک می‌کند دیده شود.
+ */
+.timeline-block .block-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 42%;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.75);
+  transform: translate(-50%, -50%);
 }
 
 /* خطِ پخش بالاتر از شبکهٔ ضرب بماند (شبکه z-index: 2 دارد) */
@@ -8847,8 +8863,10 @@ input[type='time'] {
 
 /* دستگیره‌های ردیف‌ها فقط روی ردیفِ انتخاب‌شده دیده می‌شوند تا بلوک‌های
    کوتاه زیرِ دو دستگیره گم نشوند؛ نوارِ «مدت صحنه» راهِ اصلیِ ویرایش است. */
+/* دستگیره‌ها کم‌رنگ ولی همیشه دیده می‌شوند (۲٫۰٫۴۴) تا معلوم باشد صحنه از دو
+   طرف کشیدنی است؛ روی ردیفِ انتخاب‌شده/هاور پررنگ می‌شوند. */
 .timeline-scene-row .block-handle {
-  opacity: 0;
+  opacity: 0.55;
   transition: opacity 0.15s ease;
 }
 
@@ -8887,19 +8905,6 @@ input[type='time'] {
   color: var(--muted);
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.scene-duration-step {
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text);
-  font-size: var(--fs-lg);
-  line-height: 1;
-  cursor: pointer;
 }
 
 .scene-duration-value {
@@ -8946,11 +8951,6 @@ input[type='time'] {
   .timeline-duration-name {
     flex-basis: 100%;
     max-width: 100%;
-  }
-
-  .scene-duration-step {
-    width: 42px;
-    height: 42px;
   }
 
   .scene-duration-range {

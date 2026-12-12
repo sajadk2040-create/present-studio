@@ -25,7 +25,7 @@ export interface FocusPaceInput {
   meters: number;
   /** ضریب سرعت حرکت روی مسیر: ۰٫۲۵ تا ۴ (اسلایدر: ۰٫۴ تا ۳) */
   speed: number;
-  /** ضریب سرعت زوم: ۰٫۵ (آرام‌تر) تا ۲ (تندتر) */
+  /** ضریب سرعت زوم: ۰٫۲ (آرام‌ترین) تا ۳ (تندترین) — ۲٫۰٫۴۴ */
   zoomSpeed: number;
   /**
    * طول صحنه از سرعت ساخته شود (۲٫۰٫۱۸). در این حالت پرده‌ها **ثانیه‌ای**اند:
@@ -58,8 +58,16 @@ export interface FocusPace {
  */
 export const FOCUS_SPEED_MIN = 0.2;
 export const FOCUS_SPEED_MAX = 8;
-export const FOCUS_ZOOM_MIN = 0.5;
-export const FOCUS_ZOOM_MAX = 2;
+/**
+ * بازهٔ «سرعت زوم» (۲٫۰٫۴۴): کاربر گفت «سرعتِ زوم خیلی زیاد شد و با کم‌کردنِ
+ * سرعت هم همچنان زیاد است». پیش‌تر کمینه ۰٫۵× بود (یعنی فقط دو برابر کندتر) و
+ * سقفِ ۴۰٪ زمانِ صحنه هم هر زومِ کندتر از ~۴ ثانیه را می‌بُرید. حالا تا ۰٫۲×
+ * کند می‌شود و سقفِ پردهٔ زوم ۶۵٪ زمانِ صحنه است.
+ */
+export const FOCUS_ZOOM_SPEED_MIN = 0.2;
+export const FOCUS_ZOOM_SPEED_MAX = 3;
+/** مدتِ پایهٔ زوم روی مبدأ در ۱× (ثانیه) — ۲٫۰٫۴۴ از ۳٫۴ به ۶ رفت */
+export const FOCUS_BASE_ZOOM = 6;
 
 const clamp = (value: number, min = 0, max = 1) =>
   Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
@@ -95,10 +103,15 @@ export function focusPace(input: FocusPaceInput): FocusPace {
   const duration = Math.max(0.5, Number.isFinite(input.duration) ? input.duration : 6);
   const meters = Math.max(0, Number.isFinite(input.meters) ? input.meters : 0);
   const speed = clamp(input.speed, FOCUS_SPEED_MIN, FOCUS_SPEED_MAX) || 1;
-  const zoomSpeed = clamp(input.zoomSpeed, 0.25, 4) || 1;
+  const zoomSpeed = clamp(input.zoomSpeed, FOCUS_ZOOM_SPEED_MIN, FOCUS_ZOOM_SPEED_MAX) || 1;
 
-  const zoomIn = clamp(3.4 / zoomSpeed, 1.2, 8);
-  const out = clamp(2 / Math.sqrt(zoomSpeed), 0.8, 4);
+  /**
+   * زوم و اوت (۲٫۰٫۴۴): ۱× یعنی ۶ ثانیه برای پرش از نمای شهر به سطحِ خیابان —
+   * پیش‌تر ۳٫۴ ثانیه بود و «خیلی تند» حس می‌شد. کم‌کردنِ ضریب تا ۰٫۲× زوم را
+   * تا ۳۰ ثانیه آرام می‌کند (سقفِ ۹۰ ثانیه فقط برای ضریب‌های بسیار کند است).
+   */
+  const zoomIn = clamp(FOCUS_BASE_ZOOM / zoomSpeed, 1.5, 90);
+  const out = clamp(3 / Math.sqrt(zoomSpeed), 1, 12);
 
   if (meters <= 0) {
     // طولِ مسیر نامعلوم (نقطهٔ دوم انتخاب نشده): همان تقسیمِ نسبیِ ساده

@@ -976,7 +976,12 @@ export default function App() {
       ...current,
       scenes: current.scenes.map((scene, position) =>
         position === index
-          ? { ...scene, duration: Math.min(60, Math.max(0.8, duration)), autoDuration: false }
+          ? {
+              ...scene,
+              /* بی‌سقف (۲٫۰٫۴۴): کاربر گفت محدودیتِ ۶۰ ثانیه برای طولِ صحنه لازم نیست */
+              duration: Number.isFinite(duration) ? Math.max(0.8, duration) : scene.duration,
+              autoDuration: false,
+            }
           : scene,
       ),
     }));

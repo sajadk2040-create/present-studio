@@ -1051,7 +1051,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                 .slice(0, 8),
               paceDuration: focused.paceDuration !== false,
               zoomSpeed: Number.isFinite(focused.zoomSpeed)
-                ? Math.min(2, Math.max(0.5, Number(focused.zoomSpeed)))
+                ? Math.min(3, Math.max(0.2, Number(focused.zoomSpeed)))
                 : 1,
               /**
                * بازهٔ سرعت (۲٫۰٫۴۳): پیش‌تر ۰٫۲۵ تا ۴ ذخیره/بازخوانی می‌شد و

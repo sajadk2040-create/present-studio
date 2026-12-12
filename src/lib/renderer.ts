@@ -4970,7 +4970,7 @@ export class StageRenderer {
     );
     const plan = planStops({
       duration: scene.duration,
-      zoomInEnd: Math.min(pace.zoomInEnd, Math.max(0.2, scene.duration * 0.4)),
+      zoomInEnd: Math.min(pace.zoomInEnd, Math.max(0.4, scene.duration * 0.65)),
       travelSeconds: pace.travelSeconds,
       holds,
     });
@@ -5059,7 +5059,7 @@ export class StageRenderer {
     );
     const plan = planStops({
       duration: scene.duration,
-      zoomInEnd: Math.min(pace.zoomInEnd, Math.max(0.2, scene.duration * 0.4)),
+      zoomInEnd: Math.min(pace.zoomInEnd, Math.max(0.4, scene.duration * 0.65)),
       travelSeconds: pace.travelSeconds,
       holds,
     });
@@ -5267,7 +5267,7 @@ export class StageRenderer {
      * ثانیه‌ای کل صحنه را می‌خورد و هیچ وقتی برای حرکت/توقف نمی‌ماند. حالا
      * زوم حداکثر ۴۰٪ صحنه است تا ایستادن همیشه جا داشته باشد.
      */
-    const zoomInEnd = Math.min(pace.zoomInEnd, Math.max(0.2, scene.duration * 0.4));
+    const zoomInEnd = Math.min(pace.zoomInEnd, Math.max(0.4, scene.duration * 0.65));
     /**
      * توقف‌های مسیر (۲٫۰٫۱۹): هر نقطه‌ای که `hold` دارد و هر توقفی که روی
      * نسبتی از مسیر گذاشته شده، پردهٔ حرکت را **می‌ایستاند**. زمان حرکت از
