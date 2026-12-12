@@ -634,6 +634,13 @@ export function stopSize(value: unknown): number {
   return Math.min(1.6, Math.max(0.6, Number(size.toFixed(2))));
 }
 
+/** جابه‌جاییِ کادر توقف، کسری از بوم در بازهٔ −۰٫۴ تا ۰٫۴ (۲٫۰٫۲۵) */
+export function stopOffset(value: unknown): number {
+  const offset = Number(value);
+  if (!Number.isFinite(offset)) return 0;
+  return Math.round(Math.min(0.4, Math.max(-0.4, offset)) * 1000) / 1000;
+}
+
 /** انیمیشنِ ورودِ نمایش توقف (۲٫۰٫۲۳) */
 export function stopAnim(value: unknown): StopAnim {
   return value === 'fade' ||
@@ -856,6 +863,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                         stop.side === 'left' || stop.side === 'right' ? stop.side : 'auto',
                       size: stopSize(stop.size),
                       anim: stopAnim(stop.anim),
+                      offsetX: stopOffset(stop.offsetX),
+                      offsetY: stopOffset(stop.offsetY),
                     }))
                     .slice(0, 8)
                 : [],
@@ -891,6 +900,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                       item.side === 'left' || item.side === 'right' ? item.side : 'auto',
                     size: stopSize(item.size),
                     anim: stopAnim(item.anim),
+                    offsetX: stopOffset(item.offsetX),
+                    offsetY: stopOffset(item.offsetY),
                   };
                 })
                 .slice(0, 8),

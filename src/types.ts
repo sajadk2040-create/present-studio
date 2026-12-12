@@ -227,8 +227,11 @@ export interface FocusRouteStop {
   side?: 'auto' | 'left' | 'right';
   /** اندازهٔ نمایش (۲٫۰٫۲۳): ۰٫۶ تا ۱٫۶ برابر، خالی = ۱ */
   size?: number;
-  /** انیمیشنِ ورود (۲٫۰٫۲۳)؛ خالی = محو نرم */
+  /** انیمیشنِ ورود (۲٫۰٫۲۳)؛ خالی = پرده‌ای */
   anim?: StopAnim;
+  /** جابه‌جاییِ کادر روی بوم (۲٫۰٫۲۵): کسری از عرض/ارتفاع بوم، −۰٫۴ تا ۰٫۴ */
+  offsetX?: number;
+  offsetY?: number;
 }
 
 /**
@@ -276,6 +279,9 @@ export interface FocusWaypoint {
   size?: number;
   /** انیمیشنِ ورود (۲٫۰٫۲۳) */
   anim?: StopAnim;
+  /** جابه‌جاییِ کادر روی بوم (۲٫۰٫۲۵): کسری از عرض/ارتفاع بوم، −۰٫۴ تا ۰٫۴ */
+  offsetX?: number;
+  offsetY?: number;
 }
 
 export interface HighlightSceneData {

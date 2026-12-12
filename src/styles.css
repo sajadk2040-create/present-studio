@@ -2998,6 +2998,12 @@ kbd {
   flex-wrap: wrap;
 }
 
+.stop-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .stop-time-badge {
   font-size: var(--fs-xs);
   color: #9fe8d6;

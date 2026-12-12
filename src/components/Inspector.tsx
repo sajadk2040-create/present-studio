@@ -239,8 +239,8 @@ interface InspectorProps {
   onToggleLayerLock?: (block: LayoutBlock) => void;
   /** حالت جابه‌جایی روشن است */
   layoutEditing?: boolean;
-  /** پرشِ نمایش به وسطِ توقف (پیش‌نمایش توقف، ۲٫۰٫۲۱) */
-  onPreviewStop?: (kind: 'waypoint' | 'stop', index: number) => void;
+  /** پیش‌نمایش توقف؛ `enter` انیمیشن ورود را پخش می‌کند (۲٫۰٫۲۱/۲۵) */
+  onPreviewStop?: (kind: 'waypoint' | 'stop', index: number, mode?: 'center' | 'enter') => void;
   /** ثانیهٔ توقف‌های زمان‌بندی‌شدهٔ صحنهٔ جاری، از خودِ رندرر (۲٫۰٫۲۱٫۱) */
   stopMoments?: {
     waypoint: Array<number | null>;
@@ -2233,8 +2233,11 @@ export function FocusFields({
   onPick: () => void;
   /** تغییرِ خودِ صحنه (مثل طول صحنه) از داخل کارت مسیر (۲٫۰٫۱۸) */
   onScene?: (patch: Partial<FocusScene>) => void;
-  /** پرشِ نمایش به وسطِ یک توقف، برای دیدن سریع آن روی بوم (۲٫۰٫۲۱) */
-  onPreviewStop?: (kind: 'waypoint' | 'stop', index: number) => void;
+  /**
+   * پیش‌نمایش یک توقف (۲٫۰٫۲۱/۲۵): `center` = فریمِ کاملِ نمایش،
+   * `enter` = پخش از کمی قبل از ایستادن تا انیمیشن ورود دیده شود.
+   */
+  onPreviewStop?: (kind: 'waypoint' | 'stop', index: number, mode?: 'center' | 'enter') => void;
   /** ثانیهٔ زمان‌بندی‌شدهٔ هر توقف (از رندرر) */
   stopMoments?: {
     waypoint: Array<number | null>;
@@ -2295,8 +2298,8 @@ export function FocusFields({
   const scheduledHold = activeStops.reduce((sum, stop) => sum + stop.hold, 0);
   const hasStop = (kind: 'waypoint' | 'stop', index: number) =>
     activeStops.some((stop) => stop.kind === kind && stop.index === index);
-  const previewStop = (kind: 'waypoint' | 'stop', index: number) => {
-    onPreviewStop?.(kind, index);
+  const previewStop = (kind: 'waypoint' | 'stop', index: number, mode: 'center' | 'enter' = 'center') => {
+    onPreviewStop?.(kind, index, mode);
   };
   /** برچسبِ زمانِ توقف برای کارت پنل — «ایست در ۸٫۳ ثانیه از ۱۴» */
   const stopTimeLabel = (kind: 'waypoint' | 'stop', index: number): string | null => {
@@ -2746,15 +2749,63 @@ export function FocusFields({
                           <option value="slide">انیمیشن: سُر خوردن از نقطه</option>
                           <option value="zoom">انیمیشن: زوم از بزرگ</option>
                         </Select>
-                        {hasStop('waypoint', index) ? (
+                        <label className="stop-card-duration">
+                          <span className="field-label">جای کادر: افقی</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={-40}
+                            max={40}
+                            step={2}
+                            value={Math.round(Number(waypoint.offsetX ?? 0) * 100)}
+                            onChange={(event) =>
+                              patchPoint({ offsetX: Number(event.target.value) / 100 })
+                            }
+                          />
+                          <b>{toFa(Math.round(Number(waypoint.offsetX ?? 0) * 100))}٪</b>
+                        </label>
+                        <label className="stop-card-duration">
+                          <span className="field-label">جای کادر: عمودی</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={-40}
+                            max={40}
+                            step={2}
+                            value={Math.round(Number(waypoint.offsetY ?? 0) * 100)}
+                            onChange={(event) =>
+                              patchPoint({ offsetY: Number(event.target.value) / 100 })
+                            }
+                          />
+                          <b>{toFa(Math.round(Number(waypoint.offsetY ?? 0) * 100))}٪</b>
+                        </label>
+                        <div className="stop-actions">
                           <button
                             type="button"
-                            className="chip-btn stop-preview-btn"
-                            onClick={() => previewStop('waypoint', index)}
+                            className="chip-btn"
+                            onClick={() => patchPoint({ offsetX: 0, offsetY: 0 })}
                           >
-                            ▶ پیش‌نمایش همین توقف روی بوم
+                            ↺ جای خودکار کادر
                           </button>
-                        ) : null}
+                          {hasStop('waypoint', index) ? (
+                            <button
+                              type="button"
+                              className="chip-btn stop-preview-btn"
+                              onClick={() => previewStop('waypoint', index, 'enter')}
+                            >
+                              ▶ پخش ورودِ انیمیشن
+                            </button>
+                          ) : null}
+                          {hasStop('waypoint', index) ? (
+                            <button
+                              type="button"
+                              className="chip-btn"
+                              onClick={() => previewStop('waypoint', index)}
+                            >
+                              فریمِ کاملِ نمایش
+                            </button>
+                          ) : null}
+                        </div>
                       </>
                     ) : null}
                   </div>
@@ -2874,13 +2925,56 @@ export function FocusFields({
                           </option>
                         ))}
                       </Select>
+                    </div>
+                    <label className="stop-card-duration">
+                      <span className="field-label">جای کادر: افقی</span>
+                      <input
+                        className="range"
+                        type="range"
+                        min={-40}
+                        max={40}
+                        step={2}
+                        value={Math.round(Number(stop.offsetX ?? 0) * 100)}
+                        onChange={(event) => patchStop({ offsetX: Number(event.target.value) / 100 })}
+                      />
+                      <b>{toFa(Math.round(Number(stop.offsetX ?? 0) * 100))}٪</b>
+                    </label>
+                    <label className="stop-card-duration">
+                      <span className="field-label">جای کادر: عمودی</span>
+                      <input
+                        className="range"
+                        type="range"
+                        min={-40}
+                        max={40}
+                        step={2}
+                        value={Math.round(Number(stop.offsetY ?? 0) * 100)}
+                        onChange={(event) => patchStop({ offsetY: Number(event.target.value) / 100 })}
+                      />
+                      <b>{toFa(Math.round(Number(stop.offsetY ?? 0) * 100))}٪</b>
+                    </label>
+                    <div className="stop-actions">
+                      <button
+                        type="button"
+                        className="chip-btn"
+                        onClick={() => patchStop({ offsetX: 0, offsetY: 0 })}
+                      >
+                        ↺ جای خودکار کادر
+                      </button>
+                      <button
+                        type="button"
+                        className="chip-btn"
+                        disabled={!hasStop('stop', index)}
+                        onClick={() => previewStop('stop', index, 'enter')}
+                      >
+                        ▶ پخش ورودِ انیمیشن
+                      </button>
                       <button
                         type="button"
                         className="chip-btn"
                         disabled={!hasStop('stop', index)}
                         onClick={() => previewStop('stop', index)}
                       >
-                        ▶ پیش‌نمایش
+                        فریمِ کامل
                       </button>
                     </div>
                     <label className="stop-card-duration">

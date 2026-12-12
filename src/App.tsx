@@ -2796,25 +2796,40 @@ export default function App() {
                 layoutEditing={layoutEdit && !player.playing}
                 onResetLayout={resetLayout}
                 onToggleLayerLock={toggleLayerLock}
-                onPreviewStop={(kind, index) => {
+                onPreviewStop={(kind, index, enter) => {
                   /**
-                   * پرش به وسطِ توقف (۲٫۰٫۲۱): زمان را خودِ رندرر می‌دهد
-                   * (`focusStopMoment`) — یعنی همان لحظه‌ای که در پخش واقعاً
-                   * ایستاده است؛ کاربر بی‌درنگ کارت/کالاوت/تصویر را می‌بیند.
+                   * پیش‌نمایش توقف (۲٫۰٫۲۱ / ۲٫۰٫۲۵): زمان را خودِ رندرر
+                   * می‌دهد. `center` = فریمِ کاملِ نمایش؛ `enter` = از کمی
+                   * قبلِ ایستادن **پخش** می‌شود تا انیمیشنِ ease-in-out دیده
+                   * شود (پیش‌تر نشانگر وسطِ توقف می‌نشست و فقط فریمِ کامل
+                   * دیده می‌شد).
                    */
                   const span = spans[selectedIndex];
                   if (!span) return;
-                  const moment = rendererRef.current?.focusStopMoment(
+                  const window = rendererRef.current?.focusStopWindow(
                     selectedScene as FocusScene,
                     kind,
                     index,
                   );
-                  if (moment === null || moment === undefined) {
+                  if (!window) {
                     showToast('این نقطه توقفِ زمان‌بندی‌شده ندارد؛ اول توقف را روشن کن.');
                     return;
                   }
-                  player.seek(span.start + Math.max(0, moment));
-                  showToast(`نمایش روی توقف رفت: ثانیهٔ ${toFa(moment.toFixed(1))} صحنه.`);
+                  const half = (window.end - window.start) / 2;
+                  if (enter === 'enter') {
+                    player.seek(span.start + Math.max(0, window.start - 0.35));
+                    player.play();
+                    showToast(
+                      `پخش از ورودِ نمایش: ثانیهٔ ${toFa(
+                        Math.max(0, window.start).toFixed(1),
+                      )}.`,
+                    );
+                    return;
+                  }
+                  player.seek(span.start + window.start + half);
+                  showToast(
+                    `نمایش روی توقف رفت: ثانیهٔ ${toFa((window.start + half).toFixed(1))} صحنه.`,
+                  );
                 }}
                 stopMoments={stopSchedule}
                 onUpdateMedia={(media: MediaItem[]) => updateProject({ media })}

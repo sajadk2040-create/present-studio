@@ -231,7 +231,7 @@ import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import { focusPace, planStops } from '../lib/focusPace';
 import { routeHoldState, sceneHolds } from '../lib/focusRouteTimeline';
-import { stopAnim, stopSize } from '../lib/timeline';
+import { stopAnim, stopOffset, stopSize } from '../lib/timeline';
 import type { City, StopAnim } from '../types';
 import {
   estimateSpeechSeconds,
@@ -4669,6 +4669,8 @@ export class StageRenderer {
     side: 'auto' | 'left' | 'right';
     size: number;
     anim: StopAnim;
+    offsetX: number;
+    offsetY: number;
   }> {
     const list = Array.isArray(scene.focus.waypoints)
       ? scene.focus.waypoints.filter((item) => item && item.point)
@@ -4696,6 +4698,8 @@ export class StageRenderer {
         side: item.side === 'left' || item.side === 'right' ? item.side : ('auto' as const),
         size: stopSize(item.size),
         anim: stopAnim(item.anim),
+        offsetX: stopOffset(item.offsetX),
+        offsetY: stopOffset(item.offsetY),
       }));
     }
     if (scene.focus.toPoint) {
@@ -4710,6 +4714,8 @@ export class StageRenderer {
           side: 'auto' as const,
           size: 1,
           anim: 'fade' as const,
+          offsetX: 0,
+          offsetY: 0,
         },
       ];
     }
@@ -4828,6 +4834,73 @@ export class StageRenderer {
    *
    * پنل با این متد نمایش را مستقیم روی همان لحظه می‌برد، پس کاربر با یک کلیک
    * می‌بیند که توقف واقعاً هست و کارت/کالاوت/تصویر روی بوم می‌آید. عمداً از
+   * بازهٔ زمانیِ یک توقف (۲٫۰٫۲۵): شروع و پایانِ ایستادن روی بوم.
+   * پنل با آن «پخشِ ورودِ انیمیشن» را از کمی قبل از شروع اجرا می‌کند تا
+   * ease-in-out واقعاً دیده شود (پیش‌تر نشانگر وسطِ توقف می‌نشست و کاربر
+   * فقط فریمِ کاملِ کارت را می‌دید).
+   */
+  focusStopWindow(
+    scene: FocusScene,
+    kind: 'waypoint' | 'stop',
+    index: number,
+  ): { start: number; end: number } | null {
+    const route = this.focusRouteWorld(scene);
+    const legsMeta = this.focusRouteLegs(scene);
+    const marks = route?.marks ?? [];
+    const totalWorld = route?.total ?? 0;
+    let at: number | null = null;
+    if (kind === 'waypoint') {
+      const mark = marks[index];
+      at =
+        mark !== undefined && totalWorld > 0
+          ? clamp(mark / totalWorld)
+          : clamp((index + 1) / Math.max(1, legsMeta.length));
+    } else {
+      const stop = (scene.focus.routeStops ?? [])[index];
+      if (!stop) return null;
+      at = clamp(Number(stop.at) || 0);
+    }
+    if (at === null) return null;
+    const meters = route && route.km > 0 ? route.km * 1000 : 0;
+    const pace = focusPace({
+      duration: scene.duration,
+      meters,
+      speed: scene.focus.routeSpeed ?? 1,
+      zoomSpeed: scene.focus.zoomSpeed ?? 1,
+      autoDuration: scene.focus.paceDuration === true,
+    });
+    const legCount = Math.max(1, legsMeta.length);
+    const holds = sceneHolds(
+      legsMeta.map((leg, item) => ({
+        at:
+          marks[item] !== undefined && totalWorld > 0
+            ? clamp(marks[item] / totalWorld)
+            : clamp((item + 1) / legCount),
+        hold: leg.hold ?? 0,
+      })),
+      (scene.focus.routeStops ?? []).map((stop) => ({
+        at: clamp(stop.at),
+        hold: Math.max(0, Number(stop.hold ?? 2)),
+      })),
+    );
+    const plan = planStops({
+      duration: scene.duration,
+      zoomInEnd: Math.min(pace.zoomInEnd, Math.max(0.2, scene.duration * 0.4)),
+      travelSeconds: pace.travelSeconds,
+      holds,
+    });
+    let best = -1;
+    for (let item = 0; item < plan.holds.length; item += 1) {
+      const distance = Math.abs(plan.holds[item].at - at);
+      if (distance > 0.03) continue;
+      if (best < 0 || distance < Math.abs(plan.holds[best].at - at)) best = item;
+    }
+    if (best < 0) return null;
+    const start = plan.starts[best];
+    return { start, end: start + plan.holds[best].hold };
+  }
+
+  /**
    * همان `focusRouteWorld`/`sceneHolds`/`planStops`ی استفاده می‌کند که
    * `focusCameraAt` به کار می‌برد تا عددِ پنل و پخش یکی باشند.
    */
@@ -4911,6 +4984,9 @@ export class StageRenderer {
       size: number;
       /** انیمیشن ورود (۲٫۰٫۲۳) */
       anim: StopAnim;
+      /** جابه‌جایی کادر (۲٫۰٫۲۵) */
+      offsetX: number;
+      offsetY: number;
       progress: number;
     } | null;
   } {
@@ -5092,6 +5168,8 @@ export class StageRenderer {
         side: leg.side ?? ('auto' as const),
         size: stopSize(leg.size),
         anim: stopAnim(leg.anim),
+        offsetX: stopOffset(leg.offsetX),
+        offsetY: stopOffset(leg.offsetY),
       })),
       ...(scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
@@ -5103,6 +5181,8 @@ export class StageRenderer {
         side: stop.side === 'left' || stop.side === 'right' ? stop.side : ('auto' as const),
         size: stopSize(stop.size),
         anim: stopAnim(stop.anim),
+        offsetX: stopOffset(stop.offsetX),
+        offsetY: stopOffset(stop.offsetY),
       })),
     ];
     /**
@@ -5161,6 +5241,8 @@ export class StageRenderer {
             side: meta?.side ?? ('auto' as const),
             size: stopSize(meta?.size),
             anim: stopAnim(meta?.anim),
+            offsetX: stopOffset(meta?.offsetX),
+            offsetY: stopOffset(meta?.offsetY),
             progress: state.holdProgress,
           }
         : null;
@@ -5262,6 +5344,8 @@ export class StageRenderer {
     project?: Project,
   ): void {
     const ctx = this.ctx;
+    /** نمایشِ توقف؛ در پایانِ متد صدا زده می‌شود تا روی همهٔ لایه‌های صحنه بیفتد */
+    let drawStopOverlay: (() => void) | null = null;
     const scenePal: Palette = { ...pal, accent };
     const { camera, center, toCenter, travel, holding } = this.focusCameraAt(scene, local);
     const u = clamp(local / Math.max(scene.duration, 0.01));
@@ -5566,7 +5650,12 @@ export class StageRenderer {
        * نوار عنوان و زوم آرام). همه با ورود/خروجِ نرم و هاله‌ی تپنده روی نقطه،
        * تا ایستادنِ دوربین دیده شود.
        */
+      /**
+       * نمایشِ توقف پس از همهٔ لایه‌های صحنه رسم می‌شود (فراخوانی در پایانِ همین
+       * متد) تا کارت/کالاوت/تصویر روی کارتِ اطلاعات و پینِ مقصد بیفتد، نه زیرشان.
+       */
       if (holding) {
+        drawStopOverlay = () => {
         const stages = this.stopReveal(holding.progress, holding.anim ?? 'reveal');
         const side =
           holding.side === 'auto'
@@ -5642,25 +5731,40 @@ export class StageRenderer {
             return { w: width, h: Math.round(pad * 2 + inner + 8), gap: 58, radius: 18 };
           })();
 
-          /** مرکزِ کادر در ناحیهٔ امن بوم (کارت اطلاعات سمت راست) */
-          const effW = geo.w * size;
-          const effH = geo.h * size;
-          const preferred = side === 'right' ? dot.x + geo.gap + effW / 2 : dot.x - geo.gap - effW / 2;
-          const minCenter = 28 + effW / 2;
-          const maxCenter = Math.max(minCenter, STAGE_W - 520 - effW / 2);
-          const cx = Math.min(maxCenter, Math.max(minCenter, preferred));
-          const cy = Math.min(
-            STAGE_H - effH / 2 - 120,
-            Math.max(130 + effH / 2, dot.y),
-          );
-          const left = cx - geo.w / 2;
-          const top = cy - geo.h / 2;
-          const edgeX = side === 'right' ? left : left + geo.w;
+          /**
+           * جای کادر روی بوم (۲٫۰٫۲۵): لبهٔ نزدیکِ کادر — همان‌جا که خط وصل
+           * می‌شود — با فاصلهٔ `gap` از نقطه می‌نشیند و بزرگ‌شدنِ اندازه از
+           * همان لبه به بیرون رشد می‌کند. پیش‌تر مقیاس حولِ مرکز بود و با
+           * بزرگ‌کردنِ اندازه، لبهٔ کادر روی نقطه می‌افتاد و خط جدا می‌شد.
+           */
+          const S = size * frame.scale;
+          const gap = geo.gap;
+          const wS = geo.w * S;
+          const hS = geo.h * S;
+          const offX = Number(holding.offsetX ?? 0) * STAGE_W;
+          const offY = Number(holding.offsetY ?? 0) * STAGE_H;
+          let anchorX =
+            side === 'right' ? dot.x + gap + offX : dot.x - gap + offX;
+          let anchorY = dot.y + offY;
+          if (side === 'right') {
+            anchorX = Math.min(anchorX, STAGE_W - 12 - wS);
+            anchorX = Math.max(anchorX, dot.x + 18);
+          } else {
+            anchorX = Math.max(anchorX, 12 + wS);
+            anchorX = Math.min(anchorX, dot.x - 18);
+          }
+          anchorY = Math.min(Math.max(anchorY, 12 + hS / 2), STAGE_H - 12 - hS / 2);
+          const left = side === 'right' ? anchorX : anchorX - geo.w;
+          const top = anchorY - geo.h / 2;
+          const anchorLocal = {
+            x: side === 'right' ? left : left + geo.w,
+            y: top + geo.h / 2,
+          };
           /**
            * خط از نقطه به **میانهٔ لبهٔ کادر** وصل می‌شود (نه هم‌ارتفاعِ نقطه)،
            * تا مورب باشد و روی خطِ آبیِ مسیر نیفتد.
            */
-          const attachY = top + geo.h / 2;
+          const attach = { x: anchorX + frame.dx, y: anchorY + frame.dy };
 
           /**
            * مرحلهٔ ۱ — خطِ اتصال: از نقطه تا لبهٔ کادر کشیده می‌شود و در
@@ -5673,8 +5777,8 @@ export class StageRenderer {
            */
           const drawConnector = () => {
             if (stages.line <= 0.001) return;
-            const tipX = dot.x + (edgeX - dot.x) * stages.line;
-            const tipY = dot.y + (attachY - dot.y) * stages.line;
+            const tipX = dot.x + (attach.x - dot.x) * stages.line;
+            const tipY = dot.y + (attach.y - dot.y) * stages.line;
             ctx.save();
             ctx.beginPath();
             ctx.moveTo(dot.x, dot.y);
@@ -5694,7 +5798,7 @@ export class StageRenderer {
             if (stages.line > 0.98) {
               ctx.save();
               ctx.beginPath();
-              ctx.arc(edgeX, attachY, 4.5, 0, Math.PI * 2);
+              ctx.arc(attach.x, attach.y, 4.5, 0, Math.PI * 2);
               ctx.fillStyle = routeColor;
               ctx.fill();
               ctx.lineWidth = 2;
@@ -5717,9 +5821,9 @@ export class StageRenderer {
             const openH = Math.max(8, geo.h * stages.unroll);
             const openX = side === 'right' ? left : left + geo.w - openW;
             ctx.save();
-            ctx.translate(cx + frame.dx, cy + frame.dy);
-            ctx.scale(size * frame.scale, size * frame.scale);
-            ctx.translate(-cx, -cy);
+            ctx.translate(attach.x, attach.y);
+            ctx.scale(S, S);
+            ctx.translate(-anchorLocal.x, -anchorLocal.y);
 
             // سایه و بدنهٔ کادر، بریده به کادری که باز شده است
             ctx.save();
@@ -5921,12 +6025,16 @@ export class StageRenderer {
            * اگر کادر روی نقطه افتاد (تصویرِ بزرگ)، نشانگرِ نقطه روی کادر
            * دوباره کشیده می‌شود تا سرِ خطِ اتصال معلوم باشد.
            */
+          const rectX = attach.x + (left - anchorLocal.x) * S;
+          const rectY = attach.y + (top - anchorLocal.y) * S;
+          const rectW = wS;
+          const rectH = hS;
           if (
             stages.open >= 0.02 &&
-            dot.x > left &&
-            dot.x < left + geo.w &&
-            dot.y > top &&
-            dot.y < top + geo.h
+            dot.x > rectX &&
+            dot.x < rectX + rectW &&
+            dot.y > rectY &&
+            dot.y < rectY + rectH
           ) {
             ctx.save();
             ctx.beginPath();
@@ -5940,6 +6048,7 @@ export class StageRenderer {
           }
           ctx.restore();
         }
+        };
       }
 
       // پینِ مقصد در انتهای سفر
@@ -6104,6 +6213,8 @@ export class StageRenderer {
     ctx.fillStyle = accent;
     ctx.fill();
     ctx.restore();
+
+    drawStopOverlay?.();
   }
 
   /* ---------------- هایلایت متن و تصویر ---------------- */
