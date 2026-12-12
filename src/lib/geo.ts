@@ -38,6 +38,23 @@ export function smoothstep(t: number): number {
   return x * x * (3 - 2 * x);
 }
 
+/**
+ * پروفایلِ سرعتِ ذوزنقه‌ای (۲٫۰٫۸–۲٫۰٫۹).
+ *
+ * برای زوم استفاده می‌شود: ۳۰٪ اول شتابِ نرم، ۴۰٪ میانی با سرعت ثابت، ۳۰٪ آخر
+ * ترمز. نتیجه: زوم «یکنواخت» دیده می‌شود، نه آرام-بعد-پرش.
+ */
+export function uniformRamp(t: number, ramp = 0.3): number {
+  const f = clamp(t);
+  const r = clamp(ramp, 0.01, 0.49);
+  const flat = 1 - r;
+  if (f <= 0) return 0;
+  if (f >= 1) return 1;
+  if (f <= r) return (f * f) / (2 * r * flat);
+  if (f >= 1 - r) return 1 - ((1 - f) * (1 - f)) / (2 * r * flat);
+  return (r / 2 + (f - r)) / flat;
+}
+
 export function easeInOutSine(t: number): number {
   const x = clamp(t);
   return -(Math.cos(Math.PI * x) - 1) / 2;
@@ -411,15 +428,37 @@ export function cameraForMapScene(
   if (follow === 'marker') {
     // پنجره‌ی نزدیک نشانگر: برای مسیر خیابانی حدود ۴۰۰ متر عرض، تا نام
     // معابر و خیابان‌ها واضح خوانده شود.
-    const span = Math.min(
+    const streetSpan = Math.min(
       Math.max(route.length * 0.12, 1.1e-5),
       route.length > 0.0015 ? 1.2e-5 : 6e-5,
     );
+    /**
+     * مسیر سه‌پرده‌ایِ دو نقطه (۲٫۰٫۹):
+     *   ۱) زوم روی نقطه‌ی اول: از نمای شهر تا سطح خیابان (۰ تا ۲۲٪)
+     *   ۲) سفر روی مسیر تا نقطه‌ی دوم (۲۲ تا ۸۴٪ — همان بازه‌ی حرکت نشانگر)
+     *   ۳) زوم اوت: بازگشت به نمای کل مسیر (۸۴ تا ۹۸٪)
+     * اندازه‌ی کادر در فضای لگاریتمی و با سرعت ذوزنقه‌ای عوض می‌شود تا زوم
+     * یکنواخت باشد؛ مرکز دوربین هم بین مرکز مسیر و نشانگر جابه‌جا می‌شود.
+     */
+    const routeW = Math.max(route.bbox.maxX - route.bbox.minX, 1e-9);
+    const routeH = Math.max(route.bbox.maxY - route.bbox.minY, 1e-9);
+    const wideSpan = Math.min(
+      Math.max(routeW * 1.7, routeH * 1.7, streetSpan * 9),
+      0.0016,
+    );
+    const zoomIn = uniformRamp(clamp((u - 0.02) / Math.max(0.02, MOVE_START - 0.02)));
+    const zoomOut = uniformRamp(clamp((u - MOVE_END) / Math.max(0.02, 0.98 - MOVE_END)));
+    const near = clamp(zoomIn - zoomOut);
+    const span = streetSpan * Math.pow(Math.max(1, wideSpan / streetSpan), 1 - near);
+    const routeCx = (route.bbox.minX + route.bbox.maxX) / 2;
+    const routeCy = (route.bbox.minY + route.bbox.maxY) / 2;
+    const cx = routeCx + (marker.point.x - routeCx) * near;
+    const cy = routeCy + (marker.point.y - routeCy) * near;
     box = {
-      minX: marker.point.x - span / 2,
-      maxX: marker.point.x + span / 2,
-      minY: marker.point.y - span / 2,
-      maxY: marker.point.y + span / 2,
+      minX: cx - span / 2,
+      maxX: cx + span / 2,
+      minY: cy - span / 2,
+      maxY: cy + span / 2,
     };
   }
 

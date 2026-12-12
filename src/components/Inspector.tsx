@@ -164,6 +164,7 @@ import {
   KIND_LABEL,
   IconButton,
 } from './primitives';
+import { sceneCaps } from '../lib/sceneCaps';
 import { CheckIcon, DownIcon, PlusIcon, SwapIcon, TrashIcon, UpIcon, VolumeIcon } from './icons';
 
 /** پیش‌نمایش زنده‌ی هایلایت: کدام بخش‌های متن صحنه با عبارت فعلی رنگ می‌گیرند */
@@ -324,6 +325,11 @@ export function Inspector({
   const tour = normalizeCardTour(scene.cardTour);
   /** پک هایلایت: نشانگر رنگی پشت عبارت */
   const marker = normalizeMarker(scene.marker);
+  /**
+   * کدام تنظیمات به این صحنه مربوط است (۲٫۰٫۹): صحنه‌ی نقشه/زوم فقط دوربین
+   * است و کارت و ترتیب اجرا ندارد؛ پنل همان‌ها را نشان می‌دهد.
+   */
+  const caps = sceneCaps(scene.kind);
 
   /** همان متنی که واقعاً به موتور صدا فرستاده می‌شود (دستی یا خودکار) */
   const prepared = useMemo(() => {
@@ -344,6 +350,8 @@ export function Inspector({
           <div className="inspector-title">{scene.title || 'بدون عنوان'}</div>
         </div>
       </div>
+
+      {caps.note ? <p className="field-hint">{caps.note}</p> : null}
 
       <Field label="عنوان صحنه">
         <TextInput
@@ -418,6 +426,8 @@ export function Inspector({
         </>
       ) : null}
 
+      {caps.enterExit ? (
+        <>
       <div className="divider" />
       <div className="panel-title small">
         <SparkIcon size={15} /> انیمیشن ورود و خروج
@@ -476,7 +486,11 @@ export function Inspector({
           </>
         );
       })()}
+        </>
+      ) : null}
 
+      {caps.choreo ? (
+        <>
       <div className="divider" />
       <div className="panel-title small">
         <SparkIcon size={15} /> ترتیب اجرای اجزا
@@ -548,12 +562,14 @@ export function Inspector({
           </>
         );
       })()}
+        </>
+      ) : null}
 
       <div className="divider" />
       <div className="panel-title small">
         <SparkIcon size={15} /> حرکت سینمایی
       </div>
-      {scene.kind !== 'map' ? (
+      {caps.scroll ? (
         <Slider
           label="اسکرول سینمایی"
           value={Math.round((scene.scroll ?? 0) * 100)}
@@ -565,6 +581,7 @@ export function Inspector({
           onChange={(value) => patch({ scroll: value / 100 })}
         />
       ) : null}
+      {caps.cards ? (
       <Slider
         label="زوم کارت‌ها"
         value={Math.round((scene.cardZoom ?? motion.cardZoom) * 100)}
@@ -577,7 +594,8 @@ export function Inspector({
         )}٪)`}
         onChange={(value) => patch({ cardZoom: value / 100 })}
       />
-      {scene.kind === 'stats' ? (
+      ) : null}
+      {caps.cards && scene.kind === 'stats' ? (
         <>
           <Toggle
             label="دوربین روی کارت‌ها"
@@ -611,6 +629,8 @@ export function Inspector({
           ) : null}
         </>
       ) : null}
+      {caps.spotlight ? (
+        <>
       <Toggle
         label="فوکس (محو کردن اطراف)"
         checked={Boolean(scene.spotlight)}
@@ -682,6 +702,10 @@ export function Inspector({
           />
         </>
       ) : null}
+        </>
+      ) : null}
+      {caps.textEffect ? (
+        <>
       <div className="divider" />
 
       <Field
@@ -698,6 +722,10 @@ export function Inspector({
           <option value="typewriter">ماشین‌تحریر</option>
         </Select>
       </Field>
+        </>
+      ) : null}
+      {caps.marker ? (
+        <>
       <Field
         label="عبارت هایلایت"
         hint="عبارتی از عنوان/زیرعنوان/موردها که هم‌زمان با گزارش رنگ می‌گیرد"
@@ -799,6 +827,8 @@ export function Inspector({
               />
             </>
           ) : null}
+        </>
+      ) : null}
         </>
       ) : null}
 

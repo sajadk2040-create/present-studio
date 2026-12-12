@@ -846,6 +846,23 @@ class TileCache {
     return this.load(z, x, y, stageOrder(dark), 'plain');
   }
 
+  /**
+   * نگاه به کش، بدون ساختنِ درخواست (۲٫۰٫۹).
+   *
+   * رندرر پیش از انتخاب سطح زوم باید بداند «چند کاشیِ این سطح آماده است»؛ اگر
+   * برای این شمارش از getStagePreview استفاده می‌کرد، هر فریم صدها خانه‌ی تازه
+   * در کش می‌ساخت و کشِ کاشی‌های لودشده را بیرون می‌انداخت (نتیجه: نقشه هیچ‌وقت
+   * پر نمی‌شد). این تابع فقط می‌خواند.
+   */
+  peek(z: number, x: number, y: number, dark: boolean, mode: TileMode): HTMLImageElement | null {
+    const zz = Math.max(1, Math.min(19, Math.round(z)));
+    const max = Math.pow(2, zz);
+    const wrapValue = (value: number) => ((Math.round(value) % max) + max) % max;
+    const order = stageOrder(dark);
+    const key = `${mode}/${order[0]}/${zz}/${wrapValue(x)}/${wrapValue(y)}`;
+    return this.entries.get(key)?.image ?? null;
+  }
+
   /** سازگاری عقب‌رو */
   get(source: TileSource, z: number, x: number, y: number): HTMLImageElement | null {
     const index = TILE_SOURCES.indexOf(source);
@@ -895,9 +912,15 @@ class TileCache {
     // اول انبار دائمی مرورگر (اگر کاشی قبلاً ذخیره شده باشد، بدون شبکه رسم می‌شود)
     this.fromStore(entry, key, order, z, x, y, mode);
 
-    if (this.entries.size > 450) {
-      const firstKey = this.entries.keys().next().value;
-      if (firstKey) this.entries.delete(firstKey);
+    if (this.entries.size > 1200) {
+      // اول کاشی‌های بی‌تصویر (ناموفق/در صف) بیرون می‌روند تا تصویرهای لودشده
+      // با شمارشِ آمادگیِ سطوح از کش بیرون نیفتند (۲٫۰٫۹).
+      for (const [entryKey, entryValue] of this.entries) {
+        if (!entryValue.image) {
+          this.entries.delete(entryKey);
+          break;
+        }
+      }
     }
     return null;
   }
@@ -1207,7 +1230,13 @@ class TileCache {
   resetFailed(): void {
     const keys: string[] = [];
     this.entries.forEach((entry, key) => {
-      if (!entry.image) keys.push(key);
+      /**
+       * فقط کاشیِ «شکست‌خورده» پاک می‌شود، نه کاشیِ «در صف».
+       * پیش‌تر هر خانه‌ی بی‌تصویر پاک می‌شد؛ در شبکه‌ی کند، درخواست‌های
+       * در جریان هم پاک می‌شدند و پاسخشان به خانه‌ی جداشده می‌رسید — نتیجه:
+       * چرخه‌ی بی‌پایانِ درخواست و نقشه‌ی نیمه‌کاره (۲٫۰٫۹).
+       */
+      if (!entry.image && entry.failed) keys.push(key);
     });
     keys.forEach((key) => this.entries.delete(key));
     this.emit();

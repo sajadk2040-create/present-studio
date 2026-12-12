@@ -4385,21 +4385,86 @@ export class StageRenderer {
       ? Math.min(activeSourceMaxZoom(pal.dark), bundleZoom + 1)
       : activeSourceMaxZoom(pal.dark);
     const baseZ = tileZoomForScale(scale, tileMax);
-    // اگر کاشی‌های این سطح زوم موجود نباشند (بعضی سرورها z19 ندارند)، یک پله
-    // پایین‌تر درخواست می‌شود تا نقشه به‌جای خالی‌ماندن، کشیده ولی دیده شود.
-    const z = Math.max(2, baseZ - this.tileZoomDrop);
-    const max = Math.pow(2, z);
-    const tileWorld = 1 / max;
-    const tileScreen = tileWorld * scale;
     const worldPerPx = 1 / scale;
     const left = camera.x - (STAGE_W / 2) * worldPerPx;
     const top = camera.y - (STAGE_H / 2) * worldPerPx;
     const right = camera.x + (STAGE_W / 2) * worldPerPx;
     const bottom = camera.y + (STAGE_H / 2) * worldPerPx;
-    const x0 = Math.floor(left / tileWorld);
-    const x1 = Math.floor(right / tileWorld);
-    const y0 = Math.max(0, Math.floor(top / tileWorld));
-    const y1 = Math.min(max - 1, Math.floor(bottom / tileWorld));
+    /**
+     * انتخاب «سطحِ آماده» (۲٫۰٫۹) — درمانِ ترکیبِ نقشه‌ی کاشی و شماتیک.
+     *
+     * ایراد کاربر: وسطِ زوم، بخشی از کادر کاشیِ سطحِ تازه بود و بخشی هنوز
+     * کاشیِ سطحِ پایین‌تر (یا بافتِ شماتیک)؛ نتیجه یک تابلوی تکه‌تکه. حالا اول
+     * کاشی‌های سطحِ خواسته‌شده شمرده می‌شوند؛ اگر کمتر از ۷۰٪ آماده باشد، همان
+     * فریم با یک سطح پایین‌ترِ تقریباً کامل کشیده می‌شود. یعنی هر فریم یا همه
+     * کاشی است یا همه والدِ بزرگ‌شده — نه ترکیب.
+     */
+    type LevelPlan = {
+      z: number;
+      max: number;
+      tileWorld: number;
+      cells: Array<{ tx: number; ty: number; image: HTMLImageElement | null }>;
+      ratio: number;
+    };
+    const planLevel = (level: number, sideEffects: boolean): LevelPlan => {
+      const lz = Math.max(2, Math.min(19, Math.round(level)));
+      const max = Math.pow(2, lz);
+      const tileWorld = 1 / max;
+      const x0 = Math.floor(left / tileWorld);
+      const x1 = Math.floor(right / tileWorld);
+      const y0 = Math.max(0, Math.floor(top / tileWorld));
+      const y1 = Math.min(max - 1, Math.floor(bottom / tileWorld));
+      const cells: LevelPlan['cells'] = [];
+      let ready = 0;
+      for (let tx = x0; tx <= x1; tx += 1) {
+        const wrapped = ((tx % max) + max) % max;
+        for (let ty = y0; ty <= y1; ty += 1) {
+          let image: HTMLImageElement | null;
+          if (sideEffects) {
+            image =
+              this.tileMode === 'plain'
+                ? tileCache.getStagePreview(lz, wrapped, ty, pal.dark)
+                : tileCache.getStage(lz, wrapped, ty, pal.dark);
+          } else {
+            image = tileCache.peek(lz, wrapped, ty, pal.dark, this.tileMode);
+          }
+          if (image) ready += 1;
+          cells.push({ tx, ty, image });
+        }
+      }
+      const total = cells.length || 1;
+      return { z: lz, max, tileWorld, cells, ratio: ready / total };
+    };
+    /** نسبتِ کاشی‌های آماده که «کافی» شمرده می‌شود */
+    const READY_RATIO = 0.7;
+    const wanted = Math.max(2, baseZ - this.tileZoomDrop);
+    /**
+     * ۱) شمارشِ بی‌اثر از عمیق‌ترین سطح تا پنج پله پایین‌تر.
+     * ۲) انتخابِ عمیق‌ترین سطحی که «کافی» آماده است — وگرنه هیچ سطحی کشیده
+     *    نمی‌شود (بافتِ داخلیِ یک‌دست می‌آید) تا هیچ‌وقت تکه‌تکه نشود.
+     * ۳) سطحِ خواسته‌شده (و یک پله پایین‌ترش) همیشه درخواست می‌شوند تا زوم
+     *    جلو برود و بالا بیاید.
+     */
+    let pick: LevelPlan | null = null;
+    for (let lz = wanted; lz >= Math.max(2, wanted - 5); lz -= 1) {
+      const plan = planLevel(lz, false);
+      if (plan.ratio >= READY_RATIO) {
+        pick = plan;
+        break;
+      }
+    }
+    // بارگذاریِ سطحِ هدف و دو پله پایین‌تر: هم تا اگر هدف در بسته نبود والد
+    // بیاید، هم سطحِ پشتیبان در زومِ سریع آماده باشد (۲٫۰٫۹).
+    planLevel(wanted, true);
+    if (wanted - 1 >= 2) planLevel(wanted - 1, true);
+    if (wanted - 2 >= 2) planLevel(wanted - 2, true);
+    const chosen = pick ? planLevel(pick.z, true) : planLevel(wanted, true);
+    /** هیچ سطحی آماده نیست: چیزی کشیده نمی‌شود (بومِ یک‌دستِ داخلی می‌آید) */
+    const drawCells: LevelPlan['cells'] = pick ? chosen.cells : [];
+    const z = chosen.z;
+    const max = chosen.max;
+    const tileWorld = chosen.tileWorld;
+    const tileScreen = tileWorld * scale;
 
     ctx.save();
     ctx.globalAlpha *= alpha;
@@ -4425,13 +4490,10 @@ export class StageRenderer {
       pal.dark && activeSourceNeedsDarkFilter(pal.dark) ? mapLook() : 'raw';
     const darkMap = look !== 'raw';
     this.mapIsLight = false;
-    for (let tx = x0; tx <= x1; tx += 1) {
+    for (const cell of drawCells) {
+      const { tx, ty, image } = cell;
       const wrapped = ((tx % max) + max) % max;
-      for (let ty = y0; ty <= y1; ty += 1) {
-        const image =
-          this.tileMode === 'plain'
-            ? tileCache.getStagePreview(z, wrapped, ty, pal.dark)
-            : tileCache.getStage(z, wrapped, ty, pal.dark);
+      {
         const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
@@ -4483,15 +4545,13 @@ export class StageRenderer {
     const labelAlpha = ctx.globalAlpha;
     if (drawn && activeSourceHasOverlay(pal.dark)) {
       const labelMode: TileMode = this.tileMode;
-      for (let tx = x0; tx <= x1; tx += 1) {
-        const wrapped = ((tx % max) + max) % max;
-        for (let ty = y0; ty <= y1; ty += 1) {
-          const label = tileCache.getLabels(z, wrapped, ty, pal.dark, labelMode);
-          if (!label) continue;
-          const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
-          const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
-          drawMapTile(ctx, label, sx, sy, tileScreen + 0.7, look);
-        }
+      for (const cell of drawCells) {
+        const wrapped = ((cell.tx % max) + max) % max;
+        const label = tileCache.getLabels(z, wrapped, cell.ty, pal.dark, labelMode);
+        if (!label) continue;
+        const sx = (cell.tx * tileWorld - camera.x) * scale + STAGE_W / 2;
+        const sy = (cell.ty * tileWorld - camera.y) * scale + STAGE_H / 2;
+        drawMapTile(ctx, label, sx, sy, tileScreen + 0.7, look);
       }
     }
     ctx.globalAlpha = labelAlpha;
@@ -4607,7 +4667,14 @@ export class StageRenderer {
     const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
     const zoom = clamp(scene.focus.zoom);
     const scale = cameraScale(camera, STAGE_W, STAGE_H);
-    const street = scene.focus.street && scale > 380000;
+    /**
+     * آستانه‌ی ورود به کاشیِ واقعی (۲٫۰٫۹): پیش‌تر مقیاس ۳۸۰٬۰۰۰ (حدود زوم
+     * ۱۰٫۶) بود؛ در نتیجه بخشِ زیادی از زومِ صحنه هنوز نقشه‌ی برداری/شماتیک
+     * بود و فقط انتهای زوم کاشی می‌شد — همان «ترکیبِ شماتیک و کاشی» که کاربر
+     * دید. حالا از حدود زوم ۱۰ (مقیاس ۲۴۰٬۰۰۰) به بعد کاشی کشیده می‌شود و
+     * پوششِ ۸×۸ زوم ۱۰ بسته هم کادر را پر می‌کند.
+     */
+    const street = scene.focus.street && scale > 240000;
 
     if (street) {
       // نام معابر/محله از استخر همان شهرِ صحنه (۲٫۰٫۲)
