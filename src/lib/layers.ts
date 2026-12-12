@@ -94,8 +94,63 @@ export function normalizeItemOffset(input: unknown): ({ x: number; y: number } |
   return out.some((entry) => entry !== null) ? out : null;
 }
 
-export const ITEM_TIMING_MAX = 60;
+export const ITEM_TIMING_MAX = 600;
 export const ITEM_TIMING_MIN = 0;
+/** کوتاه‌ترین مدتِ نمایشِ یک آیتم (ثانیه) — ۲٫۰٫۴۷ */
+export const ITEM_DURATION_MIN = 0.3;
+
+/** نرمال‌سازی آرایهٔ مدتِ نمایشِ آیتم‌ها */
+export function normalizeItemDuration(input: unknown): (number | null)[] | null {
+  if (!Array.isArray(input)) return null;
+  const out = input.map((entry) => {
+    const value = Number(entry);
+    if (entry === null || entry === undefined || !Number.isFinite(value)) return null;
+    return Math.round(Math.min(ITEM_TIMING_MAX, Math.max(ITEM_DURATION_MIN, value)) * 100) / 100;
+  });
+  return out.some((entry) => entry !== null) ? out : null;
+}
+
+/**
+ * مدتِ نمایشِ آیتم (۲٫۰٫۴۷): `null` یعنی تا پایانِ صحنه؛ وگرنه از شروعِ همان
+ * آیتم به اندازهٔ همین عدد روی صفحه می‌ماند و بعد محو می‌شود.
+ */
+export function layerDurationAt(scene: Scene, index: number): number | null {
+  const list = scene.itemDuration;
+  if (!list || index < 0 || index >= list.length) return null;
+  const value = list[index];
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** مدتِ نهاییِ نمایشِ آیتم با احتسابِ پایانِ صحنه */
+export function layerVisibleSeconds(
+  scene: Scene,
+  index: number,
+  start: number,
+  sceneDuration: number,
+): number {
+  const custom = layerDurationAt(scene, index);
+  if (custom === null) return Math.max(0, sceneDuration - start);
+  return Math.max(ITEM_DURATION_MIN, Math.min(custom, Math.max(0, sceneDuration - start)));
+}
+
+/** ثبت/پاک‌کردنِ مدتِ نمایشِ آیتم */
+export function withLayerDuration(scene: Scene, index: number, duration: number | null): Scene {
+  const count = Math.max(index + 1, itemCount(scene), 1);
+  const list: (number | null)[] = Array.from({ length: count }, (_, position) => {
+    const entry = scene.itemDuration?.[position];
+    return typeof entry === 'number' && Number.isFinite(entry) ? entry : null;
+  });
+  list[index] =
+    duration === null
+      ? null
+      : Math.round(
+          Math.min(ITEM_TIMING_MAX, Math.max(ITEM_DURATION_MIN, duration)) * 100,
+        ) / 100;
+  return {
+    ...scene,
+    itemDuration: list.some((entry) => entry !== null) ? list : null,
+  } as Scene;
+}
 
 /** نرمال‌سازی آرایه‌ی زمان آیتم‌ها؛ ورودی نامعتبر حذف می‌شود */
 export function normalizeItemTiming(input: unknown): (number | null)[] | null {

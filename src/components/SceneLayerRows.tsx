@@ -1,13 +1,16 @@
 import { useCallback, useMemo, useRef } from 'react';
 import type { Scene } from '../types';
 import {
+  ITEM_DURATION_MIN,
   ITEM_TIMING_MAX,
   MOVABLE_ITEM_KINDS,
   isItemLocked,
+  layerDurationAt,
   layerOffset,
   sceneItemStart,
   sceneLayers,
   withItemLock,
+  withLayerDuration,
   withLayerOffset,
   withLayerStart,
   customStart,
@@ -295,8 +298,35 @@ export function LayerEditor({
             onChange={(event) => setStart(Number(event.target.value))}
           />
         </label>
+        {/*
+          مدتِ نمایش (۲٫۰٫۴۷): هر المان «بستهٔ زمانی» خودش را دارد — کی می‌آید و
+          چقدر می‌ماند. خالی = تا پایانِ صحنه.
+        */}
+        <label className="layer-editor-field">
+          <span>مدتِ نمایش (ثانیه)</span>
+          <input
+            type="number"
+            min={ITEM_DURATION_MIN}
+            max={Math.max(ITEM_DURATION_MIN, duration - startValue)}
+            step={0.1}
+            placeholder="تا پایان صحنه"
+            value={layerDurationAt(scene, layer.index) ?? ''}
+            onChange={(event) => {
+              const raw = event.target.value;
+              if (raw === '') {
+                onChange(withLayerDuration(scene, layer.index, null));
+                return;
+              }
+              const value = Number(raw);
+              if (!Number.isFinite(value)) return;
+              onChange(withLayerDuration(scene, layer.index, value));
+            }}
+          />
+        </label>
         <span className="layer-editor-note">
-          تا پایان صحنه ({toFa(Math.max(0, duration - startValue).toFixed(1))}s) روی صفحه می‌ماند
+          {layerDurationAt(scene, layer.index) === null
+            ? `تا پایان صحنه (${toFa(Math.max(0, duration - startValue).toFixed(1))}s) روی صفحه می‌ماند`
+            : `بعد از ${toFa((layerDurationAt(scene, layer.index) ?? 0).toFixed(1))}s نرم محو می‌شود`}
         </span>
       </div>
 

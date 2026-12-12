@@ -18,7 +18,7 @@ import { MetronomeIcon } from './icons';
 import { audioWindow, normalizeAudioTrack, type ClipAudioTrack } from '../lib/clip';
 import { normalizeLoop, type LoopRegion } from '../lib/loop';
 import { Waveform } from './Waveform';
-import { SceneTimeline } from './SceneTimeline';
+import { SceneSchedule } from './SceneSchedule';
 import type { Scene } from '../types';
 
 interface TimelineProps {
@@ -428,9 +428,9 @@ export function Timeline({
             type="button"
             className={mode === 'items' ? 'is-active' : ''}
             onClick={() => setMode('items')}
-            title="فقط نمایش: یک ردیف برای هر آیتمِ همین صحنه (برای ویرایش، تبِ «لایه‌ها» در پنل)"
+            title="زمان‌بندیِ اجزای همین صحنه: کدام اول، کدام بعد یا هم‌زمان — با شروع و مدتِ دلخواه"
           >
-            آیتم‌های این صحنه (نمایش)
+            زمان‌بندیِ اجزا
           </button>
           <button
             type="button"
@@ -653,7 +653,7 @@ export function Timeline({
       ) : null}
 
       {mode === 'items' && onSceneChange && onSelectLayers && selectedSpan ? (
-        <SceneTimeline
+        <SceneSchedule
           scene={selectedSpan.scene}
           sceneStart={selectedSpan.start}
           duration={selectedSpan.duration}
@@ -661,15 +661,6 @@ export function Timeline({
           selectedLayers={selectedLayers}
           onSelectLayers={onSelectLayers}
           onChange={onSceneChange}
-          onSeek={onSeek}
-          bpm={sceneBpm}
-          /*
-           * فقط‌خواندنی (۲٫۰٫۴۶): در نوارِ زمان، آیتم‌های هر صحنه فقط نمایش
-           * داده می‌شوند. خواستهٔ کاربر: «آیتم‌های هر صحنه فقط نمایش داده بشه
-           * و بتوان طول کل اون صحنه را نیز تغییر داد». ویرایشِ زمان‌بندیِ
-           * آیتم‌ها جای خودش را در تبِ «لایه‌ها» دارد.
-           */
-          readOnly
         />
       ) : null}
       {mode === 'scenes' ? (

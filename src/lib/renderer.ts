@@ -64,7 +64,7 @@ import {
   zoomCameraAt,
   type MapCamera,
 } from './mapView';
-import { layerOffset, layerStartAt, sceneItemStart } from './layers';
+import { layerDurationAt, layerOffset, layerStartAt, sceneItemStart } from './layers';
 import {
   buildPalette,
   glassStyleFor,
@@ -2209,6 +2209,18 @@ export class StageRenderer {
    * تا ۱٫۶ برابر میانگین بالا می‌برد. این‌جا سرعت عمداً به شکل ذوزنقه است:
    * ۳۰٪ اول شتابِ نرم، ۴۰٪ میانی با سرعت *ثابت*، ۳۰٪ آخر ترمزِ نرم.
    */
+  /**
+   * محوِ پایانِ مدتِ نمایشِ یک آیتم (۲٫۰٫۴۷).
+   *
+   * هر المانِ صحنه حالا «بستهٔ زمانی» دارد: از `itemTiming` شروع می‌شود و با
+   * `itemDuration` بعد از همان مدت محو می‌شود (پیش‌فرض: تا پایانِ صحنه).
+   */
+  private itemDurationFade(scene: Scene, index: number, start: number, local: number): number {
+    const custom = layerDurationAt(scene, index);
+    if (custom === null) return 1;
+    return clamp((start + custom - local) / 0.35);
+  }
+
   private uniformRamp(t: number, ramp = 0.3): number {
     const f = clamp(t);
     const r = clamp(ramp, 0.01, 0.49);
@@ -4513,6 +4525,15 @@ export class StageRenderer {
       const x1 = Math.floor(right / tileWorld);
       const y0 = Math.max(0, Math.floor(top / tileWorld));
       const y1 = Math.min(max - 1, Math.floor(bottom / tileWorld));
+      /**
+       * «حلقهٔ پیش‌دست» (۲٫۰٫۴۷): کاشی‌های کمی بیرون از کادر هم درخواست
+       * می‌شوند تا وقتی دوربین به آن‌ها می‌رسد آماده باشند. بدونِ این، ورودِ
+       * دوربین به ناحیهٔ تازه چند فریم کاشیِ والدِ تار نشان می‌داد و بعد تیز
+       * می‌شد — همان «پرش» در بعضی نقطه‌های مسیر. این حلقه فقط درخواست
+       * می‌کند؛ در شمارشِ آمادگی و در کشیدن حساب نمی‌شود تا سطح نپرد.
+       */
+      const ringX = Math.max(1, Math.round((x1 - x0 + 1) * 0.3));
+      const ringY = Math.max(1, Math.round((y1 - y0 + 1) * 0.3));
       const cells: LevelPlan['cells'] = [];
       let ready = 0;
       for (let tx = x0; tx <= x1; tx += 1) {
@@ -4529,6 +4550,20 @@ export class StageRenderer {
           }
           if (image) ready += 1;
           cells.push({ tx, ty, image });
+        }
+      }
+      /** درخواستِ بی‌اثر روی حلقهٔ بیرونی (فقط گرم‌کردن، بدونِ شمارش) */
+      if (sideEffects) {
+        for (let tx = x0 - ringX; tx <= x1 + ringX; tx += 1) {
+          const wrapped = ((tx % max) + max) % max;
+          for (let ty = y0 - ringY; ty <= y1 + ringY; ty += 1) {
+            const insideX = tx >= x0 && tx <= x1;
+            const insideY = ty >= y0 && ty <= y1;
+            if (insideX && insideY) continue;
+            if (ty < 0 || ty >= max) continue;
+            if (this.tileMode === 'plain') tileCache.getStagePreview(lz, wrapped, ty, pal.dark);
+            else tileCache.getStage(lz, wrapped, ty, pal.dark);
+          }
         }
       }
       const total = cells.length || 1;
@@ -11394,9 +11429,12 @@ export class StageRenderer {
       const exitAlpha = 1 - exit;
       // جای دستی همین سطر روی صحنه (۱٫۹۹٫۲)
       const off = layerOffset(scene, index);
+      // پایانِ مدتِ نمایش (۲٫۰٫۴۷): بعد از این ثانیه‌ها نرم محو می‌شود
+      const durationFade = this.itemDurationFade(scene, index, from, local);
+      if (durationFade <= 0.001) return;
       // هاور روی یک مورد: نوار پشت سطر روشن می‌شود و شماره پررنگ
       ctx.save();
-      ctx.globalAlpha *= exitAlpha;
+      ctx.globalAlpha *= exitAlpha * durationFade;
       ctx.translate(exitX + off.x, off.y);
       const hovered = this.hovering(150, y - 22 - slide, STAGE_W - 320, 84);
       this.markHit(`item-${index}`, 150 + off.x, y - 22 - slide + off.y, STAGE_W - 320, 84);
@@ -12759,8 +12797,16 @@ export class StageRenderer {
       const lift = (1 - appear) * 24 + off.y;
       const hovered = this.hovering(x, y + lift, cardW, cardH);
       if (appear > 0.4) this.markHit(`item-${index}`, x, y + lift, cardW, cardH);
+      const durationFade = this.itemDurationFade(
+        scene,
+        index,
+        sceneItemStart(scene, index),
+        local,
+      );
+      if (durationFade <= 0.001) return;
 
       ctx.save();
+      ctx.globalAlpha *= durationFade;
       this.scaleAbout(x + cardW / 2, y + cardH / 2 + lift, this.cardScale(appear));
       drawPill(
         ctx,
@@ -12946,8 +12992,16 @@ export class StageRenderer {
       const lift = (1 - appear) * 24 + off.y;
       const hovered = this.hovering(x, y + lift, cardW, cardHNow);
       if (appear > 0.4) this.markHit(`item-${index}`, x, y + lift, cardW, cardHNow);
+      const durationFade = this.itemDurationFade(
+        scene,
+        index,
+        sceneItemStart(scene, index),
+        local,
+      );
+      if (durationFade <= 0.001) return;
 
       ctx.save();
+      ctx.globalAlpha *= durationFade;
       this.scaleAbout(x + cardW / 2, y + cardHNow / 2 + lift, this.cardScale(appear));
       ctx.save();
       drawPill(
