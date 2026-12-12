@@ -41,6 +41,12 @@ export interface SceneLayerRowsProps {
   showEditor?: boolean;
   /** متن راهنما وقتی هیچ ردیفی انتخاب نشده است */
   emptyHint?: string;
+  /**
+   * فقط‌خواندنی (۲٫۰٫۴۶): ردیف‌ها فقط نمایش داده می‌شوند و کشیدنِ آیتم‌ها
+   * زمان‌بندی را عوض نمی‌کند. خواستهٔ کاربر: «آیتم‌های هر صحنه فقط نمایش داده
+   * شود و بتوان طولِ کلِ آن صحنه را تغییر داد».
+   */
+  readOnly?: boolean;
 }
 
 /** درصدِ جای نوار هر ردیف روی خط زمان این صحنه */
@@ -62,6 +68,7 @@ export function SceneLayerRows({
   bpm,
   showEditor = true,
   emptyHint = 'یک ردیف را انتخاب کن تا تنظیم‌های همان آیتم همین‌جا باز شود — بدون رفتن به پنل.',
+  readOnly = false,
 }: SceneLayerRowsProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);
   const selectedSet = useMemo(() => new Set(selectedLayers), [selectedLayers]);
@@ -80,7 +87,7 @@ export function SceneLayerRows({
 
   const beginDrag = useCallback(
     (event: React.PointerEvent<HTMLElement>, layer: SceneLayer) => {
-      if (!layer.editable) return;
+      if (readOnly || !layer.editable) return;
       const track = trackRefs.current[layer.id];
       if (!track) return;
       event.preventDefault();
@@ -95,7 +102,7 @@ export function SceneLayerRows({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectedSet, onSelectLayers],
+    [selectedSet, onSelectLayers, readOnly],
   );
 
   const moveDrag = useCallback(

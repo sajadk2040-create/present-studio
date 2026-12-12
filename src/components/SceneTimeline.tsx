@@ -22,6 +22,8 @@ export interface SceneTimelineProps {
   onChange: (scene: Scene) => void;
   onSeek: (time: number) => void;
   bpm?: number;
+  /** فقط‌خواندنی (۲٫۰٫۴۶): ردیف‌ها نمایش داده می‌شوند، زمان‌بندی عوض نمی‌شود */
+  readOnly?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export function SceneTimeline({
   onChange,
   onSeek,
   bpm,
+  readOnly = false,
 }: SceneTimelineProps) {
   const layers = useMemo(() => sceneLayers(scene, { bpm }), [scene, bpm]);
   const local = Math.max(0, Math.min(duration, time - sceneStart));
@@ -63,7 +66,7 @@ export function SceneTimeline({
           {toFa(itemCount)} آیتم · {toFa(editable)} قابل زمان‌بندی ·{' '}
           {toFa(local.toFixed(1))} / {toFa(duration.toFixed(1))} ثانیه
         </span>
-        {hasCustomTiming(scene) ? (
+        {!readOnly && hasCustomTiming(scene) ? (
           <button
             type="button"
             className="link-btn"
@@ -76,7 +79,7 @@ export function SceneTimeline({
             <RefreshIcon size={12} /> زمان خودکار همه
           </button>
         ) : null}
-        {hasCustomOffset(scene) ? (
+        {!readOnly && hasCustomOffset(scene) ? (
           <button
             type="button"
             className="link-btn"
@@ -114,7 +117,13 @@ export function SceneTimeline({
         onChange={onChange}
         onSeek={onSeek}
         bpm={bpm}
-        emptyHint="روی یک ردیف بزن (یا آیتم را روی صحنه کلیک کن) تا زمان و متن همان آیتم باز شود."
+        readOnly={readOnly}
+        showEditor={!readOnly}
+        emptyHint={
+          readOnly
+            ? 'ردیف‌ها فقط نمایش‌اند؛ برای تنظیم دقیقِ آیتم‌ها، تبِ «لایه‌ها» در پنل را باز کن.'
+            : 'روی یک ردیف بزن (یا آیتم را روی صحنه کلیک کن) تا زمان و متن همان آیتم باز شود.'
+        }
       />
     </div>
   );
