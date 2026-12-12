@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-12T07:51:11.572Z",
+  "generatedAt": "2026-12-12T08:18:43.507Z",
   "source": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   "attribution": "© OpenStreetMap contributors",
   "minZoom": 10,
   "maxZoom": 16,
-  "tileCount": 2972,
-  "sizeBytes": 44214143,
+  "tileCount": 3034,
+  "sizeBytes": 45122578,
   "cities": [
     {
       "slug": "tehran",
@@ -261,10 +261,10 @@
     {
       "city": "shiraz",
       "z": 10,
-      "minX": 661,
-      "minY": 423,
-      "maxX": 661,
-      "maxY": 424
+      "minX": 658,
+      "minY": 420,
+      "maxX": 665,
+      "maxY": 427
     },
     {
       "city": "shiraz",
