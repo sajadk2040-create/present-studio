@@ -852,7 +852,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                       mediaId: stop.mediaId ?? null,
                       // توقف واقعی (۲٫۰۱۹): پیش‌فرض ۲ ثانیه ایستادن
                       hold: Number.isFinite(Number(stop.hold))
-                        ? Math.min(8, Math.max(0, Number(stop.hold)))
+                        ? Math.min(60, Math.max(0, Number(stop.hold)))
                         : 2,
                       card: String(stop.card ?? ''),
                       mode:
@@ -879,7 +879,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                   const mode =
                     item.mode === 'callout' || item.mode === 'image' ? item.mode : 'card';
                   const requested = Number.isFinite(Number(item.hold))
-                    ? Math.min(8, Math.max(0, Number(item.hold)))
+                    ? Math.min(60, Math.max(0, Number(item.hold)))
                     : 0;
                   /**
                    * تضمین ۲٫۰٫۲۱: نقطه‌ای که متن یا تصویر یا نوع نمایش دارد

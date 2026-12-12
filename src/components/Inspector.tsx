@@ -18,7 +18,7 @@ import {
 import { DiacriticBar } from './DiacriticBar';
 import { EmojiBar } from './EmojiBar';
 import { TableEditor } from './TableEditor';
-import { focusPace } from '../lib/focusPace';
+import { focusPace, planStops } from '../lib/focusPace';
 import { useFocusLegsSnapshot } from '../hooks/useFocusLegsSnapshot';
 import { travelDuration } from '../lib/focusRouteTimeline';
 import { NewspaperEditor } from './NewspaperEditor';
@@ -2329,6 +2329,70 @@ export function FocusFields({
       autoDuration: false,
     });
   };
+  /**
+   * جا باز کردن برای توقف‌های بلند (۲٫۰٫۲۸): تا وقتی سقفِ مدت توقف ۶ ثانیه
+   * بود لازم نبود، ولی با توقف‌های ۱۰–۲۰ ثانیه‌ای، صحنه باید به‌قدری بلند
+   * شود که توقف‌ها فشرده و کوتاه نشوند (`planStops` مازاد را مقیاس می‌کند).
+   * فقط بلندتر می‌کند، هرگز کوتاه نمی‌کند.
+   */
+  const makeRoomForHolds = (
+    waypoints: Array<{ hold?: number }>,
+    stops: Array<{ at?: number; hold?: number }>,
+  ) => {
+    if (!onScene) return;
+    const holds = travelDuration(
+      [
+        ...waypoints.map((item) => ({ at: 0.5, hold: Number(item.hold ?? 0) })),
+        ...stops.map((item) => ({ at: item.at ?? 0.5, hold: Number(item.hold ?? 2) })),
+      ],
+      0,
+    ) - 0.1;
+    const suggested = focusPace({
+      duration: scene.duration,
+      meters: paceMeters,
+      speed: scene.focus.routeSpeed ?? 1,
+      zoomSpeed: scene.focus.zoomSpeed ?? 1,
+      autoDuration: true,
+    }).suggestedDuration;
+    const narration = autoDuration(scene.narration, project.narration.rate);
+    const holdList = [
+      ...waypoints
+        .map((item) => Number(item.hold ?? 0))
+        .filter((value) => value > 0.02)
+        .map((value) => ({ at: 0.5, hold: value })),
+      ...stops
+        .map((item) => Number(item.hold ?? 2))
+        .filter((value) => value > 0.02)
+        .map((value, index) => ({ at: Math.min(0.99, 0.3 + index * 0.2), hold: value })),
+    ];
+    let need = Math.round(Math.max(suggested + holds, narration) * 10) / 10;
+    /**
+     * چند گام اصلاح: با بلندشدنِ صحنه، سهمِ زوم و حرکت هم کمی بزرگ می‌شود؛
+     * پس یک‌جا حساب‌کردن کافی نیست و تا جا شدنِ توقف‌ها چند بار تصحیح می‌کنیم.
+     */
+    for (let step = 0; step < 8; step += 1) {
+      const tryPace = focusPace({
+        duration: need,
+        meters: paceMeters,
+        speed: scene.focus.routeSpeed ?? 1,
+        zoomSpeed: scene.focus.zoomSpeed ?? 1,
+        autoDuration: true,
+      });
+      const plan = planStops({
+        duration: need,
+        zoomInEnd: Math.min(tryPace.zoomInEnd, Math.max(0.2, need * 0.4)),
+        travelSeconds: tryPace.travelSeconds,
+        holds: holdList,
+      });
+      const planned = plan.holds.reduce((sum, item) => sum + item.hold, 0);
+      if (planned >= holds * 0.98) break;
+      need = Math.round((need + (holds - planned) * 1.7) * 10) / 10;
+    }
+    if (need > scene.duration + 0.05) {
+      onScene({ duration: need, autoDuration: false });
+    }
+  };
+
   const setPaceDuration = (value: boolean) => {
     onPatch({ paceDuration: value });
     if (!value || !onScene) return;
@@ -2589,6 +2653,9 @@ export function FocusFields({
                   const next = [...(scene.focus.waypoints ?? [])];
                   next[index] = { ...next[index], ...patch };
                   onPatch({ waypoints: next });
+                  if (patch.hold !== undefined) {
+                    makeRoomForHolds(next, scene.focus.routeStops ?? []);
+                  }
                 };
                 const move = (delta: number) => {
                   const list = [...(scene.focus.waypoints ?? [])];
@@ -2693,15 +2760,31 @@ export function FocusFields({
                             className="range"
                             type="range"
                             min={0.5}
-                            max={6}
+                            max={20}
                             step={0.5}
                             value={hold}
                             onChange={(event) => patchPoint({ hold: Number(event.target.value) })}
                           />
-                          <b>{toFa(hold.toFixed(1))} ثانیه</b>
+                          <span className="stop-seconds">
+                            <input
+                              className="stop-seconds-input"
+                              type="number"
+                              inputMode="decimal"
+                              min={0.5}
+                              max={60}
+                              step={0.5}
+                              value={hold}
+                              onChange={(event) => {
+                                const value = Number(event.target.value);
+                                if (!Number.isFinite(value)) return;
+                                patchPoint({ hold: Math.min(60, Math.max(0, value)) });
+                              }}
+                            />
+                            <span>ثانیه</span>
+                          </span>
                         </label>
                         <div className="stop-quick">
-                          {[1, 2, 3, 4].map((value) => (
+                          {[1, 2, 3, 5, 8].map((value) => (
                             <button
                               key={value}
                               type="button"
@@ -2844,6 +2927,9 @@ export function FocusFields({
                   const next = [...(scene.focus.routeStops ?? [])];
                   next[index] = { ...next[index], ...patch };
                   onPatch({ routeStops: next });
+                  if (patch.hold !== undefined) {
+                    makeRoomForHolds(scene.focus.waypoints ?? [], next);
+                  }
                 };
                 return (
                   <div className="stop-card" key={index}>
@@ -2889,12 +2975,28 @@ export function FocusFields({
                         className="range"
                         type="range"
                         min={0.5}
-                        max={6}
+                        max={20}
                         step={0.5}
                         value={Number(stop.hold ?? 2)}
                         onChange={(event) => patchStop({ hold: Number(event.target.value) })}
                       />
-                      <b>{toFa(Number(stop.hold ?? 2).toFixed(1))} ثانیه</b>
+                      <span className="stop-seconds">
+                        <input
+                          className="stop-seconds-input"
+                          type="number"
+                          inputMode="decimal"
+                          min={0.5}
+                          max={60}
+                          step={0.5}
+                          value={Number(stop.hold ?? 2)}
+                          onChange={(event) => {
+                            const value = Number(event.target.value);
+                            if (!Number.isFinite(value)) return;
+                            patchStop({ hold: Math.min(60, Math.max(0, value)) });
+                          }}
+                        />
+                        <span>ثانیه</span>
+                      </span>
                     </label>
                     <div className="stop-card-label">نوع نمایش</div>
                     <Segmented
