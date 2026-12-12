@@ -20,6 +20,7 @@ import {
   TILE_SOURCES,
   activeSourceLabel,
   countReadyTiles,
+  getBlockedSources,
   installBundleSource,
   preloadTiles,
   probeSources,
@@ -1820,6 +1821,17 @@ export default function App() {
         }
       }
       setPreloadState({ running: false, done: result.done, total: result.total });
+      /**
+       * یک خطِ عیب‌یابی در کنسول: منبعِ فعال، شمارشِ واقعی و فهرستِ
+       * مسدودهای موقت. برای گزارشِ کاربر همین سه عدد کافی است.
+       */
+      console.info('[map-gate]', {
+        source: activeSourceLabel(dark),
+        requested: requests.length,
+        loaded: result.loaded,
+        failed: result.failed,
+        blocked: getBlockedSources(),
+      });
       if (result.failed) {
         showToast(
           `آماده‌سازی نقشه: ${toFa(result.loaded)} از ${toFa(result.total)} کاشی رسید؛ ` +
