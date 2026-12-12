@@ -5791,7 +5791,7 @@ export class StageRenderer {
            * تا مورب باشد و روی خطِ آبیِ مسیر نیفتد.
            */
           const attach = { x: anchorX + frame.dx, y: anchorY + frame.dy };
-          /** قلابِ عیب‌یابیِ آزمونِ رندر؛ در اجرای واقعی بی‌اثر است */
+          /** قلابِ آزمونِ رندر (فقط برای تست‌های تصویری) */
           (this as unknown as { __stopFrame?: unknown }).__stopFrame = {
             dot: { x: dot.x, y: dot.y },
             attach,
@@ -6056,6 +6056,13 @@ export class StageRenderer {
               });
             }
             ctx.restore();
+            ctx.restore();
+            /**
+             * restore سوم مالِ ترنسفورمِ کادر است (۲٫۰٫۲۷). جا افتاده بود و
+             * خطِ اتصال — که بعد از کادر کشیده می‌شود — زیر همان مقیاس
+             * رسم می‌شد: با اندازهٔ ۱۶۰٪ خط ۱٫۶ برابر می‌شد و ابتدایش از
+             * نقطهٔ توقف جدا می‌افتاد.
+             */
             ctx.restore();
           }
           if (stages.open >= 0.02) drawConnector();
