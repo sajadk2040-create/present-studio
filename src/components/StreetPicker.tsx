@@ -59,7 +59,8 @@ interface StreetPickerProps {
   /** مرکز شروع نقشه */
   initial: { lat: number; lon: number };
   /** حداکثر تعداد نقطه (۱ برای محدوده/مکان، ۲ برای مبدأ و مقصد) */
-  maxPoints: 1 | 2;
+  /** چند نقطه می‌توان انتخاب کرد (۲٫۰٫۱۹: صحنهٔ محله تا ۸ نقطه) */
+  maxPoints: number;
   /**
    * کمترین تعداد نقطه برای فعال شدن دکمه‌ی ثبت (۲٫۰٫۱۳). صحنه‌ی «زوم روی
    * محله» مکان هدف را لازم دارد ولی نقطهٔ پایانِ مسیر اختیاری است؛ صحنه‌ی
@@ -202,7 +203,7 @@ export function StreetPicker({
     const point = project(initial.lon, initial.lat);
     return { x: point.x, y: point.y };
   });
-  const [zoom, setZoom] = useState(maxPoints === 2 ? 15 : 14);
+  const [zoom, setZoom] = useState(maxPoints >= 2 ? 15 : 14);
   /**
    * نمای فعلی نقشه در یک ref (از ۱٫۹۹٫۱۵): هندلر `pointerup` پیش‌تر `center`
    * را از بستهٔ رندر می‌خواند؛ اگر کاربر نقشه را می‌کشید و همان‌جا کلیک می‌کرد،
@@ -333,7 +334,7 @@ export function StreetPicker({
       setCenter({ x: fitted.x, y: fitted.y });
       setZoom(fitted.z);
     } else {
-      const startZoom = maxPoints === 2 ? 15 : 14;
+      const startZoom = maxPoints >= 2 ? 15 : 14;
       viewRef.current = { center: { x: point.x, y: point.y }, zoom: startZoom };
       setCenter({ x: point.x, y: point.y });
       setZoom(startZoom);
@@ -656,34 +657,41 @@ export function StreetPicker({
      * نقطه به کدام می‌رود؛ پیش‌تر دو نشانگر بی‌ربط به هم دیده می‌شد.
      */
     if (points.length >= 2) {
-      const a = toScreen(points[0]);
-      const b = toScreen(points[1]);
+      // خط راهنما از میان همهٔ نقطه‌ها به ترتیب (۲٫۰٫۱۹)
       ctx.save();
       ctx.setLineDash([9, 7]);
       ctx.lineWidth = 2;
       ctx.strokeStyle = 'rgba(255,159,67,0.75)';
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      points.forEach((point, index) => {
+        const screenPoint = toScreen(point);
+        if (index === 0) ctx.moveTo(screenPoint.x, screenPoint.y);
+        else ctx.lineTo(screenPoint.x, screenPoint.y);
+      });
       ctx.stroke();
       ctx.restore();
-      const angle = Math.atan2(b.y - a.y, b.x - a.x);
-      const tip = 16;
-      ctx.save();
-      ctx.fillStyle = 'rgba(255,159,67,0.9)';
-      ctx.beginPath();
-      ctx.moveTo(b.x, b.y);
-      ctx.lineTo(b.x - Math.cos(angle - 0.42) * tip, b.y - Math.sin(angle - 0.42) * tip);
-      ctx.lineTo(b.x - Math.cos(angle + 0.42) * tip, b.y - Math.sin(angle + 0.42) * tip);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      points.slice(1).forEach((point) => {
+        const b = toScreen(point);
+        const prevIndex = points.indexOf(point) - 1;
+        const a = toScreen(points[Math.max(0, prevIndex)]);
+        const angle = Math.atan2(b.y - a.y, b.x - a.x);
+        const tip = 16;
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,159,67,0.9)';
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(b.x - Math.cos(angle - 0.42) * tip, b.y - Math.sin(angle - 0.42) * tip);
+        ctx.lineTo(b.x - Math.cos(angle + 0.42) * tip, b.y - Math.sin(angle + 0.42) * tip);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      });
     }
 
     points.forEach((point, index) => {
       const screen = toScreen(point);
       // حلقهٔ خط‌چین دورِ اسلاتِ فعال: کلیک بعدی همین نقطه را جابه‌جا می‌کند
-      if (index === activeSlot && maxPoints === 2) {
+      if (index === activeSlot && maxPoints >= 2) {
         ctx.save();
         ctx.setLineDash([6, 5]);
         ctx.lineWidth = 2;
@@ -1333,7 +1341,7 @@ export function StreetPicker({
             </div>
           </div>
 
-          {maxPoints === 2 ? (
+          {maxPoints >= 2 ? (
             /**
              * دو اسلاتِ مستقل (۲٫۰٫۱۱): مبدأ و مقصد. کلیک روی هر کارت آن را
              * «فعال» می‌کند و کلیک بعدی روی نقشه همان نقطه را می‌نشاند؛ یعنی
@@ -1365,7 +1373,10 @@ export function StreetPicker({
                     >
                       <span className="picker-slot-num">{toFa(index + 1)}</span>
                       <span className="picker-slot-text">
-                        <b>{labels[index] || (index === 0 ? 'مبدأ' : 'مقصد')}</b>
+                        <b>
+                          {labels[index] ||
+                            (index === 0 ? 'مبدأ' : `نقطهٔ ${toFa(index + 1)}`)}
+                        </b>
                         <i>
                           {point
                             ? point.label || `${point.lat.toFixed(5)}، ${point.lon.toFixed(5)}`
@@ -1440,12 +1451,14 @@ export function StreetPicker({
                   ? 'مکان ثبت شد · کلیک روی نقشه آن را جابه‌جا می‌کند'
                   : `کلیک کنید: ${labels[0] || 'مکان'}`
                 : points.length === 0
-                  ? `کلیک ۱ از ۲: ${labels[0] || 'مبدأ'}`
-                  : points.length < 2
-                    ? `کلیک ۲ از ۲: ${labels[1] || 'مقصد'} — نقطه‌ی اول ثبت شد`
+                  ? `کلیک ۱ از ${toFa(maxPoints)}: ${labels[0] || 'مبدأ'}`
+                  : points.length < maxPoints
+                    ? `کلیک ${toFa(points.length + 1)} از ${toFa(maxPoints)}: ${
+                        labels[points.length] || `نقطهٔ ${toFa(points.length + 1)}`
+                      } — ${toFa(points.length)} نقطه ثبت شد`
                     : tooClose
                       ? 'دو نقطه تقریباً یکی هستند؛ نقطه‌ی دوم را جای دیگری بگذارید'
-                      : `هر دو نقطه ثبت شد · ${toFa(Math.round(pointsDistance ?? 0))} متر`}
+                      : `${toFa(points.length)} نقطه ثبت شد${pointsDistance ? ` · ${toFa(Math.round(pointsDistance))} متر` : ''}`}
               {status.loaded === 0 ? (
                 <span className="picker-badge-sub">
                   {nearestCity

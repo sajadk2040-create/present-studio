@@ -294,6 +294,7 @@ export const DEFAULT_SCENE_TEMPLATES = {
         routeArrow: true,
         routeRoundTrip: false,
         routeStops: [],
+        waypoints: [],
         zoom: 0.72,
         showArea: true,
         street: true,
@@ -793,6 +794,36 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                       at: Math.min(1, Math.max(0, Number(stop.at))),
                       label: String(stop.label ?? ''),
                       mediaId: stop.mediaId ?? null,
+                      // توقف واقعی (۲٫۰٫۱۹): پیش‌فرض ۱٫۲ ثانیه ایستادن
+                      hold: Number.isFinite(Number(stop.hold))
+                        ? Math.min(8, Math.max(0, Number(stop.hold)))
+                        : 1.2,
+                      card: String(stop.card ?? ''),
+                    }))
+                    .slice(0, 8)
+                : [],
+              /**
+               * نقطه‌های مسیر به ترتیب (۲٫۰٫۱۹): مبدأ همان `target` است و این
+               * فهرست نقطهٔ دوم تا آخر است. `toPoint` برای سازگاری می‌ماند.
+               */
+              waypoints: Array.isArray(focused.waypoints)
+                ? focused.waypoints
+                    .filter(
+                      (item) =>
+                        item &&
+                        item.point &&
+                        Number.isFinite(Number(item.point.lat)) &&
+                        Number.isFinite(Number(item.point.lon)),
+                    )
+                    .map((item, index) => ({
+                      id: String(item.id ?? `wp-${index}`),
+                      label: String(item.label ?? ''),
+                      point: { lat: Number(item.point.lat), lon: Number(item.point.lon) },
+                      hold: Number.isFinite(Number(item.hold))
+                        ? Math.min(8, Math.max(0, Number(item.hold)))
+                        : 0,
+                      card: String(item.card ?? ''),
+                      mediaId: item.mediaId ?? null,
                     }))
                     .slice(0, 8)
                 : [],

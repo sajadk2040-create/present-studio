@@ -383,6 +383,25 @@ export default function App() {
 
   useEffect(() => {
     for (const scene of project.scenes) {
+      /**
+       * مسیر چند‌قطعه‌ای صحنهٔ محله (۲٫۰٫۱۹): هر قطعه پیش از پخش گرفته
+       * می‌شود؛ وگرنه در حالت ارائه (بدون پنل) خط مستقیم می‌آمد.
+       */
+      if (scene.kind === 'focus') {
+        const start = scene.focus.target;
+        if (!start) continue;
+        const list = scene.focus.waypoints?.length
+          ? scene.focus.waypoints.map((item) => item.point)
+          : scene.focus.toPoint
+            ? [scene.focus.toPoint]
+            : [];
+        let cursor = start;
+        for (const point of list) {
+          routing.ensurePoints(cursor, point, 'road');
+          cursor = point;
+        }
+        continue;
+      }
       if (scene.kind !== 'map') continue;
       if (scene.map.fromPoint && scene.map.toPoint) {
         // مسیر درون‌شهری بین دو نقطه‌ی انتخابی؛ بدون این فراخوانی هیچ‌وقت
@@ -1129,7 +1148,18 @@ export default function App() {
       return { lat: city.lat, lon: city.lon };
     }
     if (pickingScene && pickingScene.kind === 'focus') {
-      if (pickingScene.focus.target) return pickingScene.focus.target;
+      /** وسطِ همهٔ نقطه‌های مسیر، تا هنگام ویرایش همه در کادر باشند (۲٫۰٫۱۹) */
+      const all: Array<{ lat: number; lon: number }> = [];
+      if (pickingScene.focus.target) all.push(pickingScene.focus.target);
+      (pickingScene.focus.waypoints ?? []).forEach((item) => {
+        if (item.point) all.push(item.point);
+      });
+      if (all.length) {
+        return {
+          lat: all.reduce((sum, point) => sum + point.lat, 0) / all.length,
+          lon: all.reduce((sum, point) => sum + point.lon, 0) / all.length,
+        };
+      }
       const city = CITY_MAP[pickingScene.focus.cityId] ?? CITIES[0];
       return { lat: city.lat, lon: city.lon };
     }
@@ -1168,8 +1198,18 @@ export default function App() {
           label: pickingScene.focus.targetLabel || 'مکان هدف',
         });
       }
-      // نقطهٔ پایانِ مسیر درون‌محله‌ای (۲٫۰٫۱۳)
-      if (pickingScene.focus.toPoint) {
+      // نقطهٔ دوم تا آخر (۲٫۰٫۱۹)؛ اگر نبود، همان toPoint قدیمی
+      const waypoints = pickingScene.focus.waypoints ?? [];
+      if (waypoints.length) {
+        waypoints.forEach((item, index) => {
+          if (!item.point) return;
+          list.push({
+            lat: item.point.lat,
+            lon: item.point.lon,
+            label: item.label || `نقطهٔ ${toFa(index + 2)}`,
+          });
+        });
+      } else if (pickingScene.focus.toPoint) {
         list.push({
           lat: pickingScene.focus.toPoint.lat,
           lon: pickingScene.focus.toPoint.lon,
@@ -1186,7 +1226,13 @@ export default function App() {
       return [pickingScene.map.fromLabel || 'مبدأ', pickingScene.map.toLabel || 'مقصد'];
     }
     if (pickingScene && pickingScene.kind === 'focus') {
-      return [pickingScene.focus.targetLabel || 'مکان هدف', pickingScene.focus.toLabel || 'نقطهٔ پایان'];
+      const count = 8;
+      const list = [pickingScene.focus.targetLabel || 'مکان هدف'];
+      (pickingScene.focus.waypoints ?? []).forEach((item, index) => {
+        list.push(item.label || `نقطهٔ ${toFa(index + 2)}`);
+      });
+      while (list.length < count) list.push(`نقطهٔ ${toFa(list.length + 1)}`);
+      return list;
     }
     return ['مبدأ', 'مقصد'];
   })();
@@ -1249,23 +1295,52 @@ export default function App() {
         setWarmNonce((value) => value + 1);
         showToast('مسیر درون‌شهری تنظیم شد.');
       } else if (scene && scene.kind === 'focus' && points.length >= 1) {
-        const destination = points[1] ?? null;
+        /**
+         * نقطهٔ دوم تا آخر به ترتیب ذخیره می‌شوند (۲٫۰٫۱۹)؛ `toPoint` آینهٔ
+         * نقطهٔ اول می‌ماند تا پروژه‌های قدیمی و بقیهٔ کد همچنان کار کند.
+         */
+        /**
+         * اگر نقطه‌ای از قبل در همان حدود بوده، توقف/کارت/تصویرش حفظ می‌شود؛
+         * وگرنه انتخاب دوبارهٔ نقطه‌ها همهٔ تنظیمات توقف را پاک می‌کرد.
+         */
+        const previous = scene.focus.waypoints ?? [];
+        const waypoints = points.slice(1).map((point, index) => {
+          const match = previous.find(
+            (item) =>
+              item.point &&
+              Math.hypot(
+                (item.point.lat - point.lat) * 111_320,
+                (item.point.lon - point.lon) *
+                  111_320 *
+                  Math.cos((point.lat * Math.PI) / 180),
+              ) < 40,
+          );
+          return {
+            id: match?.id ?? `wp-${index}-${Math.round(point.lat * 1e5)}`,
+            label: match?.label || point.label || `نقطهٔ ${toFa(index + 2)}`,
+            point: { lat: point.lat, lon: point.lon },
+            hold: match?.hold ?? 0,
+            card: match?.card ?? '',
+            mediaId: match?.mediaId ?? null,
+          };
+        });
+        const first = waypoints[0];
         const next: FocusScene = {
           ...scene,
           focus: {
             ...scene.focus,
             target: { lat: points[0].lat, lon: points[0].lon },
             targetLabel: points[0].label || scene.focus.targetLabel,
-            // نقطهٔ دوم = پایان مسیر درون‌محله‌ای (۲٫۰٫۱۳)
-            toPoint: destination ? { lat: destination.lat, lon: destination.lon } : null,
-            toLabel: destination ? destination.label || 'نقطهٔ پایان' : '',
+            waypoints,
+            toPoint: first ? { ...first.point } : null,
+            toLabel: first ? first.label : '',
           },
         };
         updateScene(next);
         setWarmNonce((value) => value + 1);
         showToast(
-          destination
-            ? 'مسیر درون‌محله‌ای از مکان هدف تا نقطهٔ پایان تنظیم شد.'
+          waypoints.length
+            ? `مسیر با ${toFa(waypoints.length)} نقطه تنظیم شد (مبدأ + ${toFa(waypoints.length)}).`
             : 'مکان هدف ثبت شد.',
         );
       }
@@ -2856,11 +2931,12 @@ export default function App() {
         title={picking?.mode === 'focus' ? 'انتخاب مکان روی نقشه' : 'انتخاب مبدأ و مقصد روی نقشه'}
         hint={
           picking?.mode === 'focus'
-            ? 'کلیک اول: مکان هدف. کلیک دوم: نقطهٔ پایانِ مسیر در محله (اختیاری). اگر فقط یک نقطه بگذارید، صحنه روی همان مکان زوم می‌کند.'
+            ? 'کلیک اول: مکان هدف. کلیک‌های بعدی: نقطهٔ دوم، سوم و … مسیر (تا ۸ نقطه). مسیر به ترتیب از این نقطه‌ها می‌گذرد؛ روی هر نقطه‌ای که «توقف» داشته باشد می‌ایستد و کارت/تصویر نشان می‌دهد.'
             : 'با کلیک اول مبدأ و با کلیک دوم مقصد را انتخاب کنید؛ مسیر خیابانی بین آن‌ها رسم می‌شود.'
         }
         initial={pickerInitial}
-        maxPoints={2}
+        /** صحنهٔ محله چند نقطه می‌پذیرد؛ مسیر شهر همان دو نقطه (۲٫۰٫۱۹) */
+        maxPoints={picking?.mode === 'focus' ? 8 : 2}
         minPoints={picking?.mode === 'focus' ? 1 : 2}
         allowCityMode={picking?.mode !== 'focus'}
         initialMode={

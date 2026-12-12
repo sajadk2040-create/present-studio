@@ -19,6 +19,8 @@ import { DiacriticBar } from './DiacriticBar';
 import { EmojiBar } from './EmojiBar';
 import { TableEditor } from './TableEditor';
 import { focusPace } from '../lib/focusPace';
+import { useFocusLegsSnapshot } from '../hooks/useFocusLegsSnapshot';
+import { travelDuration } from '../lib/focusRouteTimeline';
 import { NewspaperEditor } from './NewspaperEditor';
 import { ClipEditor } from './ClipEditor';
 import { SpatialEditor } from './SpatialEditor';
@@ -2223,15 +2225,25 @@ function FocusFields({
    * طول مسیر برای پرده‌بندی (۲٫۰٫۱۸): هندسهٔ واقعی، و اگر نرسیده باشد فاصلهٔ
    * دو نقطه. با همین عدد، سهم/مدتِ حرکت و «طول صحنهٔ پیشنهادی» حساب می‌شود.
    */
-  const paceMeters = (() => {
-    if (pointRoute.geometry) return pointRoute.geometry.km * 1000;
-    const to = scene.focus.toPoint;
-    if (!target || !to) return 0;
-    return Math.hypot(
-      (target.lat - to.lat) * 111_320,
-      (target.lon - to.lon) * 111_320 * Math.cos((target.lat * Math.PI) / 180),
-    );
-  })();
+  const legsSnapshot = useFocusLegsSnapshot(scene);
+  const paceMeters = legsSnapshot.km > 0
+    ? legsSnapshot.km * 1000
+    : (() => {
+        const to = scene.focus.toPoint;
+        if (!target || !to) return 0;
+        return Math.hypot(
+          (target.lat - to.lat) * 111_320,
+          (target.lon - to.lon) * 111_320 * Math.cos((target.lat * Math.PI) / 180),
+        );
+      })();
+  /** مجموع توقف‌ها روی مسیر (نقطه‌های توقف‌دار + توقف‌های نسبی) */
+  const holdsTotal = travelDuration(
+    [
+      ...(scene.focus.waypoints ?? []).map((item) => ({ at: 0.5, hold: Number(item.hold ?? 0) })),
+      ...(scene.focus.routeStops ?? []).map((item) => ({ at: item.at, hold: Number(item.hold ?? 1.2) })),
+    ],
+    0,
+  ) - 0.1;
   const paceNow = focusPace({
     duration: scene.duration,
     meters: paceMeters,
@@ -2257,7 +2269,7 @@ function FocusFields({
     }).suggestedDuration;
     const narration = autoDuration(scene.narration, project.narration.rate);
     onScene({
-      duration: Math.round(Math.max(suggested, narration) * 10) / 10,
+      duration: Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10,
       autoDuration: false,
     });
   };
@@ -2273,7 +2285,7 @@ function FocusFields({
     }).suggestedDuration;
     const narration = autoDuration(scene.narration, project.narration.rate);
     onScene({
-      duration: Math.round(Math.max(suggested, narration) * 10) / 10,
+      duration: Math.round(Math.max(suggested + holdsTotal, narration) * 10) / 10,
       autoDuration: false,
     });
   };
@@ -2445,6 +2457,126 @@ function FocusFields({
                 onChange={(routeRoundTrip) => onPatch({ routeRoundTrip })}
                 hint="به مبدأ برمی‌گردد؛ زمان حرکت خودکار دو برابر می‌شود"
               />
+              {/**
+               * نقطه‌های مسیر (۲٫۰٫۱۹): بی‌محدودیت (تا ۸ نقطه) — نقطهٔ دوم،
+               * سوم و … با ترتیب، توقف روی هر نقطه، متن کارت و تصویر.
+               */}
+              <div className="route-stops-head">
+                <span className="field-label">
+                  نقطه‌های مسیر ({toFa((scene.focus.waypoints ?? []).length)})
+                </span>
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={() =>
+                    onPatch({
+                      waypoints: [
+                        ...(scene.focus.waypoints ?? []),
+                        {
+                          id: `wp-${Date.now().toString(36)}`,
+                          label: `نقطهٔ ${toFa((scene.focus.waypoints ?? []).length + 2)}`,
+                          point: target ?? { lat: 29.61, lon: 52.52 },
+                          hold: 0,
+                          card: '',
+                          mediaId: null,
+                        },
+                      ],
+                    })
+                  }
+                  title="نقطهٔ تازه را روی نقشه جابه‌جا کن یا با «انتخاب مکان روی نقشه» همه را یک‌جا بگذار"
+                >
+                  + افزودن نقطه
+                </button>
+              </div>
+              {(scene.focus.waypoints ?? []).length ? (
+                <p className="route-note-text">
+                  مسیر به ترتیب از این نقطه‌ها می‌گذرد ({toFa(legsSnapshot.km.toFixed(2))} کیلومتر
+                  {legsSnapshot.real ? ' روی خیابان‌های واقعی' : ' — بخشی خط مستقیم'}). روی هر
+                  نقطه‌ای «توقف» بگذاری، دوربین همان‌جا می‌ایستد و کارت/تصویر را نشان می‌دهد.
+                </p>
+              ) : null}
+              {(scene.focus.waypoints ?? []).map((waypoint, index) => {
+                const patchPoint = (patch: Partial<typeof waypoint>) => {
+                  const next = [...(scene.focus.waypoints ?? [])];
+                  next[index] = { ...next[index], ...patch };
+                  onPatch({ waypoints: next });
+                };
+                const move = (delta: number) => {
+                  const list = [...(scene.focus.waypoints ?? [])];
+                  const to = index + delta;
+                  if (to < 0 || to >= list.length) return;
+                  [list[index], list[to]] = [list[to], list[index]];
+                  onPatch({ waypoints: list });
+                };
+                return (
+                  <div className="route-waypoint" key={waypoint.id ?? index}>
+                    <div className="route-waypoint-head">
+                      <span className="route-waypoint-num">{toFa(index + 2)}</span>
+                      <input
+                        className="input"
+                        value={waypoint.label}
+                        placeholder={`نقطهٔ ${toFa(index + 2)}`}
+                        onChange={(event) => patchPoint({ label: event.target.value })}
+                      />
+                      <button type="button" className="link-btn" onClick={() => move(-1)} title="بالا">
+                        ▲
+                      </button>
+                      <button type="button" className="link-btn" onClick={() => move(1)} title="پایین">
+                        ▼
+                      </button>
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => {
+                          const list = (scene.focus.waypoints ?? []).filter((_, item) => item !== index);
+                          onPatch({
+                            waypoints: list,
+                            toPoint: list[0] ? { ...list[0].point } : null,
+                            toLabel: list[0]?.label ?? '',
+                          });
+                        }}
+                      >
+                        حذف
+                      </button>
+                    </div>
+                    <div className="route-waypoint-body">
+                      <label className="route-waypoint-cell">
+                        <span className="field-label">توقف (ثانیه)</span>
+                        <input
+                          className="range"
+                          type="range"
+                          min={0}
+                          max={4}
+                          step={0.2}
+                          value={Number(waypoint.hold ?? 0)}
+                          onChange={(event) => patchPoint({ hold: Number(event.target.value) })}
+                        />
+                        <b className="route-waypoint-value">
+                          {toFa(Number(waypoint.hold ?? 0).toFixed(1))}
+                        </b>
+                      </label>
+                      <input
+                        className="input route-waypoint-card"
+                        value={waypoint.card ?? ''}
+                        placeholder="متن کارت/کالاوت روی این نقطه"
+                        onChange={(event) => patchPoint({ card: event.target.value })}
+                      />
+                      <Select
+                        value={waypoint.mediaId ?? ''}
+                        onChange={(event) => patchPoint({ mediaId: event.target.value || null })}
+                      >
+                        <option value="">بدون تصویر</option>
+                        {(project.media ?? []).map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  </div>
+                );
+              })}
+
               <div className="route-stops-head">
                 <span className="field-label">توقف‌های مسیر</span>
                 <button
@@ -2502,6 +2634,20 @@ function FocusFields({
                       onPatch({ routeStops: next });
                     }}
                     title="جای توقف روی مسیر"
+                  />
+                  <input
+                    className="range"
+                    type="range"
+                    min={0}
+                    max={4}
+                    step={0.2}
+                    value={Number(stop.hold ?? 1.2)}
+                    onChange={(event) => {
+                      const next = [...(scene.focus.routeStops ?? [])];
+                      next[index] = { ...next[index], hold: Number(event.target.value) };
+                      onPatch({ routeStops: next });
+                    }}
+                    title="مدت ایستادن روی این توقف (ثانیه)"
                   />
                   <button
                     type="button"

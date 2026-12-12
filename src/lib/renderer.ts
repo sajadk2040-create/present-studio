@@ -230,6 +230,7 @@ import { bundleMaxZoom } from './tileBundle';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import { focusPace } from '../lib/focusPace';
+import { routeHoldState, sceneHolds } from '../lib/focusRouteTimeline';
 import type { City } from '../types';
 import {
   estimateSpeechSeconds,
@@ -4630,67 +4631,129 @@ export class StageRenderer {
    * نقطه‌به‌نقطه روی آن حرکت می‌کنیم؛ وگرنه خطِ مستقیم (نه قوس) می‌ماند تا
    * ادعای «مسیر واقعی» نباشد.
    */
+  /**
+   * نقطه‌های مسیر به ترتیب (۲٫۰٫۱۹): از نقطهٔ دوم (و سوم و …) تا آخر.
+   * اگر پروژه فقط `toPoint` قدیمی داشته باشد، همان یک نقطه حساب می‌شود.
+   */
+  private focusRouteLegs(scene: FocusScene): Array<{
+    label: string;
+    point: { lat: number; lon: number };
+    hold: number;
+    card: string;
+    mediaId: string | null;
+  }> {
+    const list = Array.isArray(scene.focus.waypoints)
+      ? scene.focus.waypoints.filter((item) => item && item.point)
+      : [];
+    if (list.length) {
+      return list.map((item, index) => ({
+        label: (item.label ?? '').trim() || `نقطهٔ ${toFa(index + 2)}`,
+        point: item.point,
+        hold: clamp(Number(item.hold ?? 0), 0, 8),
+        card: (item.card ?? '').trim(),
+        mediaId: item.mediaId ?? null,
+      }));
+    }
+    if (scene.focus.toPoint) {
+      return [
+        {
+          label: (scene.focus.toLabel ?? '').trim() || 'مقصد',
+          point: scene.focus.toPoint,
+          hold: 0,
+          card: '',
+          mediaId: null,
+        },
+      ];
+    }
+    return [];
+  }
+
+  /** قوس شماتیک بین دو نقطه در فضای جهان (برای حالت «قوس شماتیک») */
+  private focusArcPoints(a: Pt, b: Pt, steps = 24): Pt[] {
+    const distance = Math.hypot(b.x - a.x, b.y - a.y);
+    const bend = distance * 0.16;
+    const nx = distance > 0 ? -(b.y - a.y) / distance : 0;
+    const ny = distance > 0 ? (b.x - a.x) / distance : 0;
+    const ctrl = { x: (a.x + b.x) / 2 + nx * bend, y: (a.y + b.y) / 2 + ny * bend };
+    const list: Pt[] = [];
+    for (let index = 0; index <= steps; index += 1) {
+      const t = index / steps;
+      list.push({
+        x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * ctrl.x + t * t * b.x,
+        y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * ctrl.y + t * t * b.y,
+      });
+    }
+    return list;
+  }
+
+  /**
+   * مسیر کامل در فضای جهان (۲٫۰٫۱۹): مبدأ → نقطهٔ دوم → سوم → … → آخر.
+   *
+   * هر قطعه از سرویس مسیریابی گرفته می‌شود (اگر آماده باشد) و قطعه‌های آماده
+   * به هم می‌چسبند؛ `marks` جای هر نقطه روی طول کل مسیر است تا توقف‌ها دقیقاً
+   * روی همان نقطه بنشینند.
+   */
   private focusRouteWorld(scene: FocusScene): {
     points: Pt[];
     cumulative: number[];
     total: number;
     real: boolean;
     km: number;
+    marks: number[];
   } | null {
     const from = scene.focus.target;
-    const to = scene.focus.toPoint;
-    if (!from || !to) return null;
+    const legs = this.focusRouteLegs(scene);
+    if (!from || !legs.length) return null;
     const useArc = scene.focus.routeGeometry === 'arc';
-    const snapshot = useArc ? null : routing.getPoints(from, to, 'road');
-    const geometry =
-      snapshot?.geometry && snapshot.geometry.points.length >= 2 ? snapshot.geometry : null;
     const startWorld = project(from.lon, from.lat);
-    const endWorld = project(to.lon, to.lat);
-    let points: Pt[];
-    if (geometry) {
-      points = geometry.points.map(([lon, lat]) => project(lon, lat));
-    } else if (useArc) {
-      // قوس شماتیک: نمونه‌برداری از یک منحنی درجه‌دو با انحنای ملایم
-      const distance = Math.hypot(endWorld.x - startWorld.x, endWorld.y - startWorld.y);
-      const bend = distance * 0.16;
-      const nx = distance > 0 ? -(endWorld.y - startWorld.y) / distance : 0;
-      const ny = distance > 0 ? (endWorld.x - startWorld.x) / distance : 0;
-      const ctrl = {
-        x: (startWorld.x + endWorld.x) / 2 + nx * bend,
-        y: (startWorld.y + endWorld.y) / 2 + ny * bend,
-      };
-      points = [];
-      const steps = 32;
-      for (let index = 0; index <= steps; index += 1) {
-        const t = index / steps;
-        points.push({
-          x: (1 - t) * (1 - t) * startWorld.x + 2 * (1 - t) * t * ctrl.x + t * t * endWorld.x,
-          y: (1 - t) * (1 - t) * startWorld.y + 2 * (1 - t) * t * ctrl.y + t * t * endWorld.y,
-        });
+    let points: Pt[] = [startWorld];
+    const legEnds: number[] = [];
+    let km = 0;
+    let allReal = !useArc;
+    let cursor = { lat: from.lat, lon: from.lon };
+    for (const leg of legs) {
+      const endWorld = project(leg.point.lon, leg.point.lat);
+      const snapshot = useArc ? null : routing.getPoints(cursor, leg.point, 'road');
+      const geometry =
+        snapshot?.geometry && snapshot.geometry.points.length >= 2 ? snapshot.geometry : null;
+      if (geometry) {
+        points = [...points, ...geometry.points.slice(1).map(([lon, lat]) => project(lon, lat))];
+        km += geometry.km;
+      } else {
+        allReal = false;
+        if (useArc) {
+          points = [...points, ...this.focusArcPoints(points[points.length - 1], endWorld).slice(1)];
+        } else {
+          points = [...points, endWorld];
+          const dLat = (cursor.lat - leg.point.lat) * 111_320;
+          const dLon =
+            (cursor.lon - leg.point.lon) *
+            111_320 *
+            Math.cos(((cursor.lat + leg.point.lat) / 2) * (Math.PI / 180));
+          km += Math.hypot(dLat, dLon) / 1000;
+        }
       }
-    } else {
-      points = [startWorld, endWorld];
+      legEnds.push(points.length - 1);
+      cursor = { lat: leg.point.lat, lon: leg.point.lon };
     }
+    let marks = [...legEnds];
     /**
      * مسیر رفت‌وبرگشت (۲٫۰٫۱۶): همان مسیر تا مقصد و برگشت تا مبدأ؛ طول مسیر
-     * دو برابر می‌شود، پس زمان حرکت هم خودکار دو برابر می‌شود.
+     * دو برابر می‌شود و توقف‌ها فقط در مسیر رفت می‌مانند.
      */
     if (scene.focus.routeRoundTrip) {
       const back = [...points].reverse().slice(1);
       points = [...points, ...back];
+      km *= 2;
     }
     const cumulative: number[] = [0];
     for (let index = 1; index < points.length; index += 1) {
       const step = Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y);
       cumulative.push(cumulative[index - 1] + step);
     }
-    return {
-      points,
-      cumulative,
-      total: cumulative[cumulative.length - 1] || 0,
-      real: Boolean(geometry),
-      km: (geometry?.km ?? 0) * (scene.focus.routeRoundTrip ? 2 : 1),
-    };
+    const total = cumulative[cumulative.length - 1] || 0;
+    marks = marks.map((index) => cumulative[index] ?? total);
+    return { points, cumulative, total, real: allReal, km, marks };
   }
 
   /** نقطهٔ روی مسیر در نسبت `t` از طول مسیر */
@@ -4713,7 +4776,15 @@ export class StageRenderer {
   private focusCameraAt(
     scene: FocusScene,
     local: number,
-  ): { camera: Camera; center: Pt; toCenter: Pt | null; zoomEase: number; travel: number } {
+  ): {
+    camera: Camera;
+    center: Pt;
+    toCenter: Pt | null;
+    zoomEase: number;
+    travel: number;
+    /** توقفِ فعال: کارت/تصویر همان نقطه که الان نشان داده می‌شود (۲٫۰٫۱۹) */
+    holding: { label: string; card: string; mediaId: string | null; progress: number } | null;
+  } {
     const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
     const target = scene.focus.target ?? { lat: city.lat, lon: city.lon };
     const center = project(target.lon, target.lat);
@@ -4739,7 +4810,9 @@ export class StageRenderer {
       };
       return fitCamera(box, STAGE_W, STAGE_H, 0, 18, inset);
     };
-    const toPoint = scene.focus.toPoint ?? null;
+    /** نقطه‌های مسیر به ترتیب (۲٫۰٫۱۹) — مقصد همان آخری است */
+    const legs = this.focusRouteLegs(scene);
+    const toPoint = legs.length ? legs[legs.length - 1].point : null;
     const toCenter = toPoint ? project(toPoint.lon, toPoint.lat) : null;
     // پنجره‌ی زوم: از ۲٪ تا ۸۰٪ صحنه؛ باقی زمان برای خواندن جزئیات می‌ماند.
     // سرعتِ زوم ذوزنقه‌ای است تا «یکنواخت» دیده شود (نه آرام-بعد-پرش).
@@ -4752,7 +4825,14 @@ export class StageRenderer {
           : zoomEase >= 1
             ? endSpan
             : startSpan * Math.pow(endSpan / startSpan, zoomEase);
-      return { camera: frame(span, center), center, toCenter: null, zoomEase, travel: 0 };
+      return {
+        camera: frame(span, center),
+        center,
+        toCenter: null,
+        zoomEase,
+        travel: 0,
+        holding: null,
+      };
     }
 
     /**
@@ -4829,29 +4909,96 @@ export class StageRenderer {
       autoDuration: scene.focus.paceDuration === true,
     });
     const zoomInEnd = pace.zoomInEnd;
-    const travelEnd = pace.travelEnd;
-    const outSeconds = pace.outSeconds;
+    /**
+     * توقف‌های مسیر (۲٫۰٫۱۹): هر نقطه‌ای که `hold` دارد و هر توقفی که روی
+     * نسبتی از مسیر گذاشته شده، پردهٔ حرکت را **می‌ایستاند**. زمان حرکت از
+     * `focusPace` می‌آید و توقف‌ها روی آن اضافه می‌شوند؛ اگر زمان صحنه جا
+     * نداشت، همه به یک نسبت فشرده می‌شوند تا هیچ توقفی حذف نشود.
+     */
+    const legsMeta = this.focusRouteLegs(scene);
+    const routeNow = this.focusRouteWorld(scene);
+    const marks = routeNow?.marks ?? [];
+    const totalWorld = routeNow?.total ?? 0;
+    const holds = sceneHolds(
+      marks.map((mark, index) => ({
+        at: totalWorld > 0 ? mark / totalWorld : 0,
+        hold: legsMeta[index]?.hold ?? 0,
+      })),
+      (scene.focus.routeStops ?? []).map((stop) => ({
+        at: clamp(stop.at),
+        hold: Math.max(0, Number(stop.hold ?? 1.2)),
+      })),
+    );
+    const holdMeta = [
+      ...marks.map((mark, index) => ({
+        at: totalWorld > 0 ? mark / totalWorld : 0,
+        label: legsMeta[index]?.label ?? '',
+        card: legsMeta[index]?.card ?? '',
+        mediaId: legsMeta[index]?.mediaId ?? null,
+      })),
+      ...(scene.focus.routeStops ?? []).map((stop) => ({
+        at: clamp(stop.at),
+        label: (stop.label ?? '').trim(),
+        card: (stop.card ?? '').trim(),
+        mediaId: stop.mediaId ?? null,
+      })),
+    ];
+    const holdsTotal = holds.reduce((sum, hold) => sum + hold.hold, 0);
+    const wantedTravel = pace.travelSeconds + holdsTotal;
+    const travelEnd = Math.min(scene.duration * 0.96, zoomInEnd + wantedTravel);
+    const compress = wantedTravel > 0.01 ? Math.min(1, (travelEnd - zoomInEnd) / wantedTravel) : 1;
+    const outSeconds = Math.max(0.35, scene.duration - travelEnd);
     if (seconds < zoomInEnd) {
       const eased = this.uniformRamp(clamp(seconds / zoomInEnd));
       const span = startSpan * Math.pow(streetSpan / startSpan, eased);
-      return { camera: frame(span, center), center, toCenter, zoomEase: eased, travel: 0 };
+      return {
+        camera: frame(span, center),
+        center,
+        toCenter,
+        zoomEase: eased,
+        travel: 0,
+        holding: null,
+      };
     }
     if (seconds < travelEnd) {
-      // سرعتِ ثابت در طول مسیر: با ease ملایم، نه شتاب‌گرفتن در انتها
-      const eased = this.uniformRamp(clamp((seconds - zoomInEnd) / (travelEnd - zoomInEnd)), 0.18);
+      /**
+       * پیشرفت روی مسیر از خطِ زمانِ توقف‌ها می‌آید: بین دو توقف با سرعت
+       * ثابت حرکت می‌کند و روی هر توقف برای مدتِ `hold` می‌ایستد.
+       */
+      const movingSeconds = Math.max(0.1, wantedTravel - holdsTotal) * compress;
+      const elapsed = (seconds - zoomInEnd) / Math.max(0.05, compress);
+      const state =
+        holds.length > 0
+          ? routeHoldState(holds, movingSeconds, elapsed)
+          : { fraction: clamp((seconds - zoomInEnd) / Math.max(0.05, travelEnd - zoomInEnd)), holding: null, holdProgress: 0 };
+      const eased = holds.length > 0 ? state.fraction : this.uniformRamp(clamp(state.fraction), 0.18);
       const marker = route
         ? this.focusRoutePoint(route, eased)
         : {
             x: center.x + (toCenter.x - center.x) * eased,
             y: center.y + (toCenter.y - center.y) * eased,
           };
-      // در نمای «کل مسیر» دوربین روی مرکز مسیر می‌ماند تا همه‌ی آن دیده شود
+      const meta = state.holding
+        ? holdMeta.find((item) => Math.abs(item.at - state.holding!.at) < 0.01) ?? null
+        : null;
+      const holding = state.holding
+        ? {
+            label: meta?.label ?? 'توقف',
+            card: meta?.card ?? '',
+            mediaId: meta?.mediaId ?? null,
+            progress: state.holdProgress,
+          }
+        : null;
+      // در نمای «کل مسیر» دوربین روی مرکز مسیر می‌ماند تا همه‌ی آن دیده شود؛
+      // روی توقف کمی نزدیک‌تر می‌رود تا کارت خوانا باشد
+      const span = holding ? streetSpan * 0.78 : streetSpan;
       return {
-        camera: frame(streetSpan, wideView ? routeMid : marker),
+        camera: frame(span, wideView ? routeMid : marker),
         center,
         toCenter,
         zoomEase: 1,
         travel: eased,
+        holding,
       };
     }
     const outEase = this.uniformRamp(clamp((seconds - travelEnd) / outSeconds));
@@ -4860,7 +5007,7 @@ export class StageRenderer {
       x: toCenter.x + (routeMid.x - toCenter.x) * outEase,
       y: toCenter.y + (routeMid.y - toCenter.y) * outEase,
     };
-    return { camera: frame(span, pulled), center, toCenter, zoomEase: 1, travel: 1 };
+    return { camera: frame(span, pulled), center, toCenter, zoomEase: 1, travel: 1, holding: null };
   }
 
   private drawFocusScene(
@@ -4873,7 +5020,7 @@ export class StageRenderer {
   ): void {
     const ctx = this.ctx;
     const scenePal: Palette = { ...pal, accent };
-    const { camera, center, toCenter, travel } = this.focusCameraAt(scene, local);
+    const { camera, center, toCenter, travel, holding } = this.focusCameraAt(scene, local);
     const u = clamp(local / Math.max(scene.duration, 0.01));
     const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
     const zoom = clamp(scene.focus.zoom);
@@ -5070,6 +5217,46 @@ export class StageRenderer {
       ctx.lineWidth = 1.5;
       ctx.stroke();
       /**
+       * نقطه‌های مسیر (۲٫۰٫۱۹): هر نقطهٔ دوم/سوم/… با شماره روی مسیر می‌نشیند
+       * تا معلوم باشد مسیر از کدام‌ها می‌گذرد و کدام‌ها توقف دارند.
+       */
+      if (route && route.marks.length) {
+        const legMetas = this.focusRouteLegs(scene);
+        legMetas.forEach((leg, index) => {
+          const mark = route.marks[index];
+          const at = route.total > 0 ? mark / route.total : 0;
+          const point = this.projectToScreen(this.focusRoutePoint(route, at), camera);
+          const reached = clamp(travel) >= at - 0.004;
+          ctx.save();
+          ctx.globalAlpha *= alpha * (reached ? 1 : 0.75);
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, 10, 0, Math.PI * 2);
+          ctx.fillStyle = reached ? routeColor : 'rgba(10,16,26,0.85)';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = reached ? 'rgba(4,7,12,0.85)' : hexToRgba(routeColor, 0.85);
+          ctx.stroke();
+          drawText(ctx, toFa(index + 2), point.x, point.y + 4, {
+            size: 11,
+            weight: 700,
+            color: reached && !routeLight ? '#ffffff' : routeLight ? '#04070c' : routeColor,
+            align: 'center',
+          });
+          if (leg.hold > 0) {
+            // حلقهٔ توقف‌دار، تا نقطه‌های توقف از نقطه‌های عبوری جدا باشند
+            ctx.beginPath();
+            ctx.arc(point.x, point.y, 16, 0, Math.PI * 2);
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = hexToRgba(routeColor, 0.7);
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.restore();
+        });
+      }
+
+      /**
        * توقف‌های مسیر (۲٫۰٫۱۶): نقطه‌ی شماره‌دار روی مسیر با برچسب و تصویرِ
        * اختیاری؛ قبل از رسیدن کم‌رنگ‌اند و با عبورِ نشانگر روشن می‌شوند.
        */
@@ -5129,6 +5316,69 @@ export class StageRenderer {
         }
         ctx.restore();
       });
+
+      /**
+       * کارتِ توقف (۲٫۰٫۱۹): وقتی دوربین روی یک نقطه می‌ایستد، کارت همان نقطه
+       * — با تصویر کتابخانه و متن کالاوت — کنار نشانگر ظاهر می‌شود و با
+       * ادامهٔ حرکت محو می‌شود. پیش‌تر توقف فقط یک برچسب بود و نشانگر بدون
+       * ایستادن از آن می‌گذشت.
+       */
+      if (holding && (holding.label || holding.card || holding.mediaId)) {
+        const fade = Math.min(1, holding.progress / 0.16, (1 - holding.progress) / 0.18);
+        if (fade > 0.02) {
+          const image =
+            holding.mediaId && project ? this.mediaImage(project, holding.mediaId) : null;
+          const width = image ? 336 : 300;
+          const pad = 16;
+          const textWidth = width - pad * 2 - (image ? 96 : 0);
+          const lines = holding.card
+            ? wrapText(ctx, holding.card, textWidth, 15, 500).slice(0, 4)
+            : [];
+          const height = pad * 2 + 26 + lines.length * 24 + (image ? 8 : 0);
+          const left = Math.max(18, Math.min(STAGE_W - width - 18, dot.x - width - 34));
+          const top = Math.max(90, Math.min(STAGE_H - height - 120, dot.y - height / 2));
+          ctx.save();
+          ctx.globalAlpha *= alpha * fade;
+          // خطِ اتصال کوتاه از کارت به نقطه
+          ctx.beginPath();
+          ctx.moveTo(left + width, top + height / 2);
+          ctx.lineTo(dot.x, dot.y);
+          ctx.strokeStyle = hexToRgba(routeColor, 0.5);
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          drawPill(ctx, left, top, width, height, pal.panelStrong, pal.border, 16);
+          if (image) {
+            ctx.save();
+            rr(ctx, left + width - pad - 88, top + pad, 88, 88, 12);
+            ctx.clip();
+            ctx.drawImage(image, left + width - pad - 88, top + pad, 88, 88);
+            ctx.restore();
+          }
+          drawText(ctx, holding.label || 'توقف', left + width - pad - (image ? 100 : 0), top + pad + 20, {
+            size: 18,
+            weight: 700,
+            color: pal.ink,
+            maxWidth: textWidth,
+          });
+          lines.forEach((line, index) => {
+            drawText(ctx, line, left + width - pad - (image ? 100 : 0), top + pad + 48 + index * 24, {
+              size: 15,
+              weight: 500,
+              color: pal.inkDim,
+              maxWidth: textWidth,
+            });
+          });
+          // نشانهٔ «ایستاده روی توقف»: نقطه‌ی توپر با هاله
+          ctx.beginPath();
+          ctx.arc(dot.x, dot.y, 12 + Math.sin(local * 5) * 2, 0, Math.PI * 2);
+          ctx.strokeStyle = hexToRgba(routeColor, 0.8);
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
 
       // پینِ مقصد در انتهای سفر
       const arrive = clamp((local / Math.max(scene.duration, 0.01) - 0.8) / 0.14);
