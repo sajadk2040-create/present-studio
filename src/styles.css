@@ -3650,13 +3650,6 @@ kbd {
   color: #ffb86b;
 }
 
-.picker-look-label {
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  margin-inline-start: 2px;
-}
-
 .picker-diag-count {
   font-size: var(--fs-sm);
   color: var(--muted, #8a94a6);

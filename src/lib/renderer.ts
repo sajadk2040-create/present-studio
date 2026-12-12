@@ -215,12 +215,9 @@ import {
   activeSourceLabel,
   activeSourceMaxZoom,
   activeSourceName,
-  activeSourceNeedsDarkFilter,
   drawMapTile,
   getBlockedSources,
   setBlockedSources,
-  mapLook,
-  type MapLook,
   activeSourceIsDarkBase,
   tileCache,
   tileZoomForScale,
@@ -4555,10 +4552,10 @@ export class StageRenderer {
       }
     }
     let drawn = 0;
-    // ظاهر نقشه: خام (پیش‌فرض) / هم‌رنگ تم (فیلتر) / دوتُنی تیره (بازرنگ پیکسلی)
-    const look: MapLook =
-      pal.dark && activeSourceNeedsDarkFilter(pal.dark) ? mapLook() : 'raw';
-    const darkMap = look !== 'raw';
+    /**
+     * از ۲٫۰٫۳۸ کاشی‌ها همیشه «خام» کشیده می‌شوند: نقشهٔ اصلی با رنگِ خودِ
+     * سرویس. فیلترِ هم‌رنگِ تم و بازرنگِ دوتُنی حذف شد (خواستهٔ کاربر).
+     */
     this.mapIsLight = false;
     for (const cell of drawCells) {
       const { tx, ty, image } = cell;
@@ -4567,7 +4564,7 @@ export class StageRenderer {
         const sx = (tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (ty * tileWorld - camera.y) * scale + STAGE_H / 2;
         if (image) {
-          drawMapTile(ctx, image, sx, sy, tileScreen + 0.7, look);
+          drawMapTile(ctx, image, sx, sy, tileScreen + 0.7);
           drawn += 1;
         } else {
           /**
@@ -4591,7 +4588,7 @@ export class StageRenderer {
             if (!parent) continue;
             const psx = (px / pmax - camera.x) * scale + STAGE_W / 2;
             const psy = (py / pmax - camera.y) * scale + STAGE_H / 2;
-            drawMapTile(ctx, parent, psx, psy, tileScreen * factor + 0.7, look);
+            drawMapTile(ctx, parent, psx, psy, tileScreen * factor + 0.7);
             filled = true;
             /**
              * اصل ۲٫۰٫۳: کاشیِ والد هم «کاشیِ کشیده‌شده» است.
@@ -4603,7 +4600,7 @@ export class StageRenderer {
             drawn += 1;
           }
           if (!filled && !underlay) {
-            ctx.fillStyle = darkMap ? 'rgba(255,255,255,0.05)' : hexToRgba(pal.ink, 0.035);
+            ctx.fillStyle = hexToRgba(pal.ink, 0.035);
             ctx.fillRect(sx, sy, tileScreen, tileScreen);
           }
         }
@@ -4611,7 +4608,7 @@ export class StageRenderer {
     }
     // هیچ پوششی روی نقشه نمی‌نشیند؛ نقشه با همان رنگ اصلی سرویس دیده می‌شود.
     // اگر منبع روشن باشد، متن صحنه با مرکب تیره نوشته می‌شود تا خوانا بماند.
-    this.mapIsLight = drawn > 0 && !darkMap && !activeSourceIsDarkBase(pal.dark);
+    this.mapIsLight = drawn > 0 && !activeSourceIsDarkBase(pal.dark);
     const labelAlpha = ctx.globalAlpha;
     if (drawn && activeSourceHasOverlay(pal.dark)) {
       const labelMode: TileMode = this.tileMode;
@@ -4621,7 +4618,7 @@ export class StageRenderer {
         if (!label) continue;
         const sx = (cell.tx * tileWorld - camera.x) * scale + STAGE_W / 2;
         const sy = (cell.ty * tileWorld - camera.y) * scale + STAGE_H / 2;
-        drawMapTile(ctx, label, sx, sy, tileScreen + 0.7, look);
+        drawMapTile(ctx, label, sx, sy, tileScreen + 0.7);
       }
     }
     ctx.globalAlpha = labelAlpha;

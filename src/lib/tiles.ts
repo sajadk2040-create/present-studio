@@ -259,9 +259,11 @@ try {
 }
 
 // منبع ذخیره‌شده‌ای که امروز بدون کلید کار نمی‌کند (CARTO) نادیده گرفته می‌شود
+// و از ۲٫۰٫۳۸ منبعِ ذخیره‌شده‌ی تیره هم پاک می‌شود: نقشه باید «نقشهٔ اصلی»
+// باشد، نه پایه‌ی تیره‌ی قبلی که در تمِ تیره خودکار انتخاب شده بود.
 if (preferredName) {
   const saved = TILE_SOURCES.find((item) => item.name === preferredName);
-  if (saved?.requiresKey) preferredName = null;
+  if (saved?.requiresKey || saved?.darkBase) preferredName = null;
 }
 
 /**
@@ -385,17 +387,14 @@ export function defaultTileSource(): TileSource {
 export function defaultTileIndex(dark = true): number {
   const remembered = indexOfSource(preferredName);
   if (remembered >= 0 && !blockedNames.includes(preferredName!)) return remembered;
-  // پیش‌فرض‌ها فقط از منابع «بی‌کلید» انتخاب می‌شوند:
-  //  تم تیره  → Esri Dark Gray (پایه‌ی تیره + لایه‌ی نام معابر، بدون کلید)
-  //  تم روشن  → Esri Street Map
-  // اگر Esri در شبکه‌ای مسدود باشد، نقشه به OpenStreetMap می‌افتد و همان‌جا با
-  // «حالت شب» تیره و خوانا می‌شود (بدون کلید و بدون واترمارک).
+  // پیش‌فرض‌ها فقط از منابع «بی‌کلید» انتخاب می‌شوند و از ۲٫۰٫۳۸ برای تمِ
+  // تیره هم همان نقشهٔ روشن/اصلی است (نه Esri Dark Gray).
+  void dark;
   const first = orderedIndexes([
     BUNDLE_SOURCE_NAME,
     'osm-de',
     'osm-hot',
     'osm',
-    dark ? 'esri-dark' : 'esri',
     'esri',
     'custom',
   ]);
@@ -428,131 +427,13 @@ export function activeSourceAttribution(dark = true): string {
   return TILE_SOURCES[index]?.attribution ?? '';
 }
 
-/* --------------------------- ظاهر نقشه (سه حالت) -------------------------- */
-
-export type MapLook = 'raw' | 'filter' | 'duotone';
-
-const LOOK_KEY = 'present-studio:tiles:look';
-
-/** فیلتر آماده‌ی تیره‌سازی (حالت «هم‌رنگ تم») */
-export const THEME_TILE_FILTER =
-  'grayscale(1) invert(1) brightness(1.16) contrast(0.86)';
-
-const LOOKS: MapLook[] = ['raw', 'filter', 'duotone'];
-let lookPref: MapLook | null = null;
-
-/** ظاهر انتخاب‌شده برای کاشی‌های نقشه؛ پیش‌فرض «خام» (رنگ خودِ سرویس) */
-export function mapLook(): MapLook {
-  if (lookPref === null) {
-    let stored: string | null = null;
-    try {
-      stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(LOOK_KEY);
-    } catch {
-      stored = null;
-    }
-    lookPref = LOOKS.find((item) => item === stored) ?? 'raw';
-  }
-  return lookPref;
-}
-
-export function setMapLook(value: MapLook): void {
-  lookPref = value;
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(LOOK_KEY, value);
-  } catch {
-    /* اختیاری */
-  }
-}
-
 /**
- * آیا این منبع کاشیِ روشن است؟ فقط این‌ها بازرنگ/فیلتر می‌شوند؛ منبع تیره‌ی
- * خودش، ماهواره‌ای و منبع سفارشی دست‌نخورده می‌مانند.
- */
-export function sourceNeedsDarkFilter(index: number): boolean {
-  const source = TILE_SOURCES[index];
-  if (!source) return false;
-  if (source.darkBase) return false;
-  return source.name !== 'esri-satellite' && source.name !== 'custom';
-}
-
-export function activeSourceNeedsDarkFilter(dark = true): boolean {
-  return sourceNeedsDarkFilter(defaultTileIndex(dark));
-}
-
-/**
- * «دوتُنی تیره»: بازرنگ پیکسلی که نقشه‌ی روشن را به همان زبان نقشه‌ی کریدور
- * می‌برد — زمینه‌ی تیره، معابر روشن، نام خیابان‌ها روشن و آب/پارک تیره.
- * اگر خواندن پیکسل ممکن نباشد (بوم آلوده/مرورگر قدیمی) تصویر اصلی برمی‌گردد.
- */
-const duotoneCache = new WeakMap<HTMLImageElement, HTMLCanvasElement | null>();
-
-export function duotoneTile(image: HTMLImageElement): HTMLImageElement | HTMLCanvasElement {
-  const cached = duotoneCache.get(image);
-  if (cached !== undefined) return cached ?? image;
-  if (typeof document === 'undefined') return image;
-  try {
-    const width = image.naturalWidth || 256;
-    const height = image.naturalHeight || 256;
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      duotoneCache.set(image, null);
-      return image;
-    }
-    ctx.drawImage(image, 0, 0);
-    const pixels = ctx.getImageData(0, 0, width, height);
-    const data = pixels.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-      const l = 0.299 * r + 0.587 * g + 0.114 * b;
-      const max = Math.max(r, g, b);
-      const min = Math.min(r, g, b);
-      const sat = max === 0 ? 0 : (max - min) / max;
-      let tr: number;
-      let tg: number;
-      let tb: number;
-      if (l <= 90) {
-        // متن و خطوط تیره‌ی نقشه → نوشته‌ی روشن
-        tr = 232; tg = 240; tb = 248;
-      } else if (b > r + 12 && b > g + 6) {
-        // آب → آبی خیلی تیره
-        tr = 17; tg = 40; tb = 56;
-      } else if (g > r + 10 && g > b + 10) {
-        // پارک و فضای سبز → سبز تیره
-        tr = 18; tg = 38; tb = 26;
-      } else if (l >= 246) {
-        // معابر و سطوح سفید → خاکستری روشن
-        tr = 62; tg = 74; tb = 88;
-      } else if (sat > 0.18 && l > 150) {
-        // معابر اصلی زرد/نارنجی → خاکستری گرمِ روشن‌تر
-        tr = 88; tg = 92; tb = 96;
-      } else if (l >= 170) {
-        // زمینه (زمین) → تیره‌ی خنثی
-        tr = 13; tg = 21; tb = 30;
-      } else {
-        // حاشیه‌ها و سایه‌ها
-        tr = 38; tg = 47; tb = 58;
-      }
-      data[i] = tr;
-      data[i + 1] = tg;
-      data[i + 2] = tb;
-    }
-    ctx.putImageData(pixels, 0, 0);
-    duotoneCache.set(image, canvas);
-    return canvas;
-  } catch {
-    duotoneCache.set(image, null);
-    return image;
-  }
-}
-
-/**
- * یک کاشی را با ظاهر انتخاب‌شده رسم می‌کند؛ هم بوم ارائه و هم انتخاب‌گر نقطه از
- * همین تابع استفاده می‌کنند تا ظاهر در هر دو جا یکی باشد.
+ * یک کاشی را رسم می‌کند؛ هم بوم ارائه و هم انتخاب‌گر نقطه از همین تابع
+ * استفاده می‌کنند.
+ *
+ * از ۲٫۰٫۳۸ هیچ ظاهر/فیلتری روی کاشی نمی‌نشیند: کاربر خواست «نقشه روی همهٔ
+ * نقشه‌ها به حالتِ نقشهٔ اصلی لود شود»، پس تیره/دوتُنی‌کردن کنار رفت و
+ * انتخابِ خودکارِ منابعِ تیره هم حذف شد.
  */
 export function drawMapTile(
   ctx: CanvasRenderingContext2D,
@@ -560,24 +441,22 @@ export function drawMapTile(
   x: number,
   y: number,
   size: number,
-  look: MapLook,
 ): void {
-  if (look === 'filter') {
-    ctx.save();
-    ctx.filter = THEME_TILE_FILTER;
-    ctx.drawImage(image, x, y, size, size);
-    ctx.restore();
-    return;
-  }
-  if (look === 'duotone') {
-    ctx.drawImage(duotoneTile(image), x, y, size, size);
-    return;
-  }
   ctx.drawImage(image, x, y, size, size);
 }
 
 /** ترتیب منابع برای انتخاب‌گر نقطه و بوم ارائه، یکسان و مشترک */
 export function tileSourceOrder(dark = true): number[] {
+  /**
+   * از ۲٫۰٫۳۸ نقشهٔ تیره خودکار انتخاب نمی‌شود.
+   *
+   * ایراد کاربر: «نقشه با تمِ تیره روی همهٔ نقشه‌ها لود می‌شود؛ باید نقشهٔ
+   * اصلی باشد». ترتیبِ قبلی برای تمِ تیره `esri-dark`/`carto-dark` را جلو
+   * می‌انداخت؛ اگر آینه‌های OSM در شبکه‌ای بسته بودند، کلِ نقشه تیره می‌شد.
+   * حالا مسیرِ خودکار همیشه از منابعِ روشن/واقعی می‌گذرد؛ نقشهٔ تیره فقط با
+   * انتخابِ صریحِ خودِ کاربر می‌آید (`preferredName`).
+   */
+  void dark;
   return orderedIndexes([
     // انتخاب صریح کاربر همیشه اول است؛ بعد بسته‌ی محلی، بعد آینه‌ها، بعد بقیه
     preferredName ?? '',
@@ -585,10 +464,9 @@ export function tileSourceOrder(dark = true): number[] {
     'osm-de',
     'osm-hot',
     'osm',
-    dark ? 'esri-dark' : 'esri',
     'esri',
     'custom',
-    dark ? 'carto-dark' : 'carto-light',
+    'carto-light',
     'esri-satellite',
   ]);
 }

@@ -7,10 +7,6 @@ import {
   defaultTileIndex,
   getCustomTileTemplate,
   drawMapTile,
-  mapLook,
-  setMapLook,
-  sourceNeedsDarkFilter,
-  type MapLook,
   probeSources,
   setBlockedSources,
   setCustomTileTemplate,
@@ -451,9 +447,7 @@ export function StreetPicker({
       });
       ctx.globalAlpha = 1;
     } else {
-      // همان سه ظاهرِ بوم ارائه: خام / هم‌رنگ تم / دوتُنی تیره
-      const look: MapLook =
-        surface.dark && sourceNeedsDarkFilter(sourceIndex) ? mapLook() : 'raw';
+      // نقشه همیشه «خام» است؛ هیچ فیلتری روی کاشی نمی‌نشیند (۲٫۰٫۳۸)
 
       // بلوک‌های شهری زیر کاشی‌ها؛ اگر کاشی نرسد، نقشه خالی به نظر نمی‌رسد
       const gap = 96;
@@ -502,7 +496,7 @@ export function StreetPicker({
             const pTiles = tiles / factor;
             const psx = (parentX / pTiles - center.x) * scale + size.w / 2;
             const psy = (parentY / pTiles - center.y) * scale + size.h / 2;
-            drawMapTile(ctx, image, psx, psy, tilePx * factor + 0.8, look);
+            drawMapTile(ctx, image, psx, psy, tilePx * factor + 0.8);
             break;
           }
         }
@@ -527,7 +521,7 @@ export function StreetPicker({
         scale,
         accent,
         cityId: nearestCity?.id,
-        lightBase: look === 'raw',
+        lightBase: true,
       });
       /**
        * لایه‌ی نامِ جدای نقشه — فقط برای منبعی که لایه‌ی برچسب دارد (esri).
@@ -542,7 +536,7 @@ export function StreetPicker({
             if (!label) continue;
             const lx = (tx / tiles - center.x) * scale + size.w / 2;
             const ly = (ty / tiles - center.y) * scale + size.h / 2;
-            drawMapTile(ctx, label, lx, ly, tilePx + 0.8, look);
+            drawMapTile(ctx, label, lx, ly, tilePx + 0.8);
           }
         }
       }
@@ -1000,7 +994,10 @@ export function StreetPicker({
     setBlockedSources(results.filter((item) => !item.ok).map((item) => item.name));
     // منابع کلیددار (CARTO) حتی وقتی «خطای HTTP» نمی‌دهند نباید خودکار انتخاب
     // شوند؛ بدون کلید، تصویرشان واترمارک «API KEY REQUIRED» است.
-    const working = results.filter((item) => item.ok && !item.requiresKey);
+    // منبعِ تیره خودکار انتخاب نمی‌شود (۲٫۰٫۳۸): نقشه باید نقشهٔ اصلی باشد
+    const working = results.filter(
+      (item) => item.ok && !item.requiresKey && !TILE_SOURCES[item.index]?.darkBase,
+    );
     if (working.length) {
       const best = working[0];
       setSourceIndex(best.index);
@@ -1247,31 +1244,6 @@ export function StreetPicker({
                     ? 'در حال دریافت کاشی…'
                     : 'کاشی نرسید'}
               </span>
-              <span className="picker-look-label">ظاهر نقشه:</span>
-              {([
-                ['raw', 'خام (رنگ خود سرویس)'],
-                ['filter', 'هم‌رنگ تم'],
-                ['duotone', 'دوتُنی تیره'],
-              ] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={`chip-btn${mapLook() === value ? ' is-active' : ''}`}
-                  onClick={() => {
-                    setMapLook(value);
-                    setTick((tick) => tick + 1);
-                  }}
-                  title={
-                    value === 'raw'
-                      ? 'نقشه با همان رنگ سرویس، بدون هیچ بازرنگ'
-                      : value === 'filter'
-                        ? 'تیره‌سازی با فیلتر آماده (ممکن است روی آب/پارک ته‌رنگ بدهد)'
-                        : 'بازرنگ پیکسلی: زمینه‌ی تیره، معابر و نام‌ها روشن، شبیه نقشه‌ی کریدور'
-                  }
-                >
-                  {label}
-                </button>
-              ))}
               <button type="button" className="chip-btn" onClick={testTiles}>
                 آزمایش دسترسی
               </button>
