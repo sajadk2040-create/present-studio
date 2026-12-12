@@ -286,6 +286,7 @@ export const DEFAULT_SCENE_TEMPLATES = {
         toLabel: '',
         routeSpeed: 1,
         zoomSpeed: 1,
+        paceDuration: false,
         routeColor: '',
         routeGeometry: 'real',
         routeView: 'street',
@@ -795,6 +796,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                     }))
                     .slice(0, 8)
                 : [],
+              paceDuration: Boolean(focused.paceDuration),
               zoomSpeed: Number.isFinite(focused.zoomSpeed)
                 ? Math.min(2, Math.max(0.5, Number(focused.zoomSpeed)))
                 : 1,

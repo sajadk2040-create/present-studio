@@ -883,6 +883,7 @@ export function Inspector({
           scene={scene}
           project={project}
           onPatch={(patch) => onChange({ ...scene, focus: { ...scene.focus, ...patch } } as FocusScene)}
+          onScene={(patch) => onChange({ ...scene, ...patch } as FocusScene)}
           onPick={() => onPick('focus')}
         />
       ) : null}
@@ -2203,11 +2204,14 @@ function FocusFields({
   project,
   onPatch,
   onPick,
+  onScene,
 }: {
   scene: FocusScene;
   project: Project;
   onPatch: (patch: Partial<FocusScene['focus']>) => void;
   onPick: () => void;
+  /** تغییرِ خودِ صحنه (مثل طول صحنه) از داخل کارت مسیر (۲٫۰٫۱۸) */
+  onScene?: (patch: Partial<FocusScene>) => void;
 }) {
   const target = scene.focus.target;
   /**
@@ -2215,6 +2219,64 @@ function FocusFields({
    * شماتیک کشیده می‌شد و کاربر فکر می‌کرد مسیر حرکتی «خیابانی» است.
    */
   const pointRoute = usePointRouteSnapshot(target ?? null, scene.focus.toPoint ?? null, 'road');
+  /**
+   * طول مسیر برای پرده‌بندی (۲٫۰٫۱۸): هندسهٔ واقعی، و اگر نرسیده باشد فاصلهٔ
+   * دو نقطه. با همین عدد، سهم/مدتِ حرکت و «طول صحنهٔ پیشنهادی» حساب می‌شود.
+   */
+  const paceMeters = (() => {
+    if (pointRoute.geometry) return pointRoute.geometry.km * 1000;
+    const to = scene.focus.toPoint;
+    if (!target || !to) return 0;
+    return Math.hypot(
+      (target.lat - to.lat) * 111_320,
+      (target.lon - to.lon) * 111_320 * Math.cos((target.lat * Math.PI) / 180),
+    );
+  })();
+  const paceNow = focusPace({
+    duration: scene.duration,
+    meters: paceMeters,
+    speed: scene.focus.routeSpeed ?? 1,
+    zoomSpeed: scene.focus.zoomSpeed ?? 1,
+    autoDuration: scene.focus.paceDuration === true,
+  });
+  /**
+   * با روشن‌بودن «طول صحنه از سرعت»، هر تغییر سرعت طول صحنه را هم به‌روز
+   * می‌کند؛ نریشن اما کوتاه نمی‌شود (حداقل به اندازهٔ نریشن می‌ماند).
+   */
+  const applySpeed = (patch: Partial<FocusSceneData>) => {
+    onPatch(patch);
+    if (!scene.focus.paceDuration || !onScene) return;
+    const speed = patch.routeSpeed ?? scene.focus.routeSpeed ?? 1;
+    const zoomSpeed = patch.zoomSpeed ?? scene.focus.zoomSpeed ?? 1;
+    const suggested = focusPace({
+      duration: scene.duration,
+      meters: paceMeters,
+      speed,
+      zoomSpeed,
+      autoDuration: true,
+    }).suggestedDuration;
+    const narration = autoDuration(scene.narration, project.narration.rate);
+    onScene({
+      duration: Math.round(Math.max(suggested, narration) * 10) / 10,
+      autoDuration: false,
+    });
+  };
+  const setPaceDuration = (value: boolean) => {
+    onPatch({ paceDuration: value });
+    if (!value || !onScene) return;
+    const suggested = focusPace({
+      duration: scene.duration,
+      meters: paceMeters,
+      speed: scene.focus.routeSpeed ?? 1,
+      zoomSpeed: scene.focus.zoomSpeed ?? 1,
+      autoDuration: true,
+    }).suggestedDuration;
+    const narration = autoDuration(scene.narration, project.narration.rate);
+    onScene({
+      duration: Math.round(Math.max(suggested, narration) * 10) / 10,
+      autoDuration: false,
+    });
+  };
   return (
     <>
       <Field label="شهر مرجع">
@@ -2461,24 +2523,10 @@ function FocusFields({
                 max={30}
                 step={1}
                 format={(value) => `${toFa((value / 10).toFixed(1))}×`}
-                hint={`سهمِ حرکت از زمان صحنه: ${toFa(
-                  Math.round(
-                    focusPace({
-                      duration: scene.duration,
-                      meters: pointRoute.geometry ? pointRoute.geometry.km * 1000 : 0,
-                      speed: scene.focus.routeSpeed ?? 1,
-                      zoomSpeed: scene.focus.zoomSpeed ?? 1,
-                    }).travelFrac * 100,
-                  ),
-                )}٪ (${toFa(
-                  focusPace({
-                    duration: scene.duration,
-                    meters: pointRoute.geometry ? pointRoute.geometry.km * 1000 : 0,
-                    speed: scene.focus.routeSpeed ?? 1,
-                    zoomSpeed: scene.focus.zoomSpeed ?? 1,
-                  }).travelSeconds.toFixed(1),
-                )} ثانیه)؛ مسیر بلندتر زمان بیشتری می‌گیرد`}
-                onChange={(value) => onPatch({ routeSpeed: value / 10 })}
+                hint={`حرکت ${toFa(paceNow.travelSeconds.toFixed(1))} ثانیه (${toFa(
+                  Math.round(paceNow.travelFrac * 100),
+                )}٪ صحنه)؛ مسیر بلندتر زمان بیشتری می‌گیرد`}
+                onChange={(value) => applySpeed({ routeSpeed: value / 10 })}
               />
               <Slider
                 label="سرعت زوم"
@@ -2487,15 +2535,14 @@ function FocusFields({
                 max={20}
                 step={1}
                 format={(value) => `${toFa((value / 10).toFixed(1))}×`}
-                hint={`زوم روی مبدأ ${toFa(
-                  focusPace({
-                    duration: scene.duration,
-                    meters: pointRoute.geometry ? pointRoute.geometry.km * 1000 : 0,
-                    speed: scene.focus.routeSpeed ?? 1,
-                    zoomSpeed: scene.focus.zoomSpeed ?? 1,
-                  }).zoomInSeconds.toFixed(1),
-                )} ثانیه؛ کمتر = آرام‌تر`}
-                onChange={(value) => onPatch({ zoomSpeed: value / 10 })}
+                hint={`زوم روی مبدأ ${toFa(paceNow.zoomInSeconds.toFixed(1))} ثانیه؛ کمتر = آرام‌تر`}
+                onChange={(value) => applySpeed({ zoomSpeed: value / 10 })}
+              />
+              <Toggle
+                label="طول صحنه از سرعت ساخته شود"
+                checked={Boolean(scene.focus.paceDuration)}
+                onChange={setPaceDuration}
+                hint={`طول پیشنهادی: ${toFa(paceNow.suggestedDuration.toFixed(1))} ثانیه — با تغییر سرعت‌ها، زمان صحنه خودکار تنظیم می‌شود (نریشن کوتاه نمی‌شود)`}
               />
               <div className="route-color-row">
                 <span className="field-label">رنگ مسیر</span>

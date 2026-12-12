@@ -4826,6 +4826,7 @@ export class StageRenderer {
       meters,
       speed: scene.focus.routeSpeed ?? 1,
       zoomSpeed: scene.focus.zoomSpeed ?? 1,
+      autoDuration: scene.focus.paceDuration === true,
     });
     const zoomInEnd = pace.zoomInEnd;
     const travelEnd = pace.travelEnd;
