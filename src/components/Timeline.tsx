@@ -81,7 +81,11 @@ export function Timeline({
    * ردیف‌های آیتم‌ها فقط داخل پنل «لایه‌ها» بود و کاربر برای هر تغییر باید
    * آن پنل را باز می‌کرد.
    */
-  const [mode, setMode] = useState<'items' | 'scenes'>('items');
+  /**
+   * پیش‌فرض «صحنه‌ها» (۲٫۰٫۴۲): کاربر تایم‌لاین را برای زمانِ صحنه‌ها می‌خواست
+   * و اگر روی «آیتم‌های این صحنه» می‌ماند، ردیف‌های صحنه را نمی‌دید.
+   */
+  const [mode, setMode] = useState<'items' | 'scenes'>('scenes');
   const [open, setOpen] = useState(false);
   const [marksOpen, setMarksOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -219,6 +223,22 @@ export function Timeline({
     trimDrag.current = null;
   };
 
+  /**
+   * تغییر مدت صحنه از نوارِ زیرِ ردیف‌ها (۲٫۰٫۴۲): اسلایدرِ بزرگ و دکمه‌های
+   * ± که با انگشت هم دقیق کار می‌کنند. پیش‌تر تنها راه، کشیدنِ دستگیره‌ی
+   * بلوکِ باریک روی نوار بود که در گوشی عملاً غیرممکن بود.
+   */
+  const setSceneDuration = (index: number, value: number, exact = false) => {
+    if (!onResizeScene) return;
+    let next = Math.min(60, Math.max(0.8, value));
+    if (!exact && settings.enabled && bpm > 0) {
+      const beat = 60 / bpm;
+      const snapped = Math.round(next / beat) * beat;
+      if (snapped >= 0.8) next = snapped;
+    }
+    onResizeScene(index, Math.round(next * 100) / 100);
+  };
+
   const seekFromEvent = useCallback(
     (clientX: number) => {
       const element = contentRef.current ?? trackRef.current;
@@ -230,22 +250,47 @@ export function Timeline({
     [onSeek, total],
   );
 
+  /**
+   * لمس در برابر ماوس (۲٫۰٫۴۲): روی گوشی، کشیدنِ عمودیِ نوار باید صفحه/ردیف‌ها
+   * را اسکرول کند و پخش نپرد. پس با انگشت، «زدن» زمان را جابه‌جا می‌کند و
+   * «کشیدنِ افقی» هم بعد از چند پیکسل شروع می‌شود؛ با ماوس مثل قبل، از همان
+   * لحظهٔ فشار.
+   */
+  const press = useRef<{ x: number; moved: boolean } | null>(null);
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    dragging.current = true;
+    const element = event.currentTarget as HTMLDivElement;
     try {
-      (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
+      element.setPointerCapture(event.pointerId);
     } catch {
       /* برخی مرورگرها/محیط‌ها از pointer capture پشتیبانی نمی‌کنند */
     }
-    seekFromEvent(event.clientX);
+    if (event.pointerType === 'mouse' || event.pointerType === 'pen') {
+      dragging.current = true;
+      seekFromEvent(event.clientX);
+      return;
+    }
+    press.current = { x: event.clientX, moved: false };
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const pending = press.current;
+    if (pending) {
+      // حرکتِ افقیِ محسوس = کشیدنِ نوار؛ کمتر از آن = لمس
+      if (!pending.moved && Math.abs(event.clientX - pending.x) > 6) {
+        pending.moved = true;
+        dragging.current = true;
+      }
+      if (!pending.moved) return;
+    }
     if (!dragging.current) return;
     seekFromEvent(event.clientX);
   };
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const pending = press.current;
+    press.current = null;
+    // لمسِ کوتاه (بدون کشیدن) هم زمان را همان‌جا می‌گذارد
+    if (pending && !pending.moved) seekFromEvent(event.clientX);
     dragging.current = false;
     try {
       (event.currentTarget as HTMLDivElement).releasePointerCapture(event.pointerId);
@@ -255,6 +300,20 @@ export function Timeline({
   };
 
   const ratio = total > 0 ? Math.min(1, time / total) : 0;
+  /** ردیفِ صحنهٔ در حال پخش تا همیشه در دید بماند (۲٫۰٫۴۲) */
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const activeRow = spans.findIndex((span) => time >= span.start && time < span.end);
+  useEffect(() => {
+    const box = rowsRef.current;
+    if (!box || activeRow < 0) return;
+    const row = box.children[activeRow] as HTMLElement | undefined;
+    if (!row) return;
+    const top = row.offsetTop;
+    const bottom = top + row.offsetHeight;
+    if (top < box.scrollTop || bottom > box.scrollTop + box.clientHeight) {
+      box.scrollTop = Math.max(0, top - box.clientHeight / 2 + row.offsetHeight / 2);
+    }
+  }, [activeRow]);
 
   // در حالت بزرگ‌نمایی، نشانگر پخش را در دید نگه می‌داریم
   useEffect(() => {
@@ -274,7 +333,25 @@ export function Timeline({
   const hasAudioLane = audioLanes.some((track) => track?.detached);
 
   return (
-    <div className="timeline">
+    <div
+      className="timeline"
+      /* کشیدنِ دستگیره‌ها ممکن است از ردیف‌ها شروع شود؛ رویدادها همین‌جا
+         گرفته می‌شوند تا بریدنِ صحنه بیرون از نوارِ بالا هم کار کند (۲٫۰٫۴۲). */
+      onPointerMove={(event) => {
+        onPointerMove(event);
+        moveTrim(event);
+      }}
+      onPointerUp={(event) => {
+        onPointerUp(event);
+        endTrim();
+        endAudioDrag();
+      }}
+      onPointerCancel={(event) => {
+        onPointerUp(event);
+        endTrim();
+        endAudioDrag();
+      }}
+    >
       <div className="timeline-head">
         <span className="timeline-title">نوار زمان</span>
         <span className="timeline-mode" role="group" aria-label="نمای نوار زمان">
@@ -519,173 +596,281 @@ export function Timeline({
           bpm={sceneBpm}
         />
       ) : null}
-      <div
-        className={`timeline-track${hasAudioLane ? ' has-lanes' : ''}${zoom > 1 ? ' is-zoomed' : ''}`}
-        style={mode === 'items' ? { display: 'none' } : undefined}
-        ref={trackRef}
-        onPointerDown={onPointerDown}
-        onPointerMove={(event) => {
-          onPointerMove(event);
-          moveTrim(event);
-        }}
-        onPointerUp={(event) => {
-          onPointerUp(event);
-          endTrim();
-        }}
-        onPointerCancel={(event) => {
-          onPointerUp(event);
-          endTrim();
-        }}
-      >
-        <div
-          className="timeline-content"
-          ref={contentRef}
-          style={{ width: `${zoom * 100}%` }}
-        >
-        {loop ? (
+      {mode === 'scenes' ? (
+        <>
           <div
-            className="timeline-loop-band"
-            aria-hidden="true"
-            style={{
-              right: `${total > 0 ? (loop.start / total) * 100 : 0}%`,
-              width: `${total > 0 ? ((loop.end - loop.start) / total) * 100 : 0}%`,
-            }}
-          />
-        ) : null}
-        {markers.map((marker) => (
-          <button
-            key={`flag-${marker.id}`}
-            type="button"
-            className="timeline-marker"
-            style={{ right: `${total > 0 ? (marker.time / total) * 100 : 0}%` }}
-            title={`${marker.label || 'نشانگر'} — ${formatClock(marker.time)}`}
-            onPointerDown={(event) => {
-              event.stopPropagation();
-              onSeek(marker.time);
-            }}
+            className={`timeline-track${hasAudioLane ? ' has-lanes' : ''}${zoom > 1 ? ' is-zoomed' : ''}`}
+            ref={trackRef}
+            onPointerDown={onPointerDown}
           >
-            <span className="timeline-marker-flag" />
-          </button>
-        ))}
-        {settings.enabled ? (
-          <div className="timeline-beats" aria-hidden="true">
-            {ticks.map((tick) => (
-              <span
-                key={tick.index}
-                className={`beat-tick${tick.isBarStart ? ' is-bar' : ''}`}
-                style={{ right: `${total > 0 ? (tick.time / total) * 100 : 0}%` }}
-              />
-            ))}
-          </div>
-        ) : null}
-        <div className="timeline-blocks">
-          {spans.map((span, index) => (
-            <button
-              key={span.scene.id}
-              type="button"
-              className={`timeline-block kind-${span.scene.kind}${
-                index === selectedIndex ? ' is-selected' : ''
-              }${time >= span.start && time < span.end ? ' is-active' : ''}`}
-              style={{ flexGrow: span.duration }}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-                onSelect(index);
-                onSeek(span.start + 0.02);
-              }}
-              title={`${span.scene.title} — ${toFa(span.duration.toFixed(1))} ثانیه`}
+            <div
+              className="timeline-content"
+              ref={contentRef}
+              style={{ width: `${zoom * 100}%` }}
             >
-              <span className="timeline-block-icon">
-                <KindIcon kind={span.scene.kind} size={13} />
-              </span>
-              <span className="timeline-block-text">
-                <span className="timeline-block-title">{span.scene.title || KIND_LABEL[span.scene.kind]}</span>
-                <span className="timeline-block-time">
-                  {toFa(span.duration.toFixed(1))}s
-                </span>
-              </span>
-              <span
-                className="block-handle is-start"
-                onPointerDown={(event) => startTrim(event, index, span.duration)}
-                title="کشیدن برای بلندتر/کوتاه‌تر کردن صحنه"
-                aria-hidden="true"
-              />
-              <span
-                className="block-handle is-end"
-                onPointerDown={(event) => startTrim(event, index, span.duration)}
-                aria-hidden="true"
-              />
-            </button>
-          ))}
-        </div>
-        {hasAudioLane ? (
-          <div
-            className="timeline-lanes"
-            onPointerMove={moveAudioDrag}
-            onPointerUp={endAudioDrag}
-            onPointerCancel={endAudioDrag}
-          >
-            {spans.map((span, index) => {
-              const track = audioLanes[index];
-              if (!track) {
-                return <div key={span.scene.id} className="timeline-lane" style={{ flexGrow: span.duration }} />;
-              }
-              const clip = span.scene.kind === 'clip' ? span.scene.clip : null;
-              if (!clip) {
-                return <div key={span.scene.id} className="timeline-lane" style={{ flexGrow: span.duration }} />;
-              }
-              const window = audioWindow(clip, span.duration);
-              const source = clip.mediaId
-                ? media.find((item) => item.id === clip.mediaId)?.src ?? ''
-                : '';
-              const waveFrom = Math.max(0, (clip.offset ?? 0) + window.offset);
-              const leftPercent = (window.start / Math.max(0.1, span.duration)) * 100;
-              const widthPercent = (window.duration / Math.max(0.1, span.duration)) * 100;
-              return (
+              {loop ? (
                 <div
-                  key={span.scene.id}
-                  className="timeline-lane"
-                  style={{ flexGrow: span.duration }}
-                  title={
-                    track.detached
-                      ? `لاین صدا: ${toFa(window.start.toFixed(2))}s تأخیر، ${toFa(window.duration.toFixed(2))}s طول`
-                      : undefined
-                  }
+                  className="timeline-loop-band"
+                  aria-hidden="true"
+                  style={{
+                    right: `${total > 0 ? (loop.start / total) * 100 : 0}%`,
+                    width: `${total > 0 ? ((loop.end - loop.start) / total) * 100 : 0}%`,
+                  }}
+                />
+              ) : null}
+              {markers.map((marker) => (
+                <button
+                  key={`flag-${marker.id}`}
+                  type="button"
+                  className="timeline-marker"
+                  style={{ right: `${total > 0 ? (marker.time / total) * 100 : 0}%` }}
+                  title={`${marker.label || 'نشانگر'} — ${formatClock(marker.time)}`}
+                  onPointerDown={(event) => {
+                    event.stopPropagation();
+                    onSeek(marker.time);
+                  }}
                 >
-                  {track.detached ? (
-                    <div
-                      className="lane-audio"
-                      style={{ right: `${leftPercent}%`, width: `${widthPercent}%` }}
-                      onPointerDown={(event) => startAudioDrag(event, index, 'move', span.duration)}
-                    >
-                      {source ? (
-                        <Waveform
-                          src={source}
-                          from={waveFrom}
-                          to={waveFrom + window.duration}
-                          height={16}
-                        />
-                      ) : null}
-                      <span
-                        className="lane-handle is-start"
-                        onPointerDown={(event) => startAudioDrag(event, index, 'start', span.duration)}
-                      />
-                      <span className="lane-audio-text">صدا</span>
-                      <span
-                        className="lane-handle is-end"
-                        onPointerDown={(event) => startAudioDrag(event, index, 'end', span.duration)}
-                      />
-                    </div>
-                  ) : null}
+                  <span className="timeline-marker-flag" />
+                </button>
+              ))}
+              {settings.enabled ? (
+                <div className="timeline-beats" aria-hidden="true">
+                  {ticks.map((tick) => (
+                    <span
+                      key={tick.index}
+                      className={`beat-tick${tick.isBarStart ? ' is-bar' : ''}`}
+                      style={{ right: `${total > 0 ? (tick.time / total) * 100 : 0}%` }}
+                    />
+                  ))}
                 </div>
-              );
-            })}
+              ) : null}
+
+              {/*
+                نمای کلیِ پروژه (۲٫۰٫۴۲): بلوک‌ها با درصدِ دقیقِ زمان جای‌گذاری
+                می‌شوند، نه با flex-grow. پیش‌تر `min-width` و `gap` عرضِ بلوک‌ها
+                را از محورِ زمان جدا می‌کرد و خطِ پخش «عقب‌تر» از صحنهٔ در حال
+                پخش دیده می‌شد (ایرادِ کاربر: صحنهٔ دوم پخش می‌شد و خط روی
+                صحنهٔ اول بود).
+              */}
+              <div className="timeline-blocks">
+                {spans.map((span, index) => (
+                  <button
+                    key={`overview-${span.scene.id}`}
+                    type="button"
+                    className={`timeline-block kind-${span.scene.kind}${
+                      index === selectedIndex ? ' is-selected' : ''
+                    }${time >= span.start && time < span.end ? ' is-active' : ''}`}
+                    style={{
+                      right: `${total > 0 ? (span.start / total) * 100 : 0}%`,
+                      width: `${total > 0 ? (span.duration / total) * 100 : 0}%`,
+                    }}
+                    onPointerDown={(event) => {
+                      event.stopPropagation();
+                      onSelect(index);
+                      onSeek(span.start + 0.02);
+                    }}
+                    title={`${span.scene.title} — ${toFa(span.duration.toFixed(1))} ثانیه`}
+                  >
+                    <span className="timeline-block-icon">
+                      <KindIcon kind={span.scene.kind} size={13} />
+                    </span>
+                    <span className="timeline-block-text">
+                      <span className="timeline-block-title">
+                        {span.scene.title || KIND_LABEL[span.scene.kind]}
+                      </span>
+                      <span className="timeline-block-time">{toFa(span.duration.toFixed(1))}s</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {hasAudioLane ? (
+                <div
+                  className="timeline-lanes"
+                  onPointerMove={moveAudioDrag}
+                  onPointerUp={endAudioDrag}
+                  onPointerCancel={endAudioDrag}
+                >
+                  {spans.map((span, index) => {
+                    const track = audioLanes[index];
+                    const clip = span.scene.kind === 'clip' ? span.scene.clip : null;
+                    const laneStyle = {
+                      right: `${total > 0 ? (span.start / total) * 100 : 0}%`,
+                      width: `${total > 0 ? (span.duration / total) * 100 : 0}%`,
+                    };
+                    if (!track || !clip) {
+                      return (
+                        <div key={span.scene.id} className="timeline-lane" style={laneStyle} />
+                      );
+                    }
+                    const window = audioWindow(clip, span.duration);
+                    const source = clip.mediaId
+                      ? media.find((item) => item.id === clip.mediaId)?.src ?? ''
+                      : '';
+                    const waveFrom = Math.max(0, (clip.offset ?? 0) + window.offset);
+                    const leftPercent = (window.start / Math.max(0.1, span.duration)) * 100;
+                    const widthPercent = (window.duration / Math.max(0.1, span.duration)) * 100;
+                    return (
+                      <div
+                        key={span.scene.id}
+                        className="timeline-lane"
+                        style={laneStyle}
+                        title={
+                          track.detached
+                            ? `لاین صدا: ${toFa(window.start.toFixed(2))}s تأخیر، ${toFa(
+                                window.duration.toFixed(2),
+                              )}s طول`
+                            : undefined
+                        }
+                      >
+                        {track.detached ? (
+                          <div
+                            className="lane-audio"
+                            style={{ right: `${leftPercent}%`, width: `${widthPercent}%` }}
+                            onPointerDown={(event) => startAudioDrag(event, index, 'move', span.duration)}
+                          >
+                            {source ? (
+                              <Waveform
+                                src={source}
+                                from={waveFrom}
+                                to={waveFrom + window.duration}
+                                height={16}
+                              />
+                            ) : null}
+                            <span
+                              className="lane-handle is-start"
+                              onPointerDown={(event) =>
+                                startAudioDrag(event, index, 'start', span.duration)
+                              }
+                            />
+                            <span className="lane-audio-text">صدا</span>
+                            <span
+                              className="lane-handle is-end"
+                              onPointerDown={(event) =>
+                                startAudioDrag(event, index, 'end', span.duration)
+                              }
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              {/*
+                هر صحنه در یک سطر (۲٫۰٫۴۲): ردیف‌ها همان محورِ زمانِ مشترک را
+                دارند (جای بلوک = درصدِ زمان)، ولی چون هر صحنه سطرِ خودش را
+                دارد، لمس و کشیدنِ دستگیره‌ها روی گوشی دقیق و ساده است.
+              */}
+              <div
+                className="timeline-scene-rows"
+                role="list"
+                aria-label="صحنه‌ها — هر صحنه یک سطر"
+                ref={rowsRef}
+              >
+                {spans.map((span, index) => {
+                  const active = time >= span.start && time < span.end;
+                  return (
+                    <div
+                      key={`row-${span.scene.id}`}
+                      role="listitem"
+                      className={`timeline-scene-row${index === selectedIndex ? ' is-selected' : ''}${
+                        active ? ' is-active' : ''
+                      }`}
+                      /* لمسِ هر جای ردیف، همان صحنه را انتخاب می‌کند و
+                         رویداد به نوار می‌رسد تا زمانِ همان نقطه هم برود (۲٫۰٫۴۲) */
+                      onPointerDown={() => onSelect(index)}
+                    >
+                      <button
+                        type="button"
+                        className={`timeline-block in-row kind-${span.scene.kind}${
+                          index === selectedIndex ? ' is-selected' : ''
+                        }${active ? ' is-active' : ''}`}
+                        style={{
+                          right: `${total > 0 ? (span.start / total) * 100 : 0}%`,
+                          width: `${total > 0 ? (span.duration / total) * 100 : 0}%`,
+                        }}
+                        onPointerDown={(event) => {
+                          event.stopPropagation();
+                          onSelect(index);
+                          onSeek(span.start + 0.02);
+                        }}
+                        title={`${span.scene.title} — ${toFa(span.duration.toFixed(1))} ثانیه`}
+                      >
+                        <span className="timeline-block-icon">
+                          <KindIcon kind={span.scene.kind} size={12} />
+                        </span>
+                        <span className="timeline-block-text">
+                          <span className="timeline-block-title">
+                            {span.scene.title || KIND_LABEL[span.scene.kind]}
+                          </span>
+                        </span>
+                        <span
+                          className="block-handle is-start"
+                          onPointerDown={(event) => startTrim(event, index, span.duration)}
+                          title="کشیدن برای بلندتر/کوتاه‌تر کردن صحنه"
+                          aria-hidden="true"
+                        />
+                        <span
+                          className="block-handle is-end"
+                          onPointerDown={(event) => startTrim(event, index, span.duration)}
+                          title="کشیدن برای بلندتر/کوتاه‌تر کردن صحنه"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="timeline-playhead" style={{ right: `${ratio * 100}%` }}>
+                <span className="timeline-playhead-handle" />
+              </div>
+            </div>
           </div>
-        ) : null}
-          <div className="timeline-playhead" style={{ right: `${ratio * 100}%` }}>
-            <span className="timeline-playhead-handle" />
-          </div>
-        </div>
-      </div>
+
+          {onResizeScene && selectedSpan ? (
+            <div className="timeline-duration-bar" dir="rtl">
+              <span className="timeline-duration-name">
+                صحنهٔ {toFa(selectedIndex + 1)} ·{' '}
+                {selectedSpan.scene.title || KIND_LABEL[selectedSpan.scene.kind]}
+              </span>
+              <button
+                type="button"
+                className="scene-duration-step"
+                onClick={() => setSceneDuration(selectedIndex, selectedSpan.duration - 0.5)}
+                aria-label="نیم ثانیه کوتاه‌تر"
+                title="نیم ثانیه کوتاه‌تر"
+              >
+                −
+              </button>
+              <span className="scene-duration-value">
+                {toFa(selectedSpan.duration.toFixed(1)).replace('.', '٫')} ثانیه
+              </span>
+              <input
+                className="range scene-duration-range"
+                type="range"
+                min={0.8}
+                max={Math.max(20, Math.ceil(selectedSpan.duration * 1.5))}
+                step={0.1}
+                value={selectedSpan.duration}
+                onChange={(event) => setSceneDuration(selectedIndex, Number(event.target.value), true)}
+                aria-label="مدت صحنه به ثانیه"
+              />
+              <button
+                type="button"
+                className="scene-duration-step"
+                onClick={() => setSceneDuration(selectedIndex, selectedSpan.duration + 0.5)}
+                aria-label="نیم ثانیه بلندتر"
+                title="نیم ثانیه بلندتر"
+              >
+                +
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
     </div>
   );
 }

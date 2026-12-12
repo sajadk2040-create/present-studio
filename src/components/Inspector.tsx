@@ -2262,6 +2262,21 @@ export function FocusFields({
     duration: number;
   } | null;
 }) {
+  /**
+   * باز/بستهٔ کارتِ هر توقف (۲٫۰٫۴۲): پیش‌تر همهٔ کارت‌ها با همهٔ فیلدهایشان باز
+   * بودند و بخشِ «نقاط توقف» ده‌ها کنترلِ پشت‌سرهم داشت. حالا هر کارت پیش‌فرض
+   * بسته است (فقط سرِ کارت: نام، زمان و حذف) و با کلیک روی سرش باز می‌شود.
+   */
+  const [openStopCards, setOpenStopCards] = useState<Record<string, boolean>>({});
+  const stopCardOpen = (key: string) => openStopCards[key] === true;
+  const toggleStopCard = (key: string) =>
+    setOpenStopCards((prev) => ({ ...prev, [key]: !prev[key] }));
+  const stopHeadClick = (key: string) => (event: React.MouseEvent<HTMLDivElement>) => {
+    const element = event.target as HTMLElement;
+    // کلیک روی کادرها و دکمه‌ها نباید کارت را باز/بسته کند
+    if (element.closest('input, button, select, textarea, a')) return;
+    toggleStopCard(key);
+  };
   const target = scene.focus.target;
   /**
    * وضعیت مسیر واقعی بین هدف و نقطهٔ پایان (۲٫۰٫۱۴): پیش‌تر فقط یک قوس
@@ -2642,13 +2657,17 @@ export function FocusFields({
               <Slider
                 label="سرعت حرکت روی مسیر"
                 value={Math.round((scene.focus.routeSpeed ?? 1) * 10)}
-                min={4}
-                max={30}
+                min={2}
+                max={80}
                 step={1}
                 format={(value) => `${toFa((value / 10).toFixed(1))}×`}
                 hint={`حرکت ${toFa(paceNow.travelSeconds.toFixed(1))} ثانیه (${toFa(
                   Math.round(paceNow.travelFrac * 100),
-                )}٪ صحنه)؛ مسیر بلندتر زمان بیشتری می‌گیرد`}
+                )}٪ صحنه)${
+                  paceMeters > 0 && paceNow.travelSeconds > 0.05
+                    ? ` ≈ ${toFa(Math.round(paceMeters / paceNow.travelSeconds))} متر بر ثانیه`
+                    : ''
+                }؛ کندترین حالت ۰٫۲× و تندترین ۸× است و بلندکردن صحنه هم حرکت را کندتر می‌کند`}
                 onChange={(value) => applySpeed({ routeSpeed: value / 10 })}
               />
               <Slider
@@ -2790,7 +2809,23 @@ export function FocusFields({
                 const hold = Number(waypoint.hold ?? 0);
                 return (
                   <div className={`stop-card${hold > 0 ? ' is-stopped' : ''}`} key={waypoint.id ?? index}>
-                    <div className="stop-card-head">
+                    <div
+                      className="stop-card-head"
+                      onClick={stopHeadClick(`wp:${waypoint.id ?? index}`)}
+                    >
+                      <button
+                        type="button"
+                        className={`stop-card-caret${stopCardOpen(`wp:${waypoint.id ?? index}`) ? ' is-open' : ''}`}
+                        aria-expanded={stopCardOpen(`wp:${waypoint.id ?? index}`)}
+                        onClick={() => toggleStopCard(`wp:${waypoint.id ?? index}`)}
+                        title={
+                          stopCardOpen(`wp:${waypoint.id ?? index}`)
+                            ? 'بستن تنظیمات این نقطه'
+                            : 'باز کردن تنظیمات این نقطه'
+                        }
+                      >
+                        {stopCardOpen(`wp:${waypoint.id ?? index}`) ? '▾' : '▸'}
+                      </button>
                       <span className="route-waypoint-num">{toFa(index + 2)}</span>
                       <input
                         className="input"
@@ -2822,6 +2857,22 @@ export function FocusFields({
                         حذف
                       </button>
                     </div>
+                    {stopCardOpen(`wp:${waypoint.id ?? index}`) ? null : (
+                      <p className="stop-card-summary">
+                        {hold > 0
+                          ? `توقف ${toFa(hold.toFixed(1)).replace('.', '٫')} ثانیه · ${
+                              (waypoint.mode ?? 'card') === 'callout'
+                                ? 'کالاوت'
+                                : (waypoint.mode ?? 'card') === 'image'
+                                  ? 'تصویر'
+                                  : 'کارت'
+                            }${stopTimeLabel('waypoint', index) ? ` · ${stopTimeLabel('waypoint', index)}` : ''}`
+                          : 'بدون توقف — عبور از این نقطه'}
+                        {' '}· برای ویرایش، سرِ کارت را بزن
+                      </p>
+                    )}
+                    {stopCardOpen(`wp:${waypoint.id ?? index}`) ? (
+                      <>
                     <Toggle
                       label={hold > 0 ? `توقف روی این نقطه (${toFa(hold.toFixed(1))} ثانیه)` : 'بدون توقف — عبور از این نقطه'}
                       checked={hold > 0}
@@ -3158,6 +3209,8 @@ export function FocusFields({
                         </div>
                       </>
                     ) : null}
+                      </>
+                    ) : null}
                   </div>
                 );
               })}
@@ -3200,7 +3253,23 @@ export function FocusFields({
                 };
                 return (
                   <div className="stop-card" key={index}>
-                    <div className="stop-card-head">
+                    <div
+                      className="stop-card-head"
+                      onClick={stopHeadClick(`stop:${index}`)}
+                    >
+                      <button
+                        type="button"
+                        className={`stop-card-caret${stopCardOpen(`stop:${index}`) ? ' is-open' : ''}`}
+                        aria-expanded={stopCardOpen(`stop:${index}`)}
+                        onClick={() => toggleStopCard(`stop:${index}`)}
+                        title={
+                          stopCardOpen(`stop:${index}`)
+                            ? 'بستن تنظیمات این توقف'
+                            : 'باز کردن تنظیمات این توقف'
+                        }
+                      >
+                        {stopCardOpen(`stop:${index}`) ? '▾' : '▸'}
+                      </button>
                       <span className="route-waypoint-num">{toFa(index + 1)}</span>
                       <input
                         className="input"
@@ -3223,6 +3292,17 @@ export function FocusFields({
                         حذف
                       </button>
                     </div>
+                    {stopCardOpen(`stop:${index}`) ? null : (
+                      <p className="stop-card-summary">
+                        {`جای ${toFa(Math.round(stop.at * 100))}٪ مسیر · ${toFa(
+                          Number(stop.hold ?? 2).toFixed(1),
+                        ).replace('.', '٫')} ثانیه`}
+                        {stopTimeLabel('stop', index) ? ` · ${stopTimeLabel('stop', index)}` : ''}
+                        {' '}· برای ویرایش، سرِ کارت را بزن
+                      </p>
+                    )}
+                    {stopCardOpen(`stop:${index}`) ? (
+                      <>
                     <label className="stop-card-duration">
                       <span className="field-label">جای توقف روی مسیر</span>
                       <input
@@ -3525,6 +3605,8 @@ export function FocusFields({
                       <option value="slide">انیمیشن: سُر خوردن از نقطه</option>
                       <option value="zoom">انیمیشن: زوم از بزرگ</option>
                     </Select>
+                      </>
+                    ) : null}
                   </div>
                 );
               })}

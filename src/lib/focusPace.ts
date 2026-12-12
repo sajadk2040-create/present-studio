@@ -48,8 +48,14 @@ export interface FocusPace {
   suggestedDuration: number;
 }
 
-export const FOCUS_SPEED_MIN = 0.4;
-export const FOCUS_SPEED_MAX = 3;
+/**
+ * بازهٔ «سرعت حرکت روی مسیر» (۲٫۰٫۴۲): کاربر گفت «سرعت زیاد است و امکان کم
+ * کردنش نیست؛ خواستم با بلندکردن صحنه کندش کنم». کفِ ۰٫۴× هنوز کند نبود، پس
+ * کف به ۰٫۲× آمد (خیلی کند، تقریباً قدم‌زدن) و سقف هم برای مسیرهای بلند به
+ * ۸× رفت.
+ */
+export const FOCUS_SPEED_MIN = 0.2;
+export const FOCUS_SPEED_MAX = 8;
 export const FOCUS_ZOOM_MIN = 0.5;
 export const FOCUS_ZOOM_MAX = 2;
 
@@ -64,7 +70,7 @@ export function focusPace(input: FocusPaceInput): FocusPace {
   const duration = Math.max(0.5, Number.isFinite(input.duration) ? input.duration : 6);
   if (input.autoDuration) return autoPace(input, duration);
   const meters = Math.max(0, Number.isFinite(input.meters) ? input.meters : 0);
-  const speed = clamp(input.speed, 0.25, 4) || 1;
+  const speed = clamp(input.speed, FOCUS_SPEED_MIN, FOCUS_SPEED_MAX) || 1;
   const zoomSpeed = clamp(input.zoomSpeed, 0.25, 4) || 1;
 
   // ۰ = کندترین جای اسلایدر (۰٫۴×)، ۱ = تندترین (۳٫۰×)
@@ -108,7 +114,7 @@ export function focusPace(input: FocusPaceInput): FocusPace {
 /**
  * پرده‌بندیِ ثانیه‌محور (۲٫۰٫۱۸): برای «طول صحنه از سرعت ساخته شود».
  *
- * - حرکت: `طول ÷ (۲۶۰ × سرعت)` ثانیه (بین ۰٫۹ و ۶۰ ثانیه)
+ * - حرکت: `طول ÷ (۲۶۰ × سرعت)` ثانیه (بین ۰٫۹ و ۱۲۰ ثانیه)
  * - زوم ورودی: `۳٫۴ ÷ سرعت زوم` ثانیه (بین ۱٫۲ و ۸)
  * - زوم اوت: `۲ ÷ √سرعت زوم` ثانیه (بین ۰٫۸ و ۴)
  *
@@ -117,10 +123,10 @@ export function focusPace(input: FocusPaceInput): FocusPace {
  */
 function autoPace(input: FocusPaceInput, duration: number): FocusPace {
   const meters = Math.max(0, Number.isFinite(input.meters) ? input.meters : 0);
-  const speed = clamp(input.speed, 0.25, 4) || 1;
+  const speed = clamp(input.speed, FOCUS_SPEED_MIN, FOCUS_SPEED_MAX) || 1;
   const zoomSpeed = clamp(input.zoomSpeed, 0.25, 4) || 1;
   const zoomIn = clamp(3.4 / zoomSpeed, 1.2, 8);
-  const travel = clamp(meters / (260 * speed), 0.9, 60);
+  const travel = clamp(meters / (260 * speed), 0.9, 120);
   const out = clamp(2 / Math.sqrt(zoomSpeed), 0.8, 4);
   const total = zoomIn + travel + out;
   /**
