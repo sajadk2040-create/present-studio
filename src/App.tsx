@@ -1792,6 +1792,37 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [warmNonce]);
 
+  /**
+   * ثانیهٔ «ابتدای ایست» اگر نشانگر وسطِ یک توقف ایستاده باشد (۲٫۰٫۲۶)؛
+   * برای اینکه با زدن پخش، انیمیشنِ ورود از مرحلهٔ اول دیده شود.
+   */
+  const stopEntranceTime = useCallback((): number | null => {
+    const renderer = rendererRef.current;
+    const time = player.time;
+    const span = spans.find(
+      (item) => time >= item.start - 0.001 && time < item.start + item.duration,
+    );
+    if (!renderer || !span || span.scene.kind !== 'focus') return null;
+    const scene = span.scene;
+    const localTime = time - span.start;
+    const kinds: Array<'waypoint' | 'stop'> = ['waypoint', 'stop'];
+    for (const kind of kinds) {
+      const count =
+        kind === 'waypoint'
+          ? (scene.focus.waypoints ?? []).length
+          : (scene.focus.routeStops ?? []).length;
+      for (let index = 0; index < count; index += 1) {
+        const window = renderer.focusStopWindow(scene, kind, index);
+        if (!window) continue;
+        const progress = (localTime - window.start) / Math.max(0.2, window.end - window.start);
+        if (progress > 0.04 && progress < 0.98) {
+          return span.start + Math.max(0, window.start);
+        }
+      }
+    }
+    return null;
+  }, [player, spans]);
+
   const togglePlayback = useCallback(() => {
     narrator.unlock();
     if (!player.playing && !warmedRef.current && !preloadState.running) {
@@ -1832,8 +1863,15 @@ export default function App() {
         }
       }, 1200);
     }
+    /**
+     * اگر نشانگر داخلِ یک توقف باشد (وسطِ ایست)، پخش از **ابتدای همان ایست**
+     * شروع می‌شود (۲٫۰٫۲۶)؛ وگرنه کاربر فقط نیمهٔ دومِ نمایش را می‌دید و
+     * می‌گفت «انیمیشن بازشو و ease-in-out اجرا نمی‌شود».
+     */
+    const rewind = stopEntranceTime();
+    if (rewind !== null) player.seek(rewind);
     player.toggle();
-  }, [player, showToast, preloadState.running, project, spans, runPreload]);
+  }, [player, showToast, preloadState.running, project, spans, runPreload, stopEntranceTime]);
 
   /**
    * آیا این پروژه صدا را باید پیش از پخش بسازد؟ فقط موتورهای درون‌مرورگر و
@@ -2817,7 +2855,12 @@ export default function App() {
                   }
                   const half = (window.end - window.start) / 2;
                   if (enter === 'enter') {
-                    player.seek(span.start + Math.max(0, window.start - 0.35));
+                    /**
+                     * از **خودِ شروعِ ایست** پخش می‌شود (۲٫۰٫۲۶) تا خط از
+                     * صفر کشیده شود؛ پیش‌تر ۰٫۳۵ ثانیه عقب‌تر می‌رفت و
+                     * مرحلهٔ خط نیمه‌کاره شروع می‌شد.
+                     */
+                    player.seek(span.start + Math.max(0, window.start));
                     player.play();
                     showToast(
                       `پخش از ورودِ نمایش: ثانیهٔ ${toFa(

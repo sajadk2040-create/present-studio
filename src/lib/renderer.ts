@@ -5293,13 +5293,19 @@ export class StageRenderer {
     if (anim !== 'reveal') return { line: 1, open: 1, unroll: 1, content: 1, alpha: 1 };
     const p = clamp(progress);
     const seg = (from: number, to: number) => this.easeInOut((p - from) / (to - from));
+    /**
+     * مراحل پشتِ سرِ هم، نه هم‌پوشان (۲٫۰٫۲۶): خواستهٔ کاربر «اول خط، دوم
+     * کادر، بعد متن». پیش‌تر بازه‌ها هم‌پوشانی داشتند و کادر همان‌وقت که خط
+     * کشیده می‌شد باز می‌شد؛ حالا هر مرحله بعد از تمام‌شدنِ قبلی شروع می‌شود
+     * و هر کدام ease-in-out مستقل دارد.
+     */
     return {
-      line: seg(0, 0.16),
-      open: seg(0.1, 0.36),
-      unroll: seg(0.3, 0.56),
-      content: seg(0.52, 0.78),
+      line: seg(0, 0.2),
+      open: seg(0.2, 0.42),
+      unroll: seg(0.42, 0.64),
+      content: seg(0.64, 0.84),
       // بعد از کامل شدنِ نمایش، تا پایانِ توقف کامل خوانا می‌ماند
-      alpha: Math.min(clamp(p / 0.05), clamp((1 - p) / 0.12)),
+      alpha: Math.min(clamp(p / 0.04), clamp((1 - p) / 0.1)),
     };
   }
 
@@ -5737,23 +5743,43 @@ export class StageRenderer {
            * همان لبه به بیرون رشد می‌کند. پیش‌تر مقیاس حولِ مرکز بود و با
            * بزرگ‌کردنِ اندازه، لبهٔ کادر روی نقطه می‌افتاد و خط جدا می‌شد.
            */
-          const S = size * frame.scale;
           const gap = geo.gap;
-          const wS = geo.w * S;
-          const hS = geo.h * S;
+          const marginX = 16;
+          const marginY = 16;
           const offX = Number(holding.offsetX ?? 0) * STAGE_W;
           const offY = Number(holding.offsetY ?? 0) * STAGE_H;
+          /**
+           * اندازهٔ مؤثر (۲٫۰٫۲۶): اگر کادر با اندازهٔ انتخابی در بوم جا نشود،
+           * همان‌قدر کوچک می‌شود که در بوم بگنجد (کفِ ۰٫۵۵). پیش‌تر کادر از
+           * لبهٔ بوم بیرون می‌زد یا برای جا شدن به نقطه چسبانده می‌شد و خطِ
+           * اتصال کوتاه/جدا دیده می‌شد.
+           */
+          const roomW =
+            side === 'right'
+              ? STAGE_W - marginX - (dot.x + gap)
+              : dot.x - gap - marginX;
+          const roomH = STAGE_H - marginY * 2;
+          let S = size * frame.scale;
+          if (geo.w * S > roomW && roomW > 0) S = Math.max(0.55, roomW / geo.w);
+          if (geo.h * S > roomH) S = Math.max(0.55, Math.min(S, roomH / geo.h));
+          const wS = geo.w * S;
+          const hS = geo.h * S;
+          /** لبهٔ نزدیکِ کادر: همان‌جا که خط وصل می‌شود (با جابه‌جاییِ دستی) */
           let anchorX =
             side === 'right' ? dot.x + gap + offX : dot.x - gap + offX;
           let anchorY = dot.y + offY;
+          // جابه‌جاییِ دستی کادر را در بوم نگه می‌دارد، ولی از نقطه دور نمی‌کند
           if (side === 'right') {
-            anchorX = Math.min(anchorX, STAGE_W - 12 - wS);
+            anchorX = Math.min(anchorX, STAGE_W - marginX - wS);
             anchorX = Math.max(anchorX, dot.x + 18);
           } else {
-            anchorX = Math.max(anchorX, 12 + wS);
+            anchorX = Math.max(anchorX, marginX + wS);
             anchorX = Math.min(anchorX, dot.x - 18);
           }
-          anchorY = Math.min(Math.max(anchorY, 12 + hS / 2), STAGE_H - 12 - hS / 2);
+          anchorY = Math.min(
+            Math.max(anchorY, marginY + hS / 2),
+            STAGE_H - marginY - hS / 2,
+          );
           const left = side === 'right' ? anchorX : anchorX - geo.w;
           const top = anchorY - geo.h / 2;
           const anchorLocal = {
@@ -5765,6 +5791,18 @@ export class StageRenderer {
            * تا مورب باشد و روی خطِ آبیِ مسیر نیفتد.
            */
           const attach = { x: anchorX + frame.dx, y: anchorY + frame.dy };
+          /** قلابِ عیب‌یابیِ آزمونِ رندر؛ در اجرای واقعی بی‌اثر است */
+          (this as unknown as { __stopFrame?: unknown }).__stopFrame = {
+            dot: { x: dot.x, y: dot.y },
+            attach,
+            side,
+            S,
+            left,
+            top,
+            w: geo.w,
+            h: geo.h,
+            stages,
+          };
 
           /**
            * مرحلهٔ ۱ — خطِ اتصال: از نقطه تا لبهٔ کادر کشیده می‌شود و در
