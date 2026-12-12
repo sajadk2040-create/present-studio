@@ -4762,29 +4762,51 @@ export class StageRenderer {
       y: (routeBox.minY + routeBox.maxY) / 2,
     };
     const wideSpan = Math.max(routeSpan * 2.1, streetSpan * 1.8);
-    const travel = this.uniformRamp(clamp((u - 0.24) / 0.58));
-    const outEase = this.uniformRamp(clamp((u - 0.84) / 0.16));
-    if (u < 0.24) {
-      const span =
-        zoomEase <= 0
-          ? startSpan
-          : startSpan * Math.pow(streetSpan / startSpan, clamp(u / 0.22));
-      return { camera: frame(span, center), center, toCenter, zoomEase, travel: 0 };
+    /**
+     * سرعتِ نرمال‌شده با طول واقعی مسیر (۲٫۰٫۱۵). پیش‌تر پردهٔ حرکت همیشه
+     * ۵۸٪ زمان صحنه بود، پس مسیر ۳۰۰ متری آرام و مسیر ۳ کیلومتری با سرعت
+     * سرسام‌آور طی می‌شد. حالا مدتِ حرکت از طول واقعی حساب می‌شود
+     * (پیش‌فرض ~۲۵۰ متر بر ثانیه در زمان صحنه) و ضریب `routeSpeed` هم
+     * ضرب می‌شود؛ بین ۱٫۱ ثانیه و ۸۸٪ صحنه محدود می‌ماند.
+     */
+    const seconds = u * Math.max(scene.duration, 0.01);
+    const speed = clamp(scene.focus.routeSpeed ?? 1, 0.25, 4);
+    const meters = (() => {
+      if (route && route.km > 0) return route.km * 1000;
+      const a = scene.focus.target;
+      const b = scene.focus.toPoint;
+      if (!a || !b) return 0;
+      const dLat = (a.lat - b.lat) * 111_320;
+      const dLon = (a.lon - b.lon) * 111_320 * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
+      return Math.hypot(dLat, dLon);
+    })();
+    const zoomInEnd = Math.max(0.8, scene.duration * 0.22);
+    const travelSeconds = clamp(meters / 250 / speed, 1.1, Math.max(1.1, scene.duration * 0.6));
+    const travelEnd = Math.min(scene.duration * 0.9, zoomInEnd + travelSeconds);
+    const outSeconds = Math.max(0.35, scene.duration - travelEnd);
+    if (seconds < zoomInEnd) {
+      const eased = this.uniformRamp(clamp(seconds / zoomInEnd));
+      const span = startSpan * Math.pow(streetSpan / startSpan, eased);
+      return { camera: frame(span, center), center, toCenter, zoomEase: eased, travel: 0 };
     }
-    if (u < 0.84) {
-      // مرکز دوربین روی خطِ مسیر حرکت می‌کند، نه روی خط راستِ بین دو نقطه
-      const marker = route ? this.focusRoutePoint(route, travel) : {
-        x: center.x + (toCenter.x - center.x) * travel,
-        y: center.y + (toCenter.y - center.y) * travel,
-      };
-      return { camera: frame(streetSpan, marker), center, toCenter, zoomEase, travel };
+    if (seconds < travelEnd) {
+      // سرعتِ ثابت در طول مسیر: با ease ملایم، نه شتاب‌گرفتن در انتها
+      const eased = this.uniformRamp(clamp((seconds - zoomInEnd) / (travelEnd - zoomInEnd)), 0.18);
+      const marker = route
+        ? this.focusRoutePoint(route, eased)
+        : {
+            x: center.x + (toCenter.x - center.x) * eased,
+            y: center.y + (toCenter.y - center.y) * eased,
+          };
+      return { camera: frame(streetSpan, marker), center, toCenter, zoomEase: 1, travel: eased };
     }
+    const outEase = this.uniformRamp(clamp((seconds - travelEnd) / outSeconds));
     const span = streetSpan * Math.pow(wideSpan / streetSpan, outEase);
     const pulled: Pt = {
       x: toCenter.x + (routeMid.x - toCenter.x) * outEase,
       y: toCenter.y + (routeMid.y - toCenter.y) * outEase,
     };
-    return { camera: frame(span, pulled), center, toCenter, zoomEase, travel: 1 };
+    return { camera: frame(span, pulled), center, toCenter, zoomEase: 1, travel: 1 };
   }
 
   private drawFocusScene(
@@ -4875,6 +4897,20 @@ export class StageRenderer {
         : { x: center.x + (toCenter.x - center.x) * clamp(travel),
             y: center.y + (toCenter.y - center.y) * clamp(travel) };
       const dot = this.projectToScreen(markerWorld, camera);
+      // رنگ مسیر (۲٫۰٫۱۵): پیش‌فرض رنگ تأکید پروژه؛ کاربر می‌تواند عوض کند
+      const routeColor = (scene.focus.routeColor ?? '').trim() || accent;
+      /**
+       * «غلاف» بر اساس روشناییِ خودِ رنگ مسیر انتخاب می‌شود: مسیر سفید/روشن
+       * روی نقشه‌ی روشن گم می‌شود، پس غلافش تیره می‌شود.
+       */
+      const routeLight = (() => {
+        const hex = routeColor.replace('#', '');
+        if (hex.length !== 6) return false;
+        const red = parseInt(hex.slice(0, 2), 16);
+        const green = parseInt(hex.slice(2, 4), 16);
+        const blue = parseInt(hex.slice(4, 6), 16);
+        return 0.299 * red + 0.587 * green + 0.114 * blue > 180;
+      })();
       ctx.save();
       ctx.globalAlpha *= alpha;
       ctx.lineCap = 'round';
@@ -4893,12 +4929,16 @@ export class StageRenderer {
       };
       strokePath();
       ctx.lineWidth = 11;
-      ctx.strokeStyle = this.mapIsLight ? 'rgba(255,255,255,0.75)' : 'rgba(4,7,12,0.55)';
+      ctx.strokeStyle = routeLight
+        ? 'rgba(6,10,16,0.6)'
+        : this.mapIsLight
+          ? 'rgba(255,255,255,0.75)'
+          : 'rgba(4,7,12,0.55)';
       ctx.stroke();
       ctx.setLineDash([7, 9]);
       ctx.lineDashOffset = -local * 26;
       ctx.lineWidth = 3.5;
-      ctx.strokeStyle = hexToRgba(accent, 0.55);
+      ctx.strokeStyle = hexToRgba(routeColor, 0.55);
       ctx.stroke();
       ctx.setLineDash([]);
       // بخشِ طی‌شده تا نقطهٔ متحرک، دقیقاً روی همان هندسه
@@ -4915,13 +4955,13 @@ export class StageRenderer {
         }
         ctx.lineTo(dot.x, dot.y);
         ctx.lineWidth = 5;
-        ctx.strokeStyle = hexToRgba(accent, 0.98);
+        ctx.strokeStyle = hexToRgba(routeColor, 0.98);
         ctx.stroke();
       }
       ctx.beginPath();
       ctx.arc(dot.x, dot.y, 9, 0, Math.PI * 2);
-      ctx.fillStyle = accent;
-      ctx.shadowColor = hexToRgba(accent, 0.9);
+      ctx.fillStyle = routeColor;
+      ctx.shadowColor = hexToRgba(routeColor, 0.9);
       ctx.shadowBlur = 22;
       ctx.fill();
       ctx.shadowBlur = 0;
@@ -4931,7 +4971,7 @@ export class StageRenderer {
       ctx.fill();
       ctx.beginPath();
       ctx.arc(dot.x, dot.y, 15, 0, Math.PI * 2);
-      ctx.strokeStyle = hexToRgba(accent, 0.4);
+      ctx.strokeStyle = hexToRgba(routeColor, 0.4);
       ctx.lineWidth = 1.5;
       ctx.stroke();
       // پینِ مقصد در انتهای سفر

@@ -2125,6 +2125,21 @@ function MediaStrip({
 
 /* ---------------- زوم روی محله ---------------- */
 
+/**
+ * رنگ‌های پیشنهادی مسیر درون‌محله‌ای (۲٫۰٫۱۵). سبزِ تأکیدِ پروژه روی نقشه‌ی
+ * روشن و شلوغ OSM گم می‌شد؛ این فهرست رنگ‌هایی است که روی نقشه‌ی خیابانی
+ * خوانا می‌مانند. مقدار خالی = رنگ تأکید پروژه.
+ */
+const ROUTE_COLORS = [
+  { value: '', label: 'خودکار (رنگ تأکید پروژه)' },
+  { value: '#0a84ff', label: 'آبی' },
+  { value: '#e0393e', label: 'قرمز' },
+  { value: '#ff8f1f', label: 'نارنجی' },
+  { value: '#7b3fe4', label: 'بنفش' },
+  { value: '#111827', label: 'مشکی' },
+  { value: '#ffffff', label: 'سفید' },
+];
+
 /** نام مکان هدف برای متن‌های مسیر درون‌محله‌ای */
 function targetLabelFor(scene: FocusScene): string {
   return scene.focus.targetLabel || 'مکان هدف';
@@ -2132,6 +2147,7 @@ function targetLabelFor(scene: FocusScene): string {
 
 function FocusFields({
   scene,
+  project,
   onPatch,
   onPick,
 }: {
@@ -2236,15 +2252,62 @@ function FocusFields({
             ) : null}
           </div>
           {scene.focus.toPoint ? (
-            <p className="route-note-text">
-              {pointRoute.status === 'loading'
-                ? 'در حال گرفتن مسیر واقعی از OpenStreetMap…'
-                : pointRoute.geometry
-                  ? 'مسیر حرکتی روی خیابان‌های واقعی است.'
-                  : pointRoute.status === 'error'
-                    ? 'سرویس مسیریابی در دسترس نیست؛ خط مستقیم رسم می‌شود.'
-                    : 'در انتظار مسیر واقعی…'}
-            </p>
+            <>
+              <p className="route-note-text">
+                {pointRoute.status === 'loading'
+                  ? 'در حال گرفتن مسیر واقعی از OpenStreetMap…'
+                  : pointRoute.geometry
+                    ? 'مسیر حرکتی روی خیابان‌های واقعی است.'
+                    : pointRoute.status === 'error'
+                      ? 'سرویس مسیریابی در دسترس نیست؛ خط مستقیم رسم می‌شود.'
+                      : 'در انتظار مسیر واقعی…'}
+              </p>
+              {/**
+               * سرعت و رنگ مسیر (۲٫۰٫۱۵): مدتِ پردهٔ حرکت با طول واقعی مسیر
+               * نرمال می‌شود؛ این اسلایدر همان سرعت را کم/زیاد می‌کند.
+               */}
+              <Slider
+                label="سرعت حرکت روی مسیر"
+                value={Math.round((scene.focus.routeSpeed ?? 1) * 10)}
+                min={4}
+                max={30}
+                step={1}
+                format={(value) => `${toFa((value / 10).toFixed(1))}×`}
+                hint={`حدود ${toFa(
+                  Math.round(250 * (scene.focus.routeSpeed ?? 1)),
+                )} متر بر ثانیه‌ی صحنه؛ مسیر بلندتر زمان بیشتری می‌گیرد`}
+                onChange={(value) => onPatch({ routeSpeed: value / 10 })}
+              />
+              <div className="route-color-row">
+                <span className="field-label">رنگ مسیر</span>
+                <div className="route-color-chips">
+                  {ROUTE_COLORS.map((item) => {
+                    const chosen = (scene.focus.routeColor ?? '') === item.value;
+                    return (
+                      <button
+                        key={item.value || 'auto'}
+                        type="button"
+                        className={`route-color-chip${chosen ? ' is-active' : ''}`}
+                        style={item.value ? { background: item.value } : undefined}
+                        onClick={() => onPatch({ routeColor: item.value })}
+                        title={item.label}
+                        aria-label={item.label}
+                      >
+                        {item.value ? '' : 'خودکار'}
+                      </button>
+                    );
+                  })}
+                  <label className="callout-color route-color-custom">
+                    رنگ دلخواه
+                    <input
+                      type="color"
+                      value={scene.focus.routeColor || project.accent}
+                      onChange={(event) => onPatch({ routeColor: event.target.value })}
+                    />
+                  </label>
+                </div>
+              </div>
+            </>
           ) : null}
         </div>
       ) : null}

@@ -284,6 +284,8 @@ export const DEFAULT_SCENE_TEMPLATES = {
         target: null,
         toPoint: null,
         toLabel: '',
+        routeSpeed: 1,
+        routeColor: '',
         zoom: 0.72,
         showArea: true,
         street: true,

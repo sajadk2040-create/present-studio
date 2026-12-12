@@ -2919,6 +2919,49 @@ kbd {
   white-space: nowrap;
 }
 
+/* ---------- رنگ مسیر درون‌محله‌ای (۲٫۰٫۱۵) ---------- */
+.route-color-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.route-color-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.route-color-chip {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+  font-size: var(--fs-xs);
+  color: var(--faint);
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.route-color-chip.is-active {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px rgba(56, 232, 200, 0.35);
+}
+
+.route-color-chip[style] {
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.route-color-custom {
+  font-size: var(--fs-xs);
+  gap: 6px;
+}
+
 /* ---------- دو اسلاتِ مبدأ/مقصد در پنجره‌ی نقشه (۲٫۰٫۱۱) ---------- */
 .picker-version {
   flex: none;
