@@ -317,16 +317,25 @@ export function StreetPicker({
     ctx.fillRect(0, 0, size.w, size.h);
 
     const scale = 256 * Math.pow(2, zoom);
-    const tiles = Math.pow(2, zoom);
+    /**
+     * زومِ کاشی باید عدد صحیح باشد (۲٫۰٫۶).
+     * زومِ پنجره با چرخ ماوس/دو انگشت کسری می‌شود (۱۲٫۵، ۱۳٫۵…)؛ پیش‌تر همان
+     * عدد خام به شبکه‌ی کاشی می‌رفت، ایندکس‌ها اعشاری می‌شدند (`tiles/12.5/…`)
+     * و هیچ کاشی‌ای نمی‌آمد. حالا کاشیِ صحیح خواسته می‌شود و با اختلاف زوم
+     * بزرگ/کوچک می‌شود؛ پس در هر زومِ نیم‌دار هم معابر دیده می‌شود.
+     */
+    const tileZoom = Math.max(2, Math.min(18, Math.round(zoom)));
+    const tilePx = 256 * Math.pow(2, zoom - tileZoom);
+    const tiles = Math.pow(2, tileZoom);
     const worldPerPx = 1 / scale;
     const left = center.x - (size.w / 2) * worldPerPx;
     const top = center.y - (size.h / 2) * worldPerPx;
     const right = center.x + (size.w / 2) * worldPerPx;
     const bottom = center.y + (size.h / 2) * worldPerPx;
-    const x0 = Math.floor(left * tiles);
-    const x1 = Math.floor(right * tiles);
-    const y0 = Math.max(0, Math.floor(top * tiles));
-    const y1 = Math.min(tiles - 1, Math.floor(bottom * tiles));
+    const x0 = Math.floor(left * tiles) - 1;
+    const x1 = Math.floor(right * tiles) + 1;
+    const y0 = Math.max(0, Math.floor(top * tiles) - 1);
+    const y1 = Math.min(tiles - 1, Math.floor(bottom * tiles) + 1);
 
     const vectorBase = basemap !== 'tiles';
 
@@ -376,8 +385,8 @@ export function StreetPicker({
            * ممکن است بسته باشد) جواب می‌داد. حالا کاشی والد بزرگ‌شده کشیده
            * می‌شود تا نقشه‌ی واقعی دیده شود.
            */
-          for (let step = 0; step <= 2; step += 1) {
-            const level = zoom - step;
+          for (let step = 0; step <= 3; step += 1) {
+            const level = tileZoom - step;
             if (level < 2) break;
             const factor = Math.pow(2, step);
             const image = tileCache.getFrom(
@@ -388,7 +397,7 @@ export function StreetPicker({
               'plain',
             );
             if (!image) continue;
-            drawMapTile(ctx, image, sx, sy, 256.8 * factor, look);
+            drawMapTile(ctx, image, sx, sy, tilePx * factor + 0.8, look);
             break;
           }
         }
@@ -424,11 +433,11 @@ export function StreetPicker({
         for (let tx = x0; tx <= x1; tx += 1) {
           const wrapped = ((tx % tiles) + tiles) % tiles;
           for (let ty = y0; ty <= y1; ty += 1) {
-            const label = tileCache.getLabels(zoom, wrapped, ty, surface.dark, 'plain');
+            const label = tileCache.getLabels(tileZoom, wrapped, ty, surface.dark, 'plain');
             if (!label) continue;
             const lx = (tx / tiles - center.x) * scale + size.w / 2;
             const ly = (ty / tiles - center.y) * scale + size.h / 2;
-            drawMapTile(ctx, label, lx, ly, 256.8, look);
+            drawMapTile(ctx, label, lx, ly, tilePx + 0.8, look);
           }
         }
       }

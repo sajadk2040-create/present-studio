@@ -736,13 +736,26 @@ class TileCache {
   }
 
   private load(
-    z: number,
-    x: number,
-    y: number,
+    rawZ: number,
+    rawX: number,
+    rawY: number,
     order: number[],
     mode: TileMode,
   ): HTMLImageElement | null {
     if (typeof Image === 'undefined') return null;
+    /**
+     * کاشی همیشه کلید صحیح دارد (۲٫۰٫۶).
+     * زوم دوربین می‌تواند کسری باشد (۱۲٫۵، ۱۳٫۵…)؛ هر فراخوانی که همان عدد
+     * را مستقیم می‌داد، کلید کش و نشانی فایل را اعشاری می‌کرد
+     * (`tiles/12.5/…`) و `isTileBaked` هم نمی‌شناختش — نتیجه: در هر زومِ
+     * «نیم‌دار» کاشی نمی‌آمد و معابری دیده نمی‌شد. اینجا همه‌چیز به کاشیِ
+     * صحیح بسته می‌شود.
+     */
+    const z = Math.max(1, Math.min(19, Math.round(rawZ)));
+    const max = Math.pow(2, z);
+    const wrap = (value: number) => ((Math.round(value) % max) + max) % max;
+    const x = wrap(rawX);
+    const y = wrap(rawY);
     const key = `${mode}/${order[0]}/${z}/${x}/${y}`;
     const found = this.entries.get(key);
     if (found) return found.image;
