@@ -2796,6 +2796,77 @@ export function FocusFields({
                           ))}
                         </div>
                         <label className="stop-card-duration">
+                          <span className="field-label">انیمیشن ورود</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={0.4}
+                            max={6}
+                            step={0.1}
+                            value={Number(waypoint.animIn ?? 2.2)}
+                            onChange={(event) => patchPoint({ animIn: Number(event.target.value) })}
+                          />
+                          <span className="stop-seconds">
+                            <input
+                              className="stop-seconds-input"
+                              type="number"
+                              inputMode="decimal"
+                              min={0.4}
+                              max={8}
+                              step={0.1}
+                              value={Number(waypoint.animIn ?? 2.2)}
+                              onChange={(event) => {
+                                const value = Number(event.target.value);
+                                if (!Number.isFinite(value)) return;
+                                patchPoint({ animIn: Math.min(8, Math.max(0.4, value)) });
+                              }}
+                            />
+                            <span>ثانیه</span>
+                          </span>
+                        </label>
+                        <label className="stop-card-duration">
+                          <span className="field-label">محوِ خروج</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={0.2}
+                            max={2}
+                            step={0.1}
+                            value={Number(waypoint.animOut ?? 0.45)}
+                            onChange={(event) => patchPoint({ animOut: Number(event.target.value) })}
+                          />
+                          <span className="stop-seconds">
+                            <input
+                              className="stop-seconds-input"
+                              type="number"
+                              inputMode="decimal"
+                              min={0.2}
+                              max={4}
+                              step={0.1}
+                              value={Number(waypoint.animOut ?? 0.45)}
+                              onChange={(event) => {
+                                const value = Number(event.target.value);
+                                if (!Number.isFinite(value)) return;
+                                patchPoint({ animOut: Math.min(4, Math.max(0.15, value)) });
+                              }}
+                            />
+                            <span>ثانیه</span>
+                          </span>
+                        </label>
+                        <label className="stop-card-duration">
+                          <span className="field-label">سرعتِ انیمیشن</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={40}
+                            max={250}
+                            step={5}
+                            value={Math.round(Number(waypoint.animSpeed ?? 1) * 100)}
+                            onChange={(event) => patchPoint({ animSpeed: Number(event.target.value) / 100 })}
+                          />
+                          <b>{toFa(Math.round(Number(waypoint.animSpeed ?? 1) * 100))}٪</b>
+                        </label>
+                        <label className="stop-card-duration">
                           <span className="field-label">اندازهٔ نمایش</span>
                           <input
                             className="range"
@@ -2998,6 +3069,77 @@ export function FocusFields({
                         <span>ثانیه</span>
                       </span>
                     </label>
+                        <label className="stop-card-duration">
+                          <span className="field-label">انیمیشن ورود</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={0.4}
+                            max={6}
+                            step={0.1}
+                            value={Number(stop.animIn ?? 2.2)}
+                            onChange={(event) => patchStop({ animIn: Number(event.target.value) })}
+                          />
+                          <span className="stop-seconds">
+                            <input
+                              className="stop-seconds-input"
+                              type="number"
+                              inputMode="decimal"
+                              min={0.4}
+                              max={8}
+                              step={0.1}
+                              value={Number(stop.animIn ?? 2.2)}
+                              onChange={(event) => {
+                                const value = Number(event.target.value);
+                                if (!Number.isFinite(value)) return;
+                                patchStop({ animIn: Math.min(8, Math.max(0.4, value)) });
+                              }}
+                            />
+                            <span>ثانیه</span>
+                          </span>
+                        </label>
+                        <label className="stop-card-duration">
+                          <span className="field-label">محوِ خروج</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={0.2}
+                            max={2}
+                            step={0.1}
+                            value={Number(stop.animOut ?? 0.45)}
+                            onChange={(event) => patchStop({ animOut: Number(event.target.value) })}
+                          />
+                          <span className="stop-seconds">
+                            <input
+                              className="stop-seconds-input"
+                              type="number"
+                              inputMode="decimal"
+                              min={0.2}
+                              max={4}
+                              step={0.1}
+                              value={Number(stop.animOut ?? 0.45)}
+                              onChange={(event) => {
+                                const value = Number(event.target.value);
+                                if (!Number.isFinite(value)) return;
+                                patchStop({ animOut: Math.min(4, Math.max(0.15, value)) });
+                              }}
+                            />
+                            <span>ثانیه</span>
+                          </span>
+                        </label>
+                        <label className="stop-card-duration">
+                          <span className="field-label">سرعتِ انیمیشن</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={40}
+                            max={250}
+                            step={5}
+                            value={Math.round(Number(stop.animSpeed ?? 1) * 100)}
+                            onChange={(event) => patchStop({ animSpeed: Number(event.target.value) / 100 })}
+                          />
+                          <b>{toFa(Math.round(Number(stop.animSpeed ?? 1) * 100))}٪</b>
+                        </label>
                     <div className="stop-card-label">نوع نمایش</div>
                     <Segmented
                       options={[

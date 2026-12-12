@@ -2860,12 +2860,17 @@ export default function App() {
                      * صفر کشیده شود؛ پیش‌تر ۰٫۳۵ ثانیه عقب‌تر می‌رفت و
                      * مرحلهٔ خط نیمه‌کاره شروع می‌شد.
                      */
+                    /**
+                     * پخش فقط تا پایانِ همین ایست (۲٫۰٫۲۹): پیش‌تر پخش ادامه
+                     * می‌داد و بعد از انیمیشن به صحنهٔ بعد می‌رفت؛ کاربر
+                     * می‌خواست بعد از پایانِ نمایش روی همان صحنه بماند.
+                     */
                     player.seek(span.start + Math.max(0, window.start));
-                    player.play();
+                    player.playUntil(span.start + Math.max(0, window.end));
                     showToast(
-                      `پخش از ورودِ نمایش: ثانیهٔ ${toFa(
+                      `پخشِ ورودِ نمایش: ثانیهٔ ${toFa(
                         Math.max(0, window.start).toFixed(1),
-                      )}.`,
+                      )} تا ${toFa(Math.max(0, window.end).toFixed(1))} — بعد از آن می‌ایستد.`,
                     );
                     return;
                   }

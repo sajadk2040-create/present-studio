@@ -634,6 +634,27 @@ export function stopSize(value: unknown): number {
   return Math.min(1.6, Math.max(0.6, Number(size.toFixed(2))));
 }
 
+/** مدتِ انیمیشنِ ورودِ نمایشِ توقف به ثانیه (۲٫۰٫۲۹) — مستقل از مدتِ ایست */
+export function stopAnimIn(value: unknown): number {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) return 2.2;
+  return Math.round(Math.min(8, Math.max(0.4, seconds)) * 10) / 10;
+}
+
+/** مدتِ محوِ خروجِ نمایشِ توقف به ثانیه (۲٫۰٫۲۹) */
+export function stopAnimOut(value: unknown): number {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0.45;
+  return Math.round(Math.min(4, Math.max(0.15, seconds)) * 10) / 10;
+}
+
+/** ضریب سرعتِ انیمیشنِ توقف (۲٫۰٫۲۹) */
+export function stopAnimSpeed(value: unknown): number {
+  const speed = Number(value);
+  if (!Number.isFinite(speed) || speed <= 0) return 1;
+  return Math.round(Math.min(2.5, Math.max(0.4, speed)) * 20) / 20;
+}
+
 /** جابه‌جاییِ کادر توقف، کسری از بوم در بازهٔ −۰٫۴ تا ۰٫۴ (۲٫۰٫۲۵) */
 export function stopOffset(value: unknown): number {
   const offset = Number(value);
@@ -865,6 +886,9 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                       anim: stopAnim(stop.anim),
                       offsetX: stopOffset(stop.offsetX),
                       offsetY: stopOffset(stop.offsetY),
+                      animIn: stopAnimIn(stop.animIn),
+                      animOut: stopAnimOut(stop.animOut),
+                      animSpeed: stopAnimSpeed(stop.animSpeed),
                     }))
                     .slice(0, 8)
                 : [],
@@ -902,6 +926,9 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                     anim: stopAnim(item.anim),
                     offsetX: stopOffset(item.offsetX),
                     offsetY: stopOffset(item.offsetY),
+                    animIn: stopAnimIn(item.animIn),
+                    animOut: stopAnimOut(item.animOut),
+                    animSpeed: stopAnimSpeed(item.animSpeed),
                   };
                 })
                 .slice(0, 8),

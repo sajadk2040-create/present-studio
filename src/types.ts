@@ -232,6 +232,12 @@ export interface FocusRouteStop {
   /** جابه‌جاییِ کادر روی بوم (۲٫۰٫۲۵): کسری از عرض/ارتفاع بوم، −۰٫۴ تا ۰٫۴ */
   offsetX?: number;
   offsetY?: number;
+  /** مدتِ انیمیشنِ ورود به ثانیه (۲٫۰٫۲۹)؛ خالی = ۲٫۲ */
+  animIn?: number;
+  /** مدتِ محوِ خروج به ثانیه (۲٫۰٫۲۹)؛ خالی = ۰٫۴۵ */
+  animOut?: number;
+  /** ضریب سرعتِ انیمیشن ۰٫۴ تا ۲٫۵ (۲٫۰٫۲۹)؛ خالی = ۱ */
+  animSpeed?: number;
 }
 
 /**
@@ -282,6 +288,12 @@ export interface FocusWaypoint {
   /** جابه‌جاییِ کادر روی بوم (۲٫۰٫۲۵): کسری از عرض/ارتفاع بوم، −۰٫۴ تا ۰٫۴ */
   offsetX?: number;
   offsetY?: number;
+  /** مدتِ انیمیشنِ ورود به ثانیه (۲٫۰٫۲۹)؛ خالی = ۲٫۲ */
+  animIn?: number;
+  /** مدتِ محوِ خروج به ثانیه (۲٫۰٫۲۹)؛ خالی = ۰٫۴۵ */
+  animOut?: number;
+  /** ضریب سرعتِ انیمیشن ۰٫۴ تا ۲٫۵ (۲٫۰٫۲۹)؛ خالی = ۱ */
+  animSpeed?: number;
 }
 
 export interface HighlightSceneData {

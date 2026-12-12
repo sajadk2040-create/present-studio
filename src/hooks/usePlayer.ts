@@ -25,6 +25,8 @@ export interface PlayerApi {
   time: number;
   total: number;
   play: () => void;
+  /** پخش تا یک ثانیهٔ مشخص و ایستادن همان‌جا (پیش‌نمایشِ توقف — ۲٫۰٫۲۹) */
+  playUntil: (end: number) => void;
   pause: () => void;
   toggle: () => void;
   seek: (time: number) => void;
@@ -54,6 +56,7 @@ export function usePlayer({
   const projectRef = useRef(project);
   const spansRef = useRef(spans);
   const playingRef = useRef(false);
+  const stopAtRef = useRef<number | null>(null);
   const timeRef = useRef(0);
   const dirtyRef = useRef(true);
   const restartRef = useRef(0);
@@ -88,6 +91,7 @@ export function usePlayer({
   }, []);
 
   const play = useCallback(() => {
+    stopAtRef.current = null;
     const max = totalDuration(spansRef.current);
     if (timeRef.current >= max - 0.01) {
       timeRef.current = 0;
@@ -100,7 +104,21 @@ export function usePlayer({
     dirtyRef.current = true;
   }, []);
 
+  /**
+   * پخش از جای فعلی تا `end` و ایستادن همان‌جا (۲٫۰٫۲۹).
+   * پیش‌تر پیش‌نمایشِ توقف تا آخرِ صحنه و حتی صحنهٔ بعد می‌رفت؛ کاربر
+   * می‌خواست بعد از پایانِ انیمیشن همان‌جا بماند.
+   */
+  const playUntil = useCallback((end: number) => {
+    narrator.unlock();
+    stopAtRef.current = Math.max(timeRef.current, end);
+    playingRef.current = true;
+    setPlaying(true);
+    dirtyRef.current = true;
+  }, []);
+
   const pause = useCallback(() => {
+    stopAtRef.current = null;
     playingRef.current = false;
     setPlaying(false);
     narrator.pause();
@@ -186,6 +204,14 @@ export function usePlayer({
           restartRef.current += 1;
           narrator.stop();
         }
+        if (stopAtRef.current !== null && timeRef.current >= stopAtRef.current) {
+          timeRef.current = stopAtRef.current;
+          stopAtRef.current = null;
+          playingRef.current = false;
+          setPlaying(false);
+          setUiTime(timeRef.current);
+          dirtyRef.current = true;
+        }
         if (timeRef.current >= max) {
           timeRef.current = max;
           playingRef.current = false;
@@ -256,6 +282,7 @@ export function usePlayer({
     time: uiTime,
     total,
     play,
+    playUntil,
     pause,
     toggle,
     seek,
