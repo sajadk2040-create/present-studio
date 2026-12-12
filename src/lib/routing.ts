@@ -315,6 +315,14 @@ class RoutingService {
     void this.fetchRoute(key, a, b, mode, true);
   }
 
+  /** گرفتن دوباره‌ی مسیر دو نقطه‌ی آزاد از شبکه، با نادیده‌گرفتن کش (۲٫۰٫۱۴) */
+  refreshPoints(a: GeoEndpoint, b: GeoEndpoint, mode: TravelMode): void {
+    const key = pointRoutingKey(a, b, mode);
+    this.entries.set(key, { status: 'loading', geometry: null, at: Date.now(), forced: true });
+    this.emit();
+    void this.fetchRoute(key, a, b, mode, true);
+  }
+
   /** پاک‌کردن خطاها تا پس از تغییر سرور مسیریابی، دوباره تلاش شود */
   clearFailures(): void {
     for (const [key, entry] of [...this.entries.entries()]) {

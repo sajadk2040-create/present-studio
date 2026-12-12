@@ -4620,6 +4620,66 @@ export class StageRenderer {
    * بین دو اندازه در *فضای لگاریتمی* درون‌یابی می‌شود؛ یعنی در هر لحظه همان
    * تعداد «سطح زوم» طی می‌شود و سرعت زوم یکنواخت است.
    */
+  /**
+   * هندسهٔ مسیر درون‌محله‌ای در فضای جهان (۲٫۰٫۱۴).
+   *
+   * پیش‌تر مسیر فقط یک قوس شماتیک بین دو نقطه بود؛ کاربر درست می‌گفت «مسیر
+   * حرکت باید مسیر واقعی باشد». اینجا همان سرویس مسیریابیِ صحنه‌های نقشه
+   * (`routing.getPoints`) استفاده می‌شود: اگر هندسهٔ خیابانی آماده باشد،
+   * نقطه‌به‌نقطه روی آن حرکت می‌کنیم؛ وگرنه خطِ مستقیم (نه قوس) می‌ماند تا
+   * ادعای «مسیر واقعی» نباشد.
+   */
+  private focusRouteWorld(scene: FocusScene): {
+    points: Pt[];
+    cumulative: number[];
+    total: number;
+    real: boolean;
+    km: number;
+  } | null {
+    const from = scene.focus.target;
+    const to = scene.focus.toPoint;
+    if (!from || !to) return null;
+    const snapshot = routing.getPoints(from, to, 'road');
+    const geometry =
+      snapshot.geometry && snapshot.geometry.points.length >= 2 ? snapshot.geometry : null;
+    const lngLat: Array<[number, number]> = geometry
+      ? geometry.points
+      : [
+          [from.lon, from.lat],
+          [to.lon, to.lat],
+        ];
+    const points = lngLat.map(([lon, lat]) => project(lon, lat));
+    const cumulative: number[] = [0];
+    for (let index = 1; index < points.length; index += 1) {
+      const step = Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y);
+      cumulative.push(cumulative[index - 1] + step);
+    }
+    return {
+      points,
+      cumulative,
+      total: cumulative[cumulative.length - 1] || 0,
+      real: Boolean(geometry),
+      km: geometry?.km ?? 0,
+    };
+  }
+
+  /** نقطهٔ روی مسیر در نسبت `t` از طول مسیر */
+  private focusRoutePoint(
+    route: { points: Pt[]; cumulative: number[]; total: number },
+    t: number,
+  ): Pt {
+    if (!route.points.length) return { x: 0, y: 0 };
+    const goal = clamp(t) * route.total;
+    let index = 0;
+    while (index < route.cumulative.length - 2 && route.cumulative[index + 1] < goal) index += 1;
+    const a = route.points[index];
+    const b = route.points[index + 1] ?? a;
+    const start = route.cumulative[index];
+    const end = route.cumulative[index + 1] ?? start;
+    const local = end > start ? clamp((goal - start) / (end - start)) : 0;
+    return { x: a.x + (b.x - a.x) * local, y: a.y + (b.y - a.y) * local };
+  }
+
   private focusCameraAt(
     scene: FocusScene,
     local: number,
@@ -4632,7 +4692,13 @@ export class StageRenderer {
     const zoom = clamp(scene.focus.zoom);
     // منحنی زوم: در ۸۰٪ به بعد به سطح خیابان می‌رسد (~۵۰۰ متر) و در ۱۰۰٪
     // حدود ۱۶۰ متر عرض کادر می‌شود؛ پیش‌تر همان ۸۰٪ حدود ۳ کیلومتر بود.
-    const endSpan = 0.0026 * Math.pow(1 - zoom, 3) + 0.000004;
+    /**
+     * نگاشتِ نزدیک‌نمایی به اندازهٔ کادر (۲٫۰٫۱۴): ایراد کاربر «زوم روی نقطهٔ
+     * اول کامل انجام نمی‌شود و نما خیلی دور است». با نگاشتِ قبلی (توان ۳)
+     * اسلایدر روی ۷۲٪ حدود ۲٫۱ کیلومتر می‌داد — نمای شهر، نه محله. حالا
+     * ۷۲٪ حدود ۱٫۲ کیلومتر و ۱۰۰٪ حدود ۲۸۰ متر است.
+     */
+    const endSpan = 0.00035 * Math.pow(1 - zoom, 2) + 0.000008;
     const inset: Inset = { left: 150, right: 470, top: 205, bottom: 185 };
     const frame = (span: number, boxCenter: Pt): Camera => {
       const box: BBox = {
@@ -4665,10 +4731,37 @@ export class StageRenderer {
      * اندازه‌ی کادر در فضای لگاریتمی عوض می‌شود (همان درسِ ۲٫۰٫۸) تا زوم
      * یکنواخت دیده شود.
      */
+    const route = this.focusRouteWorld(scene);
     const routeDist = Math.hypot(toCenter.x - center.x, toCenter.y - center.y);
-    const midpoint: Pt = { x: (center.x + toCenter.x) / 2, y: (center.y + toCenter.y) / 2 };
-    const streetSpan = Math.max(endSpan, routeDist * 1.5);
-    const wideSpan = Math.max(routeDist * 2.6, streetSpan * 1.7);
+    /**
+     * سطحِ خیابان برای پردهٔ حرکت (۲٫۰٫۱۴): اندازهٔ کادر نباید از یک نمای
+     * محله‌ایِ نزدیک بازتر باشد، وگرنه زوم روی نقطهٔ اول «نصفه» می‌ماند.
+     * سقف ~۵۰۰ متر عرض کادر؛ اگر اسلایدر نزدیک‌تر خواسته باشد، همان.
+     */
+    const streetSpan = Math.min(endSpan, 0.0000145);
+    const routeBox = (() => {
+      if (!route || !route.points.length) {
+        return { minX: Math.min(center.x, toCenter.x), maxX: Math.max(center.x, toCenter.x),
+                 minY: Math.min(center.y, toCenter.y), maxY: Math.max(center.y, toCenter.y) };
+      }
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const point of route.points) {
+        minX = Math.min(minX, point.x);
+        maxX = Math.max(maxX, point.x);
+        minY = Math.min(minY, point.y);
+        maxY = Math.max(maxY, point.y);
+      }
+      return { minX, maxX, minY, maxY };
+    })();
+    const routeSpan = Math.max(routeBox.maxX - routeBox.minX, routeBox.maxY - routeBox.minY, routeDist);
+    const routeMid: Pt = {
+      x: (routeBox.minX + routeBox.maxX) / 2,
+      y: (routeBox.minY + routeBox.maxY) / 2,
+    };
+    const wideSpan = Math.max(routeSpan * 2.1, streetSpan * 1.8);
     const travel = this.uniformRamp(clamp((u - 0.24) / 0.58));
     const outEase = this.uniformRamp(clamp((u - 0.84) / 0.16));
     if (u < 0.24) {
@@ -4679,16 +4772,17 @@ export class StageRenderer {
       return { camera: frame(span, center), center, toCenter, zoomEase, travel: 0 };
     }
     if (u < 0.84) {
-      const drifted: Pt = {
+      // مرکز دوربین روی خطِ مسیر حرکت می‌کند، نه روی خط راستِ بین دو نقطه
+      const marker = route ? this.focusRoutePoint(route, travel) : {
         x: center.x + (toCenter.x - center.x) * travel,
         y: center.y + (toCenter.y - center.y) * travel,
       };
-      return { camera: frame(streetSpan, drifted), center, toCenter, zoomEase, travel };
+      return { camera: frame(streetSpan, marker), center, toCenter, zoomEase, travel };
     }
     const span = streetSpan * Math.pow(wideSpan / streetSpan, outEase);
     const pulled: Pt = {
-      x: toCenter.x + (midpoint.x - toCenter.x) * outEase,
-      y: toCenter.y + (midpoint.y - toCenter.y) * outEase,
+      x: toCenter.x + (routeMid.x - toCenter.x) * outEase,
+      y: toCenter.y + (routeMid.y - toCenter.y) * outEase,
     };
     return { camera: frame(span, pulled), center, toCenter, zoomEase, travel: 1 };
   }
@@ -4770,31 +4864,34 @@ export class StageRenderer {
      * انتهای سفر می‌نشیند.
      */
     if (toCenter) {
-      const from = screen;
       const to = this.projectToScreen(toCenter, camera);
-      const span = Math.hypot(to.x - from.x, to.y - from.y);
-      const bend = Math.min(130, span * 0.16);
-      const nx = span > 0 ? -(to.y - from.y) / span : 0;
-      const ny = span > 0 ? (to.x - from.x) / span : 0;
-      const ctrl = {
-        x: (from.x + to.x) / 2 + nx * bend,
-        y: (from.y + to.y) / 2 + ny * bend,
-      };
-      const at = (t: number): Pt => ({
-        x: (1 - t) * (1 - t) * from.x + 2 * (1 - t) * t * ctrl.x + t * t * to.x,
-        y: (1 - t) * (1 - t) * from.y + 2 * (1 - t) * t * ctrl.y + t * t * to.y,
-      });
+      const route = this.focusRouteWorld(scene);
+      /** نقطه‌های مسیر روی بوم؛ اگر هندسهٔ خیابانی آماده باشد همان است */
+      const pathPx: Pt[] = route
+        ? route.points.map((point) => this.projectToScreen(point, camera))
+        : [screen, to];
+      const markerWorld = route
+        ? this.focusRoutePoint(route, clamp(travel))
+        : { x: center.x + (toCenter.x - center.x) * clamp(travel),
+            y: center.y + (toCenter.y - center.y) * clamp(travel) };
+      const dot = this.projectToScreen(markerWorld, camera);
       ctx.save();
       ctx.globalAlpha *= alpha;
       ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
       /**
        * خط مسیر باید روی نقشه‌ی روشن هم دیده شود: اول یک «غلاف» با کنتراست
        * (سفید روی نقشه‌ی روشن، تیره روی نقشه‌ی تیره)، بعد کل مسیر نقطه‌چین
        * کم‌رنگ، و در آخر بخشِ طی‌شده با خط یکدست تا نقطهٔ متحرک.
        */
-      ctx.beginPath();
-      ctx.moveTo(from.x, from.y);
-      ctx.quadraticCurveTo(ctrl.x, ctrl.y, to.x, to.y);
+      const strokePath = () => {
+        ctx.beginPath();
+        ctx.moveTo(pathPx[0].x, pathPx[0].y);
+        for (let index = 1; index < pathPx.length; index += 1) {
+          ctx.lineTo(pathPx[index].x, pathPx[index].y);
+        }
+      };
+      strokePath();
       ctx.lineWidth = 11;
       ctx.strokeStyle = this.mapIsLight ? 'rgba(255,255,255,0.75)' : 'rgba(4,7,12,0.55)';
       ctx.stroke();
@@ -4804,22 +4901,23 @@ export class StageRenderer {
       ctx.strokeStyle = hexToRgba(accent, 0.55);
       ctx.stroke();
       ctx.setLineDash([]);
-      // بخشِ طی‌شده
+      // بخشِ طی‌شده تا نقطهٔ متحرک، دقیقاً روی همان هندسه
       const passed = clamp(travel);
       if (passed > 0.001) {
+        const goal = route ? passed * route.total : 0;
         ctx.beginPath();
-        ctx.moveTo(from.x, from.y);
-        const steps = 28;
-        for (let index = 1; index <= steps; index += 1) {
-          const point = at((index / steps) * passed);
-          ctx.lineTo(point.x, point.y);
+        ctx.moveTo(pathPx[0].x, pathPx[0].y);
+        if (route) {
+          for (let index = 1; index < route.points.length; index += 1) {
+            if (route.cumulative[index] > goal) break;
+            ctx.lineTo(pathPx[index].x, pathPx[index].y);
+          }
         }
+        ctx.lineTo(dot.x, dot.y);
         ctx.lineWidth = 5;
         ctx.strokeStyle = hexToRgba(accent, 0.98);
         ctx.stroke();
       }
-      // نقطهٔ متحرک روی مسیر
-      const dot = at(clamp(travel));
       ctx.beginPath();
       ctx.arc(dot.x, dot.y, 9, 0, Math.PI * 2);
       ctx.fillStyle = accent;

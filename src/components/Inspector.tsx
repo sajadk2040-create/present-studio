@@ -140,6 +140,7 @@ import {
 } from '../lib/motion';
 import { locatePhrase, splitHighlight } from '../lib/renderer';
 import { useRouteSnapshot } from '../hooks/useRouteSnapshot';
+import { usePointRouteSnapshot } from '../hooks/usePointRouteSnapshot';
 import { MAP_PRESETS, activeMapPreset } from '../lib/mapPresets';
 import { routing, routeProviderLabel } from '../lib/routing';
 import { CityPicker } from './CityPicker';
@@ -2140,6 +2141,11 @@ function FocusFields({
   onPick: () => void;
 }) {
   const target = scene.focus.target;
+  /**
+   * وضعیت مسیر واقعی بین هدف و نقطهٔ پایان (۲٫۰٫۱۴): پیش‌تر فقط یک قوس
+   * شماتیک کشیده می‌شد و کاربر فکر می‌کرد مسیر حرکتی «خیابانی» است.
+   */
+  const pointRoute = usePointRouteSnapshot(target ?? null, scene.focus.toPoint ?? null, 'road');
   return (
     <>
       <Field label="شهر مرجع">
@@ -2198,7 +2204,11 @@ function FocusFields({
           </div>
           <p>
             {scene.focus.toPoint
-              ? `${targetLabelFor(scene)} ← ${scene.focus.toLabel || 'نقطهٔ پایان'} · ${toFa(
+              ? `${targetLabelFor(scene)} ← ${scene.focus.toLabel || 'نقطهٔ پایان'} · ${
+                  pointRoute.geometry
+                    ? `${toFa(Math.round(pointRoute.geometry.km * 1000))} متر مسیر`
+                    : 'خط مستقیم'
+                } · ${toFa(
                   Math.round(
                     Math.hypot(
                       (target.lat - scene.focus.toPoint.lat) * 111_320,
@@ -2225,6 +2235,17 @@ function FocusFields({
               </button>
             ) : null}
           </div>
+          {scene.focus.toPoint ? (
+            <p className="route-note-text">
+              {pointRoute.status === 'loading'
+                ? 'در حال گرفتن مسیر واقعی از OpenStreetMap…'
+                : pointRoute.geometry
+                  ? 'مسیر حرکتی روی خیابان‌های واقعی است.'
+                  : pointRoute.status === 'error'
+                    ? 'سرویس مسیریابی در دسترس نیست؛ خط مستقیم رسم می‌شود.'
+                    : 'در انتظار مسیر واقعی…'}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
