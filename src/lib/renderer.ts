@@ -4730,7 +4730,7 @@ export class StageRenderer {
           offsetX: 0,
           offsetY: 0,
           animIn: 2.2,
-          animOut: 0.45,
+          animOut: 1.2,
           animSpeed: 1,
         },
       ];
@@ -5341,13 +5341,30 @@ export class StageRenderer {
      * کشیده می‌شد باز می‌شد؛ حالا هر مرحله بعد از تمام‌شدنِ قبلی شروع می‌شود
      * و هر کدام ease-in-out مستقل دارد.
      */
-    return {
+    const enterStages = {
       line: seg(0, 0.26),
       open: seg(0.26, 0.52),
       unroll: seg(0.52, 0.78),
       content: seg(0.78, 1),
-      // محوِ کوتاه در آغاز، و محوِ خروج در پایانِ ایست (پنجرهٔ مستقل)
-      alpha: Math.min(clamp(t / 0.12), clamp(left / Math.max(0.15, exitSeconds))),
+      alpha: clamp(t / 0.12),
+    };
+    /**
+     * بسته‌شدن = **معکوسِ پرده‌ای** (۲٫۰٫۳۰): اول متن می‌رود، بعد کادر از
+     * همان لبهٔ نزدیک جمع می‌شود (بالا و عرض) و آخر خط به سمتِ نقطه برمی‌گردد.
+     * پیش‌تر خروج فقط یک محوِ ساده بود.
+     */
+    const exitS = Math.max(0.15, exitSeconds);
+    const q = clamp(1 - left / exitS); // ۰ = شروعِ خروج، ۱ = پایان
+    if (q <= 0) return enterStages;
+    const segQ = (from: number, to: number) =>
+      this.easeInOut(clamp((q - from) / Math.max(0.001, to - from)));
+    return {
+      line: Math.min(enterStages.line, 1 - segQ(0.66, 1)),
+      open: Math.min(enterStages.open, 1 - segQ(0.3, 0.72)),
+      unroll: Math.min(enterStages.unroll, 1 - segQ(0.26, 0.68)),
+      content: Math.min(enterStages.content, 1 - segQ(0, 0.34)),
+      // در انتها یک محوِ کوتاه تا هیچ‌چیز یک‌باره ناپدید نشود
+      alpha: Math.min(enterStages.alpha, 1 - segQ(0.88, 1)),
     };
   }
 
@@ -5719,7 +5736,7 @@ export class StageRenderer {
           Math.max(0.3, (holding.animIn || 2.2) / animSpeed),
           holdSeconds * 0.85,
         );
-        const exitSeconds = Math.max(0.15, (holding.animOut ?? 0.45) / animSpeed);
+        const exitSeconds = Math.max(0.15, (holding.animOut ?? 1.2) / animSpeed);
         const elapsed = Math.max(0, Math.min(1, holding.progress)) * holdSeconds;
         const remaining = Math.max(0, holdSeconds - elapsed);
         const stages = this.stopReveal(

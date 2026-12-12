@@ -644,7 +644,7 @@ export function stopAnimIn(value: unknown): number {
 /** مدتِ محوِ خروجِ نمایشِ توقف به ثانیه (۲٫۰٫۲۹) */
 export function stopAnimOut(value: unknown): number {
   const seconds = Number(value);
-  if (!Number.isFinite(seconds) || seconds <= 0) return 0.45;
+  if (!Number.isFinite(seconds) || seconds <= 0) return 1.2;
   return Math.round(Math.min(4, Math.max(0.15, seconds)) * 10) / 10;
 }
 

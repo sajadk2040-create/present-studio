@@ -2832,7 +2832,7 @@ export function FocusFields({
                             min={0.2}
                             max={2}
                             step={0.1}
-                            value={Number(waypoint.animOut ?? 0.45)}
+                            value={Number(waypoint.animOut ?? 1.2)}
                             onChange={(event) => patchPoint({ animOut: Number(event.target.value) })}
                           />
                           <span className="stop-seconds">
@@ -2843,7 +2843,7 @@ export function FocusFields({
                               min={0.2}
                               max={4}
                               step={0.1}
-                              value={Number(waypoint.animOut ?? 0.45)}
+                              value={Number(waypoint.animOut ?? 1.2)}
                               onChange={(event) => {
                                 const value = Number(event.target.value);
                                 if (!Number.isFinite(value)) return;
@@ -3106,7 +3106,7 @@ export function FocusFields({
                             min={0.2}
                             max={2}
                             step={0.1}
-                            value={Number(stop.animOut ?? 0.45)}
+                            value={Number(stop.animOut ?? 1.2)}
                             onChange={(event) => patchStop({ animOut: Number(event.target.value) })}
                           />
                           <span className="stop-seconds">
@@ -3117,7 +3117,7 @@ export function FocusFields({
                               min={0.2}
                               max={4}
                               step={0.1}
-                              value={Number(stop.animOut ?? 0.45)}
+                              value={Number(stop.animOut ?? 1.2)}
                               onChange={(event) => {
                                 const value = Number(event.target.value);
                                 if (!Number.isFinite(value)) return;
