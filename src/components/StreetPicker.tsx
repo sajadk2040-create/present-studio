@@ -389,15 +389,27 @@ export function StreetPicker({
             const level = tileZoom - step;
             if (level < 2) break;
             const factor = Math.pow(2, step);
+            const parentX = Math.floor(tx / factor);
+            const parentY = Math.floor(ty / factor);
             const image = tileCache.getFrom(
               sourceIndex,
               level,
               Math.floor(wrapped / factor),
-              Math.floor(ty / factor),
+              parentY,
               'plain',
             );
             if (!image) continue;
-            drawMapTile(ctx, image, sx, sy, tilePx * factor + 0.8, look);
+            /**
+             * جای کاشیِ والد (۲٫۰٫۱۰). ایراد کاربر: از زوم ۱۷٫۵ به بعد کاشی‌ها
+             * «درهم» می‌شدند. علت: والد با اندازه‌ی بزرگ‌شده ولی در گوشه‌ی
+             * کاشیِ فرزند کشیده می‌شد، پس برای هر خانه یک نسخه با جابه‌جاییِ
+             * اشتباه روی هم می‌افتاد. حالا والد در گوشه‌ی خودش می‌نشیند
+             * (`parentX / pTiles`) و اندازه‌اش هم همان بزرگ‌نمایی است.
+             */
+            const pTiles = tiles / factor;
+            const psx = (parentX / pTiles - center.x) * scale + size.w / 2;
+            const psy = (parentY / pTiles - center.y) * scale + size.h / 2;
+            drawMapTile(ctx, image, psx, psy, tilePx * factor + 0.8, look);
             break;
           }
         }
