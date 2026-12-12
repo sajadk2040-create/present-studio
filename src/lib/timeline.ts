@@ -1355,13 +1355,21 @@ function migrateBasemap(project: Project): Project {
 }
 
 export function loadStoredProject(fallback: Project): { project: Project; restored: boolean } {
+  /**
+   * پروژهٔ نمونه هم باید از همان `normalizeProject` بگذرد (۲٫۰٫۳۶).
+   *
+   * باگِ واقعی: `DEMO_PROJECT` بدونِ نرمال‌سازی برمی‌گشت و صحنه‌هایش کلیدِ
+   * `basemap` نداشتند؛ رندرر برای کلیدِ خالی «برداری/شماتیک» را پیش‌فرض
+   * می‌گرفت، پس تازه‌ترین اجرا هم نقشهٔ شماتیک نشان می‌داد و هیچ کاشی‌ای
+   * لود نمی‌شد — همان «نقشهٔ کاشی باز نشد».
+   */
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { project: fallback, restored: false };
+    if (!raw) return { project: normalizeProject(fallback, fallback), restored: false };
     const parsed = JSON.parse(raw);
     return { project: migrateBasemap(normalizeProject(parsed, fallback)), restored: true };
   } catch {
-    return { project: fallback, restored: false };
+    return { project: normalizeProject(fallback, fallback), restored: false };
   }
 }
 

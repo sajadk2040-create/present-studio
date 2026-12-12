@@ -1557,7 +1557,7 @@ export class StageRenderer {
        */
       if (scene.kind === 'focus') {
         // فقط وقتی خودِ صحنه کاشی می‌کشد (خیابانی + زیربنای کاشی)
-        if (!scene.focus.street || (scene.focus.basemap ?? 'vector') !== 'tiles') continue;
+        if ((scene.focus.basemap ?? 'tiles') !== 'tiles') continue;
         for (let i = 0; i < samples; i += 1) {
           const t = (i / Math.max(1, samples - 1)) * Math.max(0.001, scene.duration - 0.01);
           collect(this.focusCameraAt(scene, t).camera);
@@ -1565,8 +1565,11 @@ export class StageRenderer {
         continue;
       }
       if (scene.kind !== 'map') continue;
-      const streetMode = Boolean(scene.map.street || (scene.map.fromPoint && scene.map.toPoint));
-      if (!streetMode) continue;
+      /**
+       * دیگر شرطِ `street` لازم نیست (۲٫۰٫۳۶): با پیش‌فرضِ «کاشی»، هر صحنهٔ
+       * نقشه‌ای که دوربینش به سطحِ خیابان برسد کاشی می‌کشد — همان‌جا هم باید
+       * از قبل گرفته شود. `collect` خودش نماهای دور (مقیاسِ کم) را رد می‌کند.
+       */
       const route = this.resolveRoute(scene).route;
       const sceneMaxZoom = scene.map.fromPoint || scene.map.street ? 18.2 : 8.2;
       for (let i = 0; i < samples; i += 1) {
@@ -4010,7 +4013,7 @@ export class StageRenderer {
         return { x: screen.x, y: screen.y, r: 84 };
       },
     );
-    const basemapMode = scene.map.basemap ?? 'vector';
+    const basemapMode = scene.map.basemap ?? 'tiles';
     /**
      * زیربنای نزدیک (از ۲٫۰٫۱): ملاک، «مقیاس فعلی دوربین» است، نه فقط
      * پرچم `street` صحنه. پیش‌تر اگر صحنه حالت خیابانی نداشت، کاربر با
@@ -5591,7 +5594,7 @@ export class StageRenderer {
     if (street) {
       // نام معابر/محله از استخر همان شهرِ صحنه (۲٫۰٫۲)
       const focusCity = this.cityAtCamera(camera, scene.focus.cityId);
-      if ((scene.focus.basemap ?? 'vector') === 'tiles') {
+      if ((scene.focus.basemap ?? 'tiles') === 'tiles') {
         // بافتِ شماتیک زیر کاشی‌ها، تا جای بی‌کاشی نقشه بماند (۲٫۰٫۴)
         drawVectorBasemap(ctx, {
           camera,
@@ -5626,7 +5629,7 @@ export class StageRenderer {
         alpha,
         accent,
         cityId: focusCity,
-        lightBase: (scene.focus.basemap ?? 'vector') === 'tiles' ? this.mapIsLight : false,
+        lightBase: (scene.focus.basemap ?? 'tiles') === 'tiles' ? this.mapIsLight : false,
       });
     } else {
       this.drawGraticule(camera, scenePal);
