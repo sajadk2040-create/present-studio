@@ -311,16 +311,35 @@ function indexOfSource(name: string | null): number {
 
 /* --------------------- منابع مسدود (نتیجه‌ی آزمایش دسترسی) --------------------- */
 
+/**
+ * «منبعِ مسدود» حالا **موقت** است (۲٫۰٫۴۰).
+ *
+ * باگِ واقعی: هر منبعی که ۵ خطای پیاپی می‌داد، برای همیشه در `localStorage`
+ * مسدود می‌شد و دیگر هیچ‌وقت امتحان نمی‌شد. نتیجه در عمل: بعد از چند اجرا،
+ * آینه‌های OSM و Esri خیابانی «مسدود» می‌ماندند و فقط یک منبع (مثلاً نسخه‌ی
+ * تیره) زنده می‌ماند — یا هیچ‌کدام، و نقشه به بافتِ شماتیک می‌افتاد.
+ * حالا مسدودبودن در حافظه است، بعد از چند دقیقه خودش برداشته می‌شود و با
+ * اولین پاسخِ موفقِ همان منبع هم پاک می‌شود.
+ */
 const BLOCKED_KEY = 'present-studio:tiles:blocked:v4';
-let blockedNames: string[] = [];
+const BLOCK_TTL_MS = 4 * 60 * 1000;
+const blockedAt = new Map<string, number>();
 
 try {
-  if (typeof localStorage !== 'undefined') {
-    blockedNames = JSON.parse(localStorage.getItem(BLOCKED_KEY) ?? '[]');
-    if (!Array.isArray(blockedNames)) blockedNames = [];
-  }
+  // فهرستِ مسدودِ نسخه‌های قبل (که دائمی بود) یک‌بار پاک می‌شود.
+  if (typeof localStorage !== 'undefined') localStorage.removeItem(BLOCKED_KEY);
 } catch {
-  blockedNames = [];
+  /* بی‌اثر */
+}
+
+function isBlocked(name: string): boolean {
+  const at = blockedAt.get(name);
+  if (at === undefined) return false;
+  if (Date.now() - at > BLOCK_TTL_MS) {
+    blockedAt.delete(name);
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -329,18 +348,13 @@ try {
  * گرفته می‌شود تا نقشه هیچ‌وقت کاملاً بی‌کاشی نماند.
  */
 export function setBlockedSources(names: string[]): void {
-  blockedNames = [...new Set(names.filter((name) => indexOfSource(name) >= 0))];
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(BLOCKED_KEY, JSON.stringify(blockedNames));
-    }
-  } catch {
-    /* بی‌اثر */
-  }
+  const valid = new Set(names.filter((name) => indexOfSource(name) >= 0));
+  blockedAt.clear();
+  valid.forEach((name) => blockedAt.set(name, Date.now()));
 }
 
 export function getBlockedSources(): string[] {
-  return [...blockedNames];
+  return [...blockedAt.keys()].filter((name) => isBlocked(name));
 }
 
 /**
@@ -355,7 +369,7 @@ export function usableSourceIndexes(): number[] {
   const all = TILE_SOURCES.map((_, index) => index);
   const usable = all.filter(
     (index) =>
-      !TILE_SOURCES[index].requiresKey && !blockedNames.includes(TILE_SOURCES[index].name),
+      !TILE_SOURCES[index].requiresKey && !isBlocked(TILE_SOURCES[index].name),
   );
   return usable.length ? usable : all;
 }
@@ -387,7 +401,7 @@ function orderedIndexes(priority: string[]): number[] {
   // استفاده نمی‌شوند مگر اینکه کاربر خودش آن‌ها را انتخاب کرده باشد.
   const usable = result.filter(
     (index) =>
-      !blockedNames.includes(TILE_SOURCES[index].name) &&
+      !isBlocked(TILE_SOURCES[index].name) &&
       (!TILE_SOURCES[index].requiresKey || TILE_SOURCES[index].name === preferredName),
   );
   return usable.length ? usable : result;
@@ -404,7 +418,7 @@ export function defaultTileSource(): TileSource {
  */
 export function defaultTileIndex(dark = true): number {
   const remembered = indexOfSource(preferredName);
-  if (remembered >= 0 && !blockedNames.includes(preferredName!)) return remembered;
+  if (remembered >= 0 && !isBlocked(preferredName!)) return remembered;
   // پیش‌فرض‌ها فقط از منابع «بی‌کلید» انتخاب می‌شوند و از ۲٫۰٫۳۸ برای تمِ
   // تیره هم همان نقشهٔ روشن/اصلی است (نه Esri Dark Gray).
   void dark;
@@ -427,7 +441,7 @@ function overlayOrder(dark: boolean): number[] {
   const order = TILE_SOURCES[active]?.overlay ? [active, ...rest] : rest;
   return order.filter((index) => {
     const source = TILE_SOURCES[index];
-    return Boolean(source?.overlay) && !blockedNames.includes(source.name);
+    return Boolean(source?.overlay) && !isBlocked(source.name);
   });
 }
 
@@ -729,7 +743,7 @@ const TILE_TIMEOUT = 4000;
 const RETRY_DELAY = 3500;
 const MAX_ATTEMPTS = 3;
 /** چند خطای پیاپی یک منبع، یعنی «این منبع در دسترس نیست» */
-const SOURCE_FAILURE_LIMIT = 5;
+const SOURCE_FAILURE_LIMIT = 8;
 
 /** شمارنده‌ی خطاهای پیاپی هر منبع (با هر موفقیت صفر می‌شود) */
 const sourceFailures = new Map<string, number>();
@@ -1040,6 +1054,8 @@ class TileCache {
         clear();
         done();
         sourceFailures.set(source.name, 0);
+        // پاسخِ موفق، مسدودبودنِ موقتِ همان منبع را هم پاک می‌کند (۲٫۰٫۴۰)
+        blockedAt.delete(source.name);
         // سرور OSM وقتی درخواست را بلاک کند، یک تصویرِ صفحه‌ی خطای بزرگ‌تر از
         // کاشی (متن «osm.wiki/block») برمی‌گرداند که با onload هم بارگذاری
         // می‌شود. اندازه‌ی غیر‌کاشی را خطا حساب می‌کنیم تا هرگز روی اسلاید نیاید.
@@ -1091,8 +1107,9 @@ class TileCache {
     if (name) {
       const count = (sourceFailures.get(name) ?? 0) + 1;
       sourceFailures.set(name, count);
-      if (count >= SOURCE_FAILURE_LIMIT && !blockedNames.includes(name)) {
-        const nextBlocked = [...blockedNames, name];
+      if (count >= SOURCE_FAILURE_LIMIT && !isBlocked(name)) {
+        const nextBlocked = [...getBlockedSources(), name];
+        // اگر همه‌ی منابع مسدود شوند، دیگر مسدودکردن بی‌معناست
         if (nextBlocked.length < TILE_SOURCES.length) {
           setBlockedSources(nextBlocked);
           sourceFailures.clear();

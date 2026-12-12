@@ -23,6 +23,7 @@ import {
   installBundleSource,
   preloadTiles,
   probeSources,
+  setBlockedSources,
   setPreferredSource,
   tileCache,
 } from './lib/tiles';
@@ -1801,16 +1802,18 @@ export default function App() {
        * این شبکه جواب نمی‌دهد. منابع آزمایش می‌شوند و اولین منبعِ سالمِ
        * **روشن** انتخاب می‌شود، بعد همان فهرست یک‌بار دیگر گرفته می‌شود.
        */
-      if (!result.loaded) {
+      if (result.loaded < result.total * 0.5) {
         const probes = await probeSources();
         const working = probes.filter(
           (item) => item.ok && !item.requiresKey && !TILE_SOURCES[item.index]?.darkBase,
         );
         const chosen = working[0] ?? probes.find((item) => item.ok && !item.requiresKey);
         if (chosen) {
+          // هر «مسدودِ موقتِ» قبلی برداشته می‌شود تا منبعِ تازه واقعاً امتحان شود
+          setBlockedSources([]);
           setPreferredSource(chosen.name);
           tileCache.resetFailed();
-          result = await run(0);
+          result = await run(result.loaded);
           if (result.loaded) {
             showToast(`منبعِ کاشی عوض شد: «${chosen.label}» جواب داد و نقشه از همین منبع می‌آید.`);
           }
