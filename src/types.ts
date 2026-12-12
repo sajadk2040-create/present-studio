@@ -238,6 +238,8 @@ export interface FocusRouteStop {
   animOut?: number;
   /** ضریب سرعتِ انیمیشن ۰٫۴ تا ۲٫۵ (۲٫۰٫۲۹)؛ خالی = ۱ */
   animSpeed?: number;
+  /** حالتِ خروج (۲٫۰٫۳۱)؛ خالی = پرده‌ایِ معکوس */
+  animOutMode?: StopExitAnim;
 }
 
 /**
@@ -251,6 +253,18 @@ export interface FocusRouteStop {
  * - `zoom`: از بزرگ به اندازهٔ خود می‌آید
  */
 export type StopAnim = 'reveal' | 'fade' | 'rise' | 'pop' | 'slide' | 'zoom';
+
+/**
+ * حالتِ **خروجِ** نمایشِ توقف (۲٫۰٫۳۱) — مستقل از انیمیشنِ ورود.
+ *
+ * پیش‌تر بسته‌شدنِ پرده‌ای فقط وقتی اجرا می‌شد که انیمیشنِ ورود هم `reveal`
+ * بود؛ کاربر می‌خواست خودش انتخاب کند. اکنون هر توقف حالتِ خروجِ جدا دارد:
+ * - `curtain`: **پرده‌ایِ معکوس** — اول متن، بعد کادر، آخر خط جمع می‌شود
+ * - `fade`: محوِ سادهٔ کلِ نمایش، بدون تغییرِ هندسه
+ * - `shrink`: کادر و متن به سمتِ نقطه جمع می‌شوند و خط کوتاه می‌شود
+ * - `cut`: بدون حرکت؛ نمایش در پایانِ ایست یک‌باره برداشته می‌شود
+ */
+export type StopExitAnim = 'curtain' | 'fade' | 'shrink' | 'cut';
 
 /**
  * نوع نمایشِ توقف (۲٫۰٫۲۰):
@@ -294,6 +308,8 @@ export interface FocusWaypoint {
   animOut?: number;
   /** ضریب سرعتِ انیمیشن ۰٫۴ تا ۲٫۵ (۲٫۰٫۲۹)؛ خالی = ۱ */
   animSpeed?: number;
+  /** حالتِ خروج (۲٫۰٫۳۱)؛ خالی = پرده‌ایِ معکوس */
+  animOutMode?: StopExitAnim;
 }
 
 export interface HighlightSceneData {

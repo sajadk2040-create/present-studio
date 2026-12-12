@@ -23,6 +23,7 @@ import type {
   SceneSpan,
   StatsScene,
   StopAnim,
+  StopExitAnim,
   TableData,
   TableScene,
   NewspaperScene,
@@ -654,6 +655,22 @@ export function stopAnimSpeed(value: unknown): number {
   if (!Number.isFinite(speed) || speed <= 0) return 1;
   return Math.round(Math.min(2.5, Math.max(0.4, speed)) * 20) / 20;
 }
+/**
+ * حالتِ خروجِ نمایشِ توقف (۲٫۰٫۳۱)؛ خالی/ناشناخته = پرده‌ایِ معکوس.
+ *
+ * پیش از این، خروجِ سه‌مرحله‌ای فقط با انیمیشنِ ورودِ `reveal` اجرا می‌شد و
+ * کاربر راهی برای انتخابش نداشت. حالا مستقل است.
+ */
+export function stopExitMode(value: unknown): StopExitAnim {
+  return value === 'fade' || value === 'shrink' || value === 'cut' ? value : 'curtain';
+}
+
+export const STOP_EXIT_LABELS: Record<StopExitAnim, string> = {
+  curtain: 'پرده‌ایِ معکوس (متن ← کادر ← خط)',
+  fade: 'محوِ ساده',
+  shrink: 'جمع‌شدن به نقطه',
+  cut: 'قطعِ ناگهانی',
+};
 
 /** جابه‌جاییِ کادر توقف، کسری از بوم در بازهٔ −۰٫۴ تا ۰٫۴ (۲٫۰٫۲۵) */
 export function stopOffset(value: unknown): number {
@@ -889,6 +906,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                       animIn: stopAnimIn(stop.animIn),
                       animOut: stopAnimOut(stop.animOut),
                       animSpeed: stopAnimSpeed(stop.animSpeed),
+                      animOutMode: stopExitMode(stop.animOutMode),
                     }))
                     .slice(0, 8)
                 : [],
@@ -929,6 +947,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                     animIn: stopAnimIn(item.animIn),
                     animOut: stopAnimOut(item.animOut),
                     animSpeed: stopAnimSpeed(item.animSpeed),
+                    animOutMode: stopExitMode(item.animOutMode),
                   };
                 })
                 .slice(0, 8),

@@ -236,10 +236,11 @@ import {
   stopAnimIn,
   stopAnimOut,
   stopAnimSpeed,
+  stopExitMode,
   stopOffset,
   stopSize,
 } from '../lib/timeline';
-import type { City, StopAnim } from '../types';
+import type { City, StopAnim, StopExitAnim } from '../types';
 import {
   estimateSpeechSeconds,
   faNumber,
@@ -4681,6 +4682,7 @@ export class StageRenderer {
     animIn: number;
     animOut: number;
     animSpeed: number;
+    animOutMode: StopExitAnim;
   }> {
     const list = Array.isArray(scene.focus.waypoints)
       ? scene.focus.waypoints.filter((item) => item && item.point)
@@ -4713,6 +4715,7 @@ export class StageRenderer {
         animIn: stopAnimIn(item.animIn),
         animOut: stopAnimOut(item.animOut),
         animSpeed: stopAnimSpeed(item.animSpeed),
+        animOutMode: stopExitMode(item.animOutMode),
       }));
     }
     if (scene.focus.toPoint) {
@@ -4732,6 +4735,7 @@ export class StageRenderer {
           animIn: 2.2,
           animOut: 1.2,
           animSpeed: 1,
+          animOutMode: 'curtain' as const,
         },
       ];
     }
@@ -4859,7 +4863,7 @@ export class StageRenderer {
     scene: FocusScene,
     kind: 'waypoint' | 'stop',
     index: number,
-  ): { start: number; end: number } | null {
+  ): { start: number; end: number; exit: number } | null {
     const route = this.focusRouteWorld(scene);
     const legsMeta = this.focusRouteLegs(scene);
     const marks = route?.marks ?? [];
@@ -4913,7 +4917,19 @@ export class StageRenderer {
     }
     if (best < 0) return null;
     const start = plan.starts[best];
-    return { start, end: start + plan.holds[best].hold };
+    /**
+     * پنجرهٔ خروج (۲٫۰٫۳۱): پنل با همین عدد دقیقاً همان لحظه‌ای را پخش می‌کند
+     * که کارت شروع به بسته‌شدن می‌کند — همان فرمولِ رندرر (÷ ضریبِ سرعت).
+     */
+    const meta =
+      kind === 'waypoint'
+        ? legsMeta[index]
+        : (scene.focus.routeStops ?? [])[index];
+    const exit = Math.max(
+      0.15,
+      stopAnimOut(meta?.animOut) / Math.max(0.4, stopAnimSpeed(meta?.animSpeed)),
+    );
+    return { start, end: start + plan.holds[best].hold, exit };
   }
 
   /**
@@ -5007,6 +5023,8 @@ export class StageRenderer {
       animIn: number;
       animOut: number;
       animSpeed: number;
+      /** حالتِ خروج (۲٫۰٫۳۱) */
+      animOutMode: StopExitAnim;
       /** مدتِ همین ایست به ثانیه (پس از مقیاسِ بودجهٔ صحنه) */
       holdSeconds: number;
       progress: number;
@@ -5195,6 +5213,7 @@ export class StageRenderer {
         animIn: stopAnimIn(leg.animIn),
         animOut: stopAnimOut(leg.animOut),
         animSpeed: stopAnimSpeed(leg.animSpeed),
+        animOutMode: stopExitMode(leg.animOutMode),
       })),
       ...(scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
@@ -5211,6 +5230,7 @@ export class StageRenderer {
         animIn: stopAnimIn(stop.animIn),
         animOut: stopAnimOut(stop.animOut),
         animSpeed: stopAnimSpeed(stop.animSpeed),
+        animOutMode: stopExitMode(stop.animOutMode),
       })),
     ];
     /**
@@ -5274,6 +5294,7 @@ export class StageRenderer {
             animIn: stopAnimIn(meta?.animIn),
             animOut: stopAnimOut(meta?.animOut),
             animSpeed: stopAnimSpeed(meta?.animSpeed),
+            animOutMode: stopExitMode(meta?.animOutMode),
             holdSeconds: Math.max(0.3, state.holding.hold),
             progress: state.holdProgress,
           }
@@ -5324,8 +5345,14 @@ export class StageRenderer {
     anim: StopAnim,
     enterSeconds: number,
     exitSeconds: number,
+    exitMode: StopExitAnim = 'curtain',
   ): { line: number; open: number; unroll: number; content: number; alpha: number } {
-    if (anim !== 'reveal') return { line: 1, open: 1, unroll: 1, content: 1, alpha: 1 };
+    /**
+     * ورودِ پرده‌ای فقط با انیمیشنِ `reveal`؛ بقیه یک‌جا ظاهر می‌شوند و فقط
+     * `stopAnimFrame` آن‌ها را می‌آورد. **خروج** اما مستقل است (۲٫۰٫۳۱): حالتِ
+     * خروجِ انتخاب‌شده در پنل روی هر انیمیشنِ ورودی اجرا می‌شود.
+     */
+    const plain = { line: 1, open: 1, unroll: 1, content: 1, alpha: 1 };
     /**
      * زمان‌بندی بر حسبِ **ثانیه** است، نه درصدِ مدتِ ایست (۲٫۰٫۲۹): با بلندتر
      * شدنِ توقف، ورودِ کارت کندتر نمی‌شود و پنجرهٔ ورود/خروج تنظیمِ جداست.
@@ -5341,23 +5368,51 @@ export class StageRenderer {
      * کشیده می‌شد باز می‌شد؛ حالا هر مرحله بعد از تمام‌شدنِ قبلی شروع می‌شود
      * و هر کدام ease-in-out مستقل دارد.
      */
-    const enterStages = {
-      line: seg(0, 0.26),
-      open: seg(0.26, 0.52),
-      unroll: seg(0.52, 0.78),
-      content: seg(0.78, 1),
-      alpha: clamp(t / 0.12),
-    };
-    /**
-     * بسته‌شدن = **معکوسِ پرده‌ای** (۲٫۰٫۳۰): اول متن می‌رود، بعد کادر از
-     * همان لبهٔ نزدیک جمع می‌شود (بالا و عرض) و آخر خط به سمتِ نقطه برمی‌گردد.
-     * پیش‌تر خروج فقط یک محوِ ساده بود.
-     */
+    const enterStages =
+      anim === 'reveal'
+        ? {
+            line: seg(0, 0.26),
+            open: seg(0.26, 0.52),
+            unroll: seg(0.52, 0.78),
+            content: seg(0.78, 1),
+            alpha: clamp(t / 0.12),
+          }
+        : plain;
     const exitS = Math.max(0.15, exitSeconds);
     const q = clamp(1 - left / exitS); // ۰ = شروعِ خروج، ۱ = پایان
     if (q <= 0) return enterStages;
     const segQ = (from: number, to: number) =>
       this.easeInOut(clamp((q - from) / Math.max(0.001, to - from)));
+    /** محوِ ساده: فقط شفافیت، بدونِ تغییرِ هندسه (۲٫۰٫۳۱) */
+    if (exitMode === 'fade') {
+      return { ...enterStages, alpha: Math.min(enterStages.alpha, 1 - segQ(0, 1)) };
+    }
+    /**
+     * قطع (۲٫۰٫۳۱): تا آخرین فریمِ ایست دست‌نخورده می‌ماند و همان‌جا یک‌باره
+     * برداشته می‌شود — بی‌حرکت و بی‌محو.
+     */
+    if (exitMode === 'cut') {
+      return q >= 0.995 ? { line: 0, open: 0, unroll: 0, content: 0, alpha: 0 } : enterStages;
+    }
+    /**
+     * جمع‌شدن به نقطه (۲٫۰٫۳۱): متن زودتر می‌رود، کادر عرض و ارتفاعش را با هم
+     * از دست می‌دهد و به لبهٔ نزدیکِ نقطه می‌چسبد، آخر خط کوتاه می‌شود.
+     */
+    if (exitMode === 'shrink') {
+      const gather = segQ(0, 0.82);
+      return {
+        line: Math.min(enterStages.line, 1 - segQ(0.7, 1)),
+        open: Math.min(enterStages.open, 1 - gather),
+        unroll: Math.min(enterStages.unroll, 1 - gather),
+        content: Math.min(enterStages.content, 1 - segQ(0, 0.5)),
+        alpha: Math.min(enterStages.alpha, 1 - segQ(0.86, 1)),
+      };
+    }
+    /**
+     * بسته‌شدن = **معکوسِ پرده‌ای** (۲٫۰٫۳۰ / پیش‌فرضِ ۲٫۰٫۳۱): اول متن
+     * می‌رود، بعد کادر از همان لبهٔ نزدیک جمع می‌شود (بالا و عرض) و آخر خط
+     * به سمتِ نقطه برمی‌گردد.
+     */
     return {
       line: Math.min(enterStages.line, 1 - segQ(0.66, 1)),
       open: Math.min(enterStages.open, 1 - segQ(0.3, 0.72)),
@@ -5381,10 +5436,18 @@ export class StageRenderer {
     enterSeconds: number,
     exitSeconds: number,
     side: 'left' | 'right' = 'right',
+    exitMode: StopExitAnim = 'curtain',
   ): { alpha: number; dx: number; dy: number; scale: number } {
     /** همان قاعده: پنجرهٔ ورود/خروج بر حسبِ ثانیه و مستقل از مدتِ ایست */
     const enter = clamp(elapsed / Math.max(0.25, enterSeconds));
-    const exit = clamp(remaining / Math.max(0.15, exitSeconds));
+    /**
+     * با خروجِ «پرده‌ای» یا «قطع» هندسهٔ خروج را `stopReveal` می‌سازد؛ اگر
+     * این‌جا هم محوِ تدریجی اعمال شود، کارت دو بار محو می‌شود (۲٫۰٫۳۱).
+     */
+    const exit =
+      exitMode === 'curtain' || exitMode === 'cut'
+        ? 1
+        : clamp(remaining / Math.max(0.15, exitSeconds));
     const gate = Math.min(enter, exit);
     const ease = this.easeInOut(gate);
     const bounce = 1 + Math.sin(Math.min(1, enter) * Math.PI) * 0.08;
@@ -5739,12 +5802,14 @@ export class StageRenderer {
         const exitSeconds = Math.max(0.15, (holding.animOut ?? 1.2) / animSpeed);
         const elapsed = Math.max(0, Math.min(1, holding.progress)) * holdSeconds;
         const remaining = Math.max(0, holdSeconds - elapsed);
+        const exitMode = stopExitMode(holding.animOutMode);
         const stages = this.stopReveal(
           elapsed,
           remaining,
           holding.anim ?? 'reveal',
           enterSeconds,
           exitSeconds,
+          exitMode,
         );
         const side =
           holding.side === 'auto'
@@ -5756,7 +5821,15 @@ export class StageRenderer {
         const frame =
           anim === 'reveal'
             ? { alpha: 1, dx: 0, dy: 0, scale: 1 }
-            : this.stopAnimFrame(anim, elapsed, remaining, enterSeconds, exitSeconds, side);
+            : this.stopAnimFrame(
+              anim,
+              elapsed,
+              remaining,
+              enterSeconds,
+              exitSeconds,
+              side,
+              exitMode,
+            );
         /**
          * اندازه و انیمیشنِ نمایش (۲٫۰٫۲۳/۲۴): اندازه روی کلِ نمایش (متن و
          * تصویر با هم) اثر می‌گذارد؛ انیمیشنِ «پرده‌ای» مرحله‌به‌مرحله است و

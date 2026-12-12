@@ -2992,6 +2992,25 @@ kbd {
   white-space: nowrap;
 }
 
+/* انتخابِ حالتِ خروجِ کارت (۲٫۰٫۳۱): برچسب ثابت، منو کشسان */
+.stop-exit-mode {
+  flex-wrap: nowrap;
+}
+
+.stop-exit-mode .field-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.stop-exit-mode .select {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  padding: 7px 10px;
+  padding-inline-start: 26px;
+  background-position: calc(10px) calc(50% + 1px), calc(15px) calc(50% + 1px);
+}
+
 /* ورودیِ عددیِ مدت توقف (۲٫۰٫۲۸): عدد را می‌شود تایپ کرد، نه فقط کشیدن */
 .stop-seconds {
   display: inline-flex;

@@ -2854,6 +2854,24 @@ export default function App() {
                     return;
                   }
                   const half = (window.end - window.start) / 2;
+                  if (enter === 'exit') {
+                    /**
+                     * پخشِ خروج (۲٫۰٫۳۱): از کمی قبل از پنجرهٔ بسته‌شدن تا
+                     * پایانِ همان ایست، تا حالتِ خروجِ انتخابی (پرده‌ایِ معکوس،
+                     * محو، جمع‌شدن یا قطع) دیده شود. مدتِ خروج را خودِ رندرر
+                     * می‌دهد (`window.exit`) تا پیش‌نمایش و خروجی یکی باشند، و
+                     * بعد از پایانِ ایست پخش می‌ایستد (نه صحنهٔ بعد).
+                     */
+                    const from = Math.max(0, window.end - window.exit - 0.15);
+                    player.seek(span.start + from);
+                    player.playUntil(span.start + Math.max(0, window.end));
+                    showToast(
+                      `پخشِ خروجِ نمایش: ثانیهٔ ${toFa(from.toFixed(1))} تا ${toFa(
+                        Math.max(0, window.end).toFixed(1),
+                      )} — بعد از آن می‌ایستد.`,
+                    );
+                    return;
+                  }
                   if (enter === 'enter') {
                     /**
                      * از **خودِ شروعِ ایست** پخش می‌شود (۲٫۰٫۲۶) تا خط از

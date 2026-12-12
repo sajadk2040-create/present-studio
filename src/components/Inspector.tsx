@@ -49,6 +49,7 @@ import type {
   Scene,
   SocialScene,
   StatsScene,
+  StopExitAnim,
   TableScene,
   NewspaperScene,
   ClipScene,
@@ -150,11 +151,13 @@ import { routing, routeProviderLabel } from '../lib/routing';
 import { CityPicker } from './CityPicker';
 import { ImageIcon, SparkIcon, TargetIcon } from './icons';
 import {
+  STOP_EXIT_LABELS,
   autoDuration,
   estimateSpeechSeconds,
   faNumber,
   mapFacts,
   parseFaNumber,
+  stopExitMode,
   toFa,
 } from '../lib/timeline';
 import {
@@ -240,7 +243,11 @@ interface InspectorProps {
   /** حالت جابه‌جایی روشن است */
   layoutEditing?: boolean;
   /** پیش‌نمایش توقف؛ `enter` انیمیشن ورود را پخش می‌کند (۲٫۰٫۲۱/۲۵) */
-  onPreviewStop?: (kind: 'waypoint' | 'stop', index: number, mode?: 'center' | 'enter') => void;
+  onPreviewStop?: (
+    kind: 'waypoint' | 'stop',
+    index: number,
+    mode?: 'center' | 'enter' | 'exit',
+  ) => void;
   /** ثانیهٔ توقف‌های زمان‌بندی‌شدهٔ صحنهٔ جاری، از خودِ رندرر (۲٫۰٫۲۱٫۱) */
   stopMoments?: {
     waypoint: Array<number | null>;
@@ -2237,7 +2244,11 @@ export function FocusFields({
    * پیش‌نمایش یک توقف (۲٫۰٫۲۱/۲۵): `center` = فریمِ کاملِ نمایش،
    * `enter` = پخش از کمی قبل از ایستادن تا انیمیشن ورود دیده شود.
    */
-  onPreviewStop?: (kind: 'waypoint' | 'stop', index: number, mode?: 'center' | 'enter') => void;
+  onPreviewStop?: (
+    kind: 'waypoint' | 'stop',
+    index: number,
+    mode?: 'center' | 'enter' | 'exit',
+  ) => void;
   /** ثانیهٔ زمان‌بندی‌شدهٔ هر توقف (از رندرر) */
   stopMoments?: {
     waypoint: Array<number | null>;
@@ -2298,7 +2309,11 @@ export function FocusFields({
   const scheduledHold = activeStops.reduce((sum, stop) => sum + stop.hold, 0);
   const hasStop = (kind: 'waypoint' | 'stop', index: number) =>
     activeStops.some((stop) => stop.kind === kind && stop.index === index);
-  const previewStop = (kind: 'waypoint' | 'stop', index: number, mode: 'center' | 'enter' = 'center') => {
+  const previewStop = (
+    kind: 'waypoint' | 'stop',
+    index: number,
+    mode: 'center' | 'enter' | 'exit' = 'center',
+  ) => {
     onPreviewStop?.(kind, index, mode);
   };
   /** برچسبِ زمانِ توقف برای کارت پنل — «ایست در ۸٫۳ ثانیه از ۱۴» */
@@ -2824,14 +2839,32 @@ export function FocusFields({
                             <span>ثانیه</span>
                           </span>
                         </label>
+                        <div className="stop-card-duration stop-exit-mode">
+                          <span className="field-label">حالتِ خروج</span>
+                          <Select
+                            value={stopExitMode(waypoint.animOutMode)}
+                            onChange={(event) =>
+                              patchPoint({
+                                animOutMode: event.target.value as StopExitAnim,
+                              })
+                            }
+                          >
+                            {(Object.keys(STOP_EXIT_LABELS) as StopExitAnim[]).map((key) => (
+                              <option key={key} value={key}>
+                                {STOP_EXIT_LABELS[key]}
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
                         <label className="stop-card-duration">
-                          <span className="field-label">محوِ خروج</span>
+                          <span className="field-label">مدتِ خروج</span>
                           <input
                             className="range"
                             type="range"
                             min={0.2}
                             max={2}
                             step={0.1}
+                            disabled={stopExitMode(waypoint.animOutMode) === 'cut'}
                             value={Number(waypoint.animOut ?? 1.2)}
                             onChange={(event) => patchPoint({ animOut: Number(event.target.value) })}
                           />
@@ -2843,6 +2876,7 @@ export function FocusFields({
                               min={0.2}
                               max={4}
                               step={0.1}
+                              disabled={stopExitMode(waypoint.animOutMode) === 'cut'}
                               value={Number(waypoint.animOut ?? 1.2)}
                               onChange={(event) => {
                                 const value = Number(event.target.value);
@@ -2948,6 +2982,15 @@ export function FocusFields({
                               onClick={() => previewStop('waypoint', index, 'enter')}
                             >
                               ▶ پخش ورودِ انیمیشن
+                            </button>
+                          ) : null}
+                          {hasStop('waypoint', index) ? (
+                            <button
+                              type="button"
+                              className="chip-btn"
+                              onClick={() => previewStop('waypoint', index, 'exit')}
+                            >
+                              ▶ پخش خروجِ انیمیشن
                             </button>
                           ) : null}
                           {hasStop('waypoint', index) ? (
@@ -3098,14 +3141,32 @@ export function FocusFields({
                             <span>ثانیه</span>
                           </span>
                         </label>
+                        <div className="stop-card-duration stop-exit-mode">
+                          <span className="field-label">حالتِ خروج</span>
+                          <Select
+                            value={stopExitMode(stop.animOutMode)}
+                            onChange={(event) =>
+                              patchStop({
+                                animOutMode: event.target.value as StopExitAnim,
+                              })
+                            }
+                          >
+                            {(Object.keys(STOP_EXIT_LABELS) as StopExitAnim[]).map((key) => (
+                              <option key={key} value={key}>
+                                {STOP_EXIT_LABELS[key]}
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
                         <label className="stop-card-duration">
-                          <span className="field-label">محوِ خروج</span>
+                          <span className="field-label">مدتِ خروج</span>
                           <input
                             className="range"
                             type="range"
                             min={0.2}
                             max={2}
                             step={0.1}
+                            disabled={stopExitMode(stop.animOutMode) === 'cut'}
                             value={Number(stop.animOut ?? 1.2)}
                             onChange={(event) => patchStop({ animOut: Number(event.target.value) })}
                           />
@@ -3117,6 +3178,7 @@ export function FocusFields({
                               min={0.2}
                               max={4}
                               step={0.1}
+                              disabled={stopExitMode(stop.animOutMode) === 'cut'}
                               value={Number(stop.animOut ?? 1.2)}
                               onChange={(event) => {
                                 const value = Number(event.target.value);
@@ -3211,6 +3273,14 @@ export function FocusFields({
                         onClick={() => previewStop('stop', index, 'enter')}
                       >
                         ▶ پخش ورودِ انیمیشن
+                      </button>
+                      <button
+                        type="button"
+                        className="chip-btn"
+                        disabled={!hasStop('stop', index)}
+                        onClick={() => previewStop('stop', index, 'exit')}
+                      >
+                        ▶ پخش خروجِ انیمیشن
                       </button>
                       <button
                         type="button"
