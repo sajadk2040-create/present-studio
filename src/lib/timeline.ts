@@ -656,37 +656,72 @@ export function stopAnimSpeed(value: unknown): number {
   return Math.round(Math.min(2.5, Math.max(0.4, speed)) * 20) / 20;
 }
 /**
- * پنجره‌های واقعیِ ورود/خروج در یک ایست (۲٫۰٫۳۳).
+ * پنجره‌های واقعیِ ورود/خروج در یک ایست (۲٫۰٫۳۳ / ۲٫۰٫۳۴).
  *
- * ایراد کاربر: «کادر پس از باز شدن سریع بسته می‌شود». ریشه این بود که هر دو
- * پنجره فقط با تنظیمِ خودشان حساب می‌شدند و **مجموعشان** با مدتِ ایست سنجیده
- * نمی‌شد؛ در ایستِ کوتاه (مثلاً ۲٫۵ ثانیه‌ای که رندرر برای نقطهٔ دارای متن
- * می‌گذارد) ورود ۲٫۲ و خروج ۱٫۲ هم‌پوشانی می‌کردند و کارت همان‌لحظه که باز
- * می‌شد، بسته می‌شد.
+ * دو ایرادِ پشتِ سرِ هم این تابع را ساخت:
+ * ۱) ۲٫۰٫۳۳ — «کادر پس از باز شدن سریع بسته می‌شود»: پنجره‌ها با هم‌پوشانی
+ *    شروع می‌شدند. راه‌حل: ورود از **ابتدای** ایست، خروج تا **انتهای** آن و
+ *    دست‌کم یک بازهٔ کوتاه کارتِ کاملِ وسط.
+ * ۲) ۲٫۰٫۳۴ — «تنظیمِ ورود ۲٫۲ و خروج ۲ بی‌اثرند و سرعت فقط روی ورود
+ *    اثر دارد»: سقف‌های سختِ ۴۰٪/۳۰٪ در ایست‌های کوتاه همهٔ مقدارها را به
+ *    یک عدد می‌بستند. حالا سقفِ ثابت نداریم؛ اگر مجموعِ درخواستی از بودجهٔ
+ *    ایست بیشتر شود، هر دو پنجره **به یک نسبت** کم می‌شوند تا نسبتِ
+ *    ورود/خروجی که کاربر خواسته حفظ شود و فقط همان‌قدر جا باز شود که
+ *    کارت دست‌کم `minFull` کامل بماند.
  *
- * قاعدهٔ تازه: ورود از **ابتدای** ایست و خروج تا **انتهای** آن، و هیچ‌کدام
- * بیش از سهمِ خودش از ایست نباشد — ورود حداکثر ۴۰٪ و خروج حداکثر ۳۰٪ — تا
- * دست‌کم ۳۰٪ ایست کارتِ کاملاً باز بماند. تنظیمِ کاربر سقف است، نه الزام.
+ * سرعتِ انیمیشن روی **هر دو** پنجره اثر می‌گذارد (ورود و خروج هر دو تقسیم
+ * بر ضریبِ سرعت می‌شوند) — نه فقط ورود.
  */
 export function stopAnimWindows(
   holdSeconds: unknown,
   animIn: unknown,
   animOut: unknown,
   animSpeed: unknown,
-): { total: number; enter: number; exit: number; full: number } {
+): { total: number; enter: number; exit: number; full: number; scaled: boolean } {
   const total = Math.max(0.3, Number(holdSeconds) || 0);
   const speed = stopAnimSpeed(animSpeed);
-  const wantEnter = stopAnimIn(animIn) / speed;
-  const wantExit = stopAnimOut(animOut) / speed;
+  const wantEnter = Math.max(0.12, stopAnimIn(animIn) / speed);
+  const wantExit = Math.max(0.1, stopAnimOut(animOut) / speed);
+  /** کمترین زمانی که کارت کاملاً باز دیده می‌شود تا «باز شد و رفت» رخ ندهد */
+  const minFull = Math.min(0.5, total * 0.2);
+  const budget = Math.max(0.05, total - minFull);
+  const want = wantEnter + wantExit;
+  const k = want > budget ? budget / want : 1;
   const round = (value: number) => Math.round(value * 100) / 100;
-  const enter = Math.min(wantEnter, total * 0.4);
-  const exit = Math.min(wantExit, total * 0.3);
+  const enter = wantEnter * k;
+  const exit = wantExit * k;
   return {
     total,
-    enter: round(Math.max(0.12, enter)),
-    exit: round(Math.max(0.1, exit)),
+    enter: round(Math.max(0.1, enter)),
+    exit: round(Math.max(0.08, exit)),
     full: round(Math.max(0, total - enter - exit)),
+    scaled: k < 0.999,
   };
+}
+
+/**
+ * مدتِ واقعیِ ایست پس از جا دادنِ انیمیشن (۲٫۰٫۳۴).
+ *
+ * تنظیم‌های «انیمیشن ورود» و «مدت خروج» مقدارِ خودشان را دارند؛ اگر مدتِ
+ * ایستِ خواسته‌شده از مجموعِ آن‌ها (+ یک لحظه کارتِ کامل) کمتر باشد، ایست
+ * همان‌قدر **کشیده** می‌شود تا انیمیشن کامل و بدونِ هم‌پوشانی اجرا شود.
+ * این همان قاعده‌ای است که ۲٫۰٫۲۸ برای طولِ صحنه گذاشت («اگر توقف جا نشود
+ * صحنه بلندتر می‌شود»)، حالا برای خودِ توقف هم اعمال می‌شود؛ پنل همین عددِ
+ * واقعی را نشان می‌دهد.
+ */
+export function stopHoldForAnim(
+  hold: unknown,
+  animIn: unknown,
+  animOut: unknown,
+  animSpeed: unknown,
+): number {
+  const total = Math.max(0, Number(hold) || 0);
+  if (total <= 0.02) return total;
+  const speed = stopAnimSpeed(animSpeed);
+  const enter = Math.max(0.12, stopAnimIn(animIn) / speed);
+  const exit = Math.max(0.1, stopAnimOut(animOut) / speed);
+  const minFull = Math.min(0.5, Math.max(0.4, total * 0.2));
+  return Math.round(Math.max(total, enter + exit + minFull) * 100) / 100;
 }
 
 /**

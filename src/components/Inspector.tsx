@@ -160,6 +160,7 @@ import {
   parseFaNumber,
   stopAnimWindows,
   stopExitMode,
+  stopHoldForAnim,
   toFa,
 } from '../lib/timeline';
 import {
@@ -2864,15 +2865,24 @@ export function FocusFields({
                         {hold > 0.02 ? (
                           <p className="field-hint stop-window-hint">
                             {(() => {
-                              const w = stopAnimWindows(
+                              const real = stopHoldForAnim(
                                 hold,
                                 waypoint.animIn,
                                 waypoint.animOut,
                                 waypoint.animSpeed,
                               );
-                              return `از ${faSeconds(w.total)} ثانیه: ورود ${faSeconds(
-                                w.enter,
-                              )} · کامل ${faSeconds(w.full)} · خروج ${faSeconds(w.exit)}`;
+                              const w = stopAnimWindows(
+                                real,
+                                waypoint.animIn,
+                                waypoint.animOut,
+                                waypoint.animSpeed,
+                              );
+                              const split = `ورود ${faSeconds(w.enter)} · کامل ${faSeconds(
+                                w.full,
+                              )} · خروج ${faSeconds(w.exit)}`;
+                              return real > hold + 0.05
+                                ? `ایست ${faSeconds(hold)} → ${faSeconds(real)} ثانیه تا انیمیشن جا شود: ${split}`
+                                : `از ${faSeconds(w.total)} ثانیه: ${split}`;
                             })()}
                           </p>
                         ) : null}
@@ -3184,15 +3194,27 @@ export function FocusFields({
                         {Number(stop.hold ?? 2) > 0.02 ? (
                           <p className="field-hint stop-window-hint">
                             {(() => {
-                              const w = stopAnimWindows(
-                                Number(stop.hold ?? 2),
+                              const holdValue = Number(stop.hold ?? 2);
+                              const real = stopHoldForAnim(
+                                holdValue,
                                 stop.animIn,
                                 stop.animOut,
                                 stop.animSpeed,
                               );
-                              return `از ${faSeconds(w.total)} ثانیه: ورود ${faSeconds(
-                                w.enter,
-                              )} · کامل ${faSeconds(w.full)} · خروج ${faSeconds(w.exit)}`;
+                              const w = stopAnimWindows(
+                                real,
+                                stop.animIn,
+                                stop.animOut,
+                                stop.animSpeed,
+                              );
+                              const split = `ورود ${faSeconds(w.enter)} · کامل ${faSeconds(
+                                w.full,
+                              )} · خروج ${faSeconds(w.exit)}`;
+                              return real > holdValue + 0.05
+                                ? `ایست ${faSeconds(holdValue)} → ${faSeconds(
+                                    real,
+                                  )} ثانیه تا انیمیشن جا شود: ${split}`
+                                : `از ${faSeconds(w.total)} ثانیه: ${split}`;
                             })()}
                           </p>
                         ) : null}

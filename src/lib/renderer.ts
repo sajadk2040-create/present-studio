@@ -238,6 +238,7 @@ import {
   stopAnimSpeed,
   stopAnimWindows,
   stopExitMode,
+  stopHoldForAnim,
   stopOffset,
   stopSize,
 } from '../lib/timeline';
@@ -4706,7 +4707,13 @@ export class StageRenderer {
            * ۱۴ یا ۲۰ ثانیه‌ای نقطه هم فقط ۸ ثانیه اجرا می‌شد.
            */
           const requested = Math.min(60, Math.max(0, Number(item.hold ?? 0) || 0));
-          if (requested > 0.02) return requested;
+          if (requested > 0.02) {
+            /** اگر انیمیشن در این مدت جا نشود، ایست کشیده می‌شود (۲٫۰٫۳۴) */
+            return Math.min(
+              60,
+              stopHoldForAnim(requested, item.animIn, item.animOut, item.animSpeed),
+            );
+          }
           const wants = Boolean((item.card ?? '').trim() || item.mediaId);
           return wants ? 2.5 : 0;
         })(),
@@ -4907,7 +4914,15 @@ export class StageRenderer {
       })),
       (scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
-        hold: Math.max(0, Number(stop.hold ?? 2)),
+        hold: Math.min(
+          60,
+          stopHoldForAnim(
+            Math.max(0, Number(stop.hold ?? 2)),
+            stop.animIn,
+            stop.animOut,
+            stop.animSpeed,
+          ),
+        ),
       })),
     );
     const plan = planStops({
@@ -4986,7 +5001,15 @@ export class StageRenderer {
       })),
       (scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
-        hold: Math.max(0, Number(stop.hold ?? 2)),
+        hold: Math.min(
+          60,
+          stopHoldForAnim(
+            Math.max(0, Number(stop.hold ?? 2)),
+            stop.animIn,
+            stop.animOut,
+            stop.animSpeed,
+          ),
+        ),
       })),
     );
     const plan = planStops({
@@ -5204,7 +5227,15 @@ export class StageRenderer {
       legsMeta.map((leg, index) => ({ at: atOfLeg(index), hold: leg.hold ?? 0 })),
       (scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
-        hold: Math.max(0, Number(stop.hold ?? 2)),
+        hold: Math.min(
+          60,
+          stopHoldForAnim(
+            Math.max(0, Number(stop.hold ?? 2)),
+            stop.animIn,
+            stop.animOut,
+            stop.animSpeed,
+          ),
+        ),
       })),
     );
     const holdMeta = [
