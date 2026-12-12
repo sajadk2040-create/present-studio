@@ -2870,12 +2870,14 @@ export function FocusFields({
                                 waypoint.animIn,
                                 waypoint.animOut,
                                 waypoint.animSpeed,
+                                waypoint.animOutSpeed,
                               );
                               const w = stopAnimWindows(
                                 real,
                                 waypoint.animIn,
                                 waypoint.animOut,
                                 waypoint.animSpeed,
+                                waypoint.animOutSpeed,
                               );
                               const split = `ورود ${faSeconds(w.enter)} · کامل ${faSeconds(
                                 w.full,
@@ -2929,6 +2931,22 @@ export function FocusFields({
                             onChange={(event) => patchPoint({ animSpeed: Number(event.target.value) / 100 })}
                           />
                           <b>{toFa(Math.round(Number(waypoint.animSpeed ?? 1) * 100))}٪</b>
+                        </label>
+                        <label className="stop-card-duration">
+                          <span className="field-label">سرعتِ خروج</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={40}
+                            max={250}
+                            step={5}
+                            disabled={stopExitMode(waypoint.animOutMode) === 'cut'}
+                            value={Math.round(Number(waypoint.animOutSpeed ?? 1) * 100)}
+                            onChange={(event) =>
+                              patchPoint({ animOutSpeed: Number(event.target.value) / 100 })
+                            }
+                          />
+                          <b>{toFa(Math.round(Number(waypoint.animOutSpeed ?? 1) * 100))}٪</b>
                         </label>
                         <label className="stop-card-duration">
                           <span className="field-label">اندازهٔ نمایش</span>
@@ -3200,12 +3218,14 @@ export function FocusFields({
                                 stop.animIn,
                                 stop.animOut,
                                 stop.animSpeed,
+                                stop.animOutSpeed,
                               );
                               const w = stopAnimWindows(
                                 real,
                                 stop.animIn,
                                 stop.animOut,
                                 stop.animSpeed,
+                                stop.animOutSpeed,
                               );
                               const split = `ورود ${faSeconds(w.enter)} · کامل ${faSeconds(
                                 w.full,
@@ -3261,6 +3281,22 @@ export function FocusFields({
                             onChange={(event) => patchStop({ animSpeed: Number(event.target.value) / 100 })}
                           />
                           <b>{toFa(Math.round(Number(stop.animSpeed ?? 1) * 100))}٪</b>
+                        </label>
+                        <label className="stop-card-duration">
+                          <span className="field-label">سرعتِ خروج</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={40}
+                            max={250}
+                            step={5}
+                            disabled={stopExitMode(stop.animOutMode) === 'cut'}
+                            value={Math.round(Number(stop.animOutSpeed ?? 1) * 100)}
+                            onChange={(event) =>
+                              patchStop({ animOutSpeed: Number(event.target.value) / 100 })
+                            }
+                          />
+                          <b>{toFa(Math.round(Number(stop.animOutSpeed ?? 1) * 100))}٪</b>
                         </label>
                     <div className="stop-card-label">نوع نمایش</div>
                     <Segmented

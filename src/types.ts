@@ -240,6 +240,8 @@ export interface FocusRouteStop {
   animSpeed?: number;
   /** حالتِ خروج (۲٫۰٫۳۱)؛ خالی = پرده‌ایِ معکوس */
   animOutMode?: StopExitAnim;
+  /** ضریبِ سرعتِ خروج، جدا از ورود (۲٫۰٫۳۵)؛ خالی = ۱ */
+  animOutSpeed?: number;
 }
 
 /**
@@ -311,6 +313,8 @@ export interface FocusWaypoint {
   animSpeed?: number;
   /** حالتِ خروج (۲٫۰٫۳۱)؛ خالی = پرده‌ایِ معکوس */
   animOutMode?: StopExitAnim;
+  /** ضریبِ سرعتِ خروج، جدا از ورود (۲٫۰٫۳۵)؛ خالی = ۱ */
+  animOutSpeed?: number;
 }
 
 export interface HighlightSceneData {

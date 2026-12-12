@@ -656,6 +656,20 @@ export function stopAnimSpeed(value: unknown): number {
   return Math.round(Math.min(2.5, Math.max(0.4, speed)) * 20) / 20;
 }
 /**
+ * ضریبِ سرعتِ **خروج**، جدا از سرعتِ کلِ انیمیشن (۲٫۰٫۳۵).
+ *
+ * کاربر گفت سرعتِ خروج با ورود یکی نیست و راهی برای تنظیمش نیست؛ سرعتِ
+ * عمومی هر دو پنجره را با هم جابه‌جا می‌کرد و نسبتِ خروج به ورود ثابت
+ * می‌ماند. این ضریب فقط پنجرهٔ خروج را تند/کند می‌کند (۱۰۰٪ = خروج با
+ * همان سرعتی که از «مدتِ خروج» و «سرعتِ انیمیشن» می‌آید).
+ */
+export function stopAnimOutSpeed(value: unknown): number {
+  const speed = Number(value);
+  if (!Number.isFinite(speed) || speed <= 0) return 1;
+  return Math.round(Math.min(2.5, Math.max(0.4, speed)) * 20) / 20;
+}
+
+/**
  * پنجره‌های واقعیِ ورود/خروج در یک ایست (۲٫۰٫۳۳ / ۲٫۰٫۳۴).
  *
  * دو ایرادِ پشتِ سرِ هم این تابع را ساخت:
@@ -677,11 +691,14 @@ export function stopAnimWindows(
   animIn: unknown,
   animOut: unknown,
   animSpeed: unknown,
+  animOutSpeed?: unknown,
 ): { total: number; enter: number; exit: number; full: number; scaled: boolean } {
   const total = Math.max(0.3, Number(holdSeconds) || 0);
   const speed = stopAnimSpeed(animSpeed);
+  /** ضریبِ سرعتِ خروج (۲٫۰٫۳۵): فقط پنجرهٔ خروج را تند/کند می‌کند */
+  const outSpeed = stopAnimOutSpeed(animOutSpeed);
   const wantEnter = Math.max(0.12, stopAnimIn(animIn) / speed);
-  const wantExit = Math.max(0.1, stopAnimOut(animOut) / speed);
+  const wantExit = Math.max(0.1, stopAnimOut(animOut) / speed / outSpeed);
   /** کمترین زمانی که کارت کاملاً باز دیده می‌شود تا «باز شد و رفت» رخ ندهد */
   const minFull = Math.min(0.5, total * 0.2);
   const budget = Math.max(0.05, total - minFull);
@@ -714,12 +731,13 @@ export function stopHoldForAnim(
   animIn: unknown,
   animOut: unknown,
   animSpeed: unknown,
+  animOutSpeed?: unknown,
 ): number {
   const total = Math.max(0, Number(hold) || 0);
   if (total <= 0.02) return total;
   const speed = stopAnimSpeed(animSpeed);
   const enter = Math.max(0.12, stopAnimIn(animIn) / speed);
-  const exit = Math.max(0.1, stopAnimOut(animOut) / speed);
+  const exit = Math.max(0.1, stopAnimOut(animOut) / speed / stopAnimOutSpeed(animOutSpeed));
   const minFull = Math.min(0.5, Math.max(0.4, total * 0.2));
   return Math.round(Math.max(total, enter + exit + minFull) * 100) / 100;
 }
@@ -984,6 +1002,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                       animOut: stopAnimOut(stop.animOut),
                       animSpeed: stopAnimSpeed(stop.animSpeed),
                       animOutMode: stopExitMode(stop.animOutMode),
+                      animOutSpeed: stopAnimOutSpeed(stop.animOutSpeed),
                     }))
                     .slice(0, 8)
                 : [],
@@ -1025,6 +1044,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                     animOut: stopAnimOut(item.animOut),
                     animSpeed: stopAnimSpeed(item.animSpeed),
                     animOutMode: stopExitMode(item.animOutMode),
+                    animOutSpeed: stopAnimOutSpeed(item.animOutSpeed),
                   };
                 })
                 .slice(0, 8),

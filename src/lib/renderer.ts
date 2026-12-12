@@ -236,6 +236,7 @@ import {
   stopAnimIn,
   stopAnimOut,
   stopAnimSpeed,
+  stopAnimOutSpeed,
   stopAnimWindows,
   stopExitMode,
   stopHoldForAnim,
@@ -4685,6 +4686,7 @@ export class StageRenderer {
     animOut: number;
     animSpeed: number;
     animOutMode: StopExitAnim;
+    animOutSpeed: number;
   }> {
     const list = Array.isArray(scene.focus.waypoints)
       ? scene.focus.waypoints.filter((item) => item && item.point)
@@ -4711,7 +4713,13 @@ export class StageRenderer {
             /** اگر انیمیشن در این مدت جا نشود، ایست کشیده می‌شود (۲٫۰٫۳۴) */
             return Math.min(
               60,
-              stopHoldForAnim(requested, item.animIn, item.animOut, item.animSpeed),
+              stopHoldForAnim(
+                requested,
+                item.animIn,
+                item.animOut,
+                item.animSpeed,
+                item.animOutSpeed,
+              ),
             );
           }
           const wants = Boolean((item.card ?? '').trim() || item.mediaId);
@@ -4730,6 +4738,7 @@ export class StageRenderer {
         animOut: stopAnimOut(item.animOut),
         animSpeed: stopAnimSpeed(item.animSpeed),
         animOutMode: stopExitMode(item.animOutMode),
+        animOutSpeed: stopAnimOutSpeed(item.animOutSpeed),
       }));
     }
     if (scene.focus.toPoint) {
@@ -4750,6 +4759,7 @@ export class StageRenderer {
           animOut: 1.2,
           animSpeed: 1,
           animOutMode: 'curtain' as const,
+          animOutSpeed: 1,
         },
       ];
     }
@@ -4921,6 +4931,7 @@ export class StageRenderer {
             stop.animIn,
             stop.animOut,
             stop.animSpeed,
+            stop.animOutSpeed,
           ),
         ),
       })),
@@ -4952,6 +4963,7 @@ export class StageRenderer {
       meta?.animIn,
       meta?.animOut,
       meta?.animSpeed,
+      meta?.animOutSpeed,
     );
     return { start, end: start + plan.holds[best].hold, exit: windows.exit };
   }
@@ -5008,6 +5020,7 @@ export class StageRenderer {
             stop.animIn,
             stop.animOut,
             stop.animSpeed,
+            stop.animOutSpeed,
           ),
         ),
       })),
@@ -5057,6 +5070,8 @@ export class StageRenderer {
       animSpeed: number;
       /** حالتِ خروج (۲٫۰٫۳۱) */
       animOutMode: StopExitAnim;
+      /** ضریبِ سرعتِ خروج (۲٫۰٫۳۵) */
+      animOutSpeed: number;
       /** مدتِ همین ایست به ثانیه (پس از مقیاسِ بودجهٔ صحنه) */
       holdSeconds: number;
       progress: number;
@@ -5234,6 +5249,7 @@ export class StageRenderer {
             stop.animIn,
             stop.animOut,
             stop.animSpeed,
+            stop.animOutSpeed,
           ),
         ),
       })),
@@ -5254,6 +5270,7 @@ export class StageRenderer {
         animOut: stopAnimOut(leg.animOut),
         animSpeed: stopAnimSpeed(leg.animSpeed),
         animOutMode: stopExitMode(leg.animOutMode),
+        animOutSpeed: stopAnimOutSpeed(leg.animOutSpeed),
       })),
       ...(scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
@@ -5271,6 +5288,7 @@ export class StageRenderer {
         animOut: stopAnimOut(stop.animOut),
         animSpeed: stopAnimSpeed(stop.animSpeed),
         animOutMode: stopExitMode(stop.animOutMode),
+        animOutSpeed: stopAnimOutSpeed(stop.animOutSpeed),
       })),
     ];
     /**
@@ -5335,6 +5353,7 @@ export class StageRenderer {
             animOut: stopAnimOut(meta?.animOut),
             animSpeed: stopAnimSpeed(meta?.animSpeed),
             animOutMode: stopExitMode(meta?.animOutMode),
+            animOutSpeed: stopAnimOutSpeed(meta?.animOutSpeed),
             holdSeconds: Math.max(0.3, state.holding.hold),
             progress: state.holdProgress,
           }
@@ -5451,17 +5470,19 @@ export class StageRenderer {
     /**
      * بسته‌شدن = **معکوسِ دقیقِ پرده‌ای** (۲٫۰٫۳۲): ترتیبِ خواستهٔ کاربر
      * «اول متن و کادر از پایین به بالا جمع شود، بعد عرضی، بعد خطِ اتصال».
-     * پس برعکسِ ورود (خط ← عرض ← ارتفاع ← متن) سه پنجرهٔ **پشتِ سرِ هم**
-     * دارد و هیچ‌کدام هم‌زمان با بعدی شروع نمی‌شود:
-     * ۱) ارتفاع از پایین به بالا (۰–۵۰٪) — متن هم با همین برش جمع می‌شود،
-     * ۲) عرض به سمتِ لبهٔ نزدیکِ نقطه (۵۰–۸۸٪)،
-     * ۳) خطِ اتصال به سمتِ نقطه (۸۶–۱۰۰٪).
+     * سه پنجرهٔ **پشتِ سرِ هم** و هیچ‌کدام هم‌زمان با بعدی شروع نمی‌شود.
+     *
+     * تقسیمِ زمانی (۲٫۰٫۳۵): هر سه مرحله **یک‌سومِ** پنجرهٔ خروج را می‌گیرند.
+     * پیش‌تر ۵۰/۳۸/۱۴ بود و همین باعث می‌شد خروج «تندتر» از ورود حس شود؛
+     * خط فقط ۱۴٪ داشت و در ۱٫۲ ثانیه در ۰٫۱۷ ثانیه جمع می‌شد. ورود چهار
+     * مرحلهٔ مساوی دارد (۲۶٪ هر کدام)؛ با یک‌سوم‌های مساوی، ریتمِ خروج با
+     * ورود هم‌خوان می‌شود.
      */
     return {
-      line: Math.min(enterStages.line, 1 - segQ(0.86, 1)),
-      open: Math.min(enterStages.open, 1 - segQ(0.5, 0.88)),
-      unroll: Math.min(enterStages.unroll, 1 - segQ(0, 0.5)),
-      content: Math.min(enterStages.content, 1 - segQ(0.55, 0.92)),
+      line: Math.min(enterStages.line, 1 - segQ(0.67, 1)),
+      open: Math.min(enterStages.open, 1 - segQ(0.335, 0.67)),
+      unroll: Math.min(enterStages.unroll, 1 - segQ(0, 0.335)),
+      content: Math.min(enterStages.content, 1 - segQ(0.36, 0.72)),
       // در انتها یک محوِ کوتاه تا هیچ‌چیز یک‌باره ناپدید نشود
       alpha: Math.min(enterStages.alpha, 1 - segQ(0.96, 1)),
     };
@@ -5847,6 +5868,7 @@ export class StageRenderer {
           holding.animIn,
           holding.animOut,
           holding.animSpeed,
+          holding.animOutSpeed,
         );
         const enterSeconds = animWindows.enter;
         const exitSeconds = animWindows.exit;
