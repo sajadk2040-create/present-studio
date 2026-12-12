@@ -225,7 +225,21 @@ export interface FocusRouteStop {
   mode?: StopPresentation;
   /** سمت نمایش روی بوم؛ خالی = خودکار (دور از نشانگر) */
   side?: 'auto' | 'left' | 'right';
+  /** اندازهٔ نمایش (۲٫۰٫۲۳): ۰٫۶ تا ۱٫۶ برابر، خالی = ۱ */
+  size?: number;
+  /** انیمیشنِ ورود (۲٫۰٫۲۳)؛ خالی = محو نرم */
+  anim?: StopAnim;
 }
+
+/**
+ * انیمیشن ورود/خروجِ نمایش توقف (۲٫۰٫۲۳).
+ * - `fade`: محو نرم
+ * - `rise`: از پایین بالا می‌آید
+ * - `pop`: با پرشِ کوچک باز می‌شود
+ * - `slide`: از سمت نقطه سُر می‌خورد
+ * - `zoom`: از بزرگ به اندازهٔ خود می‌آید
+ */
+export type StopAnim = 'fade' | 'rise' | 'pop' | 'slide' | 'zoom';
 
 /**
  * نوع نمایشِ توقف (۲٫۰٫۲۰):
@@ -256,6 +270,10 @@ export interface FocusWaypoint {
   mode?: StopPresentation;
   /** سمت نمایش روی بوم؛ خالی = خودکار */
   side?: 'auto' | 'left' | 'right';
+  /** اندازهٔ نمایش (۲٫۰٫۲۳): ۰٫۶ تا ۱٫۶ برابر، خالی = ۱ */
+  size?: number;
+  /** انیمیشنِ ورود (۲٫۰٫۲۳) */
+  anim?: StopAnim;
 }
 
 export interface HighlightSceneData {

@@ -231,7 +231,8 @@ import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
 import { focusPace, planStops } from '../lib/focusPace';
 import { routeHoldState, sceneHolds } from '../lib/focusRouteTimeline';
-import type { City } from '../types';
+import { stopAnim, stopSize } from '../lib/timeline';
+import type { City, StopAnim } from '../types';
 import {
   estimateSpeechSeconds,
   faNumber,
@@ -4666,6 +4667,8 @@ export class StageRenderer {
     mediaId: string | null;
     mode: 'card' | 'callout' | 'image';
     side: 'auto' | 'left' | 'right';
+    size: number;
+    anim: StopAnim;
   }> {
     const list = Array.isArray(scene.focus.waypoints)
       ? scene.focus.waypoints.filter((item) => item && item.point)
@@ -4691,6 +4694,8 @@ export class StageRenderer {
         mode:
           item.mode === 'callout' || item.mode === 'image' ? item.mode : ('card' as const),
         side: item.side === 'left' || item.side === 'right' ? item.side : ('auto' as const),
+        size: stopSize(item.size),
+        anim: stopAnim(item.anim),
       }));
     }
     if (scene.focus.toPoint) {
@@ -4703,6 +4708,8 @@ export class StageRenderer {
           mediaId: null,
           mode: 'card' as const,
           side: 'auto' as const,
+          size: 1,
+          anim: 'fade' as const,
         },
       ];
     }
@@ -4900,6 +4907,10 @@ export class StageRenderer {
       mediaId: string | null;
       mode: 'card' | 'callout' | 'image';
       side: 'auto' | 'left' | 'right';
+      /** اندازهٔ نمایش ۰٫۶–۱٫۶ (۲٫۰٫۲۳) */
+      size: number;
+      /** انیمیشن ورود (۲٫۰٫۲۳) */
+      anim: StopAnim;
       progress: number;
     } | null;
   } {
@@ -5079,6 +5090,8 @@ export class StageRenderer {
         mediaId: leg.mediaId ?? null,
         mode: leg.mode ?? ('card' as const),
         side: leg.side ?? ('auto' as const),
+        size: stopSize(leg.size),
+        anim: stopAnim(leg.anim),
       })),
       ...(scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
@@ -5088,6 +5101,8 @@ export class StageRenderer {
         mode:
           stop.mode === 'callout' || stop.mode === 'image' ? stop.mode : ('card' as const),
         side: stop.side === 'left' || stop.side === 'right' ? stop.side : ('auto' as const),
+        size: stopSize(stop.size),
+        anim: stopAnim(stop.anim),
       })),
     ];
     /**
@@ -5144,6 +5159,8 @@ export class StageRenderer {
             mediaId: meta?.mediaId ?? null,
             mode: meta?.mode ?? ('card' as const),
             side: meta?.side ?? ('auto' as const),
+            size: stopSize(meta?.size),
+            anim: stopAnim(meta?.anim),
             progress: state.holdProgress,
           }
         : null;
@@ -5171,6 +5188,39 @@ export class StageRenderer {
       y: toCenter.y + (routeMid.y - toCenter.y) * outEase,
     };
     return { camera: frame(span, pulled), center, toCenter, zoomEase: 1, travel: 1, holding: null };
+  }
+
+  /**
+   * قابِ ورود/خروجِ نمایشِ توقف (۲٫۰٫۲۳).
+   *
+   * پنج انیمیشنِ انتخابیِ پنل: محو، بالا آمدن، پرشِ کوچک، سُر خوردن از سمت
+   * نقطه و زوم از بزرگ به اندازهٔ خود. خروجی، جابه‌جایی/مقیاس/شفافیتِ لحظه
+   * است و در `drawFocusScene` روی کلِ نمایش اعمال می‌شود.
+   */
+  private stopAnimFrame(
+    anim: StopAnim,
+    progress: number,
+    side: 'left' | 'right' = 'right',
+  ): { alpha: number; dx: number; dy: number; scale: number } {
+    const enter = clamp(progress / 0.3);
+    const exit = clamp((1 - progress) / 0.18);
+    const gate = Math.min(enter, exit);
+    const ease = gate * gate * (3 - 2 * gate);
+    // پرشِ کوچک: کمی بزرگ‌تر از اندازهٔ نهایی و بعد جا می‌افتد
+    const bounce = 1 + Math.sin(Math.min(1, enter) * Math.PI) * 0.08;
+    switch (anim) {
+      case 'rise':
+        return { alpha: ease, dx: 0, dy: (1 - ease) * 46, scale: 0.96 + 0.04 * ease };
+      case 'pop':
+        return { alpha: Math.min(1, ease * 1.25), dx: 0, dy: 0, scale: (0.72 + 0.28 * ease) * bounce };
+      case 'slide':
+        // از سمتِ نقطه سُر می‌خورد؛ سمتِ راست یعنی از چپ به راست
+        return { alpha: ease, dx: (1 - ease) * 78 * (side === 'right' ? -1 : 1), dy: 0, scale: 1 };
+      case 'zoom':
+        return { alpha: ease, dx: 0, dy: 0, scale: 1.3 - 0.3 * ease };
+      default:
+        return { alpha: ease, dx: 0, dy: (1 - ease) * 10, scale: 0.98 + 0.02 * ease };
+    }
   }
 
   private drawFocusScene(
@@ -5487,20 +5537,37 @@ export class StageRenderer {
        * تا ایستادنِ دوربین دیده شود.
        */
       if (holding) {
-        const enter = clamp(holding.progress / 0.18);
+        const enter = clamp(holding.progress / 0.2);
         const exit = clamp((1 - holding.progress) / 0.16);
         const visible = Math.min(enter, exit);
+        /**
+         * اندازه و انیمیشنِ نمایش (۲٫۰٫۲۳): کاربر خواست «اندازهٔ کارت/کال‌اوت/
+         * تصویر قابل تنظیم باشد» و «با انیمیشن و جلوهٔ ویژه دیده شود». اندازه
+         * روی کلِ نمایش (متن و تصویر با هم) اثر می‌گذارد و انیمیشن از
+         * `stopAnimFrame` می‌آید.
+         */
+        const size = Math.min(1.6, Math.max(0.6, Number(holding.size ?? 1)));
+        const anim = holding.anim ?? 'fade';
+        const side =
+          holding.side === 'auto'
+            ? dot.x > STAGE_W * 0.44
+              ? 'left'
+              : 'right'
+            : holding.side;
+        const frame = this.stopAnimFrame(anim, holding.progress, side);
         if (visible > 0.01) {
           const ease = enter * enter * (3 - 2 * enter);
-          const side =
-            holding.side === 'auto'
-              ? dot.x > STAGE_W * 0.44
-                ? 'left'
-                : 'right'
-              : holding.side;
           ctx.save();
-          ctx.globalAlpha *= alpha * visible;
-          // هاله‌ی تپنده روی نقطه، نشانه‌ی «اینجا ایستاده‌ایم»
+          // فقط انیمیشن شفافیت را می‌دهد؛ ضربِ دوباره ورود را پرشی می‌کرد
+          ctx.globalAlpha *= alpha * frame.alpha;
+          // هالهٔ تپنده + تابشِ نرم روی نقطه، نشانهٔ «اینجا ایستاده‌ایم»
+          const glow = ctx.createRadialGradient(dot.x, dot.y, 6, dot.x, dot.y, 92);
+          glow.addColorStop(0, hexToRgba(routeColor, 0.34));
+          glow.addColorStop(1, hexToRgba(routeColor, 0));
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(dot.x, dot.y, 92, 0, Math.PI * 2);
+          ctx.fill();
           for (const phase of [0, 0.5]) {
             const ripple = (holding.progress * 1.6 + phase) % 1;
             ctx.beginPath();
@@ -5509,47 +5576,65 @@ export class StageRenderer {
             ctx.lineWidth = 2;
             ctx.stroke();
           }
+          // نقطهٔ سفید-حلقه‌دار روی خودِ ایستگاه
+          ctx.beginPath();
+          ctx.arc(dot.x, dot.y, 6.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = hexToRgba(routeColor, 0.95);
+          ctx.stroke();
 
           const image = holding.mediaId && project ? this.mediaImage(project, holding.mediaId) : null;
+          /** مرکزِ نمایش را در ناحیهٔ امنِ بوم نگه می‌دارد (کارت اطلاعات راست) */
+          const safeLeft = 28;
+          const safeRight = STAGE_W - 520;
+          const place = (w: number, h: number, gap: number) => {
+            const effW = w * size;
+            const effH = h * size;
+            const preferred = side === 'right' ? dot.x + gap + effW / 2 : dot.x - gap - effW / 2;
+            const minCenter = safeLeft + effW / 2;
+            const maxCenter = Math.max(minCenter, safeRight - effW / 2);
+            const cx = Math.min(maxCenter, Math.max(minCenter, preferred));
+            const cy = Math.min(
+              STAGE_H - effH / 2 - 120,
+              Math.max(130 + effH / 2, dot.y + Math.sin(holding.progress * Math.PI) * 4),
+            );
+            return { cx, cy, effW, effH };
+          };
+          const shrink = (cx: number, cy: number) => {
+            ctx.translate(cx + frame.dx, cy + frame.dy);
+            ctx.scale(size * frame.scale, size * frame.scale);
+            ctx.translate(-cx, -cy);
+          };
+
           if (holding.mode === 'image') {
             /**
-             * تصویر بزرگ: در نیمه‌ی مقابلِ نقطه می‌نشیند، از ۹۲٪ بزرگ می‌شود و
-             * خودِ تصویر آرام زوم می‌کند (Ken Burns) تا ساکن نباشد.
+             * تصویرِ بزرگ: قابِ عکس با نوارِ عنوان و زومِ آرام (Ken Burns)؛
+             * اندازه‌اش با اسلایدر پنل عوض می‌شود.
              */
             const boxW = 640;
             const boxH = 448;
-            /**
-             * کارتِ اطلاعاتِ صحنه در سمت راست بوم است؛ نمایش توقف نباید رویش
-             * بیفتد. پس همه‌ی حالت‌ها در ناحیهٔ امنِ چپ بوم می‌نشینند.
-             */
-            const safeMax = Math.max(40, STAGE_W - boxW - 520);
-            const left =
-              side === 'left'
-                ? 56
-                : Math.min(safeMax, Math.max(56, dot.x + 40));
-            const top = 200 + (1 - ease) * 20;
-            const scaleIn = 0.92 + 0.08 * ease;
+            const { cx, cy } = place(boxW, boxH, 44);
+            const left = cx - boxW / 2;
+            const top = cy - boxH / 2;
             ctx.save();
-            ctx.translate(left + boxW / 2, top + boxH / 2 + (1 - ease) * 24);
-            ctx.scale(scaleIn, scaleIn);
-            ctx.translate(-(left + boxW / 2), -(top + boxH / 2));
-            ctx.shadowColor = 'rgba(0,0,0,0.45)';
-            ctx.shadowBlur = 40;
-            ctx.shadowOffsetY = 18;
-            rr(ctx, left, top, boxW, boxH, 20);
+            shrink(cx, cy);
+            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+            ctx.shadowBlur = 46;
+            ctx.shadowOffsetY = 20;
+            rr(ctx, left, top, boxW, boxH, 22);
             ctx.fillStyle = pal.panelStrong;
             ctx.fill();
             ctx.shadowColor = 'transparent';
             ctx.save();
-            rr(ctx, left, top, boxW, boxH, 20);
+            rr(ctx, left, top, boxW, boxH, 22);
             ctx.clip();
             if (image) {
               const zoom = 1.04 + 0.06 * holding.progress;
               const drawW = boxW * zoom;
               const drawH = boxH * zoom;
-              const dx = left - (drawW - boxW) / 2;
-              const dy = top - (drawH - boxH) / 2;
-              ctx.drawImage(image, dx, dy, drawW, drawH);
+              ctx.drawImage(image, left - (drawW - boxW) / 2, top - (drawH - boxH) / 2, drawW, drawH);
             } else {
               const gradient = ctx.createLinearGradient(left, top, left + boxW, top + boxH);
               gradient.addColorStop(0, hexToRgba(routeColor, 0.5));
@@ -5557,12 +5642,12 @@ export class StageRenderer {
               ctx.fillStyle = gradient;
               ctx.fillRect(left, top, boxW, boxH);
             }
-            // نوار پایین برای خوانایی متن
-            const bar = holding.card || holding.label ? 120 : 0;
+            // نوارِ پایین برای خوانایی متن
+            const bar = holding.card || holding.label ? 124 : 0;
             if (bar) {
               const grad = ctx.createLinearGradient(0, top + boxH - bar, 0, top + boxH);
               grad.addColorStop(0, 'rgba(4,7,12,0)');
-              grad.addColorStop(1, 'rgba(4,7,12,0.9)');
+              grad.addColorStop(1, 'rgba(4,7,12,0.92)');
               ctx.fillStyle = grad;
               ctx.fillRect(left, top + boxH - bar - 30, boxW, bar + 30);
               drawText(ctx, holding.label || 'توقف', left + boxW - 24, top + boxH - bar + 26, {
@@ -5578,26 +5663,30 @@ export class StageRenderer {
                     drawText(ctx, line, left + boxW - 24, top + boxH - bar + 58 + index * 26, {
                       size: 17,
                       weight: 500,
-                      color: 'rgba(255,255,255,0.86)',
+                      color: 'rgba(255,255,255,0.88)',
                       maxWidth: boxW - 48,
                     });
                   });
               }
             }
             ctx.restore();
-            // کادر خطِ نازک روی لبه
-            rr(ctx, left, top, boxW, boxH, 20);
-            ctx.strokeStyle = hexToRgba(routeColor, 0.55);
-            ctx.lineWidth = 1.5;
+            // کادر نازک + نوارِ رنگی بالا (نشانهٔ «قابِ تصویر»)
+            rr(ctx, left, top, boxW, boxH, 22);
+            ctx.strokeStyle = hexToRgba(routeColor, 0.6);
+            ctx.lineWidth = 2;
             ctx.stroke();
+            ctx.save();
+            rr(ctx, left, top, boxW, boxH, 22);
+            ctx.clip();
+            const strip = ctx.createLinearGradient(left, 0, left + boxW, 0);
+            strip.addColorStop(0, hexToRgba(routeColor, 0.95));
+            strip.addColorStop(1, hexToRgba(routeColor, 0.25));
+            ctx.fillStyle = strip;
+            ctx.fillRect(left, top, boxW, 6);
             ctx.restore();
-            /**
-             * نشانگر نقطه (۲٫۰٫۲۱): تصویر بزرگ معمولاً روی نقطه می‌افتد و
-             * معلوم نمی‌شود مال کدام نقطه است. اگر نقطه زیر کارت رفت، خطِ
-             * چین با نقطهٔ سفید-حلقه‌دار روی کارت کشیده می‌شود.
-             */
-            const covered =
-              dot.x > left && dot.x < left + boxW && dot.y > top && dot.y < top + boxH;
+            ctx.restore();
+            /** اگر نقطه زیر کارت رفت، خطِ چین و نقطه روی تصویر کشیده می‌شود */
+            const covered = dot.x > left && dot.x < left + boxW && dot.y > top && dot.y < top + boxH;
             if (covered) {
               const edgeX = dot.x < left + boxW / 2 ? left : left + boxW;
               const edgeY = Math.max(top + 22, Math.min(top + boxH - 22, dot.y));
@@ -5621,99 +5710,141 @@ export class StageRenderer {
             }
           } else if (holding.mode === 'callout') {
             /**
-             * کالاوت: حبابِ اشاره با دُم به سمت نقطه؛ بدون تصویر، متن بزرگ‌تر.
+             * کال‌اوت (۲٫۰٫۲۳): دیگر شبیهِ کارت نیست — حبابِ شیشه‌ایِ کوچک با
+             * حاشیهٔ نازکِ رنگی، عنوانِ رنگی، نشانِ نقلِ‌قول و خطِ چینِ نقطه‌چین
+             * تا خودِ نقطه. بدون تصویر، متن بزرگ‌تر و سبک‌تر.
              */
-            const width = 330;
+            const width = 322;
             const pad = 18;
             const lines = holding.card
-              ? wrapText(ctx, holding.card, width - pad * 2, 16, 500).slice(0, 5)
+              ? wrapText(ctx, holding.card, width - pad * 2 - 8, 17, 500).slice(0, 5)
               : [];
-            const height = pad * 2 + 26 + lines.length * 24;
-            const left = side === 'left' ? dot.x - width - 34 : dot.x + 34;
-            const calloutMax = Math.max(24, STAGE_W - width - 520);
-            const clampedLeft = Math.max(24, Math.min(calloutMax, left));
-            const top = Math.max(120, Math.min(STAGE_H - height - 150, dot.y - height / 2));
-            const grow = 0.9 + 0.1 * ease;
+            const height = Math.round(pad * 2 + 30 + (lines.length ? 8 + lines.length * 25 : 0));
+            const { cx, cy } = place(width, height, 40);
+            const left = cx - width / 2;
+            const top = cy - height / 2;
+            const edgeX = side === 'right' ? left : left + width;
             ctx.save();
-            ctx.translate(clampedLeft + (side === 'left' ? width : 0), top + height / 2);
-            ctx.scale(grow, grow);
-            ctx.translate(-(clampedLeft + (side === 'left' ? width : 0)), -(top + height / 2));
-            ctx.shadowColor = 'rgba(0,0,0,0.4)';
-            ctx.shadowBlur = 28;
-            ctx.shadowOffsetY = 12;
-            drawPill(ctx, clampedLeft, top, width, height, pal.panelStrong, hexToRgba(routeColor, 0.7), 14);
-            ctx.shadowColor = 'transparent';
-            // نوار رنگی سمت نقطه
-            ctx.save();
-            rr(ctx, clampedLeft, top, width, height, 14);
-            ctx.clip();
-            ctx.fillStyle = hexToRgba(routeColor, 0.95);
-            ctx.fillRect(side === 'left' ? clampedLeft + width - 4 : clampedLeft, top, 4, height);
-            ctx.restore();
-            // دُمِ حباب به سمت نقطه
-            const tailY = Math.max(top + 22, Math.min(top + height - 22, dot.y));
+            // خطِ چین تا نقطه (کال‌اوت را به نقطه می‌چسباند)
             ctx.beginPath();
-            if (side === 'left') {
-              ctx.moveTo(clampedLeft + width, tailY - 10);
-              ctx.lineTo(clampedLeft + width + 18, dot.y);
-              ctx.lineTo(clampedLeft + width, tailY + 10);
+            ctx.moveTo(edgeX, cy);
+            ctx.lineTo(dot.x, dot.y);
+            ctx.strokeStyle = hexToRgba(routeColor, 0.75);
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([5, 6]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            shrink(cx, cy);
+            // سایهٔ نرم + تابشِ رنگی
+            ctx.save();
+            ctx.shadowColor = hexToRgba(routeColor, 0.5);
+            ctx.shadowBlur = 34;
+            ctx.shadowOffsetY = 10;
+            drawPill(ctx, left, top, width, height, pal.panelStrong, hexToRgba(routeColor, 0.85), 18);
+            ctx.restore();
+            ctx.save();
+            rr(ctx, left, top, width, height, 18);
+            ctx.clip();
+            // شستِ رنگیِ ملایم از سمت نقطه
+            const wash = ctx.createLinearGradient(
+              side === 'right' ? left : left + width,
+              top,
+              side === 'right' ? left + width : left,
+              top + height,
+            );
+            wash.addColorStop(0, hexToRgba(routeColor, 0.22));
+            wash.addColorStop(0.7, hexToRgba(routeColor, 0.02));
+            ctx.fillStyle = wash;
+            ctx.fillRect(left, top, width, height);
+            // نوارِ رنگیِ کنارِ نقطه
+            ctx.fillStyle = hexToRgba(routeColor, 0.95);
+            ctx.fillRect(side === 'right' ? left : left + width - 4, top + 8, 4, height - 16);
+            ctx.restore();
+            // نشانِ نقلِ‌قول
+            drawText(ctx, '”', left + (side === 'right' ? width - 22 : 22), top + 30, {
+              size: 30,
+              weight: 700,
+              color: hexToRgba(routeColor, 0.75),
+              align: 'center',
+            });
+            drawText(ctx, holding.label || 'توقف', left + width - pad, top + pad + 20, {
+              size: 17,
+              weight: 700,
+              color: routeColor,
+              maxWidth: width - pad * 2 - 8,
+            });
+            lines.forEach((line, index) => {
+              drawText(ctx, line, left + width - pad, top + pad + 46 + index * 25, {
+                size: 16,
+                weight: 500,
+                color: pal.ink,
+                maxWidth: width - pad * 2 - 8,
+              });
+            });
+            // دُمِ حباب به سمتِ نقطه (نشانهٔ کال‌اوت بودن)
+            ctx.beginPath();
+            if (side === 'right') {
+              ctx.moveTo(left + 2, cy - 9);
+              ctx.lineTo(left - 14, cy);
+              ctx.lineTo(left + 2, cy + 9);
             } else {
-              ctx.moveTo(clampedLeft, tailY - 10);
-              ctx.lineTo(clampedLeft - 18, dot.y);
-              ctx.lineTo(clampedLeft, tailY + 10);
+              ctx.moveTo(left + width - 2, cy - 9);
+              ctx.lineTo(left + width + 14, cy);
+              ctx.lineTo(left + width - 2, cy + 9);
             }
             ctx.closePath();
             ctx.fillStyle = pal.panelStrong;
             ctx.fill();
-            drawText(ctx, holding.label || 'توقف', clampedLeft + width - pad, top + pad + 20, {
-              size: 20,
-              weight: 700,
-              color: pal.ink,
-              maxWidth: width - pad * 2,
-            });
-            lines.forEach((line, index) => {
-              drawText(
-                ctx,
-                line,
-                clampedLeft + width - pad,
-                top + pad + 50 + index * 24,
-                { size: 16, weight: 500, color: pal.inkDim, maxWidth: width - pad * 2 },
-              );
-            });
             ctx.restore();
           } else {
             /**
-             * کارت: تصویر کوچک گرد + عنوان + متن؛ از سمت نقطه به داخل می‌آید.
+             * کارت (۲٫۰٫۲۳): پنلِ کامل با نوارِ رنگیِ بالا، تصویرِ گرد و متن؛
+             * عمداً سنگین‌تر و بزرگ‌تر از کال‌اوت تا دو حالت اشتباه نشوند.
              */
-            const thumb = image ? 112 : 0;
-            const width = thumb ? 430 : 360;
+            const thumb = image ? 104 : 0;
+            const width = thumb ? 420 : 344;
             const pad = 18;
             const gap = thumb ? 16 : 0;
             const textWidth = width - pad * 2 - thumb - gap;
             const lines = holding.card
               ? wrapText(ctx, holding.card, textWidth, 15, 500).slice(0, 4)
               : [];
-            /**
-             * کارت (۲٫۰٫۲۲): بلندیِ کارت باید تصویر را هم در خود بگیرد؛
-             * پیش‌تر ارتفاع از متن حساب می‌شد و تصویر ۱۱۲ پیکسلی از لبهٔ کارت
-             * بیرون می‌زد (کارت شکسته دیده می‌شد).
-             */
-            const textHeight = 28 + lines.length * 23;
-            const inner = Math.max(thumb, textHeight, 56);
-            const height = Math.round(pad * 2 + inner);
-            const leftBase = side === 'left' ? dot.x - width - 40 : dot.x + 40;
-            const cardMax = Math.max(24, STAGE_W - width - 520);
-            const left = Math.max(24, Math.min(cardMax, leftBase));
-            const top = Math.max(120, Math.min(STAGE_H - height - 150, dot.y - height / 2));
+            const textHeight = 30 + (lines.length ? 8 + lines.length * 23 : 0);
+            const inner = Math.max(thumb, textHeight, 60);
+            const height = Math.round(pad * 2 + inner + 8);
+            const { cx, cy } = place(width, height, 44);
+            const left = cx - width / 2;
+            const top = cy - height / 2;
             ctx.save();
-            ctx.translate((1 - ease) * (side === 'left' ? 16 : -16), (1 - ease) * 10);
-            ctx.shadowColor = 'rgba(0,0,0,0.4)';
-            ctx.shadowBlur = 26;
-            ctx.shadowOffsetY = 10;
-            drawPill(ctx, left, top, width, height, pal.panelStrong, pal.border, 16);
-            ctx.shadowColor = 'transparent';
+            shrink(cx, cy);
+            ctx.save();
+            ctx.shadowColor = 'rgba(0,0,0,0.45)';
+            ctx.shadowBlur = 34;
+            ctx.shadowOffsetY = 14;
+            drawPill(ctx, left, top, width, height, pal.panelStrong, hexToRgba(routeColor, 0.45), 18);
+            ctx.restore();
+            // نوارِ رنگیِ بالای کارت (امضای بصریِ کارت)
+            ctx.save();
+            rr(ctx, left, top, width, height, 18);
+            ctx.clip();
+            const strip = ctx.createLinearGradient(left, 0, left + width, 0);
+            strip.addColorStop(0, hexToRgba(routeColor, 0.95));
+            strip.addColorStop(1, hexToRgba(routeColor, 0.15));
+            ctx.fillStyle = strip;
+            ctx.fillRect(left, top, width, 7);
+            /**
+             * جلوهٔ «درخشش» (۲٫۰٫۲۳): نوارِ نورِ نرمی که آرام از روی کارت
+             * می‌گذرد تا نمایش زنده به نظر برسد.
+             */
+            const shineX = left + width * (0.12 + holding.progress * 0.92);
+            const shine = ctx.createLinearGradient(shineX - 110, top, shineX + 110, top + height);
+            shine.addColorStop(0, 'rgba(255,255,255,0)');
+            shine.addColorStop(0.5, 'rgba(255,255,255,0.09)');
+            shine.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = shine;
+            ctx.fillRect(left, top, width, height);
+            ctx.restore();
             if (image && thumb) {
-              // تصویر سمت چپِ کارت، هم‌ارتفاع با محتوای آن (نه بیرون‌زده)
               const thumbX = left + pad;
               const thumbY = top + Math.round((height - thumb) / 2);
               ctx.save();
@@ -5721,9 +5852,13 @@ export class StageRenderer {
               ctx.clip();
               this.drawImageCover(ctx, image, thumbX, thumbY, thumb, thumb);
               ctx.restore();
+              rr(ctx, thumbX, thumbY, thumb, thumb, 14);
+              ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+              ctx.lineWidth = 1.5;
+              ctx.stroke();
             }
             const textX = left + width - pad;
-            const textTop = top + Math.round((height - textHeight) / 2);
+            const textTop = top + Math.round((height - textHeight) / 2) + 4;
             drawText(ctx, holding.label || 'توقف', textX, textTop + 22, {
               size: 19,
               weight: 700,
@@ -5731,7 +5866,7 @@ export class StageRenderer {
               maxWidth: textWidth,
             });
             lines.forEach((line, index) => {
-              drawText(ctx, line, textX, textTop + 52 + index * 23, {
+              drawText(ctx, line, textX, textTop + 56 + index * 23, {
                 size: 15,
                 weight: 500,
                 color: pal.inkDim,

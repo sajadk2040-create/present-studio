@@ -22,6 +22,7 @@ import type {
   Scene,
   SceneSpan,
   StatsScene,
+  StopAnim,
   TableData,
   TableScene,
   NewspaperScene,
@@ -626,6 +627,20 @@ export function normalizeMarkers(input: unknown): Marker[] {
   return markers.sort((a, b) => a.time - b.time);
 }
 
+/** اندازهٔ نمایشِ توقف، محدود به ۰٫۶–۱٫۶ (۲٫۰٫۲۳) */
+export function stopSize(value: unknown): number {
+  const size = Number(value);
+  if (!Number.isFinite(size) || size <= 0) return 1;
+  return Math.min(1.6, Math.max(0.6, Number(size.toFixed(2))));
+}
+
+/** انیمیشنِ ورودِ نمایش توقف (۲٫۰٫۲۳) */
+export function stopAnim(value: unknown): StopAnim {
+  return value === 'rise' || value === 'pop' || value === 'slide' || value === 'zoom'
+    ? value
+    : 'fade';
+}
+
 export function normalizeProject(raw: unknown, fallback: Project): Project {
   if (!raw || typeof raw !== 'object') return fallback;
   const input = raw as Partial<Project>;
@@ -835,6 +850,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                           : 'card',
                       side:
                         stop.side === 'left' || stop.side === 'right' ? stop.side : 'auto',
+                      size: stopSize(stop.size),
+                      anim: stopAnim(stop.anim),
                     }))
                     .slice(0, 8)
                 : [],
@@ -868,6 +885,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                     mode,
                     side:
                       item.side === 'left' || item.side === 'right' ? item.side : 'auto',
+                    size: stopSize(item.size),
+                    anim: stopAnim(item.anim),
                   };
                 })
                 .slice(0, 8),

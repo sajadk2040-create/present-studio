@@ -2547,6 +2547,8 @@ export function FocusFields({
                           mediaId: null,
                           mode: 'card' as const,
                           side: 'auto' as const,
+                          size: 1,
+                          anim: 'fade' as const,
                         },
                       ],
                     });
@@ -2707,6 +2709,35 @@ export function FocusFields({
                             </button>
                           ))}
                         </div>
+                        <label className="stop-card-duration">
+                          <span className="field-label">اندازهٔ نمایش</span>
+                          <input
+                            className="range"
+                            type="range"
+                            min={60}
+                            max={160}
+                            step={5}
+                            value={Math.round((Number(waypoint.size ?? 1) || 1) * 100)}
+                            onChange={(event) =>
+                              patchPoint({ size: Number(event.target.value) / 100 })
+                            }
+                          />
+                          <b>{toFa(Math.round((Number(waypoint.size ?? 1) || 1) * 100))}٪</b>
+                        </label>
+                        <Select
+                          value={waypoint.anim ?? 'fade'}
+                          onChange={(event) =>
+                            patchPoint({
+                              anim: event.target.value as 'fade' | 'rise' | 'pop' | 'slide' | 'zoom',
+                            })
+                          }
+                        >
+                          <option value="fade">انیمیشن: محوِ نرم</option>
+                          <option value="rise">انیمیشن: بالا آمدن</option>
+                          <option value="pop">انیمیشن: پرشِ کوچک</option>
+                          <option value="slide">انیمیشن: سُر خوردن از نقطه</option>
+                          <option value="zoom">انیمیشن: زوم از بزرگ</option>
+                        </Select>
                         {hasStop('waypoint', index) ? (
                           <button
                             type="button"
@@ -2739,6 +2770,8 @@ export function FocusFields({
                           card: '',
                           mode: 'card' as const,
                           side: 'auto' as const,
+                          size: 1,
+                          anim: 'fade' as const,
                         },
                       ],
                     })
@@ -2842,6 +2875,33 @@ export function FocusFields({
                         ▶ پیش‌نمایش
                       </button>
                     </div>
+                    <label className="stop-card-duration">
+                      <span className="field-label">اندازهٔ نمایش</span>
+                      <input
+                        className="range"
+                        type="range"
+                        min={60}
+                        max={160}
+                        step={5}
+                        value={Math.round((Number(stop.size ?? 1) || 1) * 100)}
+                        onChange={(event) => patchStop({ size: Number(event.target.value) / 100 })}
+                      />
+                      <b>{toFa(Math.round((Number(stop.size ?? 1) || 1) * 100))}٪</b>
+                    </label>
+                    <Select
+                      value={stop.anim ?? 'fade'}
+                      onChange={(event) =>
+                        patchStop({
+                          anim: event.target.value as 'fade' | 'rise' | 'pop' | 'slide' | 'zoom',
+                        })
+                      }
+                    >
+                      <option value="fade">انیمیشن: محوِ نرم</option>
+                      <option value="rise">انیمیشن: بالا آمدن</option>
+                      <option value="pop">انیمیشن: پرشِ کوچک</option>
+                      <option value="slide">انیمیشن: سُر خوردن از نقطه</option>
+                      <option value="zoom">انیمیشن: زوم از بزرگ</option>
+                    </Select>
                   </div>
                 );
               })}

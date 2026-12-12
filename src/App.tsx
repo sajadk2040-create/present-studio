@@ -1378,6 +1378,8 @@ export default function App() {
             mediaId: match?.mediaId ?? null,
             mode: match?.mode ?? ('card' as const),
             side: match?.side ?? ('auto' as const),
+            size: match?.size ?? 1,
+            anim: match?.anim ?? ('fade' as const),
           };
         });
         const first = waypoints[0];
