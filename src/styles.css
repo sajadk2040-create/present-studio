@@ -2920,6 +2920,14 @@ kbd {
 }
 
 /* ---------- دو اسلاتِ مبدأ/مقصد در پنجره‌ی نقشه (۲٫۰٫۱۱) ---------- */
+.picker-version {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+}
+
 .picker-slots {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -36,3 +36,25 @@ export function slotAfterClear(filled: number, max: number): number {
   const limit = Math.max(1, max);
   return Math.min(Math.max(0, filled - 1), limit - 1);
 }
+
+/**
+ * اسلاتی که یک کلیکِ نقشه باید پر کند (۲٫۰٫۱۲).
+ *
+ * قاعده‌ی سختگیرانه: اگر هنوز اسلاتِ خالی هست و کاربر اسلاتِ پر را «پین»
+ * نکرده، کلیک روی **اولین اسلاتِ خالی** می‌نشیند. یعنی کلیک دوم هرگز مبدأ را
+ * جابه‌جا نمی‌کند — حتی اگر `activeSlot` به هر دلیلی (رندرِ دیرتر، ری‌مانت)
+ * هنوز صفر مانده باشد. اگر کاربر عمداً کارت «۱ مبدأ» را زده باشد، همان اسلات
+ * پین می‌شود و اولویت دارد.
+ */
+export function resolveClickSlot(
+  filled: number,
+  activeSlot: number,
+  max: number,
+  pinned = false,
+): number {
+  const limit = Math.max(1, max);
+  const active = Math.min(Math.max(0, activeSlot), limit - 1);
+  if (pinned) return active;
+  if (filled < limit) return Math.min(Math.max(0, filled), limit - 1);
+  return active;
+}

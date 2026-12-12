@@ -35,8 +35,9 @@ import {
 } from '../lib/mapView';
 import type { ThemeId } from '../lib/themes';
 import { getCustomRoutingBase, routing, setCustomRoutingBase } from '../lib/routing';
-import { nextSlotAfterFill, placeInSlot, slotAfterClear } from '../lib/pickerSlots';
+import { nextSlotAfterFill, placeInSlot, resolveClickSlot, slotAfterClear } from '../lib/pickerSlots';
 import { toFa } from '../lib/timeline';
+import { APP_VERSION } from '../lib/version';
 import { CityPicker } from './CityPicker';
 import { CloseIcon, MinusIcon, PlusIcon, TargetIcon, WarningIcon } from './icons';
 
@@ -219,6 +220,8 @@ export function StreetPicker({
    * نبود. حالا هر اسلات مستقل است.
    */
   const [activeSlot, setActiveSlot] = useState(0);
+  /** کاربر اسلات را دستی انتخاب کرده؟ (فقط آن‌وقت اسلاتِ پر هم قابل بازنویسی است) */
+  const slotPinned = useRef(false);
   const [labels, setLabels] = useState<string[]>(
     initialMode === 'cities'
       ? ['شهر مبدأ', 'شهر مقصد']
@@ -273,8 +276,34 @@ export function StreetPicker({
     return best ? { id: best.id, name: best.name, distance: Math.sqrt(best.distance) } : null;
   })();
 
+  /**
+   * جلسه‌ی پنجره (۲٫۰٫۱۲): پرکردنِ اولیه فقط یک‌بار در هر باز شدن انجام می‌شود.
+   * اگر افکت به هر دلیلی (تغییر والد، ری‌مانت، تغییر مرکز شروع) دوباره اجرا
+   * شود، نقطه‌های کاربر پاک نشوند؛ پیش‌تر همین پاک شدن باعث می‌شد کلیک دوم
+   * «مبدأ» را جابه‌جا کند.
+   */
+  const sessionRef = useRef(false);
+  /**
+   * دو نقطه‌ی تقریباً یکی (۲٫۰٫۱۲): اگر فاصله کمتر از ۲۵ متر باشد، مسیر
+   * معنا ندارد و پیش‌تر هم بی‌صدا ثبت می‌شد؛ حالا دکمه‌ی ثبت غیرفعال است و
+   * دلیلش نوشته می‌شود.
+   */
+  const pointsDistance = (() => {
+    if (points.length < 2) return null;
+    const [a, b] = points;
+    const dy = (a.lat - b.lat) * 111_320;
+    const dx = (a.lon - b.lon) * 111_320 * Math.cos((a.lat * Math.PI) / 180);
+    return Math.hypot(dx, dy);
+  })();
+  const tooClose = pointsDistance !== null && pointsDistance < 25;
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      sessionRef.current = false;
+      return;
+    }
+    if (sessionRef.current) return;
+    sessionRef.current = true;
     const point = project(initial.lon, initial.lat);
     /**
      * ویرایشِ صحنه‌ای که دو نقطه دارد: دوربین طوری باز شود که هر دو نقطه در
@@ -673,7 +702,9 @@ export function StreetPicker({
       ctx.shadowColor = 'rgba(3,6,11,0.9)';
       ctx.shadowBlur = 5;
       ctx.fillStyle = '#e9f2fb';
-      ctx.fillText(point.label, screen.x - 18, screen.y - 14);
+      // شماره‌ی اسلات در برچسب (۲٫۰٫۱۲) تا معلوم باشد کدام نقطه مبدأ است و
+      // کدام مقصد
+      ctx.fillText(`${toFa(index + 1)} · ${point.label}`, screen.x - 18, screen.y - 14);
       ctx.shadowBlur = 0;
       ctx.restore();
     });
@@ -920,7 +951,7 @@ export function StreetPicker({
         }
       }
     }
-    const slot = Math.min(activeSlot, maxPoints - 1);
+    const slot = resolveClickSlot(points.length, activeSlot, maxPoints, slotPinned.current);
     const label = city?.name ?? labels[slot] ?? `نقطه ${slot + 1}`;
     const entry: PickedPoint = {
       lat: city?.lat ?? geo.lat,
@@ -932,6 +963,7 @@ export function StreetPicker({
     // پس از پرکردنِ اسلاتِ خالی، خودکار به اسلاتِ خالیِ بعد می‌رویم تا کلیک
     // بعدی مقصد را بگذارد؛ اگر هر دو پر بودند، همان اسلات فعال می‌ماند.
     setActiveSlot(() => nextSlotAfterFill(points.length, slot, maxPoints));
+    slotPinned.current = false;
   };
 
   /**
@@ -1003,7 +1035,7 @@ export function StreetPicker({
       return;
     }
     const { lat, lon } = parsed;
-    const slot = Math.min(activeSlot, maxPoints - 1);
+    const slot = resolveClickSlot(points.length, activeSlot, maxPoints, slotPinned.current);
     const entry: PickedPoint = { lat, lon, label: labels[slot] ?? `نقطه ${slot + 1}` };
     setPoints((current) => placeInSlot(current, slot, entry, maxPoints));
     setActiveSlot(() => nextSlotAfterFill(points.length, slot, maxPoints));
@@ -1022,6 +1054,7 @@ export function StreetPicker({
     onModeChange?.(next);
     setPoints([]);
     setActiveSlot(0);
+    slotPinned.current = false;
     if (next === 'cities') {
       setLabels(['شهر مبدأ', 'شهر مقصد']);
       const center2500 = project(54, 32.4);
@@ -1069,6 +1102,10 @@ export function StreetPicker({
 
         <div className="modal-body picker-body">
           <div className="picker-toolbar">
+            {/* نسخه‌ی پنجره: برای تشخیص این‌که کد تازه بارگذاری شده یا نه */}
+            <span className="picker-version" title="نسخه‌ی برنامه">
+              v{toFa(APP_VERSION)}
+            </span>
             <div className="picker-city">
               <TargetIcon size={15} />
               <CityPicker value={cityId} onChange={jumpToCity} placeholder="پرش به شهر" />
@@ -1123,7 +1160,11 @@ export function StreetPicker({
             <button
               type="button"
               className="chip-btn"
-              onClick={() => setPoints([])}
+              onClick={() => {
+                setPoints([]);
+                setActiveSlot(0);
+                slotPinned.current = false;
+              }}
               disabled={!points.length}
             >
               پاک‌کردن نقطه‌ها
@@ -1303,6 +1344,7 @@ export function StreetPicker({
                       className="picker-slot-main"
                       onClick={() => {
                         setActiveSlot(index);
+                        slotPinned.current = true;
                         if (point) {
                           const world = project(point.lon, point.lat);
                           setView({ center: { x: world.x, y: world.y } });
@@ -1383,9 +1425,13 @@ export function StreetPicker({
               </div>
             ) : null}
             <div className="picker-badge">
-              {points.length < maxPoints
-                ? `روی نقشه کلیک کنید: ${labels[activeSlot] ?? 'نقطه‌ی بعدی'}`
-                : `کلیک روی نقشه، ${labels[activeSlot] ?? 'نقطه‌ی فعال'} را جابه‌جا می‌کند`}
+              {points.length === 0
+                ? `کلیک ۱ از ۲: ${labels[0] || 'مبدأ'}`
+                : points.length < maxPoints
+                  ? `کلیک ۲ از ۲: ${labels[1] || 'مقصد'} — نقطه‌ی اول ثبت شد`
+                  : tooClose
+                    ? 'دو نقطه تقریباً یکی هستند؛ نقطه‌ی دوم را جای دیگری بگذارید'
+                    : `هر دو نقطه ثبت شد · ${toFa(Math.round(pointsDistance ?? 0))} متر`}
               {status.loaded === 0 ? (
                 <span className="picker-badge-sub">
                   {nearestCity
@@ -1632,7 +1678,7 @@ export function StreetPicker({
           <button
             type="button"
             className="primary-btn"
-            disabled={points.length < maxPoints}
+            disabled={points.length < maxPoints || tooClose}
             onClick={() =>
               onApply(
                 points.map((point, index) => ({
@@ -1643,7 +1689,13 @@ export function StreetPicker({
               )
             }
           >
-            {maxPoints === 1 ? 'ثبت مکان' : cityMode ? 'ثبت دو شهر' : 'ثبت نقطه‌ها'}
+            {tooClose
+              ? 'دو نقطه خیلی نزدیک‌اند'
+              : maxPoints === 1
+                ? 'ثبت مکان'
+                : cityMode
+                  ? 'ثبت دو شهر'
+                  : 'ثبت نقطه‌ها'}
           </button>
         </footer>
       </div>
