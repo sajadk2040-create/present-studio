@@ -2919,6 +2919,29 @@ kbd {
   white-space: nowrap;
 }
 
+.route-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- توقف‌های مسیر درون‌محله‌ای (۲٫۰٫۱۶) ---------- */
+.route-stops-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.route-stop-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 118px 84px auto;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+}
+
 /* ---------- رنگ مسیر درون‌محله‌ای (۲٫۰٫۱۵) ---------- */
 .route-color-row {
   display: flex;

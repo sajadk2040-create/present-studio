@@ -286,6 +286,10 @@ export default function App() {
     preview: previewScene,
   });
 
+  /** دسترسی پایدار به API پخش برای افکت‌های وابسته به پروژه (۲٫۰۱۶) */
+  const previewApiRef = useRef<any>(null);
+  previewApiRef.current = player;
+
   /** نشانگرهای نوار زمان در خود پروژه ذخیره می‌شوند */
   const changeMarkers = useCallback((markers: Project['markers']) => {
     setProject((current) => ({ ...current, markers }));
@@ -397,6 +401,37 @@ export default function App() {
     });
     return unsubscribe;
   }, []);
+
+  /**
+   * پیش‌نمایش، دنبالِ صحنه‌ای که ویرایش می‌شود (۲٫۰٫۱۶).
+   *
+   * ایراد کاربر: «رنگ و سرعت را عوض می‌کنم، در عمل اتفاقی نمی‌افتد.» یکی از
+   * علت‌ها این بود که نشانگر پخش روی صحنه‌ی دیگری می‌ماند و بوم همان را
+   * می‌کشید. حالا اگر در حالت توقف، تنظیماتِ صحنه‌ای عوض شود که زیرِ نشانگر
+   * نیست، نشانگر به همان صحنه می‌رود (برای صحنه‌ی مسیر، وسطِ پرده‌ی حرکت) تا
+   * اثرِ تغییر همان لحظه دیده شود.
+   */
+  useEffect(() => {
+    const api = previewApiRef.current;
+    if (!api || api.playing) return;
+    const index = spans.findIndex((span) => span.scene.id === selectedIdRef.current);
+    const span = spans[index];
+    if (!span) return;
+    const inside =
+      api.time >= span.start - 0.001 && api.time < span.start + span.duration;
+    if (inside) return;
+    const action = span.scene.kind === 'focus' && span.scene.focus.toPoint ? 0.5 : 0.02;
+    api.seek(span.start + span.duration * action);
+  }, [project, selectedId, spans]);
+
+  /**
+   * هر تغییر در پروژه، یک فریم تازه می‌خواهد (۲٫۰٫۱۶). پیش‌تر تغییر تنظیماتی
+   * مثل رنگ/سرعت مسیر در حالت «توقف» تا کلیک بعدی روی بوم دیده نمی‌شد؛ حالا
+   * رندرر همان لحظه باطل می‌شود.
+   */
+  useEffect(() => {
+    rendererRef.current?.invalidate();
+  }, [project]);
 
   /* ---------- ذخیره‌ی خودکار ---------- */
   useEffect(() => {
@@ -1419,8 +1454,18 @@ export default function App() {
       const scene = project.scenes[index];
       if (!scene) return;
       setSelectedId(scene.id);
+      /**
+       * پیش‌نمایش باید همان صحنه‌ای باشد که ویرایش می‌شود (۲٫۰٫۱۶).
+       *
+       * ایراد کاربر: «تنظیمات رنگ و سرعت مسیر را عوض می‌کنم ولی در عمل اتفاقی
+       * نمی‌افتد.» علت: انتخاب صحنه از نوار زمان، تنها انتخاب را عوض می‌کرد و
+       * نشانگر پخش جای دیگری می‌ماند؛ پس بوم همان صحنه‌ی قبلی را می‌کشید و
+       * تغییرِ تنظیمات دیده نمی‌شد. حالا در حالت توقف، نشانگر روی همان صحنه
+       * می‌رود.
+       */
+      if (!player.playing) player.seekScene(index);
     },
-    [project.scenes],
+    [player, project.scenes],
   );
 
   /* ---------- نریشن ---------- */

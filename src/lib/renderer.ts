@@ -2473,7 +2473,7 @@ export class StageRenderer {
         this.drawTitleScene(project, span.scene, local, alpha, pal, sceneAccent);
         break;
       case 'focus':
-        this.drawFocusScene(span.scene, local, alpha, pal, sceneAccent);
+        this.drawFocusScene(span.scene, local, alpha, pal, sceneAccent, project);
         break;
       case 'highlight':
         this.drawHighlightScene(project, span.scene, local, alpha, pal, sceneAccent);
@@ -4639,16 +4639,45 @@ export class StageRenderer {
     const from = scene.focus.target;
     const to = scene.focus.toPoint;
     if (!from || !to) return null;
-    const snapshot = routing.getPoints(from, to, 'road');
+    const useArc = scene.focus.routeGeometry === 'arc';
+    const snapshot = useArc ? null : routing.getPoints(from, to, 'road');
     const geometry =
-      snapshot.geometry && snapshot.geometry.points.length >= 2 ? snapshot.geometry : null;
-    const lngLat: Array<[number, number]> = geometry
-      ? geometry.points
-      : [
-          [from.lon, from.lat],
-          [to.lon, to.lat],
-        ];
-    const points = lngLat.map(([lon, lat]) => project(lon, lat));
+      snapshot?.geometry && snapshot.geometry.points.length >= 2 ? snapshot.geometry : null;
+    const startWorld = project(from.lon, from.lat);
+    const endWorld = project(to.lon, to.lat);
+    let points: Pt[];
+    if (geometry) {
+      points = geometry.points.map(([lon, lat]) => project(lon, lat));
+    } else if (useArc) {
+      // قوس شماتیک: نمونه‌برداری از یک منحنی درجه‌دو با انحنای ملایم
+      const distance = Math.hypot(endWorld.x - startWorld.x, endWorld.y - startWorld.y);
+      const bend = distance * 0.16;
+      const nx = distance > 0 ? -(endWorld.y - startWorld.y) / distance : 0;
+      const ny = distance > 0 ? (endWorld.x - startWorld.x) / distance : 0;
+      const ctrl = {
+        x: (startWorld.x + endWorld.x) / 2 + nx * bend,
+        y: (startWorld.y + endWorld.y) / 2 + ny * bend,
+      };
+      points = [];
+      const steps = 32;
+      for (let index = 0; index <= steps; index += 1) {
+        const t = index / steps;
+        points.push({
+          x: (1 - t) * (1 - t) * startWorld.x + 2 * (1 - t) * t * ctrl.x + t * t * endWorld.x,
+          y: (1 - t) * (1 - t) * startWorld.y + 2 * (1 - t) * t * ctrl.y + t * t * endWorld.y,
+        });
+      }
+    } else {
+      points = [startWorld, endWorld];
+    }
+    /**
+     * مسیر رفت‌وبرگشت (۲٫۰٫۱۶): همان مسیر تا مقصد و برگشت تا مبدأ؛ طول مسیر
+     * دو برابر می‌شود، پس زمان حرکت هم خودکار دو برابر می‌شود.
+     */
+    if (scene.focus.routeRoundTrip) {
+      const back = [...points].reverse().slice(1);
+      points = [...points, ...back];
+    }
     const cumulative: number[] = [0];
     for (let index = 1; index < points.length; index += 1) {
       const step = Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y);
@@ -4659,7 +4688,7 @@ export class StageRenderer {
       cumulative,
       total: cumulative[cumulative.length - 1] || 0,
       real: Boolean(geometry),
-      km: geometry?.km ?? 0,
+      km: (geometry?.km ?? 0) * (scene.focus.routeRoundTrip ? 2 : 1),
     };
   }
 
@@ -4738,7 +4767,14 @@ export class StageRenderer {
      * محله‌ایِ نزدیک بازتر باشد، وگرنه زوم روی نقطهٔ اول «نصفه» می‌ماند.
      * سقف ~۵۰۰ متر عرض کادر؛ اگر اسلایدر نزدیک‌تر خواسته باشد، همان.
      */
-    const streetSpan = Math.min(endSpan, 0.0000145);
+    /**
+     * نمای دوربین در پردهٔ حرکت (۲٫۰٫۱۶): «خیابان» = نزدیک‌ترین قاب،
+     * «محله» = کمی بازتر، «کل مسیر» = در تمام پردهٔ حرکت کل مسیر در کادر است.
+     */
+    const view = scene.focus.routeView ?? 'street';
+    const wideView = view === 'wide';
+    const streetSpanBase =
+      view === 'neighborhood' ? Math.min(endSpan, 0.0000145) : Math.min(endSpan, 0.0000082);
     const routeBox = (() => {
       if (!route || !route.points.length) {
         return { minX: Math.min(center.x, toCenter.x), maxX: Math.max(center.x, toCenter.x),
@@ -4761,7 +4797,9 @@ export class StageRenderer {
       x: (routeBox.minX + routeBox.maxX) / 2,
       y: (routeBox.minY + routeBox.maxY) / 2,
     };
-    const wideSpan = Math.max(routeSpan * 2.1, streetSpan * 1.8);
+    // نمای «کل مسیر» نباید آن‌قدر دور شود که مسیر نقطه‌ای دیده شود
+    const wideSpan = Math.max(routeSpan * 1.35, streetSpanBase * 1.4);
+    const streetSpan = wideView ? wideSpan : streetSpanBase;
     /**
      * سرعتِ نرمال‌شده با طول واقعی مسیر (۲٫۰٫۱۵). پیش‌تر پردهٔ حرکت همیشه
      * ۵۸٪ زمان صحنه بود، پس مسیر ۳۰۰ متری آرام و مسیر ۳ کیلومتری با سرعت
@@ -4798,7 +4836,14 @@ export class StageRenderer {
             x: center.x + (toCenter.x - center.x) * eased,
             y: center.y + (toCenter.y - center.y) * eased,
           };
-      return { camera: frame(streetSpan, marker), center, toCenter, zoomEase: 1, travel: eased };
+      // در نمای «کل مسیر» دوربین روی مرکز مسیر می‌ماند تا همه‌ی آن دیده شود
+      return {
+        camera: frame(streetSpan, wideView ? routeMid : marker),
+        center,
+        toCenter,
+        zoomEase: 1,
+        travel: eased,
+      };
     }
     const outEase = this.uniformRamp(clamp((seconds - travelEnd) / outSeconds));
     const span = streetSpan * Math.pow(wideSpan / streetSpan, outEase);
@@ -4815,6 +4860,7 @@ export class StageRenderer {
     alpha: number,
     pal: Palette,
     accent: string,
+    project?: Project,
   ): void {
     const ctx = this.ctx;
     const scenePal: Palette = { ...pal, accent };
@@ -4927,8 +4973,9 @@ export class StageRenderer {
           ctx.lineTo(pathPx[index].x, pathPx[index].y);
         }
       };
+      const widthScale = clamp(scene.focus.routeWidth ?? 1, 0.6, 2);
       strokePath();
-      ctx.lineWidth = 11;
+      ctx.lineWidth = 11 * widthScale;
       ctx.strokeStyle = routeLight
         ? 'rgba(6,10,16,0.6)'
         : this.mapIsLight
@@ -4937,10 +4984,49 @@ export class StageRenderer {
       ctx.stroke();
       ctx.setLineDash([7, 9]);
       ctx.lineDashOffset = -local * 26;
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 3.5 * widthScale;
       ctx.strokeStyle = hexToRgba(routeColor, 0.55);
       ctx.stroke();
       ctx.setLineDash([]);
+      /**
+       * پیکانِ جهت حرکت (۲٫۰٫۱۶): فلش‌های کوچک روی خطِ باقی‌مانده، هم‌جهت با
+       * مسیر، تا معلوم باشد حرکت به کدام سمت است.
+       */
+      if (scene.focus.routeArrow !== false) {
+        // پیکان‌ها فقط روی بخشِ باقی‌مانده‌ی مسیر، هر ۹۶ پیکسل
+        const gap = 96;
+        let walked = 0;
+        let nextAt = gap * 0.5;
+        for (let index = 1; index < pathPx.length; index += 1) {
+          const a = pathPx[index - 1];
+          const b = pathPx[index];
+          const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+          if (segLen < 0.5) continue;
+          while (walked + segLen >= nextAt) {
+            const t = (nextAt - walked) / segLen;
+            const cx = a.x + (b.x - a.x) * t;
+            const cy = a.y + (b.y - a.y) * t;
+            const ahead = Math.hypot(cx - dot.x, cy - dot.y) > 26;
+            if (ahead) {
+              const angle = Math.atan2(b.y - a.y, b.x - a.x);
+              ctx.save();
+              ctx.translate(cx, cy);
+              ctx.rotate(angle);
+              ctx.beginPath();
+              ctx.moveTo(8 * widthScale, 0);
+              ctx.lineTo(-5 * widthScale, 6 * widthScale);
+              ctx.lineTo(-5 * widthScale, -6 * widthScale);
+              ctx.closePath();
+              ctx.fillStyle = hexToRgba(routeColor, 0.92);
+              ctx.fill();
+              ctx.restore();
+            }
+            nextAt += gap;
+          }
+          walked += segLen;
+        }
+      }
+
       // بخشِ طی‌شده تا نقطهٔ متحرک، دقیقاً روی همان هندسه
       const passed = clamp(travel);
       if (passed > 0.001) {
@@ -4954,7 +5040,7 @@ export class StageRenderer {
           }
         }
         ctx.lineTo(dot.x, dot.y);
-        ctx.lineWidth = 5;
+        ctx.lineWidth = 5 * widthScale;
         ctx.strokeStyle = hexToRgba(routeColor, 0.98);
         ctx.stroke();
       }
@@ -4974,6 +5060,67 @@ export class StageRenderer {
       ctx.strokeStyle = hexToRgba(routeColor, 0.4);
       ctx.lineWidth = 1.5;
       ctx.stroke();
+      /**
+       * توقف‌های مسیر (۲٫۰٫۱۶): نقطه‌ی شماره‌دار روی مسیر با برچسب و تصویرِ
+       * اختیاری؛ قبل از رسیدن کم‌رنگ‌اند و با عبورِ نشانگر روشن می‌شوند.
+       */
+      (scene.focus.routeStops ?? []).forEach((stop, index) => {
+        if (!stop || !Number.isFinite(stop.at)) return;
+        const ratio = clamp(stop.at);
+        const stopWorld = route
+          ? this.focusRoutePoint(route, ratio)
+          : {
+              x: center.x + (toCenter.x - center.x) * ratio,
+              y: center.y + (toCenter.y - center.y) * ratio,
+            };
+        const point = this.projectToScreen(stopWorld, camera);
+        const reached = clamp(travel) >= ratio - 0.004;
+        const tint = reached ? routeColor : hexToRgba(routeColor, 0.4);
+        ctx.save();
+        ctx.globalAlpha *= alpha * (reached ? 1 : 0.8);
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = tint;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(4,7,12,0.85)';
+        ctx.stroke();
+        drawText(ctx, toFa(index + 1), point.x, point.y + 4, {
+          size: 10,
+          weight: 700,
+          // شماره روی رنگِ روشن تیره و روی رنگِ تیره سفید است
+          color: routeLight ? '#04070c' : '#ffffff',
+          align: 'center',
+        });
+        const label = (stop.label ?? '').trim();
+        const image =
+          stop.mediaId && project ? this.mediaImage(project, stop.mediaId) : null;
+        if (label || image) {
+          const plateW = 34 + (image ? 46 : 0) + Math.min(160, label.length * 7.4);
+          const plateH = image ? 52 : 30;
+          const plateX = point.x + 16;
+          const plateY = point.y - plateH / 2;
+          drawPill(ctx, plateX, plateY, plateW, plateH, pal.panelStrong, pal.border, 11);
+          if (image) {
+            // تصویر توقف با گوشه‌ی گرد، بریده در کادر
+            ctx.save();
+            rr(ctx, plateX + plateW - 46, plateY + 6, 38, 38, 8);
+            ctx.clip();
+            ctx.drawImage(image, plateX + plateW - 46, plateY + 6, 38, 38);
+            ctx.restore();
+          }
+          if (label) {
+            drawText(ctx, label, plateX + plateW - (image ? 54 : 12), plateY + plateH / 2 + 5, {
+              size: 13,
+              weight: 600,
+              color: pal.ink,
+              maxWidth: plateW - (image ? 66 : 26),
+            });
+          }
+        }
+        ctx.restore();
+      });
+
       // پینِ مقصد در انتهای سفر
       const arrive = clamp((local / Math.max(scene.duration, 0.01) - 0.8) / 0.14);
       if (arrive > 0) {

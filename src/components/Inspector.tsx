@@ -33,6 +33,7 @@ import type {
   BulletsScene,
   ChartScene,
   FocusScene,
+  FocusSceneData,
   GalleryScene,
   GlyphName,
   HighlightScene,
@@ -2140,6 +2141,57 @@ const ROUTE_COLORS = [
   { value: '#ffffff', label: 'سفید' },
 ];
 
+/**
+ * قالب‌های آمادهٔ نقشهٔ کریدور (۲٫۰٫۱۶): هر قالب چند تنظیم مرتبط را با هم
+ * می‌گذارد تا کاربر لازم نباشد تک‌تک فیلدها را برای یک نمای خوب جابه‌جا کند.
+ */
+const ROUTE_PRESETS: Array<{
+  id: string;
+  label: string;
+  hint: string;
+  patch: Partial<FocusSceneData>;
+}> = [
+  {
+    id: 'street',
+    label: 'کریدور خیابانی',
+    hint: 'زوم خیابان، خط ضخیم آبی روی جادهٔ واقعی، پیکان جهت روشن',
+    patch: {
+      routeGeometry: 'real',
+      routeView: 'street',
+      routeWidth: 1.6,
+      routeColor: '#0a84ff',
+      routeArrow: true,
+      zoom: 0.8,
+    },
+  },
+  {
+    id: 'neighborhood',
+    label: 'نمای محله',
+    hint: 'قاب بازترِ محله، خط نازک با رنگ تأکید پروژه',
+    patch: {
+      routeGeometry: 'real',
+      routeView: 'neighborhood',
+      routeWidth: 1,
+      routeColor: '',
+      routeArrow: true,
+      zoom: 0.6,
+    },
+  },
+  {
+    id: 'schematic',
+    label: 'قوس شماتیک',
+    hint: 'مسیر ساده و خوانا بدون وابستگی به مسیریابی (کل مسیر در کادر)',
+    patch: {
+      routeGeometry: 'arc',
+      routeView: 'wide',
+      routeWidth: 1.2,
+      routeColor: '#ff8f1f',
+      routeArrow: true,
+      routeSpeed: 1,
+    },
+  },
+];
+
 /** نام مکان هدف برای متن‌های مسیر درون‌محله‌ای */
 function targetLabelFor(scene: FocusScene): string {
   return scene.focus.targetLabel || 'مکان هدف';
@@ -2266,6 +2318,141 @@ function FocusFields({
                * سرعت و رنگ مسیر (۲٫۰٫۱۵): مدتِ پردهٔ حرکت با طول واقعی مسیر
                * نرمال می‌شود؛ این اسلایدر همان سرعت را کم/زیاد می‌کند.
                */}
+              <div className="route-color-row">
+                <span className="field-label">قالب آمادهٔ نقشه</span>
+                <div className="route-preset-row">
+                  {ROUTE_PRESETS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="chip-btn"
+                      title={item.hint}
+                      onClick={() => onPatch(item.patch)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Field
+                label="هندسهٔ مسیر"
+                hint="«جادهٔ واقعی» از سرویس مسیریابی OSM می‌آید (پیچ‌وخم خیابان‌ها)؛ «قوس شماتیک» فقط برای پیش‌نمایش آفلاین است."
+              >
+                <Segmented
+                  options={[
+                    { value: 'real', label: 'جادهٔ واقعی' },
+                    { value: 'arc', label: 'قوس شماتیک' },
+                  ]}
+                  value={scene.focus.routeGeometry ?? 'real'}
+                  onChange={(value) =>
+                    onPatch({ routeGeometry: value as 'real' | 'arc' })
+                  }
+                />
+              </Field>
+              <Field label="نمای دوربین در حرکت">
+                <Segmented
+                  options={[
+                    { value: 'street', label: 'خیابان' },
+                    { value: 'neighborhood', label: 'محله' },
+                    { value: 'wide', label: 'کل مسیر' },
+                  ]}
+                  value={scene.focus.routeView ?? 'street'}
+                  onChange={(value) =>
+                    onPatch({ routeView: value as 'street' | 'neighborhood' | 'wide' })
+                  }
+                />
+              </Field>
+              <Slider
+                label="ضخامت خط مسیر"
+                value={Math.round((scene.focus.routeWidth ?? 1) * 10)}
+                min={6}
+                max={20}
+                step={1}
+                format={(value) => `${toFa((value / 10).toFixed(1))}×`}
+                onChange={(value) => onPatch({ routeWidth: value / 10 })}
+              />
+              <Toggle
+                label="پیکان جهت حرکت"
+                checked={scene.focus.routeArrow !== false}
+                onChange={(routeArrow) => onPatch({ routeArrow })}
+              />
+              <Toggle
+                label="مسیر رفت‌وبرگشت"
+                checked={Boolean(scene.focus.routeRoundTrip)}
+                onChange={(routeRoundTrip) => onPatch({ routeRoundTrip })}
+                hint="به مبدأ برمی‌گردد؛ زمان حرکت خودکار دو برابر می‌شود"
+              />
+              <div className="route-stops-head">
+                <span className="field-label">توقف‌های مسیر</span>
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={() =>
+                    onPatch({
+                      routeStops: [
+                        ...(scene.focus.routeStops ?? []),
+                        { at: 0.5, label: `توقف ${(scene.focus.routeStops ?? []).length + 1}`, mediaId: null },
+                      ],
+                    })
+                  }
+                >
+                  + افزودن توقف
+                </button>
+              </div>
+              {(scene.focus.routeStops ?? []).map((stop, index) => (
+                <div className="route-stop-row" key={index}>
+                  <input
+                    className="input"
+                    value={stop.label}
+                    placeholder="نام توقف"
+                    onChange={(event) => {
+                      const next = [...(scene.focus.routeStops ?? [])];
+                      next[index] = { ...next[index], label: event.target.value };
+                      onPatch({ routeStops: next });
+                    }}
+                  />
+                  <Select
+                    value={stop.mediaId ?? ''}
+                    onChange={(event) => {
+                      const next = [...(scene.focus.routeStops ?? [])];
+                      next[index] = { ...next[index], mediaId: event.target.value || null };
+                      onPatch({ routeStops: next });
+                    }}
+                  >
+                    <option value="">بدون تصویر</option>
+                    {(project.media ?? []).map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <input
+                    className="range"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.round(stop.at * 100)}
+                    onChange={(event) => {
+                      const next = [...(scene.focus.routeStops ?? [])];
+                      next[index] = { ...next[index], at: Number(event.target.value) / 100 };
+                      onPatch({ routeStops: next });
+                    }}
+                    title="جای توقف روی مسیر"
+                  />
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() =>
+                      onPatch({
+                        routeStops: (scene.focus.routeStops ?? []).filter((_, item) => item !== index),
+                      })
+                    }
+                  >
+                    حذف
+                  </button>
+                </div>
+              ))}
               <Slider
                 label="سرعت حرکت روی مسیر"
                 value={Math.round((scene.focus.routeSpeed ?? 1) * 10)}

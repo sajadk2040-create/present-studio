@@ -163,12 +163,36 @@ export interface FocusSceneData {
   routeSpeed?: number;
   /** رنگ خط مسیر؛ خالی = رنگ تأکیدِ پروژه */
   routeColor?: string;
+  /** هندسهٔ مسیر: جاده‌های واقعی یا قوس شماتیک (۲٫۰٫۱۶) */
+  routeGeometry?: 'real' | 'arc';
+  /** نمای دوربین در پردهٔ حرکت: خیابان، محله یا کل مسیر */
+  routeView?: 'street' | 'neighborhood' | 'wide';
+  /** ضخامت خط مسیر؛ ۰٫۶ تا ۲ (۱ = عادی) */
+  routeWidth?: number;
+  /** پیکانِ جهت حرکت روی خط مسیر */
+  routeArrow?: boolean;
+  /** مسیر رفت‌وبرگشت (به مبدأ برمی‌گردد) */
+  routeRoundTrip?: boolean;
+  /**
+   * توقف‌های مسیر: نقطه‌ای روی مسیر (۰ تا ۱ = نسبت طول مسیر) با برچسب و
+   * تصویر اختیاری؛ در پخش به شکل برچسب/کارت روی همان نقطه می‌نشیند.
+   */
+  routeStops?: FocusRouteStop[];
   /** ۰ تا ۱: هرچه بیشتر، زوم نزدیک‌تر */
   zoom: number;
   showArea: boolean;
   street: boolean;
   /** جنس زیربنای خیابانی؛ پیش‌فرض برداری (بدون اینترنت) */
   basemap?: 'vector' | 'tiles';
+}
+
+/** یک توقف روی مسیر درون‌محله‌ای (۲٫۰٫۱۶) */
+export interface FocusRouteStop {
+  /** نسبت طول مسیر، ۰ (مبدأ) تا ۱ (مقصد) */
+  at: number;
+  label: string;
+  /** شناسه‌ی تصویر از کتابخانه؛ برای کارت تصویری کنار توقف */
+  mediaId?: string | null;
 }
 
 export interface HighlightSceneData {

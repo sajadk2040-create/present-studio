@@ -286,6 +286,12 @@ export const DEFAULT_SCENE_TEMPLATES = {
         toLabel: '',
         routeSpeed: 1,
         routeColor: '',
+        routeGeometry: 'real',
+        routeView: 'street',
+        routeWidth: 1,
+        routeArrow: true,
+        routeRoundTrip: false,
+        routeStops: [],
         zoom: 0.72,
         showArea: true,
         street: true,
@@ -768,6 +774,31 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               showArea: focused.showArea !== false,
               street: focused.street !== false,
               basemap: focused.basemap === 'vector' ? 'vector' : 'tiles',
+              routeGeometry: focused.routeGeometry === 'arc' ? 'arc' : 'real',
+              routeView:
+                focused.routeView === 'wide' || focused.routeView === 'neighborhood'
+                  ? focused.routeView
+                  : 'street',
+              routeWidth: Number.isFinite(focused.routeWidth)
+                ? Math.min(2, Math.max(0.6, Number(focused.routeWidth)))
+                : 1,
+              routeArrow: focused.routeArrow !== false,
+              routeRoundTrip: Boolean(focused.routeRoundTrip),
+              routeStops: Array.isArray(focused.routeStops)
+                ? focused.routeStops
+                    .filter((stop) => stop && Number.isFinite(Number(stop.at)))
+                    .map((stop) => ({
+                      at: Math.min(1, Math.max(0, Number(stop.at))),
+                      label: String(stop.label ?? ''),
+                      mediaId: stop.mediaId ?? null,
+                    }))
+                    .slice(0, 8)
+                : [],
+              routeSpeed: Number.isFinite(focused.routeSpeed)
+                ? Math.min(4, Math.max(0.25, Number(focused.routeSpeed)))
+                : 1,
+              routeColor:
+                typeof focused.routeColor === 'string' ? focused.routeColor : '',
             },
           } as FocusScene;
         }
