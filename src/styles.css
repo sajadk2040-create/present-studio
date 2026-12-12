@@ -3011,6 +3011,11 @@ kbd {
   background-position: calc(10px) calc(50% + 1px), calc(15px) calc(50% + 1px);
 }
 
+/* توضیحِ یک‌خطیِ حالتِ خروج (۲٫۰٫۳۲) */
+.stop-exit-hint {
+  margin: -2px 0 2px;
+}
+
 /* ورودیِ عددیِ مدت توقف (۲٫۰٫۲۸): عدد را می‌شود تایپ کرد، نه فقط کشیدن */
 .stop-seconds {
   display: inline-flex;

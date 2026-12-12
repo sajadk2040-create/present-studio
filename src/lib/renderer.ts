@@ -5409,17 +5409,21 @@ export class StageRenderer {
       };
     }
     /**
-     * بسته‌شدن = **معکوسِ پرده‌ای** (۲٫۰٫۳۰ / پیش‌فرضِ ۲٫۰٫۳۱): اول متن
-     * می‌رود، بعد کادر از همان لبهٔ نزدیک جمع می‌شود (بالا و عرض) و آخر خط
-     * به سمتِ نقطه برمی‌گردد.
+     * بسته‌شدن = **معکوسِ دقیقِ پرده‌ای** (۲٫۰٫۳۲): ترتیبِ خواستهٔ کاربر
+     * «اول متن و کادر از پایین به بالا جمع شود، بعد عرضی، بعد خطِ اتصال».
+     * پس برعکسِ ورود (خط ← عرض ← ارتفاع ← متن) سه پنجرهٔ **پشتِ سرِ هم**
+     * دارد و هیچ‌کدام هم‌زمان با بعدی شروع نمی‌شود:
+     * ۱) ارتفاع از پایین به بالا (۰–۵۰٪) — متن هم با همین برش جمع می‌شود،
+     * ۲) عرض به سمتِ لبهٔ نزدیکِ نقطه (۵۰–۸۸٪)،
+     * ۳) خطِ اتصال به سمتِ نقطه (۸۶–۱۰۰٪).
      */
     return {
-      line: Math.min(enterStages.line, 1 - segQ(0.66, 1)),
-      open: Math.min(enterStages.open, 1 - segQ(0.3, 0.72)),
-      unroll: Math.min(enterStages.unroll, 1 - segQ(0.26, 0.68)),
-      content: Math.min(enterStages.content, 1 - segQ(0, 0.34)),
+      line: Math.min(enterStages.line, 1 - segQ(0.86, 1)),
+      open: Math.min(enterStages.open, 1 - segQ(0.5, 0.88)),
+      unroll: Math.min(enterStages.unroll, 1 - segQ(0, 0.5)),
+      content: Math.min(enterStages.content, 1 - segQ(0.55, 0.92)),
       // در انتها یک محوِ کوتاه تا هیچ‌چیز یک‌باره ناپدید نشود
-      alpha: Math.min(enterStages.alpha, 1 - segQ(0.88, 1)),
+      alpha: Math.min(enterStages.alpha, 1 - segQ(0.96, 1)),
     };
   }
 
@@ -5803,6 +5807,15 @@ export class StageRenderer {
         const elapsed = Math.max(0, Math.min(1, holding.progress)) * holdSeconds;
         const remaining = Math.max(0, holdSeconds - elapsed);
         const exitMode = stopExitMode(holding.animOutMode);
+        /**
+         * پیشرفتِ خروج (۰ = هنوز شروع نشده، ۱ = پایان) — برای اینکه سرِ خطِ
+         * اتصال با کادرِ در حالِ جمع‌شدن همراه شود، نه اینکه روی میانهٔ کادرِ
+         * اولیه بماند (۲٫۰٫۳۲).
+         */
+        const exitProgress = Math.min(
+          1,
+          Math.max(0, 1 - remaining / Math.max(0.15, exitSeconds)),
+        );
         const stages = this.stopReveal(
           elapsed,
           remaining,
@@ -5947,6 +5960,19 @@ export class StageRenderer {
            * تا مورب باشد و روی خطِ آبیِ مسیر نیفتد.
            */
           const attach = { x: anchorX + frame.dx, y: anchorY + frame.dy };
+          /**
+           * سرِ خطِ اتصال در حینِ خروج (۲٫۰٫۳۲): کادر از پایین به بالا جمع
+           * می‌شود، پس میانهٔ کادر بالا می‌آید؛ خط هم همان‌جا را دنبال می‌کند
+           * تا از نوارِ باقی‌مانده جدا نیفتد. در ورود (`exitProgress = 0`)
+           * دقیقاً همان رفتارِ قبل است.
+           */
+          const openHeightNow = Math.max(8, geo.h * stages.unroll);
+          /** ضریب همراهی: به‌محضِ شروعِ خروج ۱ می‌شود، در ورود ۰ می‌ماند */
+          const follow = Math.min(1, exitProgress / 0.04);
+          const lineTip = {
+            x: attach.x,
+            y: attach.y + follow * S * (openHeightNow / 2 - geo.h / 2),
+          };
           /** قلابِ آزمونِ رندر (فقط برای تست‌های تصویری) */
           (this as unknown as { __stopFrame?: unknown }).__stopFrame = {
             dot: { x: dot.x, y: dot.y },
@@ -5971,8 +5997,8 @@ export class StageRenderer {
            */
           const drawConnector = () => {
             if (stages.line <= 0.001) return;
-            const tipX = dot.x + (attach.x - dot.x) * stages.line;
-            const tipY = dot.y + (attach.y - dot.y) * stages.line;
+            const tipX = dot.x + (lineTip.x - dot.x) * stages.line;
+            const tipY = dot.y + (lineTip.y - dot.y) * stages.line;
             ctx.save();
             ctx.beginPath();
             ctx.moveTo(dot.x, dot.y);
@@ -5992,7 +6018,7 @@ export class StageRenderer {
             if (stages.line > 0.98) {
               ctx.save();
               ctx.beginPath();
-              ctx.arc(attach.x, attach.y, 4.5, 0, Math.PI * 2);
+              ctx.arc(lineTip.x, lineTip.y, 4.5, 0, Math.PI * 2);
               ctx.fillStyle = routeColor;
               ctx.fill();
               ctx.lineWidth = 2;
@@ -6057,6 +6083,14 @@ export class StageRenderer {
             // محتوا با آلفای مرحلهٔ چهارم (اول کادر، بعد متن)
             ctx.save();
             ctx.globalAlpha *= stages.content;
+            /**
+             * متن/تصویر هم مثل خودِ کادر بریده می‌شود (۲٫۰٫۳۲): در بسته‌شدنِ
+             * پایین‌به‌بالا نوشته باید با کادر جمع شود، نه اینکه بیرونِ
+             * کادرِ در حالِ جمع‌شدن شناور بماند.
+             */
+            ctx.beginPath();
+            ctx.rect(openX, top, openW, openH);
+            ctx.clip();
             if (mode === 'image') {
               ctx.save();
               rr(ctx, left, top, geo.w, geo.h, geo.radius);

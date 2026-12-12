@@ -151,6 +151,7 @@ import { routing, routeProviderLabel } from '../lib/routing';
 import { CityPicker } from './CityPicker';
 import { ImageIcon, SparkIcon, TargetIcon } from './icons';
 import {
+  STOP_EXIT_HINTS,
   STOP_EXIT_LABELS,
   autoDuration,
   estimateSpeechSeconds,
@@ -2856,6 +2857,9 @@ export function FocusFields({
                             ))}
                           </Select>
                         </div>
+                        <p className="field-hint stop-exit-hint">
+                          {STOP_EXIT_HINTS[stopExitMode(waypoint.animOutMode)]}
+                        </p>
                         <label className="stop-card-duration">
                           <span className="field-label">مدتِ خروج</span>
                           <input
@@ -3158,6 +3162,9 @@ export function FocusFields({
                             ))}
                           </Select>
                         </div>
+                        <p className="field-hint stop-exit-hint">
+                          {STOP_EXIT_HINTS[stopExitMode(stop.animOutMode)]}
+                        </p>
                         <label className="stop-card-duration">
                           <span className="field-label">مدتِ خروج</span>
                           <input
