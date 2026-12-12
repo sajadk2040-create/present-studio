@@ -1084,6 +1084,22 @@ html[dir='rtl'] .timeline-playhead {
   margin: 2px 0;
 }
 
+/**
+ * سرتیترِ گروه‌های پنلِ صحنهٔ محله (۲٫۰٫۴۱): «تنظیمات کلی»، «مکان و مسیر» و
+ * «نقاط توقف» تا کاربر بداند کدام تنظیم به کدام بخش مربوط است.
+ */
+.panel-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--muted);
+}
+
 /* ---------------- فیلدها ---------------- */
 
 .field {

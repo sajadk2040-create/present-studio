@@ -962,7 +962,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
               areaLabel: focused.areaLabel ?? '',
               targetLabel: focused.targetLabel ?? '',
               target: point(focused.target),
-              zoom: clamp01(focused.zoom, 0.7),
+              zoom: clampFocusZoom(focused.zoom, 0.7),
               showArea: focused.showArea !== false,
               street: focused.street !== false,
               basemap: focused.basemap === 'vector' ? 'vector' : 'tiles',
@@ -1320,6 +1320,47 @@ export function normalizeTable(value: unknown): TableData {
       : {}),
     zebra: input.zebra !== false,
   };
+}
+
+/* ---------------------------- نزدیک‌نماییِ صحنهٔ محله --------------------------- */
+
+/**
+ * بازهٔ «نزدیک‌نمایی» صحنهٔ محله (۲٫۰٫۴۱).
+ *
+ * پیش‌تر سقف ۱۰۰٪ بود و کاربر می‌گفت «روی ۱۰۰ گذاشتیم ولی هنوز دور است».
+ * حالا تا ۱۶۰٪ می‌رود: ۱۰۰٪ همان نمای قبلی است (سازگاریِ پروژه‌های قدیمی) و
+ * بالاتر از آن کادرِ پایانی تنگ‌تر می‌شود تا حدودِ ۵۰ متر عرض (یک ساختمان با
+ * حیاطش). بیشتر از این، کاشی‌های منبع (سقف ۱۹/۲۰) فقط بزرگ‌نمایی می‌شدند و
+ * تصویر تار می‌شد.
+ */
+export const FOCUS_ZOOM_MIN = 0.15;
+export const FOCUS_ZOOM_MAX = 1.6;
+
+export function clampFocusZoom(value: unknown, fallback = 0.7): number {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(FOCUS_ZOOM_MAX, Math.max(FOCUS_ZOOM_MIN, number));
+}
+
+/**
+ * نگاشتِ «نزدیک‌نمایی» به اندازهٔ کادرِ پایانی (واحدِ جهانیِ نقشه).
+ *
+ * تنها منبعِ این عدد همین‌جاست: رندرر با همین تابع دوربین را می‌سازد و پنل هم
+ * با `focusFrameMeters` همان را به متر نشان می‌دهد تا عددِ اسلایدر و نمای
+ * واقعی هیچ‌وقت از هم جدا نشوند.
+ *
+ * ۷۲٪ ≈ ۱٫۲ کیلومتر، ۱۰۰٪ ≈ ۲۸۰ متر و از ۱۰۰٪ به بعد هر ۱۰٪ حدودِ ۲۵٪
+ * نزدیک‌تر (۱۴۰٪ ≈ ۸۸ متر، ۱۶۰٪ ≈ ۵۰ متر).
+ */
+export function focusEndSpan(zoom: number): number {
+  const base = Math.min(1, zoom);
+  const span = 0.00035 * Math.pow(1 - base, 2) + 0.000008;
+  return zoom > 1 ? span * Math.pow(0.75, (zoom - 1) * 10) : span;
+}
+
+/** عرضِ کادرِ پایانی به متر (برای راهنمای اسلایدر و آزمون‌ها) */
+export function focusFrameMeters(zoom: number): number {
+  return Math.round(focusEndSpan(clampFocusZoom(zoom)) * 35_000_000);
 }
 
 const STORAGE_KEY = 'present-studio:project:v2';

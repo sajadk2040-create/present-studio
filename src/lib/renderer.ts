@@ -242,8 +242,10 @@ import {
 } from '../lib/timeline';
 import type { City, StopAnim, StopExitAnim } from '../types';
 import {
+  clampFocusZoom,
   estimateSpeechSeconds,
   faNumber,
+  focusEndSpan,
   formatClock,
   mapFacts,
   normalizeTable,
@@ -5112,16 +5114,20 @@ export class StageRenderer {
     const center = project(target.lon, target.lat);
     const u = clamp(local / Math.max(scene.duration, 0.01));
     const startSpan = 0.075;
-    const zoom = clamp(scene.focus.zoom);
+    const zoom = clampFocusZoom(scene.focus.zoom);
     // منحنی زوم: در ۸۰٪ به بعد به سطح خیابان می‌رسد (~۵۰۰ متر) و در ۱۰۰٪
     // حدود ۱۶۰ متر عرض کادر می‌شود؛ پیش‌تر همان ۸۰٪ حدود ۳ کیلومتر بود.
     /**
-     * نگاشتِ نزدیک‌نمایی به اندازهٔ کادر (۲٫۰٫۱۴): ایراد کاربر «زوم روی نقطهٔ
+     * نگاشتِ نزدیک‌نمایی به اندازهٔ کادر: ایراد کاربر «زوم روی نقطهٔ
      * اول کامل انجام نمی‌شود و نما خیلی دور است». با نگاشتِ قبلی (توان ۳)
-     * اسلایدر روی ۷۲٪ حدود ۲٫۱ کیلومتر می‌داد — نمای شهر، نه محله. حالا
-     * ۷۲٪ حدود ۱٫۲ کیلومتر و ۱۰۰٪ حدود ۲۸۰ متر است.
+     * اسلایدر روی ۷۲٪ حدود ۲٫۱ کیلومتر می‌داد — نمای شهر، نه محله. با این
+     * نگاشت ۷۲٪ حدود ۱٫۲ کیلومتر و ۱۰۰٪ حدود ۲۸۰ متر است.
+     *
+     * بالاتر از ۱۰۰٪ (۲٫۰٫۴۱): کاربر گفت «روی ۱۰۰ گذاشتیم ولی هنوز دور
+     * است»، پس از ۱۰۰٪ به بعد هم کادر تنگ‌تر می‌شود — هر ۱۰٪ حدودِ ۲۵٪
+     * نزدیک‌تر — تا ۱۶۰٪ که حدود ۵۰ متر عرض کادر است (یک ساختمان با حیاط).
      */
-    const endSpan = 0.00035 * Math.pow(1 - zoom, 2) + 0.000008;
+    const endSpan = focusEndSpan(zoom);
     const inset: Inset = { left: 150, right: 470, top: 205, bottom: 185 };
     const frame = (span: number, boxCenter: Pt): Camera => {
       const box: BBox = {
@@ -5130,7 +5136,13 @@ export class StageRenderer {
         maxX: boxCenter.x + span / 2,
         maxY: boxCenter.y + span / 2,
       };
-      return fitCamera(box, STAGE_W, STAGE_H, 0, 18, inset);
+      /**
+       * سقفِ زومِ دوربین از ۱۸ به ۱۹ رفت (۲٫۰٫۴۱): با سقفِ ۱۸، هر کادرِ
+       * تنگ‌تر از ~۷۶ متر به همان ۷۶ متر می‌چسبید و اسلایدر «نزدیک‌نمایی»
+       * بالای ~۱۴۰٪ هیچ اثری روی بوم نداشت — همان «روی ۱۰۰ گذاشتیم ولی هنوز
+       * دور است». با ۱۹، کادرِ ۵۰ متریِ ۱۶۰٪ واقعاً کشیده می‌شود.
+       */
+      return fitCamera(box, STAGE_W, STAGE_H, 0, 19, inset);
     };
     /** نقطه‌های مسیر به ترتیب (۲٫۰٫۱۹) — مقصد همان آخری است */
     const legs = this.focusRouteLegs(scene);
@@ -5188,8 +5200,16 @@ export class StageRenderer {
      */
     const view = scene.focus.routeView ?? 'street';
     const wideView = view === 'wide';
+    /**
+     * سقفِ بازبودنِ کادرِ پردهٔ حرکت (۲٫۰٫۴۱): پیش‌تر مقدارِ ثابت بود، پس
+     * اگر کاربر زومِ بیش از ۱۰۰٪ می‌گذاشت، حینِ حرکت دوباره دور می‌شد و
+     * «اثرِ زوم» فقط در پایان دیده می‌شد. حالا سقف با زومِ اضافی تنگ می‌شود.
+     */
+    const extraClose = Math.min(1, Math.max(0.2, Math.sqrt(endSpan / 0.000008)));
     const streetSpanBase =
-      view === 'neighborhood' ? Math.min(endSpan, 0.0000145) : Math.min(endSpan, 0.0000082);
+      view === 'neighborhood'
+        ? Math.min(endSpan, 0.0000145 * extraClose)
+        : Math.min(endSpan, 0.0000082 * extraClose);
     const routeBox = (() => {
       if (!route || !route.points.length) {
         return { minX: Math.min(center.x, toCenter.x), maxX: Math.max(center.x, toCenter.x),
@@ -5577,7 +5597,7 @@ export class StageRenderer {
     const { camera, center, toCenter, travel, holding } = this.focusCameraAt(scene, local);
     const u = clamp(local / Math.max(scene.duration, 0.01));
     const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
-    const zoom = clamp(scene.focus.zoom);
+    const zoom = clampFocusZoom(scene.focus.zoom);
     const scale = cameraScale(camera, STAGE_W, STAGE_H);
     /**
      * آستانه‌ی ورود به کاشیِ واقعی (۲٫۰٫۹): پیش‌تر مقیاس ۳۸۰٬۰۰۰ (حدود زوم
@@ -6542,7 +6562,7 @@ export class StageRenderer {
     rr(ctx, innerRight - barW, panelY + 140, barW, 4, 2);
     ctx.fillStyle = hexToRgba(pal.ink, 0.12);
     ctx.fill();
-    rr(ctx, innerRight - barW, panelY + 140, Math.max(6, barW * zoom), 4, 2);
+    rr(ctx, innerRight - barW, panelY + 140, Math.min(barW, Math.max(6, barW * zoom)), 4, 2);
     ctx.fillStyle = accent;
     ctx.fill();
     ctx.restore();

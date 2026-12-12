@@ -149,13 +149,16 @@ import { usePointRouteSnapshot } from '../hooks/usePointRouteSnapshot';
 import { MAP_PRESETS, activeMapPreset } from '../lib/mapPresets';
 import { routing, routeProviderLabel } from '../lib/routing';
 import { CityPicker } from './CityPicker';
-import { ImageIcon, SparkIcon, TargetIcon } from './icons';
+import { ImageIcon, MapIcon, SparkIcon, TargetIcon } from './icons';
 import {
+  FOCUS_ZOOM_MAX,
+  FOCUS_ZOOM_MIN,
   STOP_EXIT_HINTS,
   STOP_EXIT_LABELS,
   autoDuration,
   estimateSpeechSeconds,
   faNumber,
+  focusFrameMeters,
   mapFacts,
   parseFaNumber,
   stopAnimWindows,
@@ -2429,6 +2432,11 @@ export function FocusFields({
   };
   return (
     <>
+      {/* سرتیترهای گروه‌بندی (۲٫۰٫۴۱): اول تنظیمات کلی، بعد مکان و مسیر، و
+          در آخر نقاط توقف — ایراد کاربر «اول تنظیمات کلی باشد بعد نقاط توقف». */}
+      <div className="panel-title small">
+        <MapIcon size={15} /> تنظیمات کلی
+      </div>
       <Field label="شهر مرجع">
         <CityPicker
           value={scene.focus.cityId}
@@ -2451,6 +2459,41 @@ export function FocusFields({
         />
       </Field>
 
+      <Slider
+        label="نزدیک‌نمایی"
+        value={scene.focus.zoom}
+        min={FOCUS_ZOOM_MIN}
+        max={FOCUS_ZOOM_MAX}
+        step={0.01}
+        format={(value) => `${toFa(Math.round(value * 100))}٪`}
+        onChange={(zoom) => onPatch({ zoom })}
+        hint={`عرضِ کادرِ پایانی حدودِ ${toFa(focusFrameMeters(scene.focus.zoom))} متر؛ از ۱۰۰٪ به بعد هم نزدیک‌تر می‌شود`}
+      />
+      <Toggle
+        label="نمایش حلقه‌ی محدوده"
+        checked={scene.focus.showArea}
+        onChange={(showArea) => onPatch({ showArea })}
+      />
+      <Toggle
+        label="زیربنای خیابانی"
+        checked={scene.focus.street}
+        onChange={(street) => onPatch({ street })}
+        hint="بلوک‌ها و خیابان‌های محله در زوم نزدیک"
+      />
+      {scene.focus.street ? (
+        <Field label="جنس زیربنا" hint="برداری بدون اینترنت یا کاشی خیابانی">
+          <Segmented
+            options={BASEMAP_OPTIONS}
+            value={scene.focus.basemap ?? 'tiles'}
+            onChange={(basemap) => onPatch({ basemap })}
+          />
+        </Field>
+      ) : null}
+
+      <div className="divider" />
+      <div className="panel-title small">
+        <TargetIcon size={15} /> مکان و مسیر
+      </div>
       <div className="route-pick-card">
         <div className="route-pick-head">
           <TargetIcon size={16} />
@@ -2595,6 +2638,68 @@ export function FocusFields({
                 onChange={(routeRoundTrip) => onPatch({ routeRoundTrip })}
                 hint="به مبدأ برمی‌گردد؛ زمان حرکت خودکار دو برابر می‌شود"
               />
+
+              <Slider
+                label="سرعت حرکت روی مسیر"
+                value={Math.round((scene.focus.routeSpeed ?? 1) * 10)}
+                min={4}
+                max={30}
+                step={1}
+                format={(value) => `${toFa((value / 10).toFixed(1))}×`}
+                hint={`حرکت ${toFa(paceNow.travelSeconds.toFixed(1))} ثانیه (${toFa(
+                  Math.round(paceNow.travelFrac * 100),
+                )}٪ صحنه)؛ مسیر بلندتر زمان بیشتری می‌گیرد`}
+                onChange={(value) => applySpeed({ routeSpeed: value / 10 })}
+              />
+              <Slider
+                label="سرعت زوم"
+                value={Math.round((scene.focus.zoomSpeed ?? 1) * 10)}
+                min={5}
+                max={20}
+                step={1}
+                format={(value) => `${toFa((value / 10).toFixed(1))}×`}
+                hint={`زوم روی مبدأ ${toFa(paceNow.zoomInSeconds.toFixed(1))} ثانیه؛ کمتر = آرام‌تر`}
+                onChange={(value) => applySpeed({ zoomSpeed: value / 10 })}
+              />
+              <Toggle
+                label="طول صحنه از سرعت ساخته شود"
+                checked={Boolean(scene.focus.paceDuration)}
+                onChange={setPaceDuration}
+                hint={`طول پیشنهادی: ${toFa(paceNow.suggestedDuration.toFixed(1))} ثانیه — با تغییر سرعت‌ها، زمان صحنه خودکار تنظیم می‌شود (نریشن کوتاه نمی‌شود)`}
+              />
+              <div className="route-color-row">
+                <span className="field-label">رنگ مسیر</span>
+                <div className="route-color-chips">
+                  {ROUTE_COLORS.map((item) => {
+                    const chosen = (scene.focus.routeColor ?? '') === item.value;
+                    return (
+                      <button
+                        key={item.value || 'auto'}
+                        type="button"
+                        className={`route-color-chip${chosen ? ' is-active' : ''}`}
+                        style={item.value ? { background: item.value } : undefined}
+                        onClick={() => onPatch({ routeColor: item.value })}
+                        title={item.label}
+                        aria-label={item.label}
+                      >
+                        {item.value ? '' : 'خودکار'}
+                      </button>
+                    );
+                  })}
+                  <label className="callout-color route-color-custom">
+                    رنگ دلخواه
+                    <input
+                      type="color"
+                      value={scene.focus.routeColor || project.accent}
+                      onChange={(event) => onPatch({ routeColor: event.target.value })}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="panel-sub-head">
+                <StopIcon size={14} /> نقاط توقف
+              </div>
               {/**
                * نقطه‌های مسیر + توقف‌ها (۲٫۰٫۲۱): هر نقطه یک کارت باز دارد —
                * نام، کلید «توقف روی این نقطه»، نوع نمایش (کارت/کالاوت/تصویر)،
@@ -3423,99 +3528,11 @@ export function FocusFields({
                   </div>
                 );
               })}
-
-              <Slider
-                label="سرعت حرکت روی مسیر"
-                value={Math.round((scene.focus.routeSpeed ?? 1) * 10)}
-                min={4}
-                max={30}
-                step={1}
-                format={(value) => `${toFa((value / 10).toFixed(1))}×`}
-                hint={`حرکت ${toFa(paceNow.travelSeconds.toFixed(1))} ثانیه (${toFa(
-                  Math.round(paceNow.travelFrac * 100),
-                )}٪ صحنه)؛ مسیر بلندتر زمان بیشتری می‌گیرد`}
-                onChange={(value) => applySpeed({ routeSpeed: value / 10 })}
-              />
-              <Slider
-                label="سرعت زوم"
-                value={Math.round((scene.focus.zoomSpeed ?? 1) * 10)}
-                min={5}
-                max={20}
-                step={1}
-                format={(value) => `${toFa((value / 10).toFixed(1))}×`}
-                hint={`زوم روی مبدأ ${toFa(paceNow.zoomInSeconds.toFixed(1))} ثانیه؛ کمتر = آرام‌تر`}
-                onChange={(value) => applySpeed({ zoomSpeed: value / 10 })}
-              />
-              <Toggle
-                label="طول صحنه از سرعت ساخته شود"
-                checked={Boolean(scene.focus.paceDuration)}
-                onChange={setPaceDuration}
-                hint={`طول پیشنهادی: ${toFa(paceNow.suggestedDuration.toFixed(1))} ثانیه — با تغییر سرعت‌ها، زمان صحنه خودکار تنظیم می‌شود (نریشن کوتاه نمی‌شود)`}
-              />
-              <div className="route-color-row">
-                <span className="field-label">رنگ مسیر</span>
-                <div className="route-color-chips">
-                  {ROUTE_COLORS.map((item) => {
-                    const chosen = (scene.focus.routeColor ?? '') === item.value;
-                    return (
-                      <button
-                        key={item.value || 'auto'}
-                        type="button"
-                        className={`route-color-chip${chosen ? ' is-active' : ''}`}
-                        style={item.value ? { background: item.value } : undefined}
-                        onClick={() => onPatch({ routeColor: item.value })}
-                        title={item.label}
-                        aria-label={item.label}
-                      >
-                        {item.value ? '' : 'خودکار'}
-                      </button>
-                    );
-                  })}
-                  <label className="callout-color route-color-custom">
-                    رنگ دلخواه
-                    <input
-                      type="color"
-                      value={scene.focus.routeColor || project.accent}
-                      onChange={(event) => onPatch({ routeColor: event.target.value })}
-                    />
-                  </label>
-                </div>
-              </div>
             </>
           ) : null}
         </div>
       ) : null}
 
-      <Slider
-        label="نزدیک‌نمایی"
-        value={scene.focus.zoom}
-        min={0.15}
-        max={1}
-        step={0.01}
-        format={(value) => `${toFa(Math.round(value * 100))}٪`}
-        onChange={(zoom) => onPatch({ zoom })}
-        hint="هرچه بیشتر، زوم دقیق‌تر روی محله و مدرسه"
-      />
-      <Toggle
-        label="نمایش حلقه‌ی محدوده"
-        checked={scene.focus.showArea}
-        onChange={(showArea) => onPatch({ showArea })}
-      />
-      <Toggle
-        label="زیربنای خیابانی"
-        checked={scene.focus.street}
-        onChange={(street) => onPatch({ street })}
-        hint="بلوک‌ها و خیابان‌های محله در زوم نزدیک"
-      />
-      {scene.focus.street ? (
-        <Field label="جنس زیربنا" hint="برداری بدون اینترنت یا کاشی خیابانی">
-          <Segmented
-            options={BASEMAP_OPTIONS}
-            value={scene.focus.basemap ?? 'tiles'}
-            onChange={(basemap) => onPatch({ basemap })}
-          />
-        </Field>
-      ) : null}
     </>
   );
 }
