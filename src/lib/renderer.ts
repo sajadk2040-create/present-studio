@@ -229,6 +229,7 @@ import {
 import { bundleMaxZoom } from './tileBundle';
 import { CITIES, CITY_MAP } from '../data/cities';
 import { routing, routeProviderShort, type RoutingSnapshot } from '../lib/routing';
+import { focusPace } from '../lib/focusPace';
 import type { City } from '../types';
 import {
   estimateSpeechSeconds,
@@ -4801,14 +4802,11 @@ export class StageRenderer {
     const wideSpan = Math.max(routeSpan * 1.35, streetSpanBase * 1.4);
     const streetSpan = wideView ? wideSpan : streetSpanBase;
     /**
-     * سرعتِ نرمال‌شده با طول واقعی مسیر (۲٫۰٫۱۵). پیش‌تر پردهٔ حرکت همیشه
-     * ۵۸٪ زمان صحنه بود، پس مسیر ۳۰۰ متری آرام و مسیر ۳ کیلومتری با سرعت
-     * سرسام‌آور طی می‌شد. حالا مدتِ حرکت از طول واقعی حساب می‌شود
-     * (پیش‌فرض ~۲۵۰ متر بر ثانیه در زمان صحنه) و ضریب `routeSpeed` هم
-     * ضرب می‌شود؛ بین ۱٫۱ ثانیه و ۸۸٪ صحنه محدود می‌ماند.
+     * طول مسیر به متر (۲٫۰٫۱۷): از هندسهٔ واقعی مسیریابی، و اگر نبود از
+     * فاصلهٔ دو نقطه. این عدد به `focusPace` می‌رود تا سهمِ زمانیِ حرکت با
+     * طول مسیر نرمال شود.
      */
     const seconds = u * Math.max(scene.duration, 0.01);
-    const speed = clamp(scene.focus.routeSpeed ?? 1, 0.25, 4);
     const meters = (() => {
       if (route && route.km > 0) return route.km * 1000;
       const a = scene.focus.target;
@@ -4818,10 +4816,20 @@ export class StageRenderer {
       const dLon = (a.lon - b.lon) * 111_320 * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
       return Math.hypot(dLat, dLon);
     })();
-    const zoomInEnd = Math.max(0.8, scene.duration * 0.22);
-    const travelSeconds = clamp(meters / 250 / speed, 1.1, Math.max(1.1, scene.duration * 0.6));
-    const travelEnd = Math.min(scene.duration * 0.9, zoomInEnd + travelSeconds);
-    const outSeconds = Math.max(0.35, scene.duration - travelEnd);
+    /**
+     * تقسیمِ زمان صحنه (۲٫۰٫۱۷) در `focusPace` است تا آزمون‌پذیر باشد؛ پیش‌تر
+     * همهٔ ضریب‌های سرعت به سقفِ «۶۰٪ صحنه» می‌خوردند و اسلایدر عملاً بی‌اثر
+     * بود و زوم هم در ۲۲٪ صحنه تمام می‌شد (تند).
+     */
+    const pace = focusPace({
+      duration: scene.duration,
+      meters,
+      speed: scene.focus.routeSpeed ?? 1,
+      zoomSpeed: scene.focus.zoomSpeed ?? 1,
+    });
+    const zoomInEnd = pace.zoomInEnd;
+    const travelEnd = pace.travelEnd;
+    const outSeconds = pace.outSeconds;
     if (seconds < zoomInEnd) {
       const eased = this.uniformRamp(clamp(seconds / zoomInEnd));
       const span = startSpan * Math.pow(streetSpan / startSpan, eased);

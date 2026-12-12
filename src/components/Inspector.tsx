@@ -18,6 +18,7 @@ import {
 import { DiacriticBar } from './DiacriticBar';
 import { EmojiBar } from './EmojiBar';
 import { TableEditor } from './TableEditor';
+import { focusPace } from '../lib/focusPace';
 import { NewspaperEditor } from './NewspaperEditor';
 import { ClipEditor } from './ClipEditor';
 import { SpatialEditor } from './SpatialEditor';
@@ -2460,10 +2461,41 @@ function FocusFields({
                 max={30}
                 step={1}
                 format={(value) => `${toFa((value / 10).toFixed(1))}×`}
-                hint={`حدود ${toFa(
-                  Math.round(250 * (scene.focus.routeSpeed ?? 1)),
-                )} متر بر ثانیه‌ی صحنه؛ مسیر بلندتر زمان بیشتری می‌گیرد`}
+                hint={`سهمِ حرکت از زمان صحنه: ${toFa(
+                  Math.round(
+                    focusPace({
+                      duration: scene.duration,
+                      meters: pointRoute.geometry ? pointRoute.geometry.km * 1000 : 0,
+                      speed: scene.focus.routeSpeed ?? 1,
+                      zoomSpeed: scene.focus.zoomSpeed ?? 1,
+                    }).travelFrac * 100,
+                  ),
+                )}٪ (${toFa(
+                  focusPace({
+                    duration: scene.duration,
+                    meters: pointRoute.geometry ? pointRoute.geometry.km * 1000 : 0,
+                    speed: scene.focus.routeSpeed ?? 1,
+                    zoomSpeed: scene.focus.zoomSpeed ?? 1,
+                  }).travelSeconds.toFixed(1),
+                )} ثانیه)؛ مسیر بلندتر زمان بیشتری می‌گیرد`}
                 onChange={(value) => onPatch({ routeSpeed: value / 10 })}
+              />
+              <Slider
+                label="سرعت زوم"
+                value={Math.round((scene.focus.zoomSpeed ?? 1) * 10)}
+                min={5}
+                max={20}
+                step={1}
+                format={(value) => `${toFa((value / 10).toFixed(1))}×`}
+                hint={`زوم روی مبدأ ${toFa(
+                  focusPace({
+                    duration: scene.duration,
+                    meters: pointRoute.geometry ? pointRoute.geometry.km * 1000 : 0,
+                    speed: scene.focus.routeSpeed ?? 1,
+                    zoomSpeed: scene.focus.zoomSpeed ?? 1,
+                  }).zoomInSeconds.toFixed(1),
+                )} ثانیه؛ کمتر = آرام‌تر`}
+                onChange={(value) => onPatch({ zoomSpeed: value / 10 })}
               />
               <div className="route-color-row">
                 <span className="field-label">رنگ مسیر</span>
