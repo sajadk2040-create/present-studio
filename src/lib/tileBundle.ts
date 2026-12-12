@@ -77,6 +77,23 @@ export function isTileBaked(z: number, x: number, y: number): boolean {
   );
 }
 
+/**
+ * آیا این ناحیه در بسته پوشش دارد (حتی اگر همین زوم ساخته نشده باشد)؟
+ *
+ * برای زوم‌های عمیق‌تر از بسته است: کاشی را تا `maxZoom` بسته پایین می‌آوریم و
+ * همان والد را می‌پرسیم. رندرر با همین تابع تصمیم می‌گیرد که به‌جای رفتن به
+ * شبکه (و دیدن تصویر «Map data not yet available») کاشیِ والدِ محلی را
+ * بزرگ‌نمایی کند.
+ */
+export function bundleCoversTile(z: number, x: number, y: number): boolean {
+  const manifest = state.manifest;
+  if (!manifest) return false;
+  const level = Math.min(z, manifest.maxZoom);
+  if (level < manifest.minZoom) return false;
+  const factor = Math.pow(2, Math.max(0, z - level));
+  return isTileBaked(level, Math.floor(x / factor), Math.floor(y / factor));
+}
+
 /** نشانی فایل محلی یک کاشی */
 export function bundleTileUrl(z: number, x: number, y: number): string {
   return `${state.base}${z}/${x}/${y}.png`;

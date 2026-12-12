@@ -12,7 +12,14 @@
  */
 
 import { getStoredTile, isTileStoreAvailable, putStoredTile } from './tileStore';
-import { bundleTileUrl, isTileBaked, loadTileBundle, tileBundleState } from './tileBundle';
+import {
+  bundleCoversTile,
+  bundleMaxZoom,
+  bundleTileUrl,
+  isTileBaked,
+  loadTileBundle,
+  tileBundleState,
+} from './tileBundle';
 
 export interface TileSource {
   name: string;
@@ -34,6 +41,17 @@ export interface TileSource {
    * ۴۰۳ می‌دهند و بعضی دیگر با Referer ناشناس؛ پیش‌فرض «بدون Referer» است.
    */
   referrer?: 'no-referrer' | 'origin';
+  /**
+   * سرویس CORS می‌دهد (Esri/CARTO/بسته‌ی محلی). برای این‌ها حتی در پیش‌نمایش هم
+   * با `crossOrigin` درخواست می‌دهیم تا بوم «آلوده» نشود و بتوانیم محتوای کاشی
+   * را بخوانیم (تشخیص تصویرِ «Map data not yet available»).
+   */
+  corsSafe?: boolean;
+  /**
+   * سرویس به‌جای خطا (۴۰۴) تصویرِ «داده‌ی نقشه موجود نیست» برمی‌گرداند (Esri در
+   * زوم‌های بالاتر از پوشش). چنین کاشی‌ای باید رد شود، نه این‌که روی اسلاید بیفتد.
+   */
+  mayShowNoData?: boolean;
 }
 
 export const TILE_SOURCES: TileSource[] = [
@@ -68,6 +86,7 @@ export const TILE_SOURCES: TileSource[] = [
     attribution: '© OpenStreetMap · © CARTO',
     maxZoom: 20,
     darkBase: true,
+    corsSafe: true,
     // از سپتامبر ۲۰۲۶ کارتو بدون کلید واترمارک «API KEY REQUIRED» می‌گذارد
     requiresKey: true,
     url: (z, x, y) =>
@@ -80,6 +99,7 @@ export const TILE_SOURCES: TileSource[] = [
     label: 'روشن (CARTO — کلید می‌خواهد)',
     attribution: '© OpenStreetMap · © CARTO',
     maxZoom: 20,
+    corsSafe: true,
     requiresKey: true,
     url: (z, x, y) =>
       `https://${'abc'[(x + y) % 3]}.basemaps.cartocdn.com/light_nolabels/${z}/${x}/${y}.png`,
@@ -90,7 +110,11 @@ export const TILE_SOURCES: TileSource[] = [
     name: 'esri',
     label: 'خیابانی (Esri)',
     attribution: '© Esri · OpenStreetMap',
-    maxZoom: 19,
+    // Esri بالاتر از این زوم در ایران اغلب تصویرِ «Map data not yet available»
+    // می‌دهد؛ از زوم ۱۸ به بعد منبع بعدی (OSM) بهتر است.
+    maxZoom: 17,
+    corsSafe: true,
+    mayShowNoData: true,
     url: (z, x, y) =>
       `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
   },
@@ -98,8 +122,11 @@ export const TILE_SOURCES: TileSource[] = [
     name: 'esri-dark',
     label: 'تیره‌ی خوانا (Esri)',
     attribution: '© Esri · OpenStreetMap · HERE',
-    maxZoom: 19,
+    // پوشش واقعیِ این لایه تا زوم ۱۶ است؛ بالاتر از آن کاشیِ «داده موجود نیست».
+    maxZoom: 16,
     darkBase: true,
+    corsSafe: true,
+    mayShowNoData: true,
     url: (z, x, y) =>
       `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x}`,
     // لایه‌ی مرجع: نام معابر و خیابان‌ها با وضوح کامل
@@ -110,7 +137,9 @@ export const TILE_SOURCES: TileSource[] = [
     name: 'esri-satellite',
     label: 'ماهواره‌ای (Esri)',
     attribution: '© Esri · Maxar · Earthstar Geographics',
-    maxZoom: 19,
+    maxZoom: 18,
+    corsSafe: true,
+    mayShowNoData: true,
     url: (z, x, y) =>
       `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
   },
@@ -136,6 +165,7 @@ export function installBundleSource(): boolean {
     label: `بسته‌ی محلی — ${manifest.cities.length} شهر (بدون اینترنت)`,
     attribution: manifest.attribution,
     maxZoom: manifest.maxZoom,
+    corsSafe: true,
     url: (z, x, y) => bundleTileUrl(z, x, y),
   });
   return true;
@@ -654,6 +684,106 @@ function stageOrder(dark = true): number[] {
   return tileSourceOrder(dark);
 }
 
+/* --------------------- تشخیص کاشیِ «داده‌ی نقشه موجود نیست» --------------------- */
+
+/** یک بوم کمکی ۳۲×۳۲ برای نمونه‌برداری از کاشی (بدون افزودن به DOM) */
+function scratchCanvas(width: number, height: number): HTMLCanvasElement | null {
+  try {
+    if (typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      return canvas;
+    }
+    const factory = (globalThis as { __scratchCanvas?: (w: number, h: number) => HTMLCanvasElement })
+      .__scratchCanvas;
+    if (typeof factory === 'function') {
+      const canvas = factory(width, height);
+      canvas.width = width;
+      canvas.height = height;
+      return canvas;
+    }
+  } catch {
+    /* بی‌اثر */
+  }
+  return null;
+}
+
+/**
+ * آیا این تصویر همان کاشیِ «Map data not yet available» است؟
+ *
+ * ایراد گزارش‌شده (۲٫۰٫۷): بعد از انتخاب نقطه، در نمای خیابانی روی اسلاید
+ * نوشته‌ی «map data not yet available» دیده می‌شد. این متن از سرویسِ Esri
+ * می‌آید: بالاتر از پوششِ لایه، به‌جای خطا یک تصویرِ کرم‌رنگِ کم‌جزئیات با همان
+ * جمله برمی‌گرداند و `onload` هم موفق است، پس کدِ ما آن را «کاشیِ سالم» حساب
+ * می‌کرد و روی نقشه می‌کشید.
+ *
+ * تشخیص: تصویر را به ۳۲×۳۲ کوچک می‌کنیم؛ کاشیِ واقعیِ شهر/ماهواره ده‌ها رنگ
+ * دارد و این تصویر فقط دو-سه رنگِ کرم/خاکستری. اگر خواندنِ پیکسل‌ها ممکن نبود
+ * (بومِ آلوده) قضاوت نمی‌کنیم و تصویر را نگه می‌داریم.
+ */
+export function looksLikeNoDataTile(image: HTMLImageElement): boolean {
+  if (!image.naturalWidth && !image.width) return false;
+  const canvas = scratchCanvas(64, 64);
+  if (!canvas) return false;
+  let data: Uint8ClampedArray | null = null;
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    ctx.clearRect(0, 0, 64, 64);
+    ctx.drawImage(image, 0, 0, 64, 64);
+    data = ctx.getImageData(0, 0, 64, 64).data;
+  } catch {
+    return false;
+  }
+  if (!data) return false;
+  /**
+   * امضای تصویرِ «داده موجود نیست» (اندازه‌گیری‌شده روی کاشی‌های واقعیِ بسته):
+   *  - یک رنگِ غالبِ روشن با سهمِ ≥۹۰٪ (کاشیِ واقعیِ شهر در بدترین حالت ۸۰٪)
+   *  - رنگ‌های یکتا کم (≤۱۴ سبد؛ کاشیِ واقعی ۱۹ تا ۳۶ سبد)
+   * نقشه‌ی واقعیِ بیابان/دریا هم کم‌رنگ است، ولی یا سهمِ غالبش پایین است یا
+   * رنگش سرد/تیره؛ و اگر هم رد شود، فقط کاشیِ والد نشان داده می‌شود — همان تصویر.
+   */
+  const histogram = new Map<number, number>();
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    if (data[i + 3] < 8) continue;
+    const bucket = ((data[i] >> 5) << 6) | ((data[i + 1] >> 5) << 3) | (data[i + 2] >> 5);
+    histogram.set(bucket, (histogram.get(bucket) ?? 0) + 1);
+  }
+  let total = 0;
+  let dominantBucket = -1;
+  let dominantCount = 0;
+  histogram.forEach((count, bucket) => {
+    total += count;
+    if (count > dominantCount) {
+      dominantCount = count;
+      dominantBucket = bucket;
+    }
+  });
+  if (!total || dominantBucket < 0) return false;
+  if (dominantCount / total < 0.9) return false;
+  if (histogram.size > 14) return false;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let n = 0;
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    if (data[i + 3] < 8) continue;
+    const bucket = ((data[i] >> 5) << 6) | ((data[i + 1] >> 5) << 3) | (data[i + 2] >> 5);
+    if (bucket !== dominantBucket) continue;
+    r += data[i];
+    g += data[i + 1];
+    b += data[i + 2];
+    n += 1;
+  }
+  if (!n) return false;
+  r /= n;
+  g /= n;
+  b /= n;
+  // زمینه‌ی کرم/خاکستریِ روشن (آبیِ دریا/سبزِ زمین رد می‌شود)
+  return Math.min(r, g, b) > 190 && Math.max(r, g, b) - Math.min(r, g, b) < 45;
+}
+
 /* ---------------------------------- کش ---------------------------------- */
 
 type Entry = {
@@ -887,6 +1017,26 @@ class TileCache {
     // بسته‌ی محلی فقط کاشی‌های ساخته‌شده را دارد؛ بقیه مستقیم از منبع بعدی
     // گرفته می‌شوند (بدون این‌که بسته را «خطادار» حساب کنیم).
     if (source.name === BUNDLE_SOURCE_NAME && !isTileBaked(z, x, y)) {
+      /**
+       * اگر این ناحیه در بسته هست ولی برای این زومِ عمیق کاشی ساخته نشده،
+       * هرگز به شبکه نمی‌رویم: رندرر حلقه‌ی «افتادن زوم» را دارد و کاشیِ
+       * والدِ محلی را بزرگ‌نمایی می‌کند. پیش‌تر همین‌جا سراغ Esri می‌رفتیم و
+       * کاشیِ «Map data not yet available» روی اسلاید می‌نشست (۲٫۰٫۷).
+       */
+      if (bundleCoversTile(z, x, y)) {
+        entry.failed = true;
+        return;
+      }
+      if (step + 1 < order.length) {
+        this.request(entry, key, order, step + 1, z, x, y, mode);
+      } else {
+        entry.failed = true;
+      }
+      return;
+    }
+    // سرویس بالاتر از سقفِ زومش کاشی ندارد (Esri در زوم‌های بالای پوشش، تصویرِ
+    // «Map data not yet available» می‌دهد)؛ مستقیم منبع بعدی.
+    if (z > source.maxZoom) {
       if (step + 1 < order.length) {
         this.request(entry, key, order, step + 1, z, x, y, mode);
       } else {
@@ -896,8 +1046,12 @@ class TileCache {
     }
     const start = () => {
       const image = new Image();
-      // فقط در مرورگر لازم است؛ در محیط تست بدون DOM باعث می‌شود تصویر لود نشود
-      if (typeof window !== 'undefined' && mode === 'cors') image.crossOrigin = 'anonymous';
+      //  - حالت `cors` همیشه با crossOrigin (بومِ خروجی باید سالم بماند)
+      //  - حالت `plain` فقط برای منابعی که CORS می‌دهند (Esri/CARTO/بسته)؛ این‌طور
+      //    می‌توانیم محتوای کاشی را بخوانیم و تصویرِ «داده موجود نیست» را رد کنیم.
+      if (typeof window !== 'undefined' && (mode === 'cors' || source.corsSafe)) {
+        image.crossOrigin = 'anonymous';
+      }
       // بسیاری از سرورهای کاشی درخواست‌های دارای Referer سایت‌های ناشناس را با
       // 403 رد می‌کنند؛ فرستادن بدون Referer امن‌ترین حالت است.
       try {
@@ -941,7 +1095,12 @@ class TileCache {
         // می‌شود. اندازه‌ی غیر‌کاشی را خطا حساب می‌کنیم تا هرگز روی اسلاید نیاید.
         const width = image.naturalWidth || 0;
         const badShape = Boolean(width) && width !== 256 && source.name.startsWith('osm');
-        if (badShape) {
+        /**
+         * تصویرِ «Map data not yet available» هم با onload می‌آید؛ اگر با متن
+         * ۲۵۶×۲۵۶ به دست آمد آن را کاشی نمی‌شناسیم (۲٫۰٫۷).
+         */
+        const noData = !badShape && Boolean(source.mayShowNoData) && looksLikeNoDataTile(image);
+        if (badShape || noData) {
           image.onerror = null;
           if (step + 1 < order.length) {
             this.request(entry, key, order, step + 1, z, x, y, mode);
@@ -1063,6 +1222,13 @@ class TileCache {
     if (typeof Image === 'undefined') return null;
     const order = overlayOrder(dark);
     if (!order.length) return null;
+    // همان بستن به کاشیِ صحیح (زوم کسری نباید کلید اعشاری بسازد)
+    const lz = Math.max(1, Math.min(19, Math.round(z)));
+    const lmax = Math.pow(2, lz);
+    const wrapValue = (value: number) => ((Math.round(value) % lmax) + lmax) % lmax;
+    z = lz;
+    x = wrapValue(x);
+    y = wrapValue(y);
     const key = `label/${mode}/${dark ? 'dark' : 'light'}/${z}/${x}/${y}`;
     const found = this.entries.get(key);
     if (found) return found.image;
@@ -1089,12 +1255,19 @@ class TileCache {
   ): void {
     const index = order[step];
     const source = TILE_SOURCES[index];
-    if (!source?.overlay) {
-      entry.failed = true;
+    if (!source?.overlay || z > source.maxZoom) {
+      // سرویس بالاتر از پوششش لایه‌ی برچسب هم ندارد؛ منبع بعدی
+      const next = order[step + 1];
+      if (next !== undefined && TILE_SOURCES[next]?.overlay) {
+        entry.step = step + 1;
+        this.requestLabel(entry, order, step + 1, z, x, y, mode);
+      } else {
+        entry.failed = true;
+      }
       return;
     }
     const image = new Image();
-    if (typeof window !== 'undefined' && mode === 'cors') {
+    if (typeof window !== 'undefined' && (mode === 'cors' || source.corsSafe)) {
       image.crossOrigin = 'anonymous';
     }
     try {

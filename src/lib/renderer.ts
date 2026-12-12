@@ -1485,7 +1485,7 @@ export class StageRenderer {
   ): Array<{ z: number; x: number; y: number }> {
     const collected = new Map<string, { z: number; x: number; y: number }>();
     const bundleZoom = bundleMaxZoom();
-    const maxZoom = bundleZoom ? Math.min(activeSourceMaxZoom(dark), bundleZoom + 2) : activeSourceMaxZoom(dark);
+    const maxZoom = bundleZoom ? Math.min(activeSourceMaxZoom(dark), bundleZoom + 1) : activeSourceMaxZoom(dark);
     for (const span of spans) {
       const scene = span.scene;
       if (scene.kind !== 'map') continue;
@@ -4345,7 +4345,7 @@ export class StageRenderer {
      */
     const bundleZoom = bundleMaxZoom();
     const tileMax = bundleZoom
-      ? Math.min(activeSourceMaxZoom(pal.dark), bundleZoom + 2)
+      ? Math.min(activeSourceMaxZoom(pal.dark), bundleZoom + 1)
       : activeSourceMaxZoom(pal.dark);
     const baseZ = tileZoomForScale(scale, tileMax);
     // اگر کاشی‌های این سطح زوم موجود نباشند (بعضی سرورها z19 ندارند)، یک پله
