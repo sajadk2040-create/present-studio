@@ -158,6 +158,7 @@ import {
   faNumber,
   mapFacts,
   parseFaNumber,
+  stopAnimWindows,
   stopExitMode,
   toFa,
 } from '../lib/timeline';
@@ -2860,6 +2861,21 @@ export function FocusFields({
                         <p className="field-hint stop-exit-hint">
                           {STOP_EXIT_HINTS[stopExitMode(waypoint.animOutMode)]}
                         </p>
+                        {hold > 0.02 ? (
+                          <p className="field-hint stop-window-hint">
+                            {(() => {
+                              const w = stopAnimWindows(
+                                hold,
+                                waypoint.animIn,
+                                waypoint.animOut,
+                                waypoint.animSpeed,
+                              );
+                              return `از ${faSeconds(w.total)} ثانیه: ورود ${faSeconds(
+                                w.enter,
+                              )} · کامل ${faSeconds(w.full)} · خروج ${faSeconds(w.exit)}`;
+                            })()}
+                          </p>
+                        ) : null}
                         <label className="stop-card-duration">
                           <span className="field-label">مدتِ خروج</span>
                           <input
@@ -3165,6 +3181,21 @@ export function FocusFields({
                         <p className="field-hint stop-exit-hint">
                           {STOP_EXIT_HINTS[stopExitMode(stop.animOutMode)]}
                         </p>
+                        {Number(stop.hold ?? 2) > 0.02 ? (
+                          <p className="field-hint stop-window-hint">
+                            {(() => {
+                              const w = stopAnimWindows(
+                                Number(stop.hold ?? 2),
+                                stop.animIn,
+                                stop.animOut,
+                                stop.animSpeed,
+                              );
+                              return `از ${faSeconds(w.total)} ثانیه: ورود ${faSeconds(
+                                w.enter,
+                              )} · کامل ${faSeconds(w.full)} · خروج ${faSeconds(w.exit)}`;
+                            })()}
+                          </p>
+                        ) : null}
                         <label className="stop-card-duration">
                           <span className="field-label">مدتِ خروج</span>
                           <input

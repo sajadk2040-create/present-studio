@@ -236,6 +236,7 @@ import {
   stopAnimIn,
   stopAnimOut,
   stopAnimSpeed,
+  stopAnimWindows,
   stopExitMode,
   stopOffset,
   stopSize,
@@ -4698,7 +4699,13 @@ export class StageRenderer {
          * فقط در بارگذاری پروژه بود و در ویرایشِ زنده اعمال نمی‌شد.
          */
         hold: (() => {
-          const requested = clamp(Number(item.hold ?? 0), 0, 8);
+          /**
+           * سقفِ توقف (۲٫۰٫۳۳): پیش‌تر مقدارِ نقطه به ۸ ثانیه بریده می‌شد،
+           * درحالی‌که پنل از ۲٫۰٫۲۸ تا ۶۰ ثانیه اجازه می‌دهد و توقف‌های روی
+           * مسیر (`routeStops`) هم سقفی نداشتند؛ نتیجه این بود که توقفِ
+           * ۱۴ یا ۲۰ ثانیه‌ای نقطه هم فقط ۸ ثانیه اجرا می‌شد.
+           */
+          const requested = Math.min(60, Math.max(0, Number(item.hold ?? 0) || 0));
           if (requested > 0.02) return requested;
           const wants = Boolean((item.card ?? '').trim() || item.mediaId);
           return wants ? 2.5 : 0;
@@ -4925,11 +4932,13 @@ export class StageRenderer {
       kind === 'waypoint'
         ? legsMeta[index]
         : (scene.focus.routeStops ?? [])[index];
-    const exit = Math.max(
-      0.15,
-      stopAnimOut(meta?.animOut) / Math.max(0.4, stopAnimSpeed(meta?.animSpeed)),
+    const windows = stopAnimWindows(
+      plan.holds[best].hold,
+      meta?.animIn,
+      meta?.animOut,
+      meta?.animSpeed,
     );
-    return { start, end: start + plan.holds[best].hold, exit };
+    return { start, end: start + plan.holds[best].hold, exit: windows.exit };
   }
 
   /**
@@ -5357,7 +5366,7 @@ export class StageRenderer {
      * زمان‌بندی بر حسبِ **ثانیه** است، نه درصدِ مدتِ ایست (۲٫۰٫۲۹): با بلندتر
      * شدنِ توقف، ورودِ کارت کندتر نمی‌شود و پنجرهٔ ورود/خروج تنظیمِ جداست.
      */
-    const enter = Math.max(0.3, enterSeconds);
+    const enter = Math.max(0.12, enterSeconds);
     const t = clamp(elapsed, 0, 10000);
     const left = Math.max(0, remaining);
     const seg = (from: number, to: number) =>
@@ -5378,7 +5387,7 @@ export class StageRenderer {
             alpha: clamp(t / 0.12),
           }
         : plain;
-    const exitS = Math.max(0.15, exitSeconds);
+    const exitS = Math.max(0.1, exitSeconds);
     const q = clamp(1 - left / exitS); // ۰ = شروعِ خروج، ۱ = پایان
     if (q <= 0) return enterStages;
     const segQ = (from: number, to: number) =>
@@ -5443,7 +5452,7 @@ export class StageRenderer {
     exitMode: StopExitAnim = 'curtain',
   ): { alpha: number; dx: number; dy: number; scale: number } {
     /** همان قاعده: پنجرهٔ ورود/خروج بر حسبِ ثانیه و مستقل از مدتِ ایست */
-    const enter = clamp(elapsed / Math.max(0.25, enterSeconds));
+    const enter = clamp(elapsed / Math.max(0.12, enterSeconds));
     /**
      * با خروجِ «پرده‌ای» یا «قطع» هندسهٔ خروج را `stopReveal` می‌سازد؛ اگر
      * این‌جا هم محوِ تدریجی اعمال شود، کارت دو بار محو می‌شود (۲٫۰٫۳۱).
@@ -5451,7 +5460,7 @@ export class StageRenderer {
     const exit =
       exitMode === 'curtain' || exitMode === 'cut'
         ? 1
-        : clamp(remaining / Math.max(0.15, exitSeconds));
+        : clamp(remaining / Math.max(0.1, exitSeconds));
     const gate = Math.min(enter, exit);
     const ease = this.easeInOut(gate);
     const bounce = 1 + Math.sin(Math.min(1, enter) * Math.PI) * 0.08;
@@ -5797,13 +5806,19 @@ export class StageRenderer {
          * می‌آید (÷ ضریب سرعت) و به مدتِ ایست گره نمی‌خورد؛ فقط اگر ایست از
          * ورود کوتاه‌تر بود، ورود به ۸۵٪ ایست محدود می‌شود.
          */
-        const animSpeed = Math.max(0.4, holding.animSpeed || 1);
         const holdSeconds = Math.max(0.3, holding.holdSeconds);
-        const enterSeconds = Math.min(
-          Math.max(0.3, (holding.animIn || 2.2) / animSpeed),
-          holdSeconds * 0.85,
+        /**
+         * سهمِ هر پنجره از ایست (۲٫۰٫۳۳): ورود از ابتدا، خروج تا انتها و
+         * بینِ آن‌ها کارتِ کامل — دیگر ورود و خروج روی هم نمی‌افتند.
+         */
+        const animWindows = stopAnimWindows(
+          holdSeconds,
+          holding.animIn,
+          holding.animOut,
+          holding.animSpeed,
         );
-        const exitSeconds = Math.max(0.15, (holding.animOut ?? 1.2) / animSpeed);
+        const enterSeconds = animWindows.enter;
+        const exitSeconds = animWindows.exit;
         const elapsed = Math.max(0, Math.min(1, holding.progress)) * holdSeconds;
         const remaining = Math.max(0, holdSeconds - elapsed);
         const exitMode = stopExitMode(holding.animOutMode);

@@ -656,6 +656,40 @@ export function stopAnimSpeed(value: unknown): number {
   return Math.round(Math.min(2.5, Math.max(0.4, speed)) * 20) / 20;
 }
 /**
+ * پنجره‌های واقعیِ ورود/خروج در یک ایست (۲٫۰٫۳۳).
+ *
+ * ایراد کاربر: «کادر پس از باز شدن سریع بسته می‌شود». ریشه این بود که هر دو
+ * پنجره فقط با تنظیمِ خودشان حساب می‌شدند و **مجموعشان** با مدتِ ایست سنجیده
+ * نمی‌شد؛ در ایستِ کوتاه (مثلاً ۲٫۵ ثانیه‌ای که رندرر برای نقطهٔ دارای متن
+ * می‌گذارد) ورود ۲٫۲ و خروج ۱٫۲ هم‌پوشانی می‌کردند و کارت همان‌لحظه که باز
+ * می‌شد، بسته می‌شد.
+ *
+ * قاعدهٔ تازه: ورود از **ابتدای** ایست و خروج تا **انتهای** آن، و هیچ‌کدام
+ * بیش از سهمِ خودش از ایست نباشد — ورود حداکثر ۴۰٪ و خروج حداکثر ۳۰٪ — تا
+ * دست‌کم ۳۰٪ ایست کارتِ کاملاً باز بماند. تنظیمِ کاربر سقف است، نه الزام.
+ */
+export function stopAnimWindows(
+  holdSeconds: unknown,
+  animIn: unknown,
+  animOut: unknown,
+  animSpeed: unknown,
+): { total: number; enter: number; exit: number; full: number } {
+  const total = Math.max(0.3, Number(holdSeconds) || 0);
+  const speed = stopAnimSpeed(animSpeed);
+  const wantEnter = stopAnimIn(animIn) / speed;
+  const wantExit = stopAnimOut(animOut) / speed;
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const enter = Math.min(wantEnter, total * 0.4);
+  const exit = Math.min(wantExit, total * 0.3);
+  return {
+    total,
+    enter: round(Math.max(0.12, enter)),
+    exit: round(Math.max(0.1, exit)),
+    full: round(Math.max(0, total - enter - exit)),
+  };
+}
+
+/**
  * حالتِ خروجِ نمایشِ توقف (۲٫۰٫۳۱)؛ خالی/ناشناخته = پرده‌ایِ معکوس.
  *
  * پیش از این، خروجِ سه‌مرحله‌ای فقط با انیمیشنِ ورودِ `reveal` اجرا می‌شد و

@@ -3016,6 +3016,12 @@ kbd {
   margin: -2px 0 2px;
 }
 
+.stop-window-hint {
+  margin: -2px 0 2px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ورودیِ عددیِ مدت توقف (۲٫۰٫۲۸): عدد را می‌شود تایپ کرد، نه فقط کشیدن */
 .stop-seconds {
   display: inline-flex;
