@@ -60,6 +60,14 @@ interface StreetPickerProps {
   initial: { lat: number; lon: number };
   /** حداکثر تعداد نقطه (۱ برای محدوده/مکان، ۲ برای مبدأ و مقصد) */
   maxPoints: 1 | 2;
+  /**
+   * کمترین تعداد نقطه برای فعال شدن دکمه‌ی ثبت (۲٫۰٫۱۳). صحنه‌ی «زوم روی
+   * محله» مکان هدف را لازم دارد ولی نقطهٔ پایانِ مسیر اختیاری است؛ صحنه‌ی
+   * نقشه هر دو نقطه را می‌خواهد.
+   */
+  minPoints?: number;
+  /** اجازه‌ی حالت «دو شهر» (فقط برای صحنه‌ی نقشه؛ صحنه‌ی محله فقط نقطه می‌گیرد) */
+  allowCityMode?: boolean;
   initialLabels: string[];
   /**
    * نقطه‌های فعلیِ صحنه (۲٫۰٫۱۱). پیش‌تر پنجره همیشه خالی باز می‌شد و برای
@@ -169,6 +177,8 @@ export function StreetPicker({
   hint,
   initial,
   maxPoints,
+  minPoints = maxPoints,
+  allowCityMode = true,
   initialLabels,
   initialPoints = [],
   theme = 'midnight',
@@ -1133,7 +1143,7 @@ export function StreetPicker({
                 <PlusIcon size={16} />
               </button>
             </div>
-            {maxPoints === 2 ? (
+            {maxPoints === 2 && allowCityMode ? (
               <>
                 <button
                   type="button"
@@ -1425,13 +1435,17 @@ export function StreetPicker({
               </div>
             ) : null}
             <div className="picker-badge">
-              {points.length === 0
-                ? `کلیک ۱ از ۲: ${labels[0] || 'مبدأ'}`
-                : points.length < maxPoints
-                  ? `کلیک ۲ از ۲: ${labels[1] || 'مقصد'} — نقطه‌ی اول ثبت شد`
-                  : tooClose
-                    ? 'دو نقطه تقریباً یکی هستند؛ نقطه‌ی دوم را جای دیگری بگذارید'
-                    : `هر دو نقطه ثبت شد · ${toFa(Math.round(pointsDistance ?? 0))} متر`}
+              {maxPoints === 1
+                ? points.length
+                  ? 'مکان ثبت شد · کلیک روی نقشه آن را جابه‌جا می‌کند'
+                  : `کلیک کنید: ${labels[0] || 'مکان'}`
+                : points.length === 0
+                  ? `کلیک ۱ از ۲: ${labels[0] || 'مبدأ'}`
+                  : points.length < 2
+                    ? `کلیک ۲ از ۲: ${labels[1] || 'مقصد'} — نقطه‌ی اول ثبت شد`
+                    : tooClose
+                      ? 'دو نقطه تقریباً یکی هستند؛ نقطه‌ی دوم را جای دیگری بگذارید'
+                      : `هر دو نقطه ثبت شد · ${toFa(Math.round(pointsDistance ?? 0))} متر`}
               {status.loaded === 0 ? (
                 <span className="picker-badge-sub">
                   {nearestCity
@@ -1678,7 +1692,7 @@ export function StreetPicker({
           <button
             type="button"
             className="primary-btn"
-            disabled={points.length < maxPoints || tooClose}
+            disabled={points.length < minPoints || tooClose}
             onClick={() =>
               onApply(
                 points.map((point, index) => ({
@@ -1693,9 +1707,11 @@ export function StreetPicker({
               ? 'دو نقطه خیلی نزدیک‌اند'
               : maxPoints === 1
                 ? 'ثبت مکان'
-                : cityMode
-                  ? 'ثبت دو شهر'
-                  : 'ثبت نقطه‌ها'}
+                : points.length < 2
+                  ? 'ثبت همین یک نقطه'
+                  : cityMode
+                    ? 'ثبت دو شهر'
+                    : 'ثبت نقطه‌ها'}
           </button>
         </footer>
       </div>

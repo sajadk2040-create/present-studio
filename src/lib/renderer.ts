@@ -4623,34 +4623,74 @@ export class StageRenderer {
   private focusCameraAt(
     scene: FocusScene,
     local: number,
-  ): { camera: Camera; center: Pt; zoomEase: number } {
+  ): { camera: Camera; center: Pt; toCenter: Pt | null; zoomEase: number; travel: number } {
     const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
     const target = scene.focus.target ?? { lat: city.lat, lon: city.lon };
     const center = project(target.lon, target.lat);
     const u = clamp(local / Math.max(scene.duration, 0.01));
-    // پنجره‌ی زوم: از ۲٪ تا ۸۰٪ صحنه؛ باقی زمان برای خواندن جزئیات می‌ماند.
-    // سرعتِ زوم ذوزنقه‌ای است تا «یکنواخت» دیده شود (نه آرام-بعد-پرش).
-    const zoomEase = this.uniformRamp(clamp((u - 0.02) / 0.78));
     const startSpan = 0.075;
     const zoom = clamp(scene.focus.zoom);
     // منحنی زوم: در ۸۰٪ به بعد به سطح خیابان می‌رسد (~۵۰۰ متر) و در ۱۰۰٪
     // حدود ۱۶۰ متر عرض کادر می‌شود؛ پیش‌تر همان ۸۰٪ حدود ۳ کیلومتر بود.
     const endSpan = 0.0026 * Math.pow(1 - zoom, 3) + 0.000004;
-    const span =
-      zoomEase <= 0
-        ? startSpan
-        : zoomEase >= 1
-          ? endSpan
-          : startSpan * Math.pow(endSpan / startSpan, zoomEase);
-    const box: BBox = {
-      minX: center.x - span / 2,
-      minY: center.y - span / 2,
-      maxX: center.x + span / 2,
-      maxY: center.y + span / 2,
-    };
     const inset: Inset = { left: 150, right: 470, top: 205, bottom: 185 };
-    const camera = fitCamera(box, STAGE_W, STAGE_H, 0, 18, inset);
-    return { camera, center, zoomEase };
+    const frame = (span: number, boxCenter: Pt): Camera => {
+      const box: BBox = {
+        minX: boxCenter.x - span / 2,
+        minY: boxCenter.y - span / 2,
+        maxX: boxCenter.x + span / 2,
+        maxY: boxCenter.y + span / 2,
+      };
+      return fitCamera(box, STAGE_W, STAGE_H, 0, 18, inset);
+    };
+    const toPoint = scene.focus.toPoint ?? null;
+    const toCenter = toPoint ? project(toPoint.lon, toPoint.lat) : null;
+    // پنجره‌ی زوم: از ۲٪ تا ۸۰٪ صحنه؛ باقی زمان برای خواندن جزئیات می‌ماند.
+    // سرعتِ زوم ذوزنقه‌ای است تا «یکنواخت» دیده شود (نه آرام-بعد-پرش).
+    const zoomEase = this.uniformRamp(clamp((u - 0.02) / 0.78));
+
+    if (!toCenter) {
+      const span =
+        zoomEase <= 0
+          ? startSpan
+          : zoomEase >= 1
+            ? endSpan
+            : startSpan * Math.pow(endSpan / startSpan, zoomEase);
+      return { camera: frame(span, center), center, toCenter: null, zoomEase, travel: 0 };
+    }
+
+    /**
+     * مسیر درون‌محله‌ای (۲٫۰٫۱۳): سه پرده — زوم روی مبدأ (۰–۲۴٪)، حرکت روی
+     * مسیر تا نقطهٔ دوم (۲۴–۸۴٪)، و زوم اوت پایانی تا کل مسیر (۸۴–۱۰۰٪).
+     * اندازه‌ی کادر در فضای لگاریتمی عوض می‌شود (همان درسِ ۲٫۰٫۸) تا زوم
+     * یکنواخت دیده شود.
+     */
+    const routeDist = Math.hypot(toCenter.x - center.x, toCenter.y - center.y);
+    const midpoint: Pt = { x: (center.x + toCenter.x) / 2, y: (center.y + toCenter.y) / 2 };
+    const streetSpan = Math.max(endSpan, routeDist * 1.5);
+    const wideSpan = Math.max(routeDist * 2.6, streetSpan * 1.7);
+    const travel = this.uniformRamp(clamp((u - 0.24) / 0.58));
+    const outEase = this.uniformRamp(clamp((u - 0.84) / 0.16));
+    if (u < 0.24) {
+      const span =
+        zoomEase <= 0
+          ? startSpan
+          : startSpan * Math.pow(streetSpan / startSpan, clamp(u / 0.22));
+      return { camera: frame(span, center), center, toCenter, zoomEase, travel: 0 };
+    }
+    if (u < 0.84) {
+      const drifted: Pt = {
+        x: center.x + (toCenter.x - center.x) * travel,
+        y: center.y + (toCenter.y - center.y) * travel,
+      };
+      return { camera: frame(streetSpan, drifted), center, toCenter, zoomEase, travel };
+    }
+    const span = streetSpan * Math.pow(wideSpan / streetSpan, outEase);
+    const pulled: Pt = {
+      x: toCenter.x + (midpoint.x - toCenter.x) * outEase,
+      y: toCenter.y + (midpoint.y - toCenter.y) * outEase,
+    };
+    return { camera: frame(span, pulled), center, toCenter, zoomEase, travel: 1 };
   }
 
   private drawFocusScene(
@@ -4662,7 +4702,7 @@ export class StageRenderer {
   ): void {
     const ctx = this.ctx;
     const scenePal: Palette = { ...pal, accent };
-    const { camera, center, zoomEase } = this.focusCameraAt(scene, local);
+    const { camera, center, toCenter, travel } = this.focusCameraAt(scene, local);
     const u = clamp(local / Math.max(scene.duration, 0.01));
     const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
     const zoom = clamp(scene.focus.zoom);
@@ -4723,6 +4763,106 @@ export class StageRenderer {
     }
 
     const screen = this.projectToScreen(center, camera);
+
+    /**
+     * مسیر درون‌محله‌ای (۲٫۰٫۱۳): خطِ قوس‌دار از مبدأ تا نقطهٔ دوم، نقطهٔ
+     * متحرکی که در پرده‌ی سفر روی همان مسیر حرکت می‌کند و پینِ مقصد که در
+     * انتهای سفر می‌نشیند.
+     */
+    if (toCenter) {
+      const from = screen;
+      const to = this.projectToScreen(toCenter, camera);
+      const span = Math.hypot(to.x - from.x, to.y - from.y);
+      const bend = Math.min(130, span * 0.16);
+      const nx = span > 0 ? -(to.y - from.y) / span : 0;
+      const ny = span > 0 ? (to.x - from.x) / span : 0;
+      const ctrl = {
+        x: (from.x + to.x) / 2 + nx * bend,
+        y: (from.y + to.y) / 2 + ny * bend,
+      };
+      const at = (t: number): Pt => ({
+        x: (1 - t) * (1 - t) * from.x + 2 * (1 - t) * t * ctrl.x + t * t * to.x,
+        y: (1 - t) * (1 - t) * from.y + 2 * (1 - t) * t * ctrl.y + t * t * to.y,
+      });
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      ctx.lineCap = 'round';
+      /**
+       * خط مسیر باید روی نقشه‌ی روشن هم دیده شود: اول یک «غلاف» با کنتراست
+       * (سفید روی نقشه‌ی روشن، تیره روی نقشه‌ی تیره)، بعد کل مسیر نقطه‌چین
+       * کم‌رنگ، و در آخر بخشِ طی‌شده با خط یکدست تا نقطهٔ متحرک.
+       */
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.quadraticCurveTo(ctrl.x, ctrl.y, to.x, to.y);
+      ctx.lineWidth = 11;
+      ctx.strokeStyle = this.mapIsLight ? 'rgba(255,255,255,0.75)' : 'rgba(4,7,12,0.55)';
+      ctx.stroke();
+      ctx.setLineDash([7, 9]);
+      ctx.lineDashOffset = -local * 26;
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = hexToRgba(accent, 0.55);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // بخشِ طی‌شده
+      const passed = clamp(travel);
+      if (passed > 0.001) {
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        const steps = 28;
+        for (let index = 1; index <= steps; index += 1) {
+          const point = at((index / steps) * passed);
+          ctx.lineTo(point.x, point.y);
+        }
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = hexToRgba(accent, 0.98);
+        ctx.stroke();
+      }
+      // نقطهٔ متحرک روی مسیر
+      const dot = at(clamp(travel));
+      ctx.beginPath();
+      ctx.arc(dot.x, dot.y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = accent;
+      ctx.shadowColor = hexToRgba(accent, 0.9);
+      ctx.shadowBlur = 22;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.arc(dot.x, dot.y, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = '#04070c';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(dot.x, dot.y, 15, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba(accent, 0.4);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // پینِ مقصد در انتهای سفر
+      const arrive = clamp((local / Math.max(scene.duration, 0.01) - 0.8) / 0.14);
+      if (arrive > 0) {
+        ctx.globalAlpha *= arrive;
+        ctx.beginPath();
+        ctx.arc(to.x, to.y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = '#ff9f43';
+        ctx.shadowColor = 'rgba(255,159,67,0.8)';
+        ctx.shadowBlur = 20;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        const label = (scene.focus.toLabel ?? '').trim();
+        if (label) {
+          const labelW = Math.min(300, Math.max(150, label.length * 12 + 54));
+          const labelX = to.x - labelW - 24;
+          const labelY = to.y - 34;
+          drawPill(ctx, labelX, labelY, labelW, 42, pal.panelStrong, pal.border, 12);
+          drawText(ctx, label, labelX + labelW - 16, labelY + 26, {
+            size: 16,
+            weight: 700,
+            color: pal.ink,
+            maxWidth: labelW - 32,
+          });
+        }
+      }
+      ctx.restore();
+    }
 
     // محدوده‌ی محله: حلقه‌ی نبض‌دار
     if (scene.focus.showArea) {

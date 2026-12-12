@@ -1124,14 +1124,24 @@ export default function App() {
       }
       return list;
     }
-    if (pickingScene && pickingScene.kind === 'focus' && pickingScene.focus.target) {
-      return [
-        {
+    if (pickingScene && pickingScene.kind === 'focus') {
+      const list: PickedPoint[] = [];
+      if (pickingScene.focus.target) {
+        list.push({
           lat: pickingScene.focus.target.lat,
           lon: pickingScene.focus.target.lon,
           label: pickingScene.focus.targetLabel || 'مکان هدف',
-        },
-      ];
+        });
+      }
+      // نقطهٔ پایانِ مسیر درون‌محله‌ای (۲٫۰٫۱۳)
+      if (pickingScene.focus.toPoint) {
+        list.push({
+          lat: pickingScene.focus.toPoint.lat,
+          lon: pickingScene.focus.toPoint.lon,
+          label: pickingScene.focus.toLabel || 'نقطهٔ پایان',
+        });
+      }
+      return list;
     }
     return [];
   })();
@@ -1141,7 +1151,7 @@ export default function App() {
       return [pickingScene.map.fromLabel || 'مبدأ', pickingScene.map.toLabel || 'مقصد'];
     }
     if (pickingScene && pickingScene.kind === 'focus') {
-      return [pickingScene.focus.targetLabel || 'مکان هدف'];
+      return [pickingScene.focus.targetLabel || 'مکان هدف', pickingScene.focus.toLabel || 'نقطهٔ پایان'];
     }
     return ['مبدأ', 'مقصد'];
   })();
@@ -1204,16 +1214,25 @@ export default function App() {
         setWarmNonce((value) => value + 1);
         showToast('مسیر درون‌شهری تنظیم شد.');
       } else if (scene && scene.kind === 'focus' && points.length >= 1) {
+        const destination = points[1] ?? null;
         const next: FocusScene = {
           ...scene,
           focus: {
             ...scene.focus,
             target: { lat: points[0].lat, lon: points[0].lon },
             targetLabel: points[0].label || scene.focus.targetLabel,
+            // نقطهٔ دوم = پایان مسیر درون‌محله‌ای (۲٫۰٫۱۳)
+            toPoint: destination ? { lat: destination.lat, lon: destination.lon } : null,
+            toLabel: destination ? destination.label || 'نقطهٔ پایان' : '',
           },
         };
         updateScene(next);
-        showToast('مکان هدف ثبت شد.');
+        setWarmNonce((value) => value + 1);
+        showToast(
+          destination
+            ? 'مسیر درون‌محله‌ای از مکان هدف تا نقطهٔ پایان تنظیم شد.'
+            : 'مکان هدف ثبت شد.',
+        );
       }
       setPicking(null);
     },
@@ -2792,11 +2811,13 @@ export default function App() {
         title={picking?.mode === 'focus' ? 'انتخاب مکان روی نقشه' : 'انتخاب مبدأ و مقصد روی نقشه'}
         hint={
           picking?.mode === 'focus'
-            ? 'با کلیک روی نقشه، محل دقیق مدرسه یا مکان هدف را ثبت کنید.'
+            ? 'کلیک اول: مکان هدف. کلیک دوم: نقطهٔ پایانِ مسیر در محله (اختیاری). اگر فقط یک نقطه بگذارید، صحنه روی همان مکان زوم می‌کند.'
             : 'با کلیک اول مبدأ و با کلیک دوم مقصد را انتخاب کنید؛ مسیر خیابانی بین آن‌ها رسم می‌شود.'
         }
         initial={pickerInitial}
-        maxPoints={picking?.mode === 'focus' ? 1 : 2}
+        maxPoints={2}
+        minPoints={picking?.mode === 'focus' ? 1 : 2}
+        allowCityMode={picking?.mode !== 'focus'}
         initialMode={
           pickingScene?.kind === 'map' &&
           !pickingScene.map.fromPoint &&

@@ -282,6 +282,8 @@ export const DEFAULT_SCENE_TEMPLATES = {
         areaLabel: 'محله‌ی تحویلی',
         targetLabel: 'مدرسه‌ی نمونه',
         target: null,
+        toPoint: null,
+        toLabel: '',
         zoom: 0.72,
         showArea: true,
         street: true,

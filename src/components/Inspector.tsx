@@ -2124,6 +2124,11 @@ function MediaStrip({
 
 /* ---------------- زوم روی محله ---------------- */
 
+/** نام مکان هدف برای متن‌های مسیر درون‌محله‌ای */
+function targetLabelFor(scene: FocusScene): string {
+  return scene.focus.targetLabel || 'مکان هدف';
+}
+
 function FocusFields({
   scene,
   onPatch,
@@ -2180,6 +2185,48 @@ function FocusFields({
           ) : null}
         </div>
       </div>
+
+      {/**
+       * مسیر درون‌محله‌ای (۲٫۰٫۱۳): نقطهٔ دوم اختیاری؛ دوربین از مکان هدف تا
+       * آن نقطه می‌رود و در پایان زوم اوت می‌کند.
+       */}
+      {target ? (
+        <div className="route-pick-card">
+          <div className="route-pick-head">
+            <TargetIcon size={16} />
+            <span>مسیر درون‌محله‌ای (اختیاری)</span>
+          </div>
+          <p>
+            {scene.focus.toPoint
+              ? `${targetLabelFor(scene)} ← ${scene.focus.toLabel || 'نقطهٔ پایان'} · ${toFa(
+                  Math.round(
+                    Math.hypot(
+                      (target.lat - scene.focus.toPoint.lat) * 111_320,
+                      (target.lon - scene.focus.toPoint.lon) *
+                        111_320 *
+                        Math.cos((target.lat * Math.PI) / 180),
+                    ),
+                  ),
+                )} متر`
+              : 'نقطهٔ دومی بگذار تا دوربین از مکان هدف تا آن نقطه حرکت کند و در پایان زوم اوت کند.'}
+          </p>
+          <div className="route-pick-actions">
+            <button type="button" className="soft-btn" onClick={onPick}>
+              <TargetIcon size={14} />
+              {scene.focus.toPoint ? 'ویرایش هر دو نقطه' : 'انتخاب نقطهٔ پایان'}
+            </button>
+            {scene.focus.toPoint ? (
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => onPatch({ toPoint: null, toLabel: '' })}
+              >
+                حذف نقطهٔ پایان
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <Slider
         label="نزدیک‌نمایی"
