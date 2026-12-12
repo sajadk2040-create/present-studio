@@ -1536,6 +1536,29 @@ export class StageRenderer {
   }
 
   /** تصویر کتابخانه‌ی پروژه؛ در صورت نبود، بارگذاری شروع می‌شود */
+  /**
+   * کشیدن تصویر با «پوشش» کادر (بدون کشیدگی) — ۲٫۰٫۲۰.
+   * تصویر توقف و کارت باید نسبت درست داشته باشند، نه فشرده.
+   */
+  private drawImageCover(
+    ctx: CanvasRenderingContext2D,
+    image: HTMLImageElement,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    const sourceW = image.naturalWidth || image.width || w;
+    const sourceH = image.naturalHeight || image.height || h;
+    if (!sourceW || !sourceH) return;
+    const scale = Math.max(w / sourceW, h / sourceH);
+    const cropW = w / scale;
+    const cropH = h / scale;
+    const sx = (sourceW - cropW) / 2;
+    const sy = (sourceH - cropH) / 2;
+    ctx.drawImage(image, sx, sy, cropW, cropH, x, y, w, h);
+  }
+
   private mediaImage(project: Project, mediaId: string | null): HTMLImageElement | null {
     if (!mediaId) return null;
     const item = (project.media ?? []).find((entry) => entry.id === mediaId);
@@ -4641,6 +4664,8 @@ export class StageRenderer {
     hold: number;
     card: string;
     mediaId: string | null;
+    mode: 'card' | 'callout' | 'image';
+    side: 'auto' | 'left' | 'right';
   }> {
     const list = Array.isArray(scene.focus.waypoints)
       ? scene.focus.waypoints.filter((item) => item && item.point)
@@ -4652,6 +4677,9 @@ export class StageRenderer {
         hold: clamp(Number(item.hold ?? 0), 0, 8),
         card: (item.card ?? '').trim(),
         mediaId: item.mediaId ?? null,
+        mode:
+          item.mode === 'callout' || item.mode === 'image' ? item.mode : ('card' as const),
+        side: item.side === 'left' || item.side === 'right' ? item.side : ('auto' as const),
       }));
     }
     if (scene.focus.toPoint) {
@@ -4662,6 +4690,8 @@ export class StageRenderer {
           hold: 0,
           card: '',
           mediaId: null,
+          mode: 'card' as const,
+          side: 'auto' as const,
         },
       ];
     }
@@ -4715,7 +4745,9 @@ export class StageRenderer {
       const endWorld = project(leg.point.lon, leg.point.lat);
       const snapshot = useArc ? null : routing.getPoints(cursor, leg.point, 'road');
       const geometry =
-        snapshot?.geometry && snapshot.geometry.points.length >= 2 ? snapshot.geometry : null;
+        snapshot?.geometry && Array.isArray(snapshot.geometry.points) && snapshot.geometry.points.length >= 2
+          ? snapshot.geometry
+          : null;
       if (geometry) {
         points = [...points, ...geometry.points.slice(1).map(([lon, lat]) => project(lon, lat))];
         km += geometry.km;
@@ -4783,7 +4815,14 @@ export class StageRenderer {
     zoomEase: number;
     travel: number;
     /** توقفِ فعال: کارت/تصویر همان نقطه که الان نشان داده می‌شود (۲٫۰٫۱۹) */
-    holding: { label: string; card: string; mediaId: string | null; progress: number } | null;
+    holding: {
+      label: string;
+      card: string;
+      mediaId: string | null;
+      mode: 'card' | 'callout' | 'image';
+      side: 'auto' | 'left' | 'right';
+      progress: number;
+    } | null;
   } {
     const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
     const target = scene.focus.target ?? { lat: city.lat, lon: city.lon };
@@ -4926,7 +4965,7 @@ export class StageRenderer {
       })),
       (scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
-        hold: Math.max(0, Number(stop.hold ?? 1.2)),
+        hold: Math.max(0, Number(stop.hold ?? 2)),
       })),
     );
     const holdMeta = [
@@ -4935,18 +4974,43 @@ export class StageRenderer {
         label: legsMeta[index]?.label ?? '',
         card: legsMeta[index]?.card ?? '',
         mediaId: legsMeta[index]?.mediaId ?? null,
+        mode: legsMeta[index]?.mode ?? ('card' as const),
+        side: legsMeta[index]?.side ?? ('auto' as const),
       })),
       ...(scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
         label: (stop.label ?? '').trim(),
         card: (stop.card ?? '').trim(),
         mediaId: stop.mediaId ?? null,
+        mode:
+          stop.mode === 'callout' || stop.mode === 'image' ? stop.mode : ('card' as const),
+        side: stop.side === 'left' || stop.side === 'right' ? stop.side : ('auto' as const),
       })),
     ];
     const holdsTotal = holds.reduce((sum, hold) => sum + hold.hold, 0);
-    const wantedTravel = pace.travelSeconds + holdsTotal;
-    const travelEnd = Math.min(scene.duration * 0.96, zoomInEnd + wantedTravel);
-    const compress = wantedTravel > 0.01 ? Math.min(1, (travelEnd - zoomInEnd) / wantedTravel) : 1;
+    /**
+     * تقسیم وقتِ موجود (۲٫۰٫۲۰): اول از **حرکت** کم می‌شود (تا ۶۵٪) و توقف‌ها
+     * تا ۳۵٪ مدت خودشان حفظ می‌شوند. پیش‌تر وقتِ کم همه را نسبتاً فشرده
+     * می‌کرد و در صحنه‌های کوتاه توقف عملاً محو می‌شد — همان «توقف نکرد».
+     */
+    const available = Math.max(0.8, scene.duration * 0.96 - zoomInEnd);
+    let movingSeconds = Math.max(0.1, pace.travelSeconds);
+    let holdScale = 1;
+    let planned = movingSeconds + holdsTotal;
+    if (planned > available) {
+      const cut = Math.min(planned - available, movingSeconds * 0.65);
+      movingSeconds -= cut;
+      planned -= cut;
+      if (planned > available && holdsTotal > 0.01) {
+        holdScale = Math.max(0.35, (available - movingSeconds) / holdsTotal);
+      }
+    }
+    const scaledHolds = holds.map((hold) => ({ ...hold, hold: hold.hold * holdScale }));
+    const holdsTotalScaled = holdsTotal * holdScale;
+    const travelEnd = Math.min(
+      scene.duration * 0.96,
+      zoomInEnd + movingSeconds + holdsTotalScaled,
+    );
     const outSeconds = Math.max(0.35, scene.duration - travelEnd);
     if (seconds < zoomInEnd) {
       const eased = this.uniformRamp(clamp(seconds / zoomInEnd));
@@ -4965,13 +5029,13 @@ export class StageRenderer {
        * پیشرفت روی مسیر از خطِ زمانِ توقف‌ها می‌آید: بین دو توقف با سرعت
        * ثابت حرکت می‌کند و روی هر توقف برای مدتِ `hold` می‌ایستد.
        */
-      const movingSeconds = Math.max(0.1, wantedTravel - holdsTotal) * compress;
-      const elapsed = (seconds - zoomInEnd) / Math.max(0.05, compress);
+      const elapsed = seconds - zoomInEnd;
       const state =
-        holds.length > 0
-          ? routeHoldState(holds, movingSeconds, elapsed)
+        scaledHolds.length > 0
+          ? routeHoldState(scaledHolds, movingSeconds, elapsed)
           : { fraction: clamp((seconds - zoomInEnd) / Math.max(0.05, travelEnd - zoomInEnd)), holding: null, holdProgress: 0 };
-      const eased = holds.length > 0 ? state.fraction : this.uniformRamp(clamp(state.fraction), 0.18);
+      const eased =
+        scaledHolds.length > 0 ? state.fraction : this.uniformRamp(clamp(state.fraction), 0.18);
       const marker = route
         ? this.focusRoutePoint(route, eased)
         : {
@@ -4986,12 +5050,19 @@ export class StageRenderer {
             label: meta?.label ?? 'توقف',
             card: meta?.card ?? '',
             mediaId: meta?.mediaId ?? null,
+            mode: meta?.mode ?? ('card' as const),
+            side: meta?.side ?? ('auto' as const),
             progress: state.holdProgress,
           }
         : null;
-      // در نمای «کل مسیر» دوربین روی مرکز مسیر می‌ماند تا همه‌ی آن دیده شود؛
-      // روی توقف کمی نزدیک‌تر می‌رود تا کارت خوانا باشد
-      const span = holding ? streetSpan * 0.78 : streetSpan;
+      /**
+       * روی توقف، دوربین کمی نزدیک‌تر می‌رود — اما نرم، نه با پرش (۲٫۰٫۲۰):
+       * در ابتدای توقف باز می‌شود و پیش از ادامه دوباره برمی‌گردد.
+       */
+      const holdEase = holding
+        ? clamp(Math.min(holding.progress / 0.22, (1 - holding.progress) / 0.2))
+        : 0;
+      const span = streetSpan * (1 - 0.24 * holdEase);
       return {
         camera: frame(span, wideView ? routeMid : marker),
         center,
@@ -5302,7 +5373,7 @@ export class StageRenderer {
             ctx.save();
             rr(ctx, plateX + plateW - 46, plateY + 6, 38, 38, 8);
             ctx.clip();
-            ctx.drawImage(image, plateX + plateW - 46, plateY + 6, 38, 38);
+            this.drawImageCover(ctx, image, plateX + plateW - 46, plateY + 6, 38, 38);
             ctx.restore();
           }
           if (label) {
@@ -5318,64 +5389,223 @@ export class StageRenderer {
       });
 
       /**
-       * کارتِ توقف (۲٫۰٫۱۹): وقتی دوربین روی یک نقطه می‌ایستد، کارت همان نقطه
-       * — با تصویر کتابخانه و متن کالاوت — کنار نشانگر ظاهر می‌شود و با
-       * ادامهٔ حرکت محو می‌شود. پیش‌تر توقف فقط یک برچسب بود و نشانگر بدون
-       * ایستادن از آن می‌گذشت.
+       * نمایشِ توقف (۲٫۰٫۲۰): سه حالت انتخابی — «کارت» (تصویر کوچک + عنوان +
+       * متن)، «کالاوت» (حبابِ اشاره کنار همان نقطه) و «تصویر» (تصویر بزرگ با
+       * نوار عنوان و زوم آرام). همه با ورود/خروجِ نرم و هاله‌ی تپنده روی نقطه،
+       * تا ایستادنِ دوربین دیده شود.
        */
-      if (holding && (holding.label || holding.card || holding.mediaId)) {
-        const fade = Math.min(1, holding.progress / 0.16, (1 - holding.progress) / 0.18);
-        if (fade > 0.02) {
-          const image =
-            holding.mediaId && project ? this.mediaImage(project, holding.mediaId) : null;
-          const width = image ? 336 : 300;
-          const pad = 16;
-          const textWidth = width - pad * 2 - (image ? 96 : 0);
-          const lines = holding.card
-            ? wrapText(ctx, holding.card, textWidth, 15, 500).slice(0, 4)
-            : [];
-          const height = pad * 2 + 26 + lines.length * 24 + (image ? 8 : 0);
-          const left = Math.max(18, Math.min(STAGE_W - width - 18, dot.x - width - 34));
-          const top = Math.max(90, Math.min(STAGE_H - height - 120, dot.y - height / 2));
+      if (holding) {
+        const enter = clamp(holding.progress / 0.18);
+        const exit = clamp((1 - holding.progress) / 0.16);
+        const visible = Math.min(enter, exit);
+        if (visible > 0.01) {
+          const ease = enter * enter * (3 - 2 * enter);
+          const side =
+            holding.side === 'auto'
+              ? dot.x > STAGE_W * 0.44
+                ? 'left'
+                : 'right'
+              : holding.side;
           ctx.save();
-          ctx.globalAlpha *= alpha * fade;
-          // خطِ اتصال کوتاه از کارت به نقطه
-          ctx.beginPath();
-          ctx.moveTo(left + width, top + height / 2);
-          ctx.lineTo(dot.x, dot.y);
-          ctx.strokeStyle = hexToRgba(routeColor, 0.5);
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([5, 5]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          drawPill(ctx, left, top, width, height, pal.panelStrong, pal.border, 16);
-          if (image) {
-            ctx.save();
-            rr(ctx, left + width - pad - 88, top + pad, 88, 88, 12);
-            ctx.clip();
-            ctx.drawImage(image, left + width - pad - 88, top + pad, 88, 88);
-            ctx.restore();
+          ctx.globalAlpha *= alpha * visible;
+          // هاله‌ی تپنده روی نقطه، نشانه‌ی «اینجا ایستاده‌ایم»
+          for (const phase of [0, 0.5]) {
+            const ripple = (holding.progress * 1.6 + phase) % 1;
+            ctx.beginPath();
+            ctx.arc(dot.x, dot.y, 13 + ripple * 26, 0, Math.PI * 2);
+            ctx.strokeStyle = hexToRgba(routeColor, 0.55 * (1 - ripple));
+            ctx.lineWidth = 2;
+            ctx.stroke();
           }
-          drawText(ctx, holding.label || 'توقف', left + width - pad - (image ? 100 : 0), top + pad + 20, {
-            size: 18,
-            weight: 700,
-            color: pal.ink,
-            maxWidth: textWidth,
-          });
-          lines.forEach((line, index) => {
-            drawText(ctx, line, left + width - pad - (image ? 100 : 0), top + pad + 48 + index * 24, {
-              size: 15,
-              weight: 500,
-              color: pal.inkDim,
+
+          const image = holding.mediaId && project ? this.mediaImage(project, holding.mediaId) : null;
+          if (holding.mode === 'image') {
+            /**
+             * تصویر بزرگ: در نیمه‌ی مقابلِ نقطه می‌نشیند، از ۹۲٪ بزرگ می‌شود و
+             * خودِ تصویر آرام زوم می‌کند (Ken Burns) تا ساکن نباشد.
+             */
+            const boxW = 640;
+            const boxH = 448;
+            /**
+             * کارتِ اطلاعاتِ صحنه در سمت راست بوم است؛ نمایش توقف نباید رویش
+             * بیفتد. پس همه‌ی حالت‌ها در ناحیهٔ امنِ چپ بوم می‌نشینند.
+             */
+            const safeMax = Math.max(40, STAGE_W - boxW - 520);
+            const left =
+              side === 'left'
+                ? 56
+                : Math.min(safeMax, Math.max(56, dot.x + 40));
+            const top = 200 + (1 - ease) * 20;
+            const scaleIn = 0.92 + 0.08 * ease;
+            ctx.save();
+            ctx.translate(left + boxW / 2, top + boxH / 2 + (1 - ease) * 24);
+            ctx.scale(scaleIn, scaleIn);
+            ctx.translate(-(left + boxW / 2), -(top + boxH / 2));
+            ctx.shadowColor = 'rgba(0,0,0,0.45)';
+            ctx.shadowBlur = 40;
+            ctx.shadowOffsetY = 18;
+            rr(ctx, left, top, boxW, boxH, 20);
+            ctx.fillStyle = pal.panelStrong;
+            ctx.fill();
+            ctx.shadowColor = 'transparent';
+            ctx.save();
+            rr(ctx, left, top, boxW, boxH, 20);
+            ctx.clip();
+            if (image) {
+              const zoom = 1.04 + 0.06 * holding.progress;
+              const drawW = boxW * zoom;
+              const drawH = boxH * zoom;
+              const dx = left - (drawW - boxW) / 2;
+              const dy = top - (drawH - boxH) / 2;
+              ctx.drawImage(image, dx, dy, drawW, drawH);
+            } else {
+              const gradient = ctx.createLinearGradient(left, top, left + boxW, top + boxH);
+              gradient.addColorStop(0, hexToRgba(routeColor, 0.5));
+              gradient.addColorStop(1, 'rgba(6,10,18,0.9)');
+              ctx.fillStyle = gradient;
+              ctx.fillRect(left, top, boxW, boxH);
+            }
+            // نوار پایین برای خوانایی متن
+            const bar = holding.card || holding.label ? 120 : 0;
+            if (bar) {
+              const grad = ctx.createLinearGradient(0, top + boxH - bar, 0, top + boxH);
+              grad.addColorStop(0, 'rgba(4,7,12,0)');
+              grad.addColorStop(1, 'rgba(4,7,12,0.9)');
+              ctx.fillStyle = grad;
+              ctx.fillRect(left, top + boxH - bar - 30, boxW, bar + 30);
+              drawText(ctx, holding.label || 'توقف', left + boxW - 24, top + boxH - bar + 26, {
+                size: 24,
+                weight: 700,
+                color: '#ffffff',
+                maxWidth: boxW - 48,
+              });
+              if (holding.card) {
+                wrapText(ctx, holding.card, boxW - 48, 17, 500)
+                  .slice(0, 2)
+                  .forEach((line, index) => {
+                    drawText(ctx, line, left + boxW - 24, top + boxH - bar + 58 + index * 26, {
+                      size: 17,
+                      weight: 500,
+                      color: 'rgba(255,255,255,0.86)',
+                      maxWidth: boxW - 48,
+                    });
+                  });
+              }
+            }
+            ctx.restore();
+            // کادر خطِ نازک روی لبه
+            rr(ctx, left, top, boxW, boxH, 20);
+            ctx.strokeStyle = hexToRgba(routeColor, 0.55);
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.restore();
+          } else if (holding.mode === 'callout') {
+            /**
+             * کالاوت: حبابِ اشاره با دُم به سمت نقطه؛ بدون تصویر، متن بزرگ‌تر.
+             */
+            const width = 330;
+            const pad = 18;
+            const lines = holding.card
+              ? wrapText(ctx, holding.card, width - pad * 2, 16, 500).slice(0, 5)
+              : [];
+            const height = pad * 2 + 26 + lines.length * 24;
+            const left = side === 'left' ? dot.x - width - 34 : dot.x + 34;
+            const calloutMax = Math.max(24, STAGE_W - width - 520);
+            const clampedLeft = Math.max(24, Math.min(calloutMax, left));
+            const top = Math.max(120, Math.min(STAGE_H - height - 150, dot.y - height / 2));
+            const grow = 0.9 + 0.1 * ease;
+            ctx.save();
+            ctx.translate(clampedLeft + (side === 'left' ? width : 0), top + height / 2);
+            ctx.scale(grow, grow);
+            ctx.translate(-(clampedLeft + (side === 'left' ? width : 0)), -(top + height / 2));
+            ctx.shadowColor = 'rgba(0,0,0,0.4)';
+            ctx.shadowBlur = 28;
+            ctx.shadowOffsetY = 12;
+            drawPill(ctx, clampedLeft, top, width, height, pal.panelStrong, hexToRgba(routeColor, 0.7), 14);
+            ctx.shadowColor = 'transparent';
+            // نوار رنگی سمت نقطه
+            ctx.save();
+            rr(ctx, clampedLeft, top, width, height, 14);
+            ctx.clip();
+            ctx.fillStyle = hexToRgba(routeColor, 0.95);
+            ctx.fillRect(side === 'left' ? clampedLeft + width - 4 : clampedLeft, top, 4, height);
+            ctx.restore();
+            // دُمِ حباب به سمت نقطه
+            const tailY = Math.max(top + 22, Math.min(top + height - 22, dot.y));
+            ctx.beginPath();
+            if (side === 'left') {
+              ctx.moveTo(clampedLeft + width, tailY - 10);
+              ctx.lineTo(clampedLeft + width + 18, dot.y);
+              ctx.lineTo(clampedLeft + width, tailY + 10);
+            } else {
+              ctx.moveTo(clampedLeft, tailY - 10);
+              ctx.lineTo(clampedLeft - 18, dot.y);
+              ctx.lineTo(clampedLeft, tailY + 10);
+            }
+            ctx.closePath();
+            ctx.fillStyle = pal.panelStrong;
+            ctx.fill();
+            drawText(ctx, holding.label || 'توقف', clampedLeft + width - pad, top + pad + 20, {
+              size: 20,
+              weight: 700,
+              color: pal.ink,
+              maxWidth: width - pad * 2,
+            });
+            lines.forEach((line, index) => {
+              drawText(
+                ctx,
+                line,
+                clampedLeft + width - pad,
+                top + pad + 50 + index * 24,
+                { size: 16, weight: 500, color: pal.inkDim, maxWidth: width - pad * 2 },
+              );
+            });
+            ctx.restore();
+          } else {
+            /**
+             * کارت: تصویر کوچک گرد + عنوان + متن؛ از سمت نقطه به داخل می‌آید.
+             */
+            const width = image ? 430 : 360;
+            const pad = 18;
+            const textWidth = width - pad * 2 - (image ? 128 : 0);
+            const lines = holding.card
+              ? wrapText(ctx, holding.card, textWidth, 15, 500).slice(0, 4)
+              : [];
+            const height = pad * 2 + 28 + lines.length * 23;
+            const leftBase = side === 'left' ? dot.x - width - 40 : dot.x + 40;
+            const cardMax = Math.max(24, STAGE_W - width - 520);
+            const left = Math.max(24, Math.min(cardMax, leftBase));
+            const top = Math.max(120, Math.min(STAGE_H - height - 150, dot.y - height / 2));
+            ctx.save();
+            ctx.translate((1 - ease) * (side === 'left' ? 16 : -16), (1 - ease) * 10);
+            ctx.shadowColor = 'rgba(0,0,0,0.4)';
+            ctx.shadowBlur = 26;
+            ctx.shadowOffsetY = 10;
+            drawPill(ctx, left, top, width, height, pal.panelStrong, pal.border, 16);
+            ctx.shadowColor = 'transparent';
+            if (image) {
+              ctx.save();
+              rr(ctx, left + width - pad - 112, top + pad, 112, 112, 14);
+              ctx.clip();
+              this.drawImageCover(ctx, image, left + width - pad - 112, top + pad, 112, 112);
+              ctx.restore();
+            }
+            drawText(ctx, holding.label || 'توقف', left + width - pad - (image ? 128 : 0), top + pad + 22, {
+              size: 19,
+              weight: 700,
+              color: pal.ink,
               maxWidth: textWidth,
             });
-          });
-          // نشانهٔ «ایستاده روی توقف»: نقطه‌ی توپر با هاله
-          ctx.beginPath();
-          ctx.arc(dot.x, dot.y, 12 + Math.sin(local * 5) * 2, 0, Math.PI * 2);
-          ctx.strokeStyle = hexToRgba(routeColor, 0.8);
-          ctx.lineWidth = 2;
-          ctx.stroke();
+            lines.forEach((line, index) => {
+              drawText(ctx, line, left + width - pad - (image ? 128 : 0), top + pad + 52 + index * 23, {
+                size: 15,
+                weight: 500,
+                color: pal.inkDim,
+                maxWidth: textWidth,
+              });
+            });
+            ctx.restore();
+          }
           ctx.restore();
         }
       }

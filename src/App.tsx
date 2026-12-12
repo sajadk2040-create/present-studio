@@ -1319,9 +1319,11 @@ export default function App() {
             id: match?.id ?? `wp-${index}-${Math.round(point.lat * 1e5)}`,
             label: match?.label || point.label || `نقطهٔ ${toFa(index + 2)}`,
             point: { lat: point.lat, lon: point.lon },
-            hold: match?.hold ?? 0,
+            hold: match?.hold ?? 2,
             card: match?.card ?? '',
             mediaId: match?.mediaId ?? null,
+            mode: match?.mode ?? ('card' as const),
+            side: match?.side ?? ('auto' as const),
           };
         });
         const first = waypoints[0];

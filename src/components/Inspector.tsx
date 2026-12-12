@@ -2476,9 +2476,11 @@ function FocusFields({
                           id: `wp-${Date.now().toString(36)}`,
                           label: `نقطهٔ ${toFa((scene.focus.waypoints ?? []).length + 2)}`,
                           point: target ?? { lat: 29.61, lon: 52.52 },
-                          hold: 0,
+                          hold: 2,
                           card: '',
                           mediaId: null,
+                          mode: 'card' as const,
+                          side: 'auto' as const,
                         },
                       ],
                     })
@@ -2498,7 +2500,18 @@ function FocusFields({
               {(scene.focus.waypoints ?? []).map((waypoint, index) => {
                 const patchPoint = (patch: Partial<typeof waypoint>) => {
                   const next = [...(scene.focus.waypoints ?? [])];
-                  next[index] = { ...next[index], ...patch };
+                  const merged = { ...next[index], ...patch };
+                  /**
+                   * اگر کاربر برای نقطه‌ای تصویر یا متن گذاشت ولی «توقف» صفر
+                   * بود، خودکار توقف می‌گذاریم؛ وگرنه کارت هرگز دیده نمی‌شود
+                   * (ایراد کاربر: «توقف نکرد و تصویر بزرگ نشد»).
+                   */
+                  const wantsShow =
+                    (patch.mediaId !== undefined && patch.mediaId) ||
+                    (patch.card !== undefined && String(patch.card).trim().length > 0) ||
+                    (patch.mode !== undefined);
+                  if (wantsShow && Number(merged.hold ?? 0) <= 0.05) merged.hold = 2.5;
+                  next[index] = merged;
                   onPatch({ waypoints: next });
                 };
                 const move = (delta: number) => {
@@ -2573,6 +2586,29 @@ function FocusFields({
                         ))}
                       </Select>
                     </div>
+                    <div className="route-waypoint-body">
+                      <Segmented
+                        options={[
+                          { value: 'card', label: 'کارت' },
+                          { value: 'callout', label: 'کالاوت' },
+                          { value: 'image', label: 'تصویر' },
+                        ]}
+                        value={waypoint.mode ?? 'card'}
+                        onChange={(value) =>
+                          patchPoint({ mode: value as 'card' | 'callout' | 'image' })
+                        }
+                      />
+                      <Select
+                        value={waypoint.side ?? 'auto'}
+                        onChange={(event) =>
+                          patchPoint({ side: event.target.value as 'auto' | 'left' | 'right' })
+                        }
+                      >
+                        <option value="auto">سمت: خودکار</option>
+                        <option value="left">سمت: چپ</option>
+                        <option value="right">سمت: راست</option>
+                      </Select>
+                    </div>
                   </div>
                 );
               })}
@@ -2586,7 +2622,15 @@ function FocusFields({
                     onPatch({
                       routeStops: [
                         ...(scene.focus.routeStops ?? []),
-                        { at: 0.5, label: `توقف ${(scene.focus.routeStops ?? []).length + 1}`, mediaId: null },
+                        {
+                          at: 0.5,
+                          label: `توقف ${(scene.focus.routeStops ?? []).length + 1}`,
+                          mediaId: null,
+                          hold: 2,
+                          card: '',
+                          mode: 'card' as const,
+                          side: 'auto' as const,
+                        },
                       ],
                     })
                   }
@@ -2596,6 +2640,16 @@ function FocusFields({
               </div>
               {(scene.focus.routeStops ?? []).map((stop, index) => (
                 <div className="route-stop-row" key={index}>
+                  <input
+                    className="input"
+                    value={stop.card ?? ''}
+                    placeholder="متن کالاوت/کارت"
+                    onChange={(event) => {
+                      const next = [...(scene.focus.routeStops ?? [])];
+                      next[index] = { ...next[index], card: event.target.value };
+                      onPatch({ routeStops: next });
+                    }}
+                  />
                   <input
                     className="input"
                     value={stop.label}
@@ -2649,6 +2703,18 @@ function FocusFields({
                     }}
                     title="مدت ایستادن روی این توقف (ثانیه)"
                   />
+                  <Select
+                    value={stop.mode ?? 'card'}
+                    onChange={(event) => {
+                      const next = [...(scene.focus.routeStops ?? [])];
+                      next[index] = { ...next[index], mode: event.target.value as 'card' | 'callout' | 'image' };
+                      onPatch({ routeStops: next });
+                    }}
+                  >
+                    <option value="card">کارت</option>
+                    <option value="callout">کالاوت</option>
+                    <option value="image">تصویر</option>
+                  </Select>
                   <button
                     type="button"
                     className="link-btn"

@@ -221,7 +221,19 @@ export interface FocusRouteStop {
   hold?: number;
   /** متن کارت/کالاوت روی توقف */
   card?: string;
+  /** نوع نمایش روی توقف (۲٫۰٫۲۰): کارت، کالاوت یا تصویر بزرگ */
+  mode?: StopPresentation;
+  /** سمت نمایش روی بوم؛ خالی = خودکار (دور از نشانگر) */
+  side?: 'auto' | 'left' | 'right';
 }
+
+/**
+ * نوع نمایشِ توقف (۲٫۰٫۲۰):
+ * - `card`: کارت شیشهای با تصویر کوچک، عنوان و متن
+ * - `callout`: حبابِ اشاره کنار همان نقطه (بدون تصویر، با خط راهنما)
+ * - `image`: تصویر بزرگ با نوار عنوان/متن و زوم آرام (Ken Burns)
+ */
+export type StopPresentation = 'card' | 'callout' | 'image';
 
 /**
  * یک نقطه از مسیر درون‌محله‌ای به ترتیب (۲٫۰٫۱۹).
@@ -240,6 +252,10 @@ export interface FocusWaypoint {
   card?: string;
   /** تصویر کارت از کتابخانه */
   mediaId?: string | null;
+  /** نوع نمایش روی این نقطه (۲٫۰٫۲۰): کارت، کالاوت یا تصویر بزرگ */
+  mode?: StopPresentation;
+  /** سمت نمایش روی بوم؛ خالی = خودکار */
+  side?: 'auto' | 'left' | 'right';
 }
 
 export interface HighlightSceneData {

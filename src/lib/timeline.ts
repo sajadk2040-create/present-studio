@@ -794,11 +794,17 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                       at: Math.min(1, Math.max(0, Number(stop.at))),
                       label: String(stop.label ?? ''),
                       mediaId: stop.mediaId ?? null,
-                      // توقف واقعی (۲٫۰٫۱۹): پیش‌فرض ۱٫۲ ثانیه ایستادن
+                      // توقف واقعی (۲٫۰۱۹): پیش‌فرض ۲ ثانیه ایستادن
                       hold: Number.isFinite(Number(stop.hold))
                         ? Math.min(8, Math.max(0, Number(stop.hold)))
-                        : 1.2,
+                        : 2,
                       card: String(stop.card ?? ''),
+                      mode:
+                        stop.mode === 'callout' || stop.mode === 'image'
+                          ? stop.mode
+                          : 'card',
+                      side:
+                        stop.side === 'left' || stop.side === 'right' ? stop.side : 'auto',
                     }))
                     .slice(0, 8)
                 : [],
@@ -824,6 +830,14 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
                         : 0,
                       card: String(item.card ?? ''),
                       mediaId: item.mediaId ?? null,
+                      mode:
+                        item.mode === 'callout' || item.mode === 'image'
+                          ? item.mode
+                          : 'card',
+                      side:
+                        item.side === 'left' || item.side === 'right'
+                          ? item.side
+                          : 'auto',
                     }))
                     .slice(0, 8)
                 : [],
