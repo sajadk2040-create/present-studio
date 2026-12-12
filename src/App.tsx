@@ -422,6 +422,36 @@ export default function App() {
   }, []);
 
   /**
+   * زمانِ توقف‌های صحنهٔ در حال ویرایش (۲٫۰٫۲۱٫۱).
+   *
+   * از خودِ رندرر گرفته می‌شود (`focusStopMoment`)، پس همان ثانیه‌ای است که
+   * پخش می‌ایستد. پنل با این عدد نشان می‌دهد «ایست در ۸٫۳ ثانیه» تا معلوم
+   * باشد توقف واقعاً زمان‌بندی شده است یا نه.
+   */
+  const [stopSchedule, setStopSchedule] = useState<{
+    waypoint: Array<number | null>;
+    stop: Array<number | null>;
+    duration: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    const scene = project.scenes.find((item) => item.id === selectedId);
+    if (!renderer || !scene || scene.kind !== 'focus') {
+      setStopSchedule(null);
+      return;
+    }
+    const focusScene = scene;
+    const waypoint = (focusScene.focus.waypoints ?? []).map((_, index) =>
+      renderer.focusStopMoment(focusScene, 'waypoint', index),
+    );
+    const stop = (focusScene.focus.routeStops ?? []).map((_, index) =>
+      renderer.focusStopMoment(focusScene, 'stop', index),
+    );
+    setStopSchedule({ waypoint, stop, duration: focusScene.duration });
+  }, [project, selectedId]);
+
+  /**
    * پیش‌نمایش، دنبالِ صحنه‌ای که ویرایش می‌شود (۲٫۰٫۱۶).
    *
    * ایراد کاربر: «رنگ و سرعت را عوض می‌کنم، در عمل اتفاقی نمی‌افتد.» یکی از
@@ -438,6 +468,30 @@ export default function App() {
     if (!span) return;
     const inside =
       api.time >= span.start - 0.001 && api.time < span.start + span.duration;
+    /**
+     * اگر صحنهٔ محله توقف دارد، حتی وقتی نشانگر داخل صحنه است هم روی اولین
+     * توقف می‌نشیند (۲٫۰٫۲۱٫۱): کاربر تنظیمات توقف را عوض می‌کند و بی‌درنگ
+     * کارت/کالاوت/تصویر را روی بوم می‌بیند — نه وسطِ حرکت.
+     */
+    if (span.scene.kind === 'focus' && rendererRef.current) {
+      const focusScene = span.scene;
+      const firstWaypoint = (focusScene.focus.waypoints ?? []).findIndex(
+        (item) => Number(item?.hold ?? 0) > 0.02 || Boolean((item?.card ?? '').trim() || item?.mediaId),
+      );
+      const relative = (focusScene.focus.routeStops ?? []).findIndex(
+        (item) => Math.max(0, Number(item?.hold ?? 2)) > 0.02,
+      );
+      const moment =
+        firstWaypoint >= 0
+          ? rendererRef.current.focusStopMoment(focusScene, 'waypoint', firstWaypoint)
+          : relative >= 0
+            ? rendererRef.current.focusStopMoment(focusScene, 'stop', relative)
+            : null;
+      if (moment !== null && Math.abs(api.time - (span.start + moment)) > 0.15) {
+        api.seek(span.start + Math.max(0, moment));
+        return;
+      }
+    }
     if (inside) return;
     const action = span.scene.kind === 'focus' && span.scene.focus.toPoint ? 0.5 : 0.02;
     api.seek(span.start + span.duration * action);
@@ -2753,9 +2807,14 @@ export default function App() {
                     kind,
                     index,
                   );
-                  if (moment === null || moment === undefined) return;
+                  if (moment === null || moment === undefined) {
+                    showToast('این نقطه توقفِ زمان‌بندی‌شده ندارد؛ اول توقف را روشن کن.');
+                    return;
+                  }
                   player.seek(span.start + Math.max(0, moment));
+                  showToast(`نمایش روی توقف رفت: ثانیهٔ ${toFa(moment.toFixed(1))} صحنه.`);
                 }}
+                stopMoments={stopSchedule}
                 onUpdateMedia={(media: MediaItem[]) => updateProject({ media })}
                 onPick={(mode) => {
                   setPicking({ mode, sceneId: selectedScene.id });

@@ -4674,7 +4674,18 @@ export class StageRenderer {
       return list.map((item, index) => ({
         label: (item.label ?? '').trim() || `نقطهٔ ${toFa(index + 2)}`,
         point: item.point,
-        hold: clamp(Number(item.hold ?? 0), 0, 8),
+        /**
+         * تضمین توقف در خودِ رندرر (۲٫۰٫۲۱٫۱): وضعیتِ زندهٔ پنل از مسیرِ
+         * نرمال‌سازی نمی‌گذرد، پس اگر نقطه‌ای متن/تصویر داشته باشد و `hold`
+         * صفر مانده باشد، همان‌جا ۲٫۵ ثانیه ایستاده می‌شود. پیش‌تر این تضمین
+         * فقط در بارگذاری پروژه بود و در ویرایشِ زنده اعمال نمی‌شد.
+         */
+        hold: (() => {
+          const requested = clamp(Number(item.hold ?? 0), 0, 8);
+          if (requested > 0.02) return requested;
+          const wants = Boolean((item.card ?? '').trim() || item.mediaId);
+          return wants ? 2.5 : 0;
+        })(),
         card: (item.card ?? '').trim(),
         mediaId: item.mediaId ?? null,
         mode:
@@ -4825,8 +4836,10 @@ export class StageRenderer {
     let at: number | null = null;
     if (kind === 'waypoint') {
       const mark = marks[index];
-      if (mark === undefined || totalWorld <= 0) return null;
-      at = clamp(mark / totalWorld);
+      at =
+        mark !== undefined && totalWorld > 0
+          ? clamp(mark / totalWorld)
+          : clamp((index + 1) / Math.max(1, legsMeta.length));
     } else {
       const stop = (scene.focus.routeStops ?? [])[index];
       if (!stop) return null;
@@ -4841,10 +4854,14 @@ export class StageRenderer {
       zoomSpeed: scene.focus.zoomSpeed ?? 1,
       autoDuration: scene.focus.paceDuration === true,
     });
+    const legCount = Math.max(1, legsMeta.length);
     const holds = sceneHolds(
-      marks.map((mark, item) => ({
-        at: totalWorld > 0 ? mark / totalWorld : 0,
-        hold: legsMeta[item]?.hold ?? 0,
+      legsMeta.map((leg, item) => ({
+        at:
+          marks[item] !== undefined && totalWorld > 0
+            ? clamp(marks[item] / totalWorld)
+            : clamp((item + 1) / legCount),
+        hold: leg.hold ?? 0,
       })),
       (scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
@@ -4853,7 +4870,7 @@ export class StageRenderer {
     );
     const plan = planStops({
       duration: scene.duration,
-      zoomInEnd: pace.zoomInEnd,
+      zoomInEnd: Math.min(pace.zoomInEnd, Math.max(0.2, scene.duration * 0.4)),
       travelSeconds: pace.travelSeconds,
       holds,
     });
@@ -4914,7 +4931,19 @@ export class StageRenderer {
     /** نقطه‌های مسیر به ترتیب (۲٫۰٫۱۹) — مقصد همان آخری است */
     const legs = this.focusRouteLegs(scene);
     const toPoint = legs.length ? legs[legs.length - 1].point : null;
-    const toCenter = toPoint ? project(toPoint.lon, toPoint.lat) : null;
+    /**
+     * صحنهٔ تک‌نقطه با «توقف نسبی» (۲٫۰٫۲۱٫۱): اگر نقطهٔ دومی انتخاب نشده
+     * باشد، پیش‌تر هیچ مسیری نبود و توقف هم هرگز اجرا نمی‌شد. حالا روی همان
+     * مبدأ توقف اجرا می‌شود تا توقف‌های نسبی هم دیده شوند.
+     */
+    const hasRelativeStops = (scene.focus.routeStops ?? []).some(
+      (stop) => Math.max(0, Number(stop.hold ?? 2)) > 0.02,
+    );
+    const toCenter = toPoint
+      ? project(toPoint.lon, toPoint.lat)
+      : hasRelativeStops
+        ? center
+        : null;
     // پنجره‌ی زوم: از ۲٪ تا ۸۰٪ صحنه؛ باقی زمان برای خواندن جزئیات می‌ماند.
     // سرعتِ زوم ذوزنقه‌ای است تا «یکنواخت» دیده شود (نه آرام-بعد-پرش).
     const zoomEase = this.uniformRamp(clamp((u - 0.02) / 0.78));
@@ -5009,7 +5038,12 @@ export class StageRenderer {
       zoomSpeed: scene.focus.zoomSpeed ?? 1,
       autoDuration: scene.focus.paceDuration === true,
     });
-    const zoomInEnd = pace.zoomInEnd;
+    /**
+     * سقفِ پردهٔ زوم (۲٫۰٫۲۲): در صحنهٔ کوتاه (مثلاً ۲ ثانیه) زومِ ۳٫۴
+     * ثانیه‌ای کل صحنه را می‌خورد و هیچ وقتی برای حرکت/توقف نمی‌ماند. حالا
+     * زوم حداکثر ۴۰٪ صحنه است تا ایستادن همیشه جا داشته باشد.
+     */
+    const zoomInEnd = Math.min(pace.zoomInEnd, Math.max(0.2, scene.duration * 0.4));
     /**
      * توقف‌های مسیر (۲٫۰٫۱۹): هر نقطه‌ای که `hold` دارد و هر توقفی که روی
      * نسبتی از مسیر گذاشته شده، پردهٔ حرکت را **می‌ایستاند**. زمان حرکت از
@@ -5020,24 +5054,31 @@ export class StageRenderer {
     const routeNow = this.focusRouteWorld(scene);
     const marks = routeNow?.marks ?? [];
     const totalWorld = routeNow?.total ?? 0;
+    /**
+     * نسبتِ هر نقطه روی مسیر. اگر هندسهٔ خیابانی هنوز نیامده باشد (آفلاین یا
+     * کش سرد) `marks` خالی/ناقص است؛ در آن صورت نسبتِ هر نقطه از ترتیبش
+     * ساخته می‌شود تا توقف هرگز حذف نشود (۲٫۰٫۲۱٫۱).
+     */
+    const legCount = Math.max(1, legsMeta.length);
+    const atOfLeg = (index: number) =>
+      marks[index] !== undefined && totalWorld > 0
+        ? clamp(marks[index] / totalWorld)
+        : clamp((index + 1) / legCount);
     const holds = sceneHolds(
-      marks.map((mark, index) => ({
-        at: totalWorld > 0 ? mark / totalWorld : 0,
-        hold: legsMeta[index]?.hold ?? 0,
-      })),
+      legsMeta.map((leg, index) => ({ at: atOfLeg(index), hold: leg.hold ?? 0 })),
       (scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
         hold: Math.max(0, Number(stop.hold ?? 2)),
       })),
     );
     const holdMeta = [
-      ...marks.map((mark, index) => ({
-        at: totalWorld > 0 ? mark / totalWorld : 0,
-        label: legsMeta[index]?.label ?? '',
-        card: legsMeta[index]?.card ?? '',
-        mediaId: legsMeta[index]?.mediaId ?? null,
-        mode: legsMeta[index]?.mode ?? ('card' as const),
-        side: legsMeta[index]?.side ?? ('auto' as const),
+      ...legsMeta.map((leg, index) => ({
+        at: atOfLeg(index),
+        label: leg.label ?? '',
+        card: leg.card ?? '',
+        mediaId: leg.mediaId ?? null,
+        mode: leg.mode ?? ('card' as const),
+        side: leg.side ?? ('auto' as const),
       })),
       ...(scene.focus.routeStops ?? []).map((stop) => ({
         at: clamp(stop.at),
@@ -5644,13 +5685,22 @@ export class StageRenderer {
             /**
              * کارت: تصویر کوچک گرد + عنوان + متن؛ از سمت نقطه به داخل می‌آید.
              */
-            const width = image ? 430 : 360;
+            const thumb = image ? 112 : 0;
+            const width = thumb ? 430 : 360;
             const pad = 18;
-            const textWidth = width - pad * 2 - (image ? 128 : 0);
+            const gap = thumb ? 16 : 0;
+            const textWidth = width - pad * 2 - thumb - gap;
             const lines = holding.card
               ? wrapText(ctx, holding.card, textWidth, 15, 500).slice(0, 4)
               : [];
-            const height = pad * 2 + 28 + lines.length * 23;
+            /**
+             * کارت (۲٫۰٫۲۲): بلندیِ کارت باید تصویر را هم در خود بگیرد؛
+             * پیش‌تر ارتفاع از متن حساب می‌شد و تصویر ۱۱۲ پیکسلی از لبهٔ کارت
+             * بیرون می‌زد (کارت شکسته دیده می‌شد).
+             */
+            const textHeight = 28 + lines.length * 23;
+            const inner = Math.max(thumb, textHeight, 56);
+            const height = Math.round(pad * 2 + inner);
             const leftBase = side === 'left' ? dot.x - width - 40 : dot.x + 40;
             const cardMax = Math.max(24, STAGE_W - width - 520);
             const left = Math.max(24, Math.min(cardMax, leftBase));
@@ -5662,21 +5712,26 @@ export class StageRenderer {
             ctx.shadowOffsetY = 10;
             drawPill(ctx, left, top, width, height, pal.panelStrong, pal.border, 16);
             ctx.shadowColor = 'transparent';
-            if (image) {
+            if (image && thumb) {
+              // تصویر سمت چپِ کارت، هم‌ارتفاع با محتوای آن (نه بیرون‌زده)
+              const thumbX = left + pad;
+              const thumbY = top + Math.round((height - thumb) / 2);
               ctx.save();
-              rr(ctx, left + width - pad - 112, top + pad, 112, 112, 14);
+              rr(ctx, thumbX, thumbY, thumb, thumb, 14);
               ctx.clip();
-              this.drawImageCover(ctx, image, left + width - pad - 112, top + pad, 112, 112);
+              this.drawImageCover(ctx, image, thumbX, thumbY, thumb, thumb);
               ctx.restore();
             }
-            drawText(ctx, holding.label || 'توقف', left + width - pad - (image ? 128 : 0), top + pad + 22, {
+            const textX = left + width - pad;
+            const textTop = top + Math.round((height - textHeight) / 2);
+            drawText(ctx, holding.label || 'توقف', textX, textTop + 22, {
               size: 19,
               weight: 700,
               color: pal.ink,
               maxWidth: textWidth,
             });
             lines.forEach((line, index) => {
-              drawText(ctx, line, left + width - pad - (image ? 128 : 0), top + pad + 52 + index * 23, {
+              drawText(ctx, line, textX, textTop + 52 + index * 23, {
                 size: 15,
                 weight: 500,
                 color: pal.inkDim,

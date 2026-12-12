@@ -2998,6 +2998,15 @@ kbd {
   flex-wrap: wrap;
 }
 
+.stop-time-badge {
+  font-size: var(--fs-xs);
+  color: #9fe8d6;
+  border: 1px solid rgba(56, 232, 200, 0.45);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
 .stop-plan-summary {
   margin-top: 8px;
   font-size: var(--fs-xs);

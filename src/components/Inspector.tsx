@@ -241,6 +241,17 @@ interface InspectorProps {
   layoutEditing?: boolean;
   /** پرشِ نمایش به وسطِ توقف (پیش‌نمایش توقف، ۲٫۰٫۲۱) */
   onPreviewStop?: (kind: 'waypoint' | 'stop', index: number) => void;
+  /** ثانیهٔ توقف‌های زمان‌بندی‌شدهٔ صحنهٔ جاری، از خودِ رندرر (۲٫۰٫۲۱٫۱) */
+  stopMoments?: {
+    waypoint: Array<number | null>;
+    stop: Array<number | null>;
+    duration: number;
+  } | null;
+}
+
+/** ثانیه با رقم فارسی و ممیز فارسی — «۶٫۶» */
+function faSeconds(value: number): string {
+  return toFa(Math.max(0, value).toFixed(1)).replace('.', '٫');
 }
 
 const MODE_OPTIONS: Array<{ value: TravelMode; label: string }> = [
@@ -305,6 +316,7 @@ export function Inspector({
   onToggleLayerLock,
   layoutEditing = false,
   onPreviewStop,
+  stopMoments,
 }: InspectorProps) {
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
   const speechSeconds = estimateSpeechSeconds(scene.narration, project.narration.rate);
@@ -890,6 +902,7 @@ export function Inspector({
           onPatch={(patch) => onChange({ ...scene, focus: { ...scene.focus, ...patch } } as FocusScene)}
           onScene={(patch) => onChange({ ...scene, ...patch } as FocusScene)}
           onPreviewStop={onPreviewStop}
+          stopMoments={stopMoments}
           onPick={() => onPick('focus')}
         />
       ) : null}
@@ -2212,6 +2225,7 @@ export function FocusFields({
   onPick,
   onScene,
   onPreviewStop,
+  stopMoments,
 }: {
   scene: FocusScene;
   project: Project;
@@ -2221,6 +2235,12 @@ export function FocusFields({
   onScene?: (patch: Partial<FocusScene>) => void;
   /** پرشِ نمایش به وسطِ یک توقف، برای دیدن سریع آن روی بوم (۲٫۰٫۲۱) */
   onPreviewStop?: (kind: 'waypoint' | 'stop', index: number) => void;
+  /** ثانیهٔ زمان‌بندی‌شدهٔ هر توقف (از رندرر) */
+  stopMoments?: {
+    waypoint: Array<number | null>;
+    stop: Array<number | null>;
+    duration: number;
+  } | null;
 }) {
   const target = scene.focus.target;
   /**
@@ -2277,6 +2297,12 @@ export function FocusFields({
     activeStops.some((stop) => stop.kind === kind && stop.index === index);
   const previewStop = (kind: 'waypoint' | 'stop', index: number) => {
     onPreviewStop?.(kind, index);
+  };
+  /** برچسبِ زمانِ توقف برای کارت پنل — «ایست در ۸٫۳ ثانیه از ۱۴» */
+  const stopTimeLabel = (kind: 'waypoint' | 'stop', index: number): string | null => {
+    const moment = stopMoments?.[kind]?.[index];
+    if (moment === null || moment === undefined) return null;
+    return `ایست در ${faSeconds(moment)} ثانیه`;
   };
   /**
    * با روشن‌بودن «طول صحنه از سرعت»، هر تغییر سرعت طول صحنه را هم به‌روز
@@ -2539,7 +2565,18 @@ export function FocusFields({
                 {activeStops.length
                   ? `${toFa(activeStops.length)} توقف فعال · مجموع ${toFa(
                       scheduledHold.toFixed(1),
-                    )} ثانیه ایستادن · با «پیش‌نمایش» همان لحظه را روی بوم ببین`
+                    )} ثانیه ایستادن · ${(() => {
+                      if (!stopMoments) return 'زمان‌بندی در حال محاسبه…';
+                      const first =
+                        stopMoments.waypoint.find((value) => value !== null) ??
+                        stopMoments.stop.find((value) => value !== null) ??
+                        null;
+                      return first === null
+                        ? 'زمان‌بندی نشد — نقطهٔ مسیر یا مسیر خوانده نشد'
+                        : `اولین ایست در ثانیهٔ ${faSeconds(first)} از ${toFa(
+                            scene.duration.toFixed(0),
+                          )}`;
+                    })()}`
                   : 'هنوز توقفی فعال نیست — کلید «توقف روی این نقطه» را روشن کن یا «+ افزودن توقف» بزن.'}
               </div>
               {(scene.focus.waypoints ?? []).map((waypoint, index) => {
@@ -2566,6 +2603,9 @@ export function FocusFields({
                         placeholder={`نقطهٔ ${toFa(index + 2)}`}
                         onChange={(event) => patchPoint({ label: event.target.value })}
                       />
+                      {stopTimeLabel('waypoint', index) ? (
+                        <span className="stop-time-badge">{stopTimeLabel('waypoint', index)}</span>
+                      ) : null}
                       <button type="button" className="link-btn" onClick={() => move(-1)} title="بالا">
                         ▲
                       </button>
@@ -2723,6 +2763,9 @@ export function FocusFields({
                         placeholder="نام توقف"
                         onChange={(event) => patchStop({ label: event.target.value })}
                       />
+                      {stopTimeLabel('stop', index) ? (
+                        <span className="stop-time-badge">{stopTimeLabel('stop', index)}</span>
+                      ) : null}
                       <button
                         type="button"
                         className="link-btn is-danger"
