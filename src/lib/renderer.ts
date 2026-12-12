@@ -1486,8 +1486,40 @@ export class StageRenderer {
     const collected = new Map<string, { z: number; x: number; y: number }>();
     const bundleZoom = bundleMaxZoom();
     const maxZoom = bundleZoom ? Math.min(activeSourceMaxZoom(dark), bundleZoom + 1) : activeSourceMaxZoom(dark);
+    /** کاشی‌های یک دوربین در همه‌ی سطوحِ لازم برای این زوم */
+    const collect = (camera: Camera): void => {
+      const scale = cameraScale(camera, STAGE_W, STAGE_H);
+      const z = tileZoomForScale(scale, maxZoom);
+      const tiles = Math.pow(2, z);
+      const tileWorld = 1 / tiles;
+      const worldPerPx = 1 / scale;
+      const x0 = Math.floor((camera.x - (STAGE_W / 2) * worldPerPx) / tileWorld) - 1;
+      const x1 = Math.floor((camera.x + (STAGE_W / 2) * worldPerPx) / tileWorld) + 1;
+      const y0 = Math.max(0, Math.floor((camera.y - (STAGE_H / 2) * worldPerPx) / tileWorld) - 1);
+      const y1 = Math.min(tiles - 1, Math.floor((camera.y + (STAGE_H / 2) * worldPerPx) / tileWorld) + 1);
+      for (let tx = x0; tx <= x1; tx += 1) {
+        const wrapped = ((tx % tiles) + tiles) % tiles;
+        for (let ty = y0; ty <= y1; ty += 1) {
+          collected.set(`${z}/${wrapped}/${ty}`, { z, x: wrapped, y: ty });
+        }
+      }
+    };
     for (const span of spans) {
       const scene = span.scene;
+      /**
+       * صحنه‌ی «زوم روی محله» هم از نمای شهر به سطح خیابان می‌رود و در طول زوم
+       * چند سطح کاشی می‌خواهد؛ پیش از ۲٫۰٫۸ این صحنه‌ها پیش‌بارگذاری نمی‌شدند و
+       * در پخش، وسطِ زومِ تند کاشی نمی‌رسید و «جزئیات گم» می‌شد.
+       */
+      if (scene.kind === 'focus') {
+        // فقط وقتی خودِ صحنه کاشی می‌کشد (خیابانی + زیربنای کاشی)
+        if (!scene.focus.street || (scene.focus.basemap ?? 'vector') !== 'tiles') continue;
+        for (let i = 0; i < samples; i += 1) {
+          const t = (i / Math.max(1, samples - 1)) * Math.max(0.001, scene.duration - 0.01);
+          collect(this.focusCameraAt(scene, t).camera);
+        }
+        continue;
+      }
       if (scene.kind !== 'map') continue;
       const streetMode = Boolean(scene.map.street || (scene.map.fromPoint && scene.map.toPoint));
       if (!streetMode) continue;
@@ -1495,22 +1527,7 @@ export class StageRenderer {
       const sceneMaxZoom = scene.map.fromPoint || scene.map.street ? 18.2 : 8.2;
       for (let i = 0; i < samples; i += 1) {
         const t = (i / Math.max(1, samples - 1)) * Math.max(0.001, scene.duration - 0.01);
-        const camera = cameraForMapScene(scene, route, t, STAGE_W, STAGE_H, sceneMaxZoom).camera;
-        const scale = cameraScale(camera, STAGE_W, STAGE_H);
-        const z = tileZoomForScale(scale, maxZoom);
-        const tiles = Math.pow(2, z);
-        const tileWorld = 1 / tiles;
-        const worldPerPx = 1 / scale;
-        const x0 = Math.floor((camera.x - (STAGE_W / 2) * worldPerPx) / tileWorld) - 1;
-        const x1 = Math.floor((camera.x + (STAGE_W / 2) * worldPerPx) / tileWorld) + 1;
-        const y0 = Math.max(0, Math.floor((camera.y - (STAGE_H / 2) * worldPerPx) / tileWorld) - 1);
-        const y1 = Math.min(tiles - 1, Math.floor((camera.y + (STAGE_H / 2) * worldPerPx) / tileWorld) + 1);
-        for (let tx = x0; tx <= x1; tx += 1) {
-          const wrapped = ((tx % tiles) + tiles) % tiles;
-          for (let ty = y0; ty <= y1; ty += 1) {
-            collected.set(`${z}/${wrapped}/${ty}`, { z, x: wrapped, y: ty });
-          }
-        }
+        collect(cameraForMapScene(scene, route, t, STAGE_W, STAGE_H, sceneMaxZoom).camera);
       }
     }
     return [...collected.values()];
@@ -2085,6 +2102,26 @@ export class StageRenderer {
   private easeInOut(t: number): number {
     const value = clamp(t);
     return value < 0.5 ? 4 * value * value * value : 1 - Math.pow(-2 * value + 2, 3) / 2;
+  }
+
+  /**
+   * پروفایلِ «سرعت یکنواخت» برای زوم (۲٫۰٫۸).
+   *
+   * ایراد کاربر: در نمایش، زوم اول آرام بود و بعد یک‌باره تند می‌شد و جزئیات
+   * گم می‌شد. علت اصلی، درون‌یابیِ خطیِ *اندازه‌ی کادر* بود (پایین توضیح داده
+   * شده)؛ ولی حتی با درون‌یابیِ لگاریتمی، منحنیِ ease-in-out سرعت را در میانه
+   * تا ۱٫۶ برابر میانگین بالا می‌برد. این‌جا سرعت عمداً به شکل ذوزنقه است:
+   * ۳۰٪ اول شتابِ نرم، ۴۰٪ میانی با سرعت *ثابت*، ۳۰٪ آخر ترمزِ نرم.
+   */
+  private uniformRamp(t: number, ramp = 0.3): number {
+    const f = clamp(t);
+    const r = clamp(ramp, 0.01, 0.49);
+    const flat = 1 - r;
+    if (f <= 0) return 0;
+    if (f >= 1) return 1;
+    if (f <= r) return (f * f) / (2 * r * flat);
+    if (f >= 1 - r) return 1 - ((1 - f) * (1 - f)) / (2 * r * flat);
+    return (r / 2 + (f - r)) / flat;
   }
 
   private ease(t: number): number {
@@ -4512,6 +4549,50 @@ export class StageRenderer {
 
   /* ---------------- زوم روی محله ---------------- */
 
+  /**
+   * دوربینِ صحنه‌ی «زوم روی محله» در لحظه‌ی `local`؛ هم رندر و هم پیش‌بارگذاری
+   * کاشی از همین تابع استفاده می‌کنند تا در پخش، زوم و کاشی‌ها یکی باشند.
+   *
+   * اصلاح ۲٫۰٫۸ — «زومِ یکنواخت»: پیش‌تر اندازه‌ی کادر (span) به‌صورت خطی بین
+   * نمای شهر و سطح خیابان تغییر می‌کرد. چون بزرگ‌نماییِ دیده‌شده با *لگاریتم*
+   * اندازه‌ی کادر متناسب است، خطی‌بودن یعنی تقریباً هیچ زومی تا نیمه‌ی راه و
+   * بعد یک پرشِ تند در انتها: «اول آرام، بعد یک‌باره تند و جزئیات گم». حالا
+   * بین دو اندازه در *فضای لگاریتمی* درون‌یابی می‌شود؛ یعنی در هر لحظه همان
+   * تعداد «سطح زوم» طی می‌شود و سرعت زوم یکنواخت است.
+   */
+  private focusCameraAt(
+    scene: FocusScene,
+    local: number,
+  ): { camera: Camera; center: Pt; zoomEase: number } {
+    const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
+    const target = scene.focus.target ?? { lat: city.lat, lon: city.lon };
+    const center = project(target.lon, target.lat);
+    const u = clamp(local / Math.max(scene.duration, 0.01));
+    // پنجره‌ی زوم: از ۲٪ تا ۸۰٪ صحنه؛ باقی زمان برای خواندن جزئیات می‌ماند.
+    // سرعتِ زوم ذوزنقه‌ای است تا «یکنواخت» دیده شود (نه آرام-بعد-پرش).
+    const zoomEase = this.uniformRamp(clamp((u - 0.02) / 0.78));
+    const startSpan = 0.075;
+    const zoom = clamp(scene.focus.zoom);
+    // منحنی زوم: در ۸۰٪ به بعد به سطح خیابان می‌رسد (~۵۰۰ متر) و در ۱۰۰٪
+    // حدود ۱۶۰ متر عرض کادر می‌شود؛ پیش‌تر همان ۸۰٪ حدود ۳ کیلومتر بود.
+    const endSpan = 0.0026 * Math.pow(1 - zoom, 3) + 0.000004;
+    const span =
+      zoomEase <= 0
+        ? startSpan
+        : zoomEase >= 1
+          ? endSpan
+          : startSpan * Math.pow(endSpan / startSpan, zoomEase);
+    const box: BBox = {
+      minX: center.x - span / 2,
+      minY: center.y - span / 2,
+      maxX: center.x + span / 2,
+      maxY: center.y + span / 2,
+    };
+    const inset: Inset = { left: 150, right: 470, top: 205, bottom: 185 };
+    const camera = fitCamera(box, STAGE_W, STAGE_H, 0, 18, inset);
+    return { camera, center, zoomEase };
+  }
+
   private drawFocusScene(
     scene: FocusScene,
     local: number,
@@ -4521,25 +4602,10 @@ export class StageRenderer {
   ): void {
     const ctx = this.ctx;
     const scenePal: Palette = { ...pal, accent };
-    const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
-    const target = scene.focus.target ?? { lat: city.lat, lon: city.lon };
-    const center = project(target.lon, target.lat);
+    const { camera, center, zoomEase } = this.focusCameraAt(scene, local);
     const u = clamp(local / Math.max(scene.duration, 0.01));
-    const zoomEase = this.ease(clamp((u - 0.02) / 0.6));
-    const startSpan = 0.075;
+    const city = CITY_MAP[scene.focus.cityId] ?? CITIES[0];
     const zoom = clamp(scene.focus.zoom);
-    // منحنی زوم: در ۸۰٪ به بعد به سطح خیابان می‌رسد (~۵۰۰ متر) و در ۱۰۰٪
-    // حدود ۱۶۰ متر عرض کادر می‌شود؛ پیش‌تر همان ۸۰٪ حدود ۳ کیلومتر بود.
-    const endSpan = 0.0026 * Math.pow(1 - zoom, 3) + 0.000004;
-    const span = lerp(startSpan, endSpan, zoomEase);
-    const box: BBox = {
-      minX: center.x - span / 2,
-      minY: center.y - span / 2,
-      maxX: center.x + span / 2,
-      maxY: center.y + span / 2,
-    };
-    const inset: Inset = { left: 150, right: 470, top: 205, bottom: 185 };
-    const camera = fitCamera(box, STAGE_W, STAGE_H, 0, 18, inset);
     const scale = cameraScale(camera, STAGE_W, STAGE_H);
     const street = scene.focus.street && scale > 380000;
 

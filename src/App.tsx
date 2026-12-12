@@ -302,10 +302,15 @@ export default function App() {
       const manifest = await loadTileBundle();
       if (!alive || !manifest) return;
       installBundleSource();
+      /**
+       * نمونه‌برداری در طول صحنه (۵ نقطه) تا سطوحِ میانیِ زوم هم پیش‌بارگذاری
+       * شوند؛ با ۳ نمونه، صحنه‌ی «زوم روی محله» وسطِ زوم کاشی نداشت و بافتِ
+       * شماتیک دیده می‌شد (۲٫۰٫۸).
+       */
       const requests =
-        rendererRef.current?.mapTileRequests(project, spans, 3, isDarkTheme(project.theme)) ?? [];
+        rendererRef.current?.mapTileRequests(project, spans, 5, isDarkTheme(project.theme)) ?? [];
       if (!requests.length) return;
-      void preloadTiles(requests.slice(0, 160), {
+      void preloadTiles(requests.slice(0, 240), {
         dark: isDarkTheme(project.theme),
         mode: 'plain',
       }).catch(() => undefined);

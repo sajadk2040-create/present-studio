@@ -1121,7 +1121,7 @@ class TileCache {
       };
       image.src = sourceUrl;
     };
-    this.enqueue(start);
+    this.enqueue(start, source.name === BUNDLE_SOURCE_NAME);
   }
 
   /** مسیر شکست: منبع بعدی، و اگر نبود تلاش دوباره با تأخیر */
@@ -1167,9 +1167,14 @@ class TileCache {
     entry.failed = true;
   }
 
-  /** درخواست‌ها را در صف می‌گذارد تا سیل درخواست، خطای ۴۰۳ نسازد */
-  private enqueue(task: () => void): void {
-    this.queue.push(task);
+  /**
+   * درخواست‌ها را در صف می‌گذارد تا سیل درخواست، خطای ۴۰۳ نسازد.
+   * `priority` برای کاشیِ محلی است: در زومِ خیابانی، کاشی‌های بسته‌ی محلی
+   * فوری‌اند و نباید پشتِ درخواست‌های شبکه‌ایِ کند بمانند (۲٫۰٫۸).
+   */
+  private enqueue(task: () => void, priority = false): void {
+    if (priority) this.queue.unshift(task);
+    else this.queue.push(task);
     this.pump();
   }
 
