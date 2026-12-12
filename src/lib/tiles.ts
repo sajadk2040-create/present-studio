@@ -119,6 +119,24 @@ export const TILE_SOURCES: TileSource[] = [
       `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
   },
   {
+    /**
+     * نورِ «نقشهٔ اصلی» برای شبکه‌هایی که آینه‌های OSM را بسته‌اند (۲٫۰٫۳۹).
+     *
+     * کاربر روی این شبکه‌ها فقط کاشیِ تیره می‌دید؛ با حذفِ منبعِ تیره در
+     * ۲٫۰٫۳۸ هیچ منبعِ روشنی جواب نمی‌داد و نقشه به بافتِ شماتیک می‌افتاد.
+     * World Topo Map از همان زیرساختِ Esri می‌آید، روشن است، نامِ معابر را
+     * داخلِ خودش دارد و خاورمیانه را تا مقیاسِ خیابان پوشش می‌دهد.
+     */
+    name: 'esri-topo',
+    label: 'نقشهٔ روشن (Esri — توپوگرافی، بدون کلید)',
+    attribution: '© Esri · HERE · Garmin · OpenStreetMap',
+    maxZoom: 17,
+    corsSafe: true,
+    mayShowNoData: true,
+    url: (z, x, y) =>
+      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`,
+  },
+  {
     name: 'esri-dark',
     label: 'تیره‌ی خوانا (Esri)',
     attribution: '© Esri · OpenStreetMap · HERE',
@@ -395,6 +413,7 @@ export function defaultTileIndex(dark = true): number {
     'osm-de',
     'osm-hot',
     'osm',
+    'esri-topo',
     'esri',
     'custom',
   ]);
@@ -464,6 +483,7 @@ export function tileSourceOrder(dark = true): number[] {
     'osm-de',
     'osm-hot',
     'osm',
+    'esri-topo',
     'esri',
     'custom',
     'carto-light',

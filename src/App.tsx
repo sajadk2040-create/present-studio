@@ -17,10 +17,13 @@ import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer'
 import { isDarkTheme } from './lib/themes';
 import { APP_VERSION } from './lib/version';
 import {
+  TILE_SOURCES,
   activeSourceLabel,
   countReadyTiles,
   installBundleSource,
   preloadTiles,
+  probeSources,
+  setPreferredSource,
   tileCache,
 } from './lib/tiles';
 import { loadTileBundle } from './lib/tileBundle';
@@ -1780,17 +1783,39 @@ export default function App() {
     setMapPrep({ done: ready, total: requests.length });
     setPreloadState({ running: true, done: ready, total: requests.length });
     try {
-      const result = await preloadTiles(requests, {
-        dark,
-        mode: 'plain',
-        /** سقفِ انتظار برای هر کاشی؛ اگر شبکه بسته باشد پخش بی‌پایان معطل نماند */
-        timeoutMs: 15000,
-        onProgress: (done, total) => {
-          const shown = Math.max(ready, done);
-          setMapPrep({ done: shown, total });
-          setPreloadState({ running: true, done: shown, total });
-        },
-      });
+      const run = (onTop: number) =>
+        preloadTiles(requests, {
+          dark,
+          mode: 'plain',
+          /** سقفِ انتظار برای هر کاشی؛ اگر شبکه بسته باشد پخش بی‌پایان معطل نماند */
+          timeoutMs: 15000,
+          onProgress: (done, total) => {
+            const shown = Math.max(ready, onTop, done);
+            setMapPrep({ done: shown, total });
+            setPreloadState({ running: true, done: shown, total });
+          },
+        });
+      let result = await run(0);
+      /**
+       * خودتَرمیمیِ منبع (۲٫۰٫۳۹): اگر هیچ کاشی‌ای نیامد، یعنی منبعِ فعلی در
+       * این شبکه جواب نمی‌دهد. منابع آزمایش می‌شوند و اولین منبعِ سالمِ
+       * **روشن** انتخاب می‌شود، بعد همان فهرست یک‌بار دیگر گرفته می‌شود.
+       */
+      if (!result.loaded) {
+        const probes = await probeSources();
+        const working = probes.filter(
+          (item) => item.ok && !item.requiresKey && !TILE_SOURCES[item.index]?.darkBase,
+        );
+        const chosen = working[0] ?? probes.find((item) => item.ok && !item.requiresKey);
+        if (chosen) {
+          setPreferredSource(chosen.name);
+          tileCache.resetFailed();
+          result = await run(0);
+          if (result.loaded) {
+            showToast(`منبعِ کاشی عوض شد: «${chosen.label}» جواب داد و نقشه از همین منبع می‌آید.`);
+          }
+        }
+      }
       setPreloadState({ running: false, done: result.done, total: result.total });
       if (result.failed) {
         showToast(

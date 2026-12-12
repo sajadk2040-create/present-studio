@@ -4105,7 +4105,7 @@ export class StageRenderer {
         // صادقانه: این بافت ساخته شده است و نقشه‌ی واقعی نیست (۲٫۰٫۳)
         ctx.save();
         ctx.globalAlpha *= alpha * 0.75;
-        drawText(ctx, 'شماتیک آفلاین — نقشه‌ی واقعی نیست', 64, 176, {
+        drawText(ctx, `شماتیک آفلاین — کاشیِ «${activeSourceLabel(pal.dark)}» نرسید؛ نقشه‌ی واقعی نیست`, 64, 176, {
           size: 12.5,
           weight: 400,
           color: scenePal.inkFaint,
