@@ -636,9 +636,13 @@ export function stopSize(value: unknown): number {
 
 /** انیمیشنِ ورودِ نمایش توقف (۲٫۰٫۲۳) */
 export function stopAnim(value: unknown): StopAnim {
-  return value === 'rise' || value === 'pop' || value === 'slide' || value === 'zoom'
+  return value === 'fade' ||
+    value === 'rise' ||
+    value === 'pop' ||
+    value === 'slide' ||
+    value === 'zoom'
     ? value
-    : 'fade';
+    : 'reveal';
 }
 
 export function normalizeProject(raw: unknown, fallback: Project): Project {

@@ -2548,7 +2548,7 @@ export function FocusFields({
                           mode: 'card' as const,
                           side: 'auto' as const,
                           size: 1,
-                          anim: 'fade' as const,
+                          anim: 'reveal' as const,
                         },
                       ],
                     });
@@ -2725,14 +2725,22 @@ export function FocusFields({
                           <b>{toFa(Math.round((Number(waypoint.size ?? 1) || 1) * 100))}٪</b>
                         </label>
                         <Select
-                          value={waypoint.anim ?? 'fade'}
+                          value={waypoint.anim ?? 'reveal'}
                           onChange={(event) =>
                             patchPoint({
-                              anim: event.target.value as 'fade' | 'rise' | 'pop' | 'slide' | 'zoom',
+                              anim: event.target.value as
+                                | 'reveal'
+                                | 'fade'
+                                | 'rise'
+                                | 'pop'
+                                | 'slide'
+                                | 'zoom',
                             })
                           }
                         >
-                          <option value="fade">انیمیشن: محوِ نرم</option>
+                          <option value="reveal">انیمیشن: پرده‌ای (خط ← کادر ← متن)</option>
+                          <option value="reveal">انیمیشن: پرده‌ای (خط ← کادر ← متن)</option>
+                      <option value="fade">انیمیشن: محوِ نرم</option>
                           <option value="rise">انیمیشن: بالا آمدن</option>
                           <option value="pop">انیمیشن: پرشِ کوچک</option>
                           <option value="slide">انیمیشن: سُر خوردن از نقطه</option>
@@ -2771,7 +2779,7 @@ export function FocusFields({
                           mode: 'card' as const,
                           side: 'auto' as const,
                           size: 1,
-                          anim: 'fade' as const,
+                          anim: 'reveal' as const,
                         },
                       ],
                     })
@@ -2889,10 +2897,16 @@ export function FocusFields({
                       <b>{toFa(Math.round((Number(stop.size ?? 1) || 1) * 100))}٪</b>
                     </label>
                     <Select
-                      value={stop.anim ?? 'fade'}
+                      value={stop.anim ?? 'reveal'}
                       onChange={(event) =>
                         patchStop({
-                          anim: event.target.value as 'fade' | 'rise' | 'pop' | 'slide' | 'zoom',
+                          anim: event.target.value as
+                            | 'reveal'
+                            | 'fade'
+                            | 'rise'
+                            | 'pop'
+                            | 'slide'
+                            | 'zoom',
                         })
                       }
                     >
