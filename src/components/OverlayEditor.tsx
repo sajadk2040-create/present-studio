@@ -13,7 +13,7 @@ import {
   OVERLAY_LABEL,
   OVERLAY_NOTE,
   normalizeOverlays,
-  overlayDemo,
+  overlayAt,
 } from '../lib/overlays';
 import { toFa } from '../lib/timeline';
 
@@ -35,6 +35,8 @@ export interface OverlayFieldsProps {
   showAdd?: boolean;
   /** مدت صحنه برای سقفِ فیلدِ زمان */
   duration?: number;
+  /** ثانیهٔ خطِ زمان؛ المانِ تازه از همین‌جا شروع می‌شود (۲٫۰٫۵۱) */
+  atTime?: number | null;
 }
 
 const ANIM_OPTIONS: Array<{ value: OverlayAnim; label: string }> = [
@@ -50,10 +52,13 @@ export function OverlayFields({
   index,
   showAdd = true,
   duration,
+  atTime,
 }: OverlayFieldsProps) {
   const list = normalizeOverlays(scene.overlays);
   const total = Math.max(0.3, Number(duration ?? scene.duration) || 0.3);
   const indices = typeof index === 'number' ? [index] : list.map((_, cursor) => cursor);
+  /** ثانیهٔ خطِ زمان برای درجِ المانِ تازه (۲٫۰٫۵۱) */
+  const insertAt = typeof atTime === 'number' && Number.isFinite(atTime) ? atTime : null;
   if (!list.length && typeof index !== 'number') {
     if (!showAdd) return null;
     return (
@@ -67,13 +72,13 @@ export function OverlayFields({
           درصد، حبابِ گفتگو، تایمر یا ردیفِ آدمک؛ بعد همین‌جا اندازه، جا، انیمیشن و زمانش را
           تنظیم کن.
         </p>
-        <AddRow scene={scene} onChange={onChange} />
+        <AddRow scene={scene} onChange={onChange} atTime={insertAt} />
       </div>
     );
   }
 
   const add = (kind: OverlayKind) => {
-    const next = [...list, overlayDemo(kind)];
+    const next = [...list, overlayAt(kind, insertAt)];
     const patch: Scene = { ...scene, overlays: next } as Scene;
     onChange(patch);
   };
@@ -88,7 +93,9 @@ export function OverlayFields({
           </span>
         </div>
       ) : null}
-      {typeof index !== 'number' && showAdd ? <AddRow scene={scene} onChange={onChange} /> : null}
+      {typeof index !== 'number' && showAdd ? (
+        <AddRow scene={scene} onChange={onChange} atTime={insertAt} />
+      ) : null}
 
       {indices.map((cursor) => {
         const item = list[cursor];
@@ -115,7 +122,15 @@ export function OverlayFields({
   );
 }
 
-function AddRow({ scene, onChange }: { scene: Scene; onChange: (scene: Scene) => void }) {
+function AddRow({
+  scene,
+  onChange,
+  atTime,
+}: {
+  scene: Scene;
+  onChange: (scene: Scene) => void;
+  atTime?: number | null;
+}) {
   const list = normalizeOverlays(scene.overlays);
   return (
     <div className="overlay-add-row">
@@ -127,7 +142,10 @@ function AddRow({ scene, onChange }: { scene: Scene; onChange: (scene: Scene) =>
           title={OVERLAY_NOTE[kind]}
           onClick={() => {
             if (list.length >= 6) return;
-            onChange({ ...scene, overlays: [...list, overlayDemo(kind)] } as Scene);
+            onChange({
+              ...scene,
+              overlays: [...list, overlayAt(kind, atTime)],
+            } as Scene);
           }}
         >
           + {OVERLAY_LABEL[kind]}

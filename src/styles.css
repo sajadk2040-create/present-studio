@@ -9841,3 +9841,83 @@ input[type='time'] {
     max-height: 196px;
   }
 }
+
+/* ======================================================================
+ * ۲٫۰٫۵۱ — کشیدنِ مطمئنِ ردیف‌ها، خطِ زمانِ سراسری و تنظیماتِ درجا
+ *
+ * ایرادهای کاربر: «ردیفِ نقشه در تایم‌لاین قابلِ جابه‌جایی نیست»، «با کلیک روی
+ * هر المان تنظیماتش ظاهر شود»، «خطِ زمان روی تمامِ ردیف‌ها باشد» و «جابه‌جایی
+ * به خطِ زمان اسنپ شود».
+ * ====================================================================== */
+
+/* خط‌کش و ردیف‌ها در یک بسترِ نسبی تا یک خطِ زمان روی همه‌شان بیفتد */
+.schedule-tracks {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* خطِ پخشِ سراسری: از خط‌کش تا پایینِ ردیف‌های دیده‌شدنی */
+.schedule-playhead.is-global {
+  z-index: 3;
+  width: 2px;
+  box-shadow: 0 0 10px rgba(56, 232, 200, 0.6);
+}
+
+.scene-schedule.is-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.scene-schedule.is-dragging .schedule-playhead.is-global {
+  box-shadow: 0 0 12px rgba(56, 232, 200, 0.9);
+}
+
+/* سرِ ردیف هم دستهٔ کشیدن است؛ نشانگرِ دست، تا معلوم باشد می‌شود کشید */
+.schedule-row-head {
+  cursor: grab;
+  touch-action: none;
+}
+
+.schedule-row.is-fixed .schedule-row-head {
+  cursor: default;
+}
+
+.schedule-bar {
+  cursor: grab;
+}
+
+.schedule-bar.is-dragging {
+  cursor: grabbing;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* ویرایشگرِ المانِ انتخاب‌شده، چسبیده به همان نوار */
+.schedule-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.schedule-editor-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
+.schedule-editor-sub {
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: auto;
+  direction: ltr;
+}

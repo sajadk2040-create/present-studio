@@ -76,7 +76,7 @@ import { StageItemEditor, type ItemBox } from './components/StageItemEditor';
 import { SceneList } from './components/SceneList';
 import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
-import { normalizeOverlays, overlayDemo } from './lib/overlays';
+import { normalizeOverlays, overlayAt } from './lib/overlays';
 import { buildSceneTemplate, type SceneTemplateId } from './lib/sceneTemplates';
 import type { BoardScene, OverlayKind, WidgetKind } from './types';
 import { Inspector } from './components/Inspector';
@@ -300,6 +300,20 @@ export default function App() {
   /** دسترسی پایدار به API پخش برای افکت‌های وابسته به پروژه (۲٫۰۱۶) */
   const previewApiRef = useRef<any>(null);
   previewApiRef.current = player;
+
+  /**
+   * ثانیهٔ «خطِ زمان» داخلِ صحنهٔ انتخاب‌شده (۲٫۰٫۵۱): هر المانِ تازه از همین
+   * ثانیه درج می‌شود، همان‌جا که کاربر نشانگر را گذاشته است. در `ref` نگه داشته
+   * می‌شود تا افزودنِ المان با هر فریمِ پخش تابعِ تازه نسازد.
+   */
+  const playheadRef = useRef(0);
+  playheadRef.current = Math.max(
+    0,
+    Math.min(
+      spans[selectedIndex]?.duration ?? selectedScene.duration,
+      player.time - (spans[selectedIndex]?.start ?? 0),
+    ),
+  );
 
   /** نشانگرهای نوار زمان در خود پروژه ذخیره می‌شوند */
   const changeMarkers = useCallback((markers: Project['markers']) => {
@@ -1494,9 +1508,18 @@ export default function App() {
         showToast('این صحنه پر است؛ حداکثر ۶ المان رویدادی جا می‌شود.');
         return;
       }
-      updateScene({ ...current, overlays: [...list, overlayDemo(kind)] });
+      /**
+       * ثانیهٔ درج = محلِ خطِ زمان (۲٫۰٫۵۱). از `playheadRef` می‌خوانیم تا این
+       * تابع با هر فریمِ پخش دوباره ساخته نشود.
+       */
+      const at = playheadRef.current;
+      updateScene({ ...current, overlays: [...list, overlayAt(kind, at)] });
       setTab('elements');
-      showToast('المان روی صحنه اضافه شد.');
+      showToast(
+        at > 0.05
+          ? `المان روی صحنه اضافه شد؛ از ثانیهٔ ${toFa(at.toFixed(1)).replace('.', '٫')} شروع می‌شود.`
+          : 'المان روی صحنه اضافه شد.',
+      );
     },
     [project.scenes, selectedId, showToast, updateScene],
   );
@@ -2973,6 +2996,7 @@ export default function App() {
               <Inspector
                 scene={selectedScene}
                 project={project}
+                sceneTime={playheadRef.current}
                 onChange={updateScene}
                 onPreviewNarration={previewNarration}
                 narration={{ speaking: info.speaking, paused: info.paused }}

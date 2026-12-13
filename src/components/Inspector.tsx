@@ -256,6 +256,8 @@ interface InspectorProps {
     index: number,
     mode?: 'center' | 'enter' | 'exit',
   ) => void;
+  /** ثانیهٔ خطِ زمان داخلِ همین صحنه؛ المانِ تازه از همین‌جا درج می‌شود (۲٫۰٫۵۱) */
+  sceneTime?: number;
   /** ثانیهٔ توقف‌های زمان‌بندی‌شدهٔ صحنهٔ جاری، از خودِ رندرر (۲٫۰٫۲۱٫۱) */
   stopMoments?: {
     waypoint: Array<number | null>;
@@ -358,6 +360,7 @@ export function Inspector({
   layoutEditing = false,
   onPreviewStop,
   stopMoments,
+  sceneTime,
 }: InspectorProps) {
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
   /**
@@ -1108,7 +1111,12 @@ export function Inspector({
           <div className="panel-title small">
             <SparkIcon size={15} /> المان‌های اضافه‌شده
           </div>
-          <OverlayFields scene={scene} onChange={onChange} duration={scene.duration} />
+          <OverlayFields
+            scene={scene}
+            onChange={onChange}
+            duration={scene.duration}
+            atTime={sceneTime}
+          />
         </>
       ) : null}
 

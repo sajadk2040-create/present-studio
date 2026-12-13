@@ -223,3 +223,17 @@ export function normalizeOverlays(value: unknown): OverlayItem[] {
     .filter((item): item is OverlayItem => Boolean(item))
     .slice(0, 6);
 }
+
+/**
+ * المانِ تازه در محلِ «خطِ زمان» (۲٫۰٫۵۱).
+ *
+ * خواستهٔ کاربر: «المانِ جدید در محلِ خطِ زمان درج شود؛ یعنی از همان ثانیه‌ای که
+ * نشانگر ایستاده شروع شود». اگر ثانیه در دسترس نباشد، همان چیدمانِ خودکار
+ * (بدونِ `start`) می‌ماند تا رفتارِ قبلی عوض نشود.
+ */
+export function overlayAt(kind: OverlayKind, at?: number | null): OverlayItem {
+  const item = overlayDemo(kind);
+  if (typeof at !== 'number' || !Number.isFinite(at)) return item;
+  const start = Math.round(Math.min(ITEM_TIMING_MAX, Math.max(0, at)) * 10) / 10;
+  return { ...item, start };
+}
