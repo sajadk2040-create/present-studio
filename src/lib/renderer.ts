@@ -221,6 +221,7 @@ import {
 } from './newspaper';
 import {
   allPartFx,
+  countFromFactor,
   countProgress,
   hasStatParts,
   highlightProgress,
@@ -11645,6 +11646,8 @@ export class StageRenderer {
           ) * this.motion.drawer
         : 0;
       const y = startY + index * rowGap;
+      /** بزرگیِ همین ردیف (۲٫۱٫۳): از دستگیره‌های کادرِ انتخاب روی بوم */
+      const rowScale = sceneItemScale(scene, index);
       // پایانِ مدتِ نمایش (۲٫۰٫۴۷): بعد از این ثانیه‌ها نرم محو می‌شود
       const durationFade = this.itemDurationFade(scene, index, from, local);
       if (durationFade <= 0.001) return;
@@ -11662,6 +11665,7 @@ export class StageRenderer {
       // هاور روی یک مورد: نوار پشت سطر روشن می‌شود و شماره پررنگ
       ctx.save();
       ctx.globalAlpha *= exitAlpha * (fx.hasExit ? 1 : durationFade) * fx.alpha;
+      if (rowScale !== 1) this.scaleAbout(STAGE_W / 2, y + 20, rowScale);
       if (fx.scale !== 1 || fx.squash !== 1) {
         // مرکزِ همان کادرِ سطر، تا «ترکیدن/چرخش» از مرکز خودش باز شود
         this.scaleAboutXY(
@@ -13196,6 +13200,8 @@ export class StageRenderer {
       const off = layerOffset(scene, index);
       const x = startX + (columns - 1 - index) * (cardW + gap) + off.x;
       const lift = (1 - appear) * 24 + off.y;
+      /** بزرگیِ همین کارت (از دستگیره‌های کادر) — ۲٫۱٫۳ */
+      const itemScale = sceneItemScale(scene, index);
       const hovered = this.hovering(x, y + lift, cardW, cardH);
       if (appear > 0.4) this.markHit(`item-${index}`, x, y + lift, cardW, cardH);
       const durationFade = this.itemDurationFade(
@@ -13217,7 +13223,7 @@ export class StageRenderer {
       this.scaleAbout(
         x + cardW / 2,
         y + cardH / 2 + lift,
-        this.cardScale(appear, still) * fx.scale,
+        this.cardScale(appear, still) * fx.scale * itemScale,
       );
       if (fx.squash !== 1) this.scaleAboutXY(x + cardW / 2, y + cardH / 2 + lift, fx.squash, 1);
       if (fx.dx || fx.dy) ctx.translate(fx.dx, fx.dy);
@@ -13407,6 +13413,8 @@ export class StageRenderer {
         this.motion.easing,
       );
       const off = layerOffset(scene, index);
+      /** بزرگیِ همین کارت (از دستگیره‌های کادر) — ۲٫۱٫۳ */
+      const itemScale = sceneItemScale(scene, index);
       const x = baseX + pose.exit * (cardW + gap) * 1.3 * pose.side + off.x;
       const cardHNow = CLOSED_H + (cardH - CLOSED_H) * pose.open;
       const lift = (1 - appear) * 24 + off.y;
@@ -13428,25 +13436,38 @@ export class StageRenderer {
       this.scaleAbout(
         x + cardW / 2,
         y + cardHNow / 2 + lift,
-        this.cardScale(appear, still) * fx.scale * (stat.scale ?? 1),
+        this.cardScale(appear, still) * fx.scale * (stat.scale ?? 1) * itemScale,
       );
       if (fx.squash !== 1) {
         this.scaleAboutXY(x + cardW / 2, y + cardHNow / 2 + lift, fx.squash, 1);
       }
       if (fx.dx || fx.dy) ctx.translate(fx.dx, fx.dy);
       ctx.save();
+      /**
+       * «خودِ کارت» (۲٫۱٫۳): رنگ، گردیِ گوشه و سایهٔ نرمِ همین کارت — قبلاً
+       * فقط اجزای داخلی تنظیم می‌شد و ظاهرِ خودِ کارت دستِ کاربر نبود.
+       */
+      const cardRadius = Math.max(8, Math.min(40, stat.radius ?? 22));
+      if (stat.shadow) {
+        ctx.shadowColor = hexToRgba('#000000', 0.45);
+        ctx.shadowBlur = 26;
+        ctx.shadowOffsetY = 10;
+      }
       drawPill(
         ctx,
         x,
         y + lift,
         cardW,
         cardHNow,
-        pal.panel,
+        stat.tint ?? pal.panel,
         hovered ? hexToRgba(accent, 0.62) : pal.border,
-        22,
+        cardRadius,
       );
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
       if (hovered) {
-        rr(ctx, x + 1, y + lift + 1, cardW - 2, cardHNow - 2, 21);
+        rr(ctx, x + 1, y + lift + 1, cardW - 2, cardHNow - 2, Math.max(6, cardRadius - 1));
         ctx.fillStyle = hexToRgba(accent, 0.08);
         ctx.fill();
       }
@@ -13511,7 +13532,12 @@ export class StageRenderer {
 
       const target = parseFaNumber(stat.value);
       const valueProgress = customParts ? countProgress(stat, elapsedHere) : appear;
-      const animated = animateStatValue(stat.value, target, valueProgress);
+      const animated = animateStatValue(
+        stat.value,
+        target,
+        valueProgress,
+        customParts ? countFromFactor(stat) : 0,
+      );
       withPart('value', () => {
         drawText(ctx, animated, x + cardW - 30, y + 168 + lift, {
           size: 62,
@@ -14227,12 +14253,30 @@ export class StageRenderer {
   }
 }
 
-function animateStatValue(raw: string, target: number, appear: number): string {
+/**
+ * عددِ میانیِ شمارش. `fromFactor` کسرِ شروع است: صفر = افزایشی (از صفر تا
+ * عدد) و مثلاً ۱٫۷۵ = کاهشی (از ۱۷۵٪ عدد تا خودِ عدد) — ۲٫۱٫۳.
+ */
+/** بزرگیِ هر آیتم روی صحنه؛ دستگیره‌های کادرِ انتخاب همین را عوض می‌کنند (۲٫۱٫۳) */
+function sceneItemScale(scene: Scene, index: number): number {
+  const raw = scene.itemScale?.[index];
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 1;
+  return Math.min(3, Math.max(0.3, num));
+}
+
+function animateStatValue(
+  raw: string,
+  target: number,
+  appear: number,
+  fromFactor = 0,
+): string {
   if (!Number.isFinite(target) || target === 0) return raw;
   const eased = appear;
   const suffix = raw.replace(/[۰-۹0-9٬.,٫]/g, '').trim();
   const decimals = (raw.match(/٫|\.(?=\d)/g) ?? []).length ? 1 : 0;
-  const value = target * eased;
+  const start = target * fromFactor;
+  const value = start + (target - start) * eased;
   const rounded =
     decimals > 0 ? value.toFixed(1).replace('.', '٫') : Math.round(value).toString();
   const grouped = rounded.replace(/\B(?=(\d{3})+(?!\d))/g, '٬');

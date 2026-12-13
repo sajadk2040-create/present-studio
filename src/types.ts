@@ -472,8 +472,15 @@ export interface StatPartFx {
   delay: number;
   /** مدتِ افکت (ثانیه) */
   duration: number;
-  /** تاکیدِ بعد از ورود: هایلایتِ متن یا شمارشِ عدد */
-  emphasis: 'none' | 'highlight' | 'count';
+  /**
+   * تاکیدِ بعد از ورود: هایلایتِ متن، شمارشِ افزایشی (از صفر تا عدد) یا
+   * شمارشِ کاهشی (از بالاتر به عددِ نهایی) — ۲٫۱٫۳
+   */
+  emphasis: 'none' | 'highlight' | 'count' | 'countDown';
+  /** ترتیبِ نمایش در زنجیرهٔ کارت (۱ = اول) — ۲٫۱٫۳ */
+  order?: number;
+  /** easing اختصاصیِ همین قسمت؛ خالی = easing پروژه (ease-in-out) */
+  easing?: 'smooth' | 'gentle' | 'snappy' | 'dramatic' | 'linear';
 }
 
 /** ترتیبِ داخلِ کارت‌ها؛ معکوس = آخرین قسمت اول می‌آید (۲٫۱٫۰) */
@@ -499,6 +506,12 @@ export interface StatItem {
   parts?: Partial<Record<StatPart, StatPartFx>> | null;
   /** اندازهٔ همین کارت نسبت به بقیه (۱ = هم‌اندازه) */
   scale?: number | null;
+  /** رنگِ اختصاصیِ بدنهٔ همین کارت (۲٫۱٫۳) */
+  tint?: string | null;
+  /** گردیِ گوشهٔ همین کارت بر حسبِ واحدِ صحنه (۸ تا ۴۰) */
+  radius?: number | null;
+  /** سایهٔ نرم پشتِ کارت (۲٫۱٫۳) */
+  shadow?: boolean | null;
 }
 
 export interface BaseScene {
@@ -682,6 +695,11 @@ export interface BaseScene {
    */
   itemAnim?: (OverlayAnim | null)[] | null;
   itemExit?: (OverlayExit | null)[] | null;
+  /**
+   * بزرگیِ هر آیتم روی صحنه (۲٫۱٫۳): دستگیره‌های کادرِ انتخاب با کشیدن، همین
+   * عدد را عوض می‌کنند. خالی/`null` = اندازهٔ عادی.
+   */
+  itemScale?: (number | null)[] | null;
   /** فاصله‌ی زمانی ظاهر شدن موردهای فهرست/شاخص‌ها (ثانیه) */
   itemStagger?: number;
   /** انتظار پیش از ظاهر شدن نخستین مورد (ثانیه) */

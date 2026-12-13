@@ -35,11 +35,41 @@ export const STAT_PART_NOTE: Record<StatPart, string> = {
 
 /** پیش‌فرضِ هر قسمت — همان چیزی که با «ترتیبِ نمونه» هم نوشته می‌شود */
 export const DEFAULT_PART_FX: Record<StatPart, StatPartFx> = {
-  title: { enter: 'rise', delay: 0, duration: 0.5, emphasis: 'highlight' },
-  icon: { enter: 'pop', delay: 0.06, duration: 0.45, emphasis: 'none' },
-  value: { enter: 'rise', delay: 0.16, duration: 0.6, emphasis: 'count' },
-  desc: { enter: 'fade', delay: 0.3, duration: 0.45, emphasis: 'none' },
+  title: { enter: 'rise', delay: 0, duration: 0.5, emphasis: 'highlight', order: 1 },
+  icon: { enter: 'pop', delay: 0.06, duration: 0.45, emphasis: 'none', order: 2 },
+  value: { enter: 'rise', delay: 0.16, duration: 0.6, emphasis: 'count', order: 3 },
+  desc: { enter: 'fade', delay: 0.3, duration: 0.45, emphasis: 'none', order: 4 },
 };
+
+/**
+ * فهرستِ کاملِ انیمیشن‌ها برای هر قسمت (۲٫۱٫۳).
+ *
+ * خواستهٔ کاربر: «عددی که افزایشی/کاهشی نشان داده می‌شود از منوی انیمیشن
+ * قابلِ انتخاب نیست؛ کادرِ انیمیشن‌ها را کامل بگذار». پس شمارشِ افزایشی و
+ * کاهشی هم مثل بقیهٔ افکت‌ها در همان منو می‌آیند و انتخاب‌شان مقدارِ
+ * `emphasis` را ست می‌کند.
+ */
+export type PartEffectId = StatPartFx['enter'] | 'countUp' | 'countDown';
+
+export const PART_EFFECTS: Array<{ value: PartEffectId; label: string; note: string }> = [
+  { value: 'fade', label: 'محو', note: 'کم‌رنگ تا پررنگ، بدونِ حرکت' },
+  { value: 'rise', label: 'برخاستن', note: 'از پایین بالا می‌آید' },
+  { value: 'slide', label: 'سریدن', note: 'از پهلو می‌آید' },
+  { value: 'pop', label: 'ترکیدن', note: 'از کوچک به اندازهٔ نهایی' },
+  { value: 'zoom', label: 'زوم', note: 'زومِ آرام از دور' },
+  { value: 'flip', label: 'چرخش', note: 'مثل کارت از لبه باز می‌شود' },
+  { value: 'countUp', label: 'شمارشِ افزایشی', note: 'از صفر تا عددِ نهایی' },
+  { value: 'countDown', label: 'شمارشِ کاهشی', note: 'از بالاتر از عدد به مقدارِ نهایی' },
+];
+
+/** easingهای قابلِ انتخاب برای هر قسمت */
+export const PART_EASINGS: Array<{ value: NonNullable<StatPartFx['easing']>; label: string }> = [
+  { value: 'smooth', label: 'نرم (ease-in-out)' },
+  { value: 'gentle', label: 'آرام' },
+  { value: 'snappy', label: 'قاطع' },
+  { value: 'dramatic', label: 'سینمایی' },
+  { value: 'linear', label: 'خطی' },
+];
 
 export const DEFAULT_STAT_FLOW: StatFlow = { order: 'forward', gap: 0.06 };
 
@@ -68,14 +98,23 @@ export function normalizePartFx(part: StatPart, raw: Partial<StatPartFx> | null 
   const delay = finite(raw.delay);
   const duration = finite(raw.duration);
   const emphasis =
-    raw.emphasis === 'highlight' || raw.emphasis === 'count' || raw.emphasis === 'none'
+    raw.emphasis === 'highlight' ||
+    raw.emphasis === 'count' ||
+    raw.emphasis === 'countDown' ||
+    raw.emphasis === 'none'
       ? raw.emphasis
       : base.emphasis;
+  const order = finite(raw.order);
+  const easing = PART_EASINGS.some((entry) => entry.value === raw.easing)
+    ? raw.easing
+    : undefined;
   return {
     enter,
     delay: clamp(delay ?? base.delay, 0, PART_DELAY_MAX),
     duration: clamp(duration ?? base.duration, PART_DURATION_MIN, PART_DURATION_MAX),
     emphasis,
+    order: clamp(Math.round(order ?? base.order ?? 1), 1, STAT_PART_ORDER.length),
+    easing,
   };
 }
 
@@ -138,7 +177,17 @@ export function partSchedule(
   flow: StatFlow | null | undefined,
 ): PartWindow[] {
   const fx = allPartFx(item);
-  const natural = STAT_PART_ORDER.map((part) => ({
+  /**
+   * ترتیبِ دستی (۲٫۱٫۳): اگر کاربر با فلش‌ها ترتیبِ قسمت‌ها را عوض کند،
+   * `order` ذخیره می‌شود و پنجره‌ها بر همان اساس چیده می‌شوند؛ `delay` هر
+   * قسمت هم هنگامِ جابه‌جایی با هم عوض می‌شود تا زمان‌بندی هم‌خوان بماند.
+   */
+  const ordered = [...STAT_PART_ORDER].sort((a, b) => {
+    const oa = fx[a].order ?? STAT_PART_ORDER.indexOf(a) + 1;
+    const ob = fx[b].order ?? STAT_PART_ORDER.indexOf(b) + 1;
+    return oa - ob;
+  });
+  const natural = ordered.map((part) => ({
     part,
     start: fx[part].delay,
     duration: fx[part].duration,
@@ -170,7 +219,7 @@ export function partPose(
   easing: EasingName = 'smooth',
 ): PartPose {
   const duration = Math.max(0.05, fx.duration);
-  const curve = EASINGS[easing] ?? EASINGS.smooth;
+  const curve = EASINGS[fx.easing ?? easing] ?? EASINGS.smooth;
   const raw = (elapsed - fx.delay) / duration;
   const progress = raw <= 0 ? 0 : raw >= 1 ? 1 : curve(raw);
   return { pose: overlayEnterPose(fx.enter, progress, true), progress };
@@ -193,9 +242,17 @@ export function highlightProgress(
 /** عددی که باید در این لحظه نمایش داده شود (۰..۱ برای `animateStatValue`) */
 export function countProgress(item: StatItem, elapsed: number): number {
   const fx = partFxOf(item, 'value');
-  if (fx.emphasis !== 'count') return 1;
+  if (fx.emphasis !== 'count' && fx.emphasis !== 'countDown') return 1;
   const { progress } = partPose(fx, elapsed);
   return progress;
+}
+
+/**
+ * کسرِ شروعِ شمارش: صفر برای «افزایشی» (از صفر تا عدد) و ۱٫۷۵ برای
+ * «کاهشی» (از بالاتر از عدد به مقدارِ نهایی می‌رسد).
+ */
+export function countFromFactor(item: StatItem): number {
+  return partFxOf(item, 'value').emphasis === 'countDown' ? 1.75 : 0;
 }
 
 /** «ترتیبِ نمونه» — همان زنجیره‌ای که کاربر نوشت */

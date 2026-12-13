@@ -66,7 +66,11 @@ import type {
 import { LAYOUT_PRESETS, cellRects, makeCell, stateFromPreset } from '../lib/layoutGrid';
 import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
-import { OVERLAY_ENTER } from '../lib/overlays';
+import {
+  PART_EASINGS,
+  PART_EFFECTS,
+  type PartEffectId,
+} from '../lib/cardParts';
 import { saveCardPreset } from '../lib/cardPresets';
 import {
   DEFAULT_STAT_FLOW,
@@ -2595,7 +2599,27 @@ function StatPartsEditor({
     onChange({ ...item, parts: next as StatItem['parts'] });
   };
   const effectLabel = (value: string) =>
-    OVERLAY_ENTER.find((entry) => entry.value === value)?.label ?? value;
+    PART_EFFECTS.find((entry) => entry.value === value)?.label ?? value;
+  /** ترتیبِ فعلیِ قسمت‌ها؛ با فلش‌های هر ردیف عوض می‌شود (۲٫۱٫۳) */
+  const orderedParts = [...STAT_PART_ORDER].sort(
+    (a, b) => (fxOf(a).order ?? 1) - (fxOf(b).order ?? 1),
+  );
+  /**
+   * جابه‌جاییِ یک پله در ترتیب: هم `order` و هم `delay` دو قسمت با هم عوض
+   * می‌شوند تا زمان‌بندیِ واقعی هم همان ترتیبِ تازه را اجرا کند.
+   */
+  const movePart = (part: StatPart, direction: -1 | 1) => {
+    const index = orderedParts.indexOf(part);
+    const target = index + direction;
+    if (target < 0 || target >= orderedParts.length) return;
+    const other = orderedParts[target];
+    const a = fxOf(part);
+    const b = fxOf(other);
+    const next: Record<string, StatPartFx> = { ...(item.parts ?? {}) } as Record<string, StatPartFx>;
+    next[part] = { ...a, order: b.order ?? target + 1, delay: b.delay };
+    next[other] = { ...b, order: a.order ?? index + 1, delay: a.delay };
+    onChange({ ...item, parts: next as StatItem['parts'] });
+  };
 
   return (
     <div className="card-parts">
@@ -2614,36 +2638,104 @@ function StatPartsEditor({
           <span className="field-hint">
             هر قسمت افکت، تأخیر و مدتِ خودش را دارد؛ همه با ease-in-out پروژه.
           </span>
-          {STAT_PART_ORDER.map((part) => {
+          {orderedParts.map((part) => {
             const fx = fxOf(part);
             const open = openPart === part;
+            const effectValue =
+              fx.emphasis === 'countDown'
+                ? 'countDown'
+                : fx.emphasis === 'count'
+                  ? 'countUp'
+                  : fx.enter;
+            const orderIndex = orderedParts.indexOf(part);
             return (
               <div className={`part-row${open ? ' is-open' : ''}`} key={part}>
-                <button
-                  type="button"
-                  className="part-row-head"
-                  onClick={() => setOpenPart(open ? null : part)}
-                  aria-expanded={open}
-                >
-                  <span className="part-row-name">{STAT_PART_LABEL[part]}</span>
-                  <span className="part-row-meta">
-                    {effectLabel(fx.enter)} · {toFa(fx.delay.toFixed(2)).replace('.', '٫')}s
-                    {fx.emphasis === 'highlight' ? ' · هایلایت' : ''}
-                    {fx.emphasis === 'count' ? ' · شمارش' : ''}
+                <div className="part-row-line">
+                  <span className="part-row-order" aria-hidden="true">
+                    {toFa(orderIndex + 1)}
                   </span>
-                </button>
+                  <button
+                    type="button"
+                    className="part-row-head"
+                    onClick={() => setOpenPart(open ? null : part)}
+                    aria-expanded={open}
+                  >
+                    <span className="part-row-name">{STAT_PART_LABEL[part]}</span>
+                    <span className="part-row-meta">
+                      {effectLabel(effectValue)} · {toFa(fx.delay.toFixed(2)).replace('.', '٫')}s
+                      {fx.emphasis === 'highlight' ? ' · هایلایت' : ''}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-ghost"
+                    aria-label="یک پله بالاتر"
+                    title="یک پله بالاتر در ترتیب"
+                    disabled={orderIndex === 0}
+                    onClick={() => movePart(part, -1)}
+                  >
+                    <UpIcon size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-ghost"
+                    aria-label="یک پله پایین‌تر"
+                    title="یک پله پایین‌تر در ترتیب"
+                    disabled={orderIndex === orderedParts.length - 1}
+                    onClick={() => movePart(part, 1)}
+                  >
+                    <DownIcon size={12} />
+                  </button>
+                </div>
                 {open ? (
                   <div className="part-row-body">
                     <span className="field-hint">{STAT_PART_NOTE[part]}</span>
+                    {/*
+                      کادرِ انیمیشنِ کامل (۲٫۱٫۳): همهٔ افکت‌ها به‌علاوهٔ «شمارشِ
+                      افزایشی» و «شمارشِ کاهشی» برای عدد — خواستهٔ کاربر:
+                      «عددی که افزایشی/کاهشی نشان داده می‌شود از منوی انیمیشن
+                      قابلِ انتخاب نیست».
+                    */}
                     <Select
-                      value={fx.enter}
-                      onChange={(event) =>
-                        patchPart(part, { enter: event.target.value as StatPartFx['enter'] })
-                      }
+                      value={effectValue}
+                      onChange={(event) => {
+                        const value = event.target.value as PartEffectId;
+                        if (value === 'countUp' || value === 'countDown') {
+                          patchPart(part, { emphasis: value === 'countUp' ? 'count' : 'countDown' });
+                          return;
+                        }
+                        patchPart(part, {
+                          enter: value,
+                          emphasis:
+                            fx.emphasis === 'count' || fx.emphasis === 'countDown'
+                              ? 'none'
+                              : fx.emphasis,
+                        });
+                      }}
                     >
-                      {OVERLAY_ENTER.map((option) => (
+                      {PART_EFFECTS.filter(
+                        (option) =>
+                          part === 'value' ||
+                          (option.value !== 'countUp' && option.value !== 'countDown'),
+                      ).map((option) => (
                         <option key={option.value} value={option.value}>
                           {option.label} — {option.note}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select
+                      value={fx.easing ?? ''}
+                      onChange={(event) =>
+                        patchPart(part, {
+                          easing:
+                            (event.target.value || undefined) as StatPartFx['easing'],
+                        })
+                      }
+                    >
+                      <option value="">easing پروژه (ease-in-out)</option>
+                      {PART_EASINGS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
                         </option>
                       ))}
                     </Select>
@@ -2665,19 +2757,13 @@ function StatPartsEditor({
                       format={(value) => `${toFa((Math.round(value) / 100).toFixed(2)).replace('.', '٫')} ثانیه`}
                       onChange={(value) => patchPart(part, { duration: value / 100 })}
                     />
-                    {part === 'title' || part === 'value' ? (
+                    {part === 'title' ? (
                       <Toggle
-                        label={part === 'title' ? 'هایلایتِ عنوان' : 'شمارشِ عدد'}
-                        hint={
-                          part === 'title'
-                            ? 'نوارِ رنگی بعد از ورود، پشتِ عنوان کشیده می‌شود'
-                            : 'عدد از صفر تا مقدارِ نهایی شمرده می‌شود'
-                        }
-                        checked={fx.emphasis === (part === 'title' ? 'highlight' : 'count')}
+                        label="هایلایتِ عنوان"
+                        hint="نوارِ رنگی بعد از ورود، پشتِ عنوان کشیده می‌شود"
+                        checked={fx.emphasis === 'highlight'}
                         onChange={(on) =>
-                          patchPart(part, {
-                            emphasis: on ? (part === 'title' ? 'highlight' : 'count') : 'none',
-                          })
+                          patchPart(part, { emphasis: on ? 'highlight' : 'none' })
                         }
                       />
                     ) : null}
@@ -2795,20 +2881,85 @@ function StatsFields({
           <span className="field-hint">
             عدد شناسایی‌شده: {faNumber(parseFaNumber(stat.value))}
           </span>
-          <Slider
-            label="اندازهٔ همین کارت"
-            value={Math.round((stat.scale ?? 1) * 100)}
-            min={80}
-            max={120}
-            step={1}
-            format={(value) => `${toFa(Math.round(value))}٪`}
-            hint="فقط این کارت بزرگ/کوچک می‌شود؛ چیدمان بقیه جابه‌جا نمی‌شود"
-            onChange={(value) => {
-              const next = [...scene.stats];
-              next[index] = { ...stat, scale: value / 100 };
-              onChange(next);
-            }}
-          />
+          {/*
+            گروهِ «خودِ کارت» (۲٫۱٫۳): تا حالا فقط اجزای داخلیِ کارت تنظیم
+            می‌شد؛ خواستهٔ کاربر: «تنظیماتِ خودِ کارت (اینکه چطور نمایش داده
+            شود) نیست». رنگِ بدنه، گردیِ گوشه، سایهٔ نرم و اندازه اینجاست و
+            از «قسمت‌های کارت» جدا است.
+          */}
+          <div className="card-look">
+            <div className="card-look-head">
+              <span className="field-label">خودِ کارت</span>
+              <span className="field-hint">ظاهرِ کادر، جدا از انیمیشنِ اجزا</span>
+            </div>
+            <div className="trail-color-row">
+              <label className="callout-color">
+                رنگِ بدنه
+                <input
+                  type="color"
+                  aria-label="رنگِ بدنهٔ کارت"
+                  value={stat.tint ?? '#ffffff'}
+                  onChange={(event) => {
+                    const next = [...scene.stats];
+                    next[index] = { ...stat, tint: event.target.value };
+                    onChange(next);
+                  }}
+                />
+              </label>
+              {stat.tint ? (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    const next = [...scene.stats];
+                    next[index] = { ...stat, tint: undefined };
+                    onChange(next);
+                  }}
+                >
+                  رنگِ پیش‌فرضِ تم
+                </button>
+              ) : (
+                <span className="field-hint">هم‌رنگ پنلِ تم</span>
+              )}
+            </div>
+            <Slider
+              label="گردیِ گوشه"
+              value={Math.round(stat.radius ?? 22)}
+              min={8}
+              max={40}
+              step={1}
+              format={(value) => `${toFa(Math.round(value))} پیکسل`}
+              onChange={(value) => {
+                const next = [...scene.stats];
+                next[index] = { ...stat, radius: Math.round(value) };
+                onChange(next);
+              }}
+            />
+            <Toggle
+              label="سایهٔ نرم زیرِ کارت"
+              hint="کارت را کمی از پس‌زمینه جدا می‌کند"
+              checked={Boolean(stat.shadow)}
+              onChange={(on) => {
+                const next = [...scene.stats];
+                next[index] = { ...stat, shadow: on };
+                onChange(next);
+              }}
+            />
+            <Slider
+              label="اندازهٔ همین کارت"
+              value={Math.round((stat.scale ?? 1) * 100)}
+              min={60}
+              max={200}
+              step={1}
+              format={(value) => `${toFa(Math.round(value))}٪`}
+              hint="دستگیره‌های دورِ کارت روی بوم هم همین اندازه را عوض می‌کنند"
+              onChange={(value) => {
+                const next = [...scene.stats];
+                next[index] = { ...stat, scale: value / 100 };
+                onChange(next);
+              }}
+            />
+          </div>
           <StatPartsEditor
             item={stat}
             onChange={(next) => {

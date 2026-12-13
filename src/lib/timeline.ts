@@ -820,6 +820,17 @@ function normalizeStats(raw: unknown): StatItem[] {
   });
 }
 
+/** بزرگیِ هر آیتم روی صحنه (۲٫۱٫۳)؛ `null` = اندازهٔ عادی */
+function normalizeItemScale(raw: unknown): (number | null)[] | null {
+  if (!Array.isArray(raw)) return null;
+  const list = raw.map((entry) => {
+    const num = Number(entry);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return Math.min(3, Math.max(0.3, Number(num.toFixed(3))));
+  });
+  return list.some((entry) => entry !== null) ? list : null;
+}
+
 export function normalizeProject(raw: unknown, fallback: Project): Project {
   if (!raw || typeof raw !== 'object') return fallback;
   const input = raw as Partial<Project>;
@@ -901,6 +912,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         // زمان آیتم‌ها (۱٫۹۹٫۰): فقط وقتی کاربر جابه‌جا کرده باشد ذخیره می‌شود
         itemTiming: normalizeItemTiming(scene.itemTiming) ?? undefined,
         itemDuration: normalizeItemDuration(scene.itemDuration) ?? undefined,
+        // بزرگیِ هر آیتم روی صحنه (۲٫۱٫۳): فقط وقتی دستگیره‌ها آن را عوض کرده‌اند
+        itemScale: normalizeItemScale(scene.itemScale) ?? undefined,
         punch: normalizePunch(scene.punch) ?? undefined,
         zoomFlow: normalizeZoomFlow(scene.zoomFlow) ?? undefined,
         itemAnim: normalizeItemAnim(scene.itemAnim) ?? undefined,

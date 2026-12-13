@@ -521,6 +521,22 @@ button {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 
+/* دستگیره‌ها کلیک‌پذیرند و اندازه را عوض می‌کنند (۲٫۱٫۳) */
+.stage-selection-handle {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: nwse-resize;
+}
+
+.stage-selection-handle.is-n,
+.stage-selection-handle.is-s { cursor: ns-resize; }
+
+.stage-selection-handle.is-e,
+.stage-selection-handle.is-w { cursor: ew-resize; }
+
+.stage-selection-handle.is-ne,
+.stage-selection-handle.is-sw { cursor: nesw-resize; }
+
 .stage-selection-handle.is-nw { top: -5px; left: -5px; }
 .stage-selection-handle.is-n { top: -5px; left: calc(50% - 5px); }
 .stage-selection-handle.is-ne { top: -5px; right: -5px; }
@@ -1839,11 +1855,36 @@ html[dir='rtl'] .timeline-playhead {
   border-color: var(--border-strong);
 }
 
+/* ردیفِ قسمت + فلش‌های ترتیب + شمارهٔ ترتیب (۲٫۱٫۳) */
+.part-row-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-start: 6px;
+}
+
+.part-row-order {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.part-row-line .icon-btn {
+  flex: 0 0 auto;
+}
+
 .part-row-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex: 1 1 auto;
   width: 100%;
   padding: 8px 10px;
   border: 0;
@@ -10780,4 +10821,33 @@ body.is-scene-dragging * {
 .align-bar-title {
   font-size: var(--fs-sm);
   color: var(--muted);
+}
+
+/* گروهِ «خودِ کارت» در تنظیماتِ شاخص (۲٫۱٫۳) */
+.card-look {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.card-look-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.card-look .callout-color input[type='color'] {
+  width: 34px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
 }

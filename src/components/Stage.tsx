@@ -56,6 +56,11 @@ interface StageProps {
    */
   selection?: StageSelectionBox[];
   /**
+   * تغییرِ اندازهٔ المان با دستگیره‌های کادرِ انتخاب (۲٫۱٫۳): `factor` نسبت به
+   * شروعِ کشیدن است و `done` یعنی رها شد.
+   */
+  onResizeItem?: (id: string, factor: number, done: boolean) => void;
+  /**
    * آماده‌سازی نقشه پیش از پخش (۲٫۰٫۳۶): تا کامل نشدن، پخش شروع نمی‌شود و
    * همین قاب نوارِ پیشرفت را نشان می‌دهد.
    */
@@ -98,6 +103,7 @@ export function Stage({
   onMapPanBy,
   onMapResetView,
   selection,
+  onResizeItem,
   preparing,
   onMarqueeReady,
   onMarquee,
@@ -409,7 +415,7 @@ export function Stage({
           <span>برای پخش کلیک کنید</span>
         </div>
       ) : null}
-      <StageSelection boxes={selection ?? []} />
+      <StageSelection boxes={selection ?? []} onResize={onResizeItem} />
     </div>
   );
 }

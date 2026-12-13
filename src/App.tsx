@@ -1167,6 +1167,8 @@ export default function App() {
   }, [selectedLayers, selectedSceneLayers]);
 
   const [selectionBoxes, setSelectionBoxes] = useState<StageSelectionBox[]>([]);
+  /** پایهٔ بزرگی پیش از شروعِ کشیدنِ دستگیره (۲٫۱٫۳) */
+  const resizeRef = useRef<{ index: number; base: number } | null>(null);
   const selectionKey = selectedItemIds.join('|');
 
   useEffect(() => {
@@ -2683,6 +2685,37 @@ export default function App() {
               showToast('زوم نقشه به حالت خودکار صحنه برگشت.');
             }}
             selection={selectionBoxes}
+            onResizeItem={(id, factor, done) => {
+              /**
+               * دستگیره‌های کادر = تغییرِ اندازه (۲٫۱٫۳). فاکتور نسبت به شروعِ
+               * کشیدن است، پس بزرگیِ پایه همان لحظه نگه داشته می‌شود.
+               */
+              const index = Number(id.replace('item-', ''));
+              if (!Number.isInteger(index) || index < 0) return;
+              if (done) {
+                resizeRef.current = null;
+                return;
+              }
+              if (!resizeRef.current || resizeRef.current.index !== index) {
+                const base = selectedScene.itemScale?.[index];
+                resizeRef.current = {
+                  index,
+                  base: Number.isFinite(Number(base)) && Number(base) > 0 ? Number(base) : 1,
+                };
+              }
+              const base = resizeRef.current.base;
+              const next = Math.min(3, Math.max(0.3, base * factor));
+              setProject((current) => ({
+                ...current,
+                scenes: current.scenes.map((scene) => {
+                  if (scene.id !== selectedIdRef.current) return scene;
+                  const list = [...(scene.itemScale ?? [])];
+                  while (list.length <= index) list.push(null);
+                  list[index] = Number(next.toFixed(3));
+                  return { ...scene, itemScale: list };
+                }),
+              }));
+            }}
             onMarqueeReady={(clientX, clientY) => {
               /**
                * انتخابِ گروهی با کشیدنِ کادر (۲٫۱٫۱): فقط وقتی شروع می‌شود که
