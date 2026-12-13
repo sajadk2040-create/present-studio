@@ -176,6 +176,13 @@ export function Stage({
           return;
         }
         if (onPickItem?.(event.clientX, event.clientY, event.shiftKey)) return;
+        /**
+         * در ویرایشگر، کلیک روی بوم هرگز پخش را عوض نمی‌کند (۲٫۰٫۶۴).
+         * ایرادِ کاربر: «با کلیک در صحنه، پخش انجام می‌شود» — چون کلیکِ
+         * فضای خالی به `onToggle` می‌افتاد و پخش را روشن می‌کرد. پخش فقط از
+         * دکمهٔ پخش/کلید فاصله و در حالتِ ارائه با کلیک جلو می‌رود.
+         */
+        if (!present) return;
         if (mapGestures) {
           if (clickTimer.current) {
             window.clearTimeout(clickTimer.current);

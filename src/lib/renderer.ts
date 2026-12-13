@@ -2883,9 +2883,19 @@ export class StageRenderer {
    * مقیاس زوم کارت‌ها در لحظه‌ی ورود؛ خروج نرم انتهای صحنه هم روی آن اثر دارد.
    * اگر زوم خاموش باشد عدد ۱ برمی‌گردد و هیچ تبدیلی اعمال نمی‌شود.
    */
-  private cardScale(enter: number): number {
-    if (this.cardZoomAmount <= 0.001) return 1;
+  private cardScale(enter: number, still = false): number {
+    if (still || this.cardZoomAmount <= 0.001) return 1;
     return cardZoomScale(this.cardZoomAmount, enter, this.cardExit);
+  }
+
+  /**
+   * «کارت‌ها بی‌حرکت» (۲٫۰٫۶۴): با خاموش‌بودنِ کلیدِ «دوربینِ کارت‌به‌کارت»
+   * (`cardTour === null`) هیچ اسکیلِ کارتی اجرا نمی‌شود — نه زومِ ورود، نه
+   * جمع‌شدنِ خروج، نه بزرگ‌شدنِ کارتِ فعال و نه پرشِ بلورِ فوکس روی کارت‌ها.
+   * ایرادِ کاربر: با خاموش‌بودنِ کلید باز هم روی هر کارت زوم این/اوت می‌شد.
+   */
+  private cardsStill(scene: Scene): boolean {
+    return sceneCardTour(scene.cardTour, this.motion.rhythm) === null;
   }
 
   /** بزرگ/کوچک کردن یک کارت حول مرکز خودش (save/restore با فراخواننده) */
@@ -6944,7 +6954,7 @@ export class StageRenderer {
       const tilt = clamp(scene.highlight.tilt) * 0.12;
 
       ctx.save();
-      this.scaleAbout(x + w / 2, y + h / 2, this.cardScale(this.ease(clamp(local / 0.5))));
+      this.scaleAbout(x + w / 2, y + h / 2, this.cardScale(this.ease(clamp(local / 0.5)), this.cardsStill(scene)));
       ctx.globalAlpha *= alpha;
 
       // سایه‌ی کادر
@@ -7745,7 +7755,7 @@ export class StageRenderer {
     this.scaleAbout(
       panelX + panelW / 2,
       panelY + panelH / 2,
-      this.cardScale(this.ease(clamp(local / 0.5))),
+      this.cardScale(this.ease(clamp(local / 0.5)), this.cardsStill(scene)),
     );
     ctx.save();
     ctx.globalAlpha *= alpha;
@@ -11583,7 +11593,8 @@ export class StageRenderer {
       };
     }
     // ناحیه‌ی فوکس («محو = بلور») روی موردی که نوبتش است
-    this.focusOnCards(
+    if (bulletTour === null) this.focusSpot = null;
+    else this.focusOnCards(
       bulletsCamera,
       bulletAnchors,
       0.44,
@@ -12710,7 +12721,9 @@ export class StageRenderer {
       widgets.length - 1,
       Math.max(0, Math.floor(Math.max(0, local - tourStart) / per)),
     );
-    const tourOn = this.motion.rhythm > 0.01 || (scene.spotlight?.follow === 'auto');
+    /** خاموشِ «دوربینِ کارت‌به‌کارت» = تخته‌ی بی‌حرکت (۲٫۰٫۶۴) */
+    const still = this.cardsStill(scene);
+    const tourOn = !still && (this.motion.rhythm > 0.01 || (scene.spotlight?.follow === 'auto'));
 
     ctx.save();
     ctx.globalAlpha *= alpha;
@@ -12730,11 +12743,11 @@ export class StageRenderer {
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : fade) * fx.alpha;
       // کارت فعال کمی بزرگ‌تر می‌شود تا فوکس فقط به بلور وابسته نباشد
-      const bump = 1 + 0.028 * active;
+      const bump = still ? 1 : 1 + 0.028 * active;
       this.scaleAbout(
         x + grid.w / 2,
         y + grid.h / 2 + lift,
-        this.cardScale(appear) * bump * fx.scale,
+        this.cardScale(appear, still) * bump * fx.scale,
       );
       if (fx.squash !== 1) this.scaleAboutXY(x + grid.w / 2, y + grid.h / 2 + lift, fx.squash, 1);
       if (fx.dx) ctx.translate(fx.dx, 0);
@@ -13126,6 +13139,8 @@ export class StageRenderer {
     const statStartEarly = Math.max(0, Math.min(4, scene.itemStart ?? 0.4)) + this.choreoItems(scene);
     const statStaggerEarly = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
     const tourDelay = Math.min(2.2, statStartEarly + statStaggerEarly * (anchors.length - 1) + 0.45);
+    /** خاموشِ «دوربینِ کارت‌به‌کارت» = کارت‌های بی‌حرکت (۲٫۰٫۶۴) */
+    const still = this.cardsStill(scene);
     const camera = cardTourCamera(
       anchors,
       local - tourDelay,
@@ -13145,7 +13160,8 @@ export class StageRenderer {
       };
     }
     // ناحیه‌ی فوکس (برای «محو = بلور») روی همان کارتی می‌نشیند که دوربین رویش است
-    this.focusOnCards(
+    if (still) this.focusSpot = null;
+    else this.focusOnCards(
       camera,
       anchors,
       Math.max(0.1, (cardW * 0.55) / STAGE_W),
@@ -13183,7 +13199,7 @@ export class StageRenderer {
       this.scaleAbout(
         x + cardW / 2,
         y + cardH / 2 + lift,
-        this.cardScale(appear) * fx.scale,
+        this.cardScale(appear, still) * fx.scale,
       );
       if (fx.squash !== 1) this.scaleAboutXY(x + cardW / 2, y + cardH / 2 + lift, fx.squash, 1);
       if (fx.dx || fx.dy) ctx.translate(fx.dx, fx.dy);
@@ -13308,6 +13324,8 @@ export class StageRenderer {
      * اجرا می‌شود: زوم روی هر کارت، توقف کوتاه، برگشت و رفتن به کارت بعدی.
      */
     const rhythmTour = sceneCardTour(scene.cardTour, this.motion.rhythm, 0.38);
+    /** خاموشِ «دوربینِ کارت‌به‌کارت» = کارت‌های بی‌حرکت (۲٫۰٫۶۴) */
+    const still = rhythmTour === null;
     const exitWindow = Math.min(1.1, Math.max(0.5, scene.duration * 0.18));
     const camera = cardTourCamera(
       anchors,
@@ -13328,7 +13346,8 @@ export class StageRenderer {
       };
     }
     // همان ناحیه‌ی فوکس در حالت کشویی هم لازم است («محو = بلور»)
-    this.focusOnCards(
+    if (still) this.focusSpot = null;
+    else this.focusOnCards(
       camera,
       anchors,
       Math.max(0.1, (cardW * 0.55) / STAGE_W),
@@ -13385,7 +13404,7 @@ export class StageRenderer {
       this.scaleAbout(
         x + cardW / 2,
         y + cardHNow / 2 + lift,
-        this.cardScale(appear) * fx.scale,
+        this.cardScale(appear, still) * fx.scale,
       );
       if (fx.squash !== 1) {
         this.scaleAboutXY(x + cardW / 2, y + cardHNow / 2 + lift, fx.squash, 1);

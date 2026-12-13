@@ -2769,9 +2769,13 @@ export default function App() {
               if (!hit) {
                 if (!player.playing && selectedLayers.length) {
                   setSelectedLayers([]);
-                  return true;
                 }
-                return false;
+                /**
+                 * کلیکِ فضای خالی فقط انتخاب را برمی‌دارد و هیچ‌وقت به پخش
+                 * نمی‌افتد (۲٫۰٫۶۴)؛ `true` یعنی «رسیدگی شد» تا لایه‌های
+                 * پایین‌تر (پخش) اجرا نشوند.
+                 */
+                return true;
               }
               /*
                * کلیک روی هر المان همیشه «انتخاب» است و هیچ‌وقت پخش را عوض
