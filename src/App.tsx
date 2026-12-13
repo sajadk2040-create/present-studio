@@ -74,7 +74,7 @@ import {
   type SceneLayer,
 } from './lib/layers';
 import { StageToolbar } from './components/StageToolbar';
-import { StageItemEditor, type ItemBox } from './components/StageItemEditor';
+import type { StageSelectionBox } from './components/StageSelection';
 import { SceneList } from './components/SceneList';
 import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
@@ -1139,44 +1139,59 @@ export default function App() {
   );
 
   /**
-   * ویرایشگرِ روی بوم (۲٫۰٫۰): فقط وقتی یک آیتم انتخاب شده، پخش متوقف است و
-   * حالت چیدمان روشن نیست. جای کارت از کادر واقعیِ همان آیتم در آخرین فریم
-   * می‌آید تا کنار خودش بنشیند، نه گوشه‌ی صفحه.
+   * کادرِ انتخابِ المان‌ها روی بوم (۲٫۰٫۶۰).
+   *
+   * خواستهٔ کاربر: «در جابجاییِ المان‌های صحنه یک ویجت روی صفحه ظاهر می‌شود؛
+   * منظورم این نبود. با انتخابِ المان دستگیره‌های اطرافش ظاهر شود و راحت با موس
+   * جابجا گردد؛ چیزی به صفحه اضافه نکن». پس کارتِ ویرایشگرِ روی بوم حذف شد و
+   * فقط کادرِ دستگیره‌دار می‌ماند که از کادرِ واقعیِ همان المان در آخرین فریم
+   * می‌آید و هر تغییرِ جای المان را هم‌گام می‌گیرد.
    */
-  const activeItemLayer = useMemo(() => {
-    if (player.playing || present) return null;
-    const id = selectedLayers[selectedLayers.length - 1] ?? null;
-    if (!id) return null;
-    return selectedSceneLayers.find((layer) => layer.id === id && layer.kind === 'item') ?? null;
+  const selectedItemIds = useMemo(() => {
+    if (player.playing || present) return [] as string[];
+    return selectedSceneLayers
+      .filter((layer) => layer.kind === 'item' && selectedLayers.includes(layer.id))
+      .map((layer) => layer.id);
   }, [player.playing, present, selectedLayers, selectedSceneLayers]);
 
-  const [itemBox, setItemBox] = useState<ItemBox | null>(null);
-  const activeItemId = activeItemLayer?.id ?? null;
+  /** نامِ المانِ انتخاب‌شده برای نوارِ بالای بوم (جای برچسبِ کارتِ حذف‌شده) */
+  const selectedLayerLabel = useMemo(() => {
+    const id = selectedLayers[selectedLayers.length - 1];
+    if (!id) return null;
+    return selectedSceneLayers.find((layer) => layer.id === id)?.label ?? null;
+  }, [selectedLayers, selectedSceneLayers]);
+
+  const [selectionBoxes, setSelectionBoxes] = useState<StageSelectionBox[]>([]);
+  const selectionKey = selectedItemIds.join('|');
 
   useEffect(() => {
-    if (!activeItemId) {
-      setItemBox(null);
+    if (!selectionKey) {
+      setSelectionBoxes((current) => (current.length === 0 ? current : []));
       return;
     }
+    const ids = selectionKey.split('|');
     let alive = true;
     let frame = 0;
     let last = '';
     const tick = () => {
       if (!alive) return;
-      const hit =
-        rendererRef.current?.hitBoxes().find((entry) => entry.id === activeItemId) ?? null;
-      const box = hit
-        ? {
-            x: Math.round(hit.x),
-            y: Math.round(hit.y),
-            w: Math.round(hit.w),
-            h: Math.round(hit.h),
-          }
-        : null;
-      const key = box ? `${box.x},${box.y},${box.w},${box.h}` : 'none';
+      const hits = rendererRef.current?.hitBoxes() ?? [];
+      const boxes: StageSelectionBox[] = [];
+      ids.forEach((id) => {
+        const hit = hits.find((entry) => entry.id === id);
+        if (!hit) return;
+        boxes.push({
+          id,
+          x: Math.round(hit.x),
+          y: Math.round(hit.y),
+          w: Math.round(hit.w),
+          h: Math.round(hit.h),
+        });
+      });
+      const key = boxes.map((box) => `${box.id}:${box.x},${box.y},${box.w},${box.h}`).join(';');
       if (key !== last) {
         last = key;
-        setItemBox(box);
+        setSelectionBoxes(boxes);
       }
       frame = window.requestAnimationFrame(tick);
     };
@@ -1185,7 +1200,7 @@ export default function App() {
       alive = false;
       window.cancelAnimationFrame(frame);
     };
-  }, [activeItemId]);
+  }, [selectionKey]);
 
   const moveLayoutBlock = useCallback(
     (block: LayoutBlock, offset: Offset) => {
@@ -2614,7 +2629,7 @@ export default function App() {
               canEditLayout={canEditLayout}
               editingLayout={!player.playing && !present && !layoutHandlesHidden}
               onToggleLayoutEdit={toggleLayoutEdit}
-              selectedLabel={activeItemLayer?.label ?? null}
+              selectedLabel={selectedLayerLabel}
             />
           ) : null}
           <Stage
@@ -2656,18 +2671,7 @@ export default function App() {
               renderer.resetMapView();
               showToast('زوم نقشه به حالت خودکار صحنه برگشت.');
             }}
-            overlay={
-              activeItemLayer && selectedScene ? (
-                <StageItemEditor
-                  scene={selectedScene}
-                  layer={activeItemLayer}
-                  duration={spans[selectedIndex]?.duration ?? selectedScene.duration}
-                  box={itemBox}
-                  onChange={updateScene}
-                  onClose={() => setSelectedLayers([])}
-                />
-              ) : null
-            }
+            selection={selectionBoxes}
             onPointerDownStage={(clientX, clientY) => {
               /**
                * اگر روی یک کارت سه‌بعدی کلیک شده باشد، کشیدن شروع می‌شود و

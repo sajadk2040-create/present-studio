@@ -1,6 +1,7 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { PlayIcon, WarningIcon } from './icons';
 import { LayoutHandles } from './LayoutHandles';
+import { StageSelection, type StageSelectionBox } from './StageSelection';
 import type { LayoutBlock, Offset, SceneLayout } from '../lib/layout';
 import { aspectDef, type AspectId } from '../lib/aspect';
 import { pinchMetrics, pinchZoomDelta } from '../lib/mapView';
@@ -48,8 +49,12 @@ interface StageProps {
   onMapZoomAt?: (clientX: number, clientY: number, deltaZoom: number) => void;
   onMapPanBy?: (dxPx: number, dyPx: number) => void;
   onMapResetView?: () => void;
-  /** لایه‌ی روی بوم (ویرایشگر آیتم) داخل قاب صحنه رندر می‌شود (۲٫۰٫۰) */
-  overlay?: React.ReactNode;
+  /**
+   * کادرهای انتخابِ المان‌ها روی بوم (۲٫۰٫۶۰). پیش‌تر این‌جا یک کارتِ ویرایشگر
+   * (`overlay`) باز می‌شد؛ خواستهٔ کاربر «چیزی به صفحه اضافه نکن» بود، پس فقط
+   * کادرِ انتخاب با دستگیره‌هایش می‌آید.
+   */
+  selection?: StageSelectionBox[];
   /**
    * آماده‌سازی نقشه پیش از پخش (۲٫۰٫۳۶): تا کامل نشدن، پخش شروع نمی‌شود و
    * همین قاب نوارِ پیشرفت را نشان می‌دهد.
@@ -81,7 +86,7 @@ export function Stage({
   onMapZoomAt,
   onMapPanBy,
   onMapResetView,
-  overlay,
+  selection,
   preparing,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -289,7 +294,7 @@ export function Stage({
           <span>برای پخش کلیک کنید</span>
         </div>
       ) : null}
-      {overlay}
+      <StageSelection boxes={selection ?? []} />
     </div>
   );
 }

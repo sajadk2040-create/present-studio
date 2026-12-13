@@ -46,8 +46,8 @@ export function StageToolbar({
 
       <span className="stage-toolbar-hint">
         {selectedLabel
-          ? `انتخاب‌شده: ${selectedLabel}`
-          : 'کلیک روی آیتم = انتخاب و ویرایش همان‌جا'}
+          ? `انتخاب‌شده: ${selectedLabel} — بگیر و بکش تا جابه‌جا شود`
+          : 'کلیک روی المان = انتخاب · بگیر و بکش تا جابه‌جا شود'}
       </span>
     </div>
   );

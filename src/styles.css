@@ -475,101 +475,53 @@ button {
   white-space: nowrap;
 }
 
-/* ---------------- ویرایشگر آیتم روی بوم (۲٫۰٫۰) ---------------- */
-.stage-item-editor {
+/* ---------------- کادرِ انتخابِ المان روی بوم (۲٫۰٫۶۰) ----------------
+   خواستهٔ کاربر: کارتِ شناورِ ویرایشگر روی صحنه نباشد؛ فقط دستگیره‌های دورِ
+   المانِ انتخاب‌شده. این لایه کلیک‌پذیر نیست تا گرفتنِ خودِ المان آزاد بماند. */
+.stage-selection {
   position: absolute;
-  z-index: 7;
-  width: min(320px, 82%);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(6, 10, 17, 0.92);
-  border: 1px solid rgba(56, 232, 200, 0.4);
-  box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.95);
-  backdrop-filter: blur(10px);
-  color: var(--text);
-  cursor: default;
-  text-align: right;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
 }
 
-.stage-item-editor-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: var(--fs-sm);
+.stage-selection-box {
+  position: absolute;
+  border: 1px solid rgba(56, 232, 200, 0.85);
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgba(4, 10, 16, 0.45);
+  animation: selection-pop 0.14s ease-out;
 }
 
-.stage-item-editor-head strong {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 700;
+@keyframes selection-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
-.stage-item-editor-dot {
-  width: 7px;
-  height: 7px;
+.stage-selection-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: #38e8c8;
-  flex: 0 0 auto;
+  background: #04120f;
+  border: 1.5px solid rgba(56, 232, 200, 0.95);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 
-.stage-item-editor-close {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.stage-item-editor-close:hover {
-  color: var(--text);
-  border-color: var(--accent);
-}
-
-.stage-item-editor-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.stage-item-editor-time {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1 1 150px;
-  font-size: var(--fs-xs);
-  color: var(--muted);
-}
-
-.stage-item-editor-time input[type='range'] {
-  flex: 1 1 auto;
-  min-width: 60px;
-  accent-color: var(--accent);
-}
-
-.stage-item-editor-time em {
-  font-style: normal;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-}
-
-.stage-item-editor-hint {
-  margin: 0;
-  font-size: var(--fs-xs);
-  color: var(--faint);
-}
+.stage-selection-handle.is-nw { top: -5px; left: -5px; }
+.stage-selection-handle.is-n { top: -5px; left: calc(50% - 5px); }
+.stage-selection-handle.is-ne { top: -5px; right: -5px; }
+.stage-selection-handle.is-e { top: calc(50% - 5px); right: -5px; }
+.stage-selection-handle.is-se { bottom: -5px; right: -5px; }
+.stage-selection-handle.is-s { bottom: -5px; left: calc(50% - 5px); }
+.stage-selection-handle.is-sw { bottom: -5px; left: -5px; }
+.stage-selection-handle.is-w { top: calc(50% - 5px); left: -5px; }
 
 .stage-frame {
   position: relative;
@@ -10513,13 +10465,16 @@ input[type='time'] {
   box-shadow: 0 -2px 0 var(--accent) inset;
 }
 
+/* ردیفِ برداشته‌شده جای خالیِ خودش را نشان می‌دهد: کادرِ خط‌چین و کم‌رنگ */
 .scene-list li.is-dragging .scene-row {
-  border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.05);
+  border-style: dashed;
+  border-color: rgba(56, 232, 200, 0.6);
+  background: rgba(56, 232, 200, 0.05);
+  opacity: 0.5;
 }
 
-.scene-list li.is-dragging {
-  opacity: 1;
+.scene-list li.is-dragging .scene-thumb {
+  filter: grayscale(1);
 }
 
 /* منوی راست‌کلیکِ صحنه */
@@ -10563,4 +10518,53 @@ input[type='time'] {
 .scene-menu button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* ----------------------------------------------------------------------
+   ۲٫۰٫۶۰ — درگِ فهرستِ صحنه‌ها: خودِ تامبنیل زیرِ دستِ کاربر می‌آید
+   ---------------------------------------------------------------------- */
+body.is-scene-dragging,
+body.is-scene-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.scene-list.is-reordering .scene-row {
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+/* تصویرِ شناورِ همان ردیف: کمی کج و سایه‌دار، مثل برداشتنِ یک اسلاید */
+.scene-drag-ghost {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 232, 200, 0.55);
+  background: rgba(9, 16, 24, 0.94);
+  box-shadow: 0 26px 50px -22px rgba(0, 0, 0, 0.95);
+  transform: translate(-50%, -50%) rotate(-1.6deg) scale(1.02);
+  pointer-events: none;
+  opacity: 0.98;
+  backdrop-filter: blur(6px);
+}
+
+.scene-drag-ghost .scene-thumb {
+  width: 96px;
+  border-color: rgba(56, 232, 200, 0.4);
+}
+
+.scene-drag-slot {
+  flex: 0 0 auto;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(56, 232, 200, 0.16);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  text-align: center;
 }

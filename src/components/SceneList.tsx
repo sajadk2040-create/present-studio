@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Scene, SceneKind, SceneSpan } from '../types';
 import { toFa } from '../lib/timeline';
 import { CopyIcon, FileIcon, PlusIcon, SparkIcon, TrashIcon } from './icons';
@@ -81,6 +82,18 @@ export function SceneList({
    */
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [drop, setDrop] = useState<{ index: number; after: boolean } | null>(null);
+  /**
+   * تصویرِ شناورِ همان ردیف که با نشانگر می‌آید (۲٫۰٫۶۰). خواستهٔ کاربر:
+   * «با جابجایی و دراگ همان تامبنیل جابجا شود و مشخص شود در حال درگ است» —
+   * پس به‌جای فقط یک خطِ نشانگر، خودِ تامبنیل زیرِ دستِ کاربر می‌رود.
+   */
+  const [ghost, setGhost] = useState<{
+    x: number;
+    y: number;
+    kind: SceneKind;
+    src?: string;
+    slot: number;
+  } | null>(null);
   const dragRef = useRef<{
     from: number;
     startY: number;
@@ -134,6 +147,7 @@ export function SceneList({
 
   const beginDrag = (index: number) => (event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
+    const scene = scenes[index];
     dragRef.current = {
       from: index,
       startY: event.clientY,
@@ -143,26 +157,45 @@ export function SceneList({
     };
     setDragIndex(index);
     setDrop({ index, after: true });
+    const lift = (clientX: number, clientY: number) => {
+      setGhost({
+        x: clientX,
+        y: clientY,
+        kind: scene.kind,
+        src: thumbs?.[scene.id],
+        slot: index + 1,
+      });
+    };
     const onMove = (moveEvent: PointerEvent) => {
       const state = dragRef.current;
       if (!state) return;
       if (!state.moved && Math.abs(moveEvent.clientY - state.startY) < 4) return;
+      if (!state.moved) {
+        // اولین حرکت: تامبنیل زیرِ دست می‌آید و صفحه واردِ حالتِ درگ می‌شود
+        document.body.classList.add('is-scene-dragging');
+      }
       state.moved = true;
+      lift(moveEvent.clientX, moveEvent.clientY);
       const slot = slotAtY(moveEvent.clientY);
       if (slot.over !== state.over || slot.after !== state.after) {
         state.over = slot.over;
         state.after = slot.after;
         setDrop({ index: slot.over, after: slot.after });
       }
+      setGhost((current) =>
+        current ? { ...current, slot: targetIndex(state.from, slot.over, slot.after) + 1 } : current,
+      );
     };
     const finish = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', finish);
+      document.body.classList.remove('is-scene-dragging');
       const state = dragRef.current;
       dragRef.current = null;
       setDragIndex(null);
       setDrop(null);
+      setGhost(null);
       if (!state || !state.moved) return;
       const to = targetIndex(state.from, state.over, state.after);
       if (to !== state.from) onReorder(state.from, to);
@@ -251,7 +284,7 @@ export function SceneList({
         ) : null}
       </div>
 
-      <ul className="scene-list" ref={listRef}>
+      <ul className={`scene-list${dragIndex !== null ? ' is-reordering' : ''}`} ref={listRef}>
         {scenes.map((scene, index) => {
           const span = spans[index];
           const active = scene.id === selectedId;
@@ -316,7 +349,29 @@ export function SceneList({
         })}
       </ul>
 
-      {menu ? (
+      {ghost
+        ? createPortal(
+            <div
+              className="scene-drag-ghost"
+              dir="rtl"
+              style={{ left: `${ghost.x}px`, top: `${ghost.y}px` }}
+              aria-hidden="true"
+            >
+              <span className={`scene-thumb kind-${ghost.kind}`}>
+                {ghost.src ? (
+                  <img src={ghost.src} alt="" draggable={false} />
+                ) : (
+                  <SceneKindThumb kind={ghost.kind} />
+                )}
+              </span>
+              <span className="scene-drag-slot">{toFa(ghost.slot)}</span>
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {menu
+        ? createPortal(
         <div
           className="scene-menu"
           style={{ top: `${menu.y}px`, left: `${menu.x}px` }}
@@ -345,8 +400,10 @@ export function SceneList({
           >
             <TrashIcon size={13} /> حذفِ صحنه
           </button>
-        </div>
-      ) : null}
+        </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
