@@ -4,6 +4,7 @@ import { KIND_LABEL } from './primitives';
 import { LayerEditor } from './SceneLayerRows';
 import {
   ITEM_DURATION_MIN,
+  MAP_WINDOW_MIN,
   layerCustomDuration,
   layerHasCustomTiming,
   layerStart,
@@ -11,6 +12,7 @@ import {
   sceneLayers,
   withLayerDuration,
   withLayerStart,
+  withSceneWindow,
   type SceneLayer,
 } from '../lib/layers';
 import { toFa } from '../lib/timeline';
@@ -108,6 +110,8 @@ export function SceneSchedule({
     pxPerSecond: number;
     start: number;
     visible: number;
+    /** پنجرهٔ نقشه به پایانِ صحنه چسبیده بود؟ (برای کشیدنِ درست) */
+    endAnchored: boolean;
   } | null>(null);
   const seekDrag = useRef<{ x: number; moved: boolean } | null>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
@@ -142,6 +146,27 @@ export function SceneSchedule({
     const anchors = [0, live.duration, live.local];
     if (state.mode === 'move') {
       const next = snapSeconds(state.start + delta, state.pxPerSecond, anchors);
+      /**
+       * نقشه (۲٫۰٫۵۲): خواستهٔ کاربر «زمانِ شروع شدنش با کشیدن جابه‌جا شود» —
+       * پس طولِ پنجره حفظ می‌شود و فقط اگر از پایانِ صحنه بزند کوتاه می‌شود؛
+       * با برگشتن به عقب هم دوباره به همان طولِ اول برمی‌گردد (قبلاً هر بار
+       * ذره‌ای کوتاه‌تر می‌ماند).
+       */
+      if (state.layer.kind === 'map') {
+        const start = Math.min(live.duration - MAP_WINDOW_MIN, Math.max(0, next));
+        /**
+         * دو حالتِ طبیعی (۲٫۰٫۵۲):
+         *  • پنجره به پایانِ صحنه چسبیده بود (حالتِ پیش‌فرض) ⇒ چسبیده می‌ماند:
+         *    کشیدن به عقب دوباره کلِ صحنه را می‌دهد و کشیدن به جلو فقط از سمتِ
+         *    پایان کوتاه می‌شود.
+         *  • پنجره وسطِ صحنه بود ⇒ با همان طول جابه‌جا می‌شود.
+         */
+        const duration = state.endAnchored
+          ? Math.max(MAP_WINDOW_MIN, live.duration - start)
+          : Math.max(MAP_WINDOW_MIN, Math.min(state.visible, live.duration - start));
+        live.onChange(withSceneWindow(live.scene, { start, duration }, live.duration));
+        return;
+      }
       const start = Math.min(live.duration, Math.max(0, next));
       live.onChange(withLayerStart(live.scene, state.layer, start, live.duration));
       return;
@@ -177,6 +202,7 @@ export function SceneSchedule({
       pxPerSecond: Math.max(1, width) / Math.max(0.5, duration),
       start: startOf(layer),
       visible: visibleOf(layer),
+      endAnchored: startOf(layer) + visibleOf(layer) >= duration - 0.05,
     };
     /**
      * گرفتنِ اشاره‌گر روی همان دسته: بدونِ این، به‌محضِ اینکه نشانگر از نوارِ

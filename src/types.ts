@@ -838,6 +838,8 @@ export interface OverlayItem {
   opacity?: number;
   /** افکت ورود المان (خالی = همان رفتار نوعِ المان) — ۲٫۰٫۴۹ */
   anim?: OverlayAnim;
+  /** افکت خروج المان از صحنه (خالی = محو) — ۲٫۰٫۵۲ */
+  animOut?: OverlayExit;
   /**
    * زمانِ ورود روی محورِ همین صحنه (ثانیه) — ۲٫۰٫۴۹.
    * `null`/نبودن = همان چیدمانِ خودکارِ قبلی (تأخیرِ ترتیب اجرا + فاصله).
@@ -848,8 +850,11 @@ export interface OverlayItem {
   rows?: OverlayRow[];
 }
 
-/** افکت ورود المان‌های رویدادی */
-export type OverlayAnim = 'fade' | 'slide' | 'pop' | 'zoom';
+/** افکت ورود المان‌های رویدادی (۲٫۰٫۵۲: سه افکت تازه اضافه شد) */
+export type OverlayAnim = 'fade' | 'slide' | 'rise' | 'pop' | 'zoom' | 'flip';
+
+/** افکت خروج المان از صحنه — ۲٫۰٫۵۲ */
+export type OverlayExit = 'fade' | 'slide' | 'shrink' | 'drop';
 
 export interface BoardScene extends BaseScene {
   kind: 'board';

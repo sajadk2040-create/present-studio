@@ -1,5 +1,5 @@
-import type { OverlayAnim, OverlayItem, OverlayKind, Scene } from '../types';
-import { Field, Segmented, Select, Slider, TextArea, TextInput } from './primitives';
+import type { OverlayAnim, OverlayExit, OverlayItem, OverlayKind, Scene } from '../types';
+import { Field, Select, Slider, TextArea, TextInput } from './primitives';
 import {
   ITEM_DURATION_MIN,
   overlayDurationAt,
@@ -13,6 +13,8 @@ import {
   OVERLAY_LABEL,
   OVERLAY_NOTE,
   normalizeOverlays,
+  OVERLAY_ENTER,
+  OVERLAY_EXIT,
   overlayAt,
 } from '../lib/overlays';
 import { toFa } from '../lib/timeline';
@@ -39,12 +41,6 @@ export interface OverlayFieldsProps {
   atTime?: number | null;
 }
 
-const ANIM_OPTIONS: Array<{ value: OverlayAnim; label: string }> = [
-  { value: 'fade', label: 'محو' },
-  { value: 'slide', label: 'سریدن' },
-  { value: 'pop', label: 'ترکیدن' },
-  { value: 'zoom', label: 'زوم' },
-];
 
 export function OverlayFields({
   scene,
@@ -256,12 +252,31 @@ function OverlayCard({
             </Select>
           </Field>
         ) : null}
-        <Field label="افکتِ ورود">
-          <Segmented
-            options={ANIM_OPTIONS}
+        <Field label="انیمیشنِ ورود">
+          <Select
             value={item.anim ?? 'fade'}
-            onChange={(anim) => patch({ anim })}
-          />
+            onChange={(event) => patch({ anim: event.target.value as OverlayAnim })}
+            title="افکتِ ورود در همان ثانیهٔ شروعِ المان پخش می‌شود"
+          >
+            {OVERLAY_ENTER.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label} — {entry.note}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="انیمیشنِ خروج">
+          <Select
+            value={item.animOut ?? 'fade'}
+            onChange={(event) => patch({ animOut: event.target.value as OverlayExit })}
+            title="افکتِ خروج در انتهای پنجرهٔ نمایش — همان لبهٔ پایانِ ردیف روی نوارِ زمان"
+          >
+            {OVERLAY_EXIT.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label} — {entry.note}
+              </option>
+            ))}
+          </Select>
         </Field>
       </div>
 

@@ -7,7 +7,7 @@
  * از پنل «المان‌ها» با دوبار کلیک یا کشیدن روی صحنه اضافه می‌شود.
  */
 
-import type { OverlayItem, OverlayKind, OverlayRow } from '../types';
+import type { OverlayAnim, OverlayExit, OverlayItem, OverlayKind, OverlayRow } from '../types';
 import { ITEM_TIMING_MAX } from './layers';
 
 export const OVERLAY_KINDS: OverlayKind[] = [
@@ -36,6 +36,97 @@ export const OVERLAY_NOTE: Record<OverlayKind, string> = {
   timer: 'دو بلوک عدد بزرگ با برچسب',
   people: 'ده آدمک در هر ردیف تا درصد',
 };
+
+/* ======================================================================
+ * کاتالوگِ انیمیشنِ ورود/خروج (۲٫۰٫۵۲)
+ *
+ * خواستهٔ کاربر: «کاتالوگ انیمیشن ورود/خروج برای المان‌ها با زمان‌بندی روی همان
+ * تایم‌لاین». ورود از همان ثانیهٔ شروعِ المان (همان ردیفی که در نوار زمان
+ * می‌کشی) و خروج در انتهای پنجرهٔ نمایشش اجرا می‌شود؛ پس با کشیدنِ لبهٔ پایان،
+ * زمانِ خروج هم جابه‌جا می‌شود.
+ *
+ * محاسبهٔ حرکت این‌جاست (نه در رندرر) تا هم رندرر نازک بماند و هم بدونِ بومِ
+ * واقعی قابلِ تست باشد.
+ * ====================================================================== */
+
+/** طولِ انیمیشنِ ورود و خروج (ثانیه) */
+export const OVERLAY_ENTER_SECONDS = 0.6;
+export const OVERLAY_EXIT_SECONDS = 0.32;
+
+export const OVERLAY_ENTER: Array<{ value: OverlayAnim; label: string; note: string }> = [
+  { value: 'fade', label: 'محو', note: 'کم‌رنگ تا پررنگ، بدونِ حرکت' },
+  { value: 'slide', label: 'سریدن', note: 'از پهلو به سمتِ لنگر می‌آید' },
+  { value: 'rise', label: 'برخاستن', note: 'از پایین بالا می‌آید' },
+  { value: 'pop', label: 'ترکیدن', note: 'از کوچک به اندازهٔ نهایی' },
+  { value: 'zoom', label: 'زوم', note: 'زومِ آرام از دور' },
+  { value: 'flip', label: 'چرخش', note: 'مثل کارت از لبه باز می‌شود' },
+];
+
+export const OVERLAY_EXIT: Array<{ value: OverlayExit; label: string; note: string }> = [
+  { value: 'fade', label: 'محو', note: 'در پایانِ نمایش کم‌رنگ می‌شود' },
+  { value: 'slide', label: 'سریدن', note: 'به پهلو از صحنه بیرون می‌رود' },
+  { value: 'shrink', label: 'جمع‌شدن', note: 'کوچک می‌شود و می‌رود' },
+  { value: 'drop', label: 'افتادن', note: 'به پایین می‌افتد' },
+];
+
+/** حالتِ المان در یک لحظه از انیمیشن (همه نسبت به مرکزِ لنگر) */
+export interface OverlayPose {
+  alpha: number;
+  dx: number;
+  dy: number;
+  /** بزرگ‌نماییِ یکنواخت */
+  scale: number;
+  /** کشیدگیِ افقی (چرخشِ کارتی) */
+  squash: number;
+}
+
+const POSE_NONE: OverlayPose = { alpha: 1, dx: 0, dy: 0, scale: 1, squash: 1 };
+
+/** حالتِ ورود؛ `t` از ۰ (لحظهٔ شروع) تا ۱ (کامل) */
+export function overlayEnterPose(
+  anim: OverlayAnim | undefined,
+  t: number,
+  fromRight: boolean,
+): OverlayPose {
+  const k = clamp(t, 0, 1);
+  const dir = fromRight ? 1 : -1;
+  switch (anim) {
+    case 'slide':
+      return { alpha: clamp(k * 1.15, 0, 1), dx: dir * (1 - k) * 46, dy: (1 - k) * 10, scale: 1, squash: 1 };
+    case 'rise':
+      return { alpha: clamp(k * 1.3, 0, 1), dx: 0, dy: (1 - k) * 34, scale: 1, squash: 1 };
+    case 'pop':
+      return { alpha: 1, dx: 0, dy: 0, scale: 0.7 + 0.3 * k, squash: 1 };
+    case 'zoom':
+      return { alpha: 1, dx: 0, dy: 0, scale: 0.55 + 0.45 * k, squash: 1 };
+    case 'flip':
+      return { alpha: clamp(k * 1.2, 0, 1), dx: 0, dy: 0, scale: 1, squash: Math.max(0.06, k) };
+    case 'fade':
+    default:
+      return { ...POSE_NONE, alpha: clamp(k * 1.2, 0, 1) };
+  }
+}
+
+/** حالتِ خروج؛ `out` از ۰ (آخرین لحظهٔ نمایش) تا ۱ (ناپدید) */
+export function overlayExitPose(
+  animOut: OverlayExit | undefined,
+  out: number,
+  fromRight: boolean,
+): OverlayPose {
+  const k = clamp(out, 0, 1);
+  const dir = fromRight ? 1 : -1;
+  switch (animOut) {
+    case 'slide':
+      return { alpha: clamp(1 - k * 0.85, 0, 1), dx: dir * k * 60, dy: 0, scale: 1, squash: 1 };
+    case 'shrink':
+      return { alpha: clamp(1 - k, 0, 1), dx: 0, dy: 0, scale: 1 - 0.35 * k, squash: 1 };
+    case 'drop':
+      return { alpha: clamp(1 - k, 0, 1), dx: 0, dy: k * 44, scale: 1, squash: 1 };
+    case 'fade':
+    default:
+      return { alpha: clamp(1 - k, 0, 1), dx: 0, dy: 0, scale: 1, squash: 1 };
+  }
+}
 
 let counter = 0;
 export function overlayId(prefix = 'ov'): string {
@@ -197,13 +288,11 @@ export function normalizeOverlay(value: unknown): OverlayItem | null {
   if (Number.isFinite(opacity) && opacity < 0.99) {
     overlay.opacity = Math.round(clamp(opacity, 0.1, 1) * 100) / 100;
   }
-  if (
-    input.anim === 'fade' ||
-    input.anim === 'slide' ||
-    input.anim === 'pop' ||
-    input.anim === 'zoom'
-  ) {
+  if (OVERLAY_ENTER.some((entry) => entry.value === input.anim)) {
     overlay.anim = input.anim;
+  }
+  if (OVERLAY_EXIT.some((entry) => entry.value === input.animOut)) {
+    overlay.animOut = input.animOut;
   }
   const start = Number(input.start);
   if (input.start !== null && input.start !== undefined && Number.isFinite(start)) {

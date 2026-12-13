@@ -64,6 +64,7 @@ import {
   zoomCameraAt,
   type MapCamera,
 } from './mapView';
+import { OVERLAY_ENTER_SECONDS, OVERLAY_EXIT_SECONDS, overlayEnterPose, overlayExitPose } from './overlays';
 import {
   layerDurationAt,
   layerOffset,
@@ -11789,13 +11790,20 @@ export class StageRenderer {
        */
       const start = overlayStart(scene, index);
       const visible = overlayVisibleSeconds(scene, index, start, sceneDuration);
-      const t = clamp((local - start) / 0.6);
+      const t = clamp((local - start) / OVERLAY_ENTER_SECONDS);
       if (t <= 0.001) return;
-      const out = clamp((start + visible - local) / 0.3);
-      if (out <= 0.001) return;
+      const remaining = start + visible - local;
+      if (remaining <= 0) return;
+      /**
+       * خروج (۲٫۰٫۵۲): در انتهای پنجرهٔ نمایش — همان جایی که لبهٔ پایانِ ردیف روی
+       * نوارِ زمان است — انیمیشنِ خروج اجرا می‌شود، پس کشیدنِ لبه زمانش را
+       * جابه‌جا می‌کند.
+       */
+      const exit = clamp(1 - remaining / OVERLAY_EXIT_SECONDS);
       const opacity = clamp(item.opacity ?? 1, 0, 1);
       this.drawOverlayItem(item, this.ease(t), pal, accent, {
-        alpha: out * opacity,
+        alpha: opacity,
+        exit,
         age: Math.max(0, local - start),
       });
     });
@@ -11807,7 +11815,7 @@ export class StageRenderer {
     t: number,
     pal: Palette,
     accent: string,
-    options: { alpha?: number; age?: number } = {},
+    options: { alpha?: number; age?: number; exit?: number } = {},
   ): void {
     const ctx = this.ctx;
     const cx = clamp(item.x ?? 0.5, 0, 1) * STAGE_W;
@@ -11815,29 +11823,20 @@ export class StageRenderer {
     const scale = clamp(item.scale ?? 1, 0.4, 2.4);
     const alpha = clamp(options.alpha ?? 1, 0, 1);
     /**
-     * افکتِ ورود به انتخابِ کاربر (۲٫۰٫۴۹): محو، سریدن از پهلو، ترکیدن از
-     * کوچک به بزرگ، یا زومِ آرام. پیش‌فرض همان رفتارِ قدیمی (محو + رشدِ خودِ
-     * نوع) است تا پروژه‌های قبلی تغییر نکنند.
+     * کاتالوگِ ورود/خروج (۲٫۰٫۵۲): محاسبهٔ حرکت در `lib/overlays` است تا هم
+     * این‌جا نازک بماند و هم بدونِ بومِ واقعی تست شود. افکتِ پیش‌فرض «محو» است،
+     * پس پروژه‌های قبلی همان حسِ همیشگی را می‌دهند.
      */
-    const anim = item.anim ?? 'fade';
-    let dx = 0;
-    let dy = 0;
-    let entryScale = 1;
-    if (anim === 'slide') {
-      const fromRight = (item.x ?? 0.5) >= 0.5;
-      dx = (fromRight ? 1 : -1) * (1 - t) * 46;
-      dy = (1 - t) * 10;
-    } else if (anim === 'pop') {
-      entryScale = 0.7 + 0.3 * t;
-    } else if (anim === 'zoom') {
-      entryScale = 0.55 + 0.45 * t;
-    }
+    const fromRight = (item.x ?? 0.5) >= 0.5;
+    const enter = overlayEnterPose(item.anim, t, fromRight);
+    const exit = overlayExitPose(item.animOut, options.exit ?? 0, fromRight);
     const rotate = clamp(item.rotate ?? 0, -45, 45) * (Math.PI / 180);
     ctx.save();
-    ctx.globalAlpha *= alpha;
-    ctx.translate(cx + dx, cy + dy);
+    ctx.globalAlpha *= clamp(alpha * enter.alpha * exit.alpha, 0, 1);
+    ctx.translate(cx + enter.dx + exit.dx, cy + enter.dy + exit.dy);
     if (rotate) ctx.rotate(rotate);
-    ctx.scale(scale * entryScale, scale * entryScale);
+    const uniform = scale * enter.scale * exit.scale;
+    ctx.scale(uniform * enter.squash * exit.squash, uniform);
     switch (item.kind) {
       case 'callout':
         this.drawCalloutOverlay(item, t, pal, accent);
