@@ -25,6 +25,14 @@ export interface PunchSettings {
   leave: number;
   /** شدتِ محو‌شدنِ اطراف (۰ تا ۱) */
   veil: number;
+  /**
+   * شدتِ **بلورِ واقعیِ** اطراف (۰ تا ۱) — ۲٫۰٫۵۵.
+   *
+   * با همین عدد، بیرونِ ناحیهٔ زوم مثل «فوکسِ بلور» تار می‌شود. صفر یعنی فقط
+   * همان پردهٔ نرمِ محو؛ اگر بومِ کمکی در دسترس نباشد (محیطی بدون canvas دوم)
+   * رندرر خودش به همان پرده برمی‌گردد.
+   */
+  blur: number;
 }
 
 export const PUNCH_ZOOM_MIN = 1.15;
@@ -39,7 +47,8 @@ export const DEFAULT_PUNCH: PunchSettings = {
   enter: 0.7,
   hold: 2.2,
   leave: 0.7,
-  veil: 0.5,
+  veil: 0.35,
+  blur: 0.5,
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -61,6 +70,7 @@ export function normalizePunch(value?: Partial<PunchSettings> | null): PunchSett
     hold: num(value.hold, DEFAULT_PUNCH.hold, 0, PUNCH_TIME_MAX),
     leave: num(value.leave, DEFAULT_PUNCH.leave, 0.1, 6),
     veil: num(value.veil, DEFAULT_PUNCH.veil, 0, 1),
+    blur: num(value.blur, 0, 0, 1),
   };
 }
 

@@ -990,13 +990,23 @@ export function Inspector({
                 onChange={(value) => patch({ punch: { ...punch, leave: value } })}
               />
               <Slider
+                label="بلورِ اطراف"
+                value={Math.round((punch.blur ?? 0) * 100)}
+                min={0}
+                max={100}
+                step={5}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                hint="بقیهٔ صحنه تار می‌شود و فقط ناحیهٔ زوم تیز می‌ماند؛ ۰ = خاموش"
+                onChange={(value) => patch({ punch: { ...punch, blur: value / 100 } })}
+              />
+              <Slider
                 label="محو‌شدنِ اطراف"
                 value={Math.round(punch.veil * 100)}
                 min={0}
                 max={85}
                 step={5}
                 format={(value) => `${toFa(Math.round(value))}٪`}
-                hint="۰٪ یعنی اطراف دست‌نخورده بماند"
+                hint="پردهٔ نرم؛ اگر بلور خاموش یا در دسترس نباشد همین کار می‌کند"
                 onChange={(value) => patch({ punch: { ...punch, veil: value / 100 } })}
               />
               <p className="field-hint">

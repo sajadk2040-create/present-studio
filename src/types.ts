@@ -595,6 +595,7 @@ export interface BaseScene {
     hold: number;
     leave: number;
     veil: number;
+    blur?: number;
   } | null;
   /** عبارتی که هم‌زمان با گزارش هایلایت می‌شود */
   highlightPhrase?: string;

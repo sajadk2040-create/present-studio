@@ -2687,11 +2687,24 @@ export class StageRenderer {
     ctx.restore();
 
     /**
-     * محو‌شدنِ اطرافِ ناحیهٔ زوم (۲٫۰٫۵۴): یک پردهٔ شعاعیِ نرم روی لبه‌ها،
+     * اطرافِ ناحیهٔ زوم (۲٫۰٫۵۴/۲٫۰٫۵۵): اول **بلورِ واقعی** با همان موتورِ
+     * «فوکس» (`blurOutside`) — فقط ناحیهٔ زوم تیز می‌ماند؛ اگر بومِ کمکی در
+     * دسترس نباشد یا شدتِ بلور صفر باشد، پردهٔ محوِ نرم می‌آید.
      * پیش از نوارها تا اطلاعاتِ بالای قاب تیز بماند.
      */
-    if (this.punchState && this.punchState.veil > 0.005) {
-      this.drawPunchVeil(this.punchState, pal);
+    if (this.punchState && this.punchState.amount > 0.02) {
+      const state = this.punchState;
+      const blurStrength = clamp((punch?.blur ?? 0) * state.amount);
+      const blurred =
+        blurStrength > 0.02 &&
+        this.blurOutside({
+          cx: state.x * STAGE_W,
+          cy: state.y * STAGE_H,
+          rx: STAGE_W * 0.34,
+          ry: STAGE_H * 0.42,
+          strength: blurStrength,
+        });
+      if (!blurred && state.veil > 0.005) this.drawPunchVeil(state, pal);
     }
     // فوکس: بعد از محتوا و پیش از نوارها، تا فقط صحنه محو شود نه اطلاعات روی آن
     this.drawFocusDim(span.scene, pal, alpha, local, span.duration);
