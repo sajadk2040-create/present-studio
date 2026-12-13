@@ -18,6 +18,13 @@ export interface SceneLayout {
   heading: Offset;
   body: Offset;
   /**
+   * جابه‌جاییِ مستقلِ زیرعنوان (۲٫۱٫۶): تا حالا زیرعنوان همیشه ۳۸ پیکسل زیرِ
+   * عنوان می‌نشست و با آن جابه‌جا می‌شد. خواستهٔ کاربر: «عناوین و زیر عناوین
+   * روی صفحه قابل انتخاب و جابجایی نیستند» — پس زیرعنوان بلوکِ مستقل خودش را
+   * دارد و صفر یعنی همان جای قبلی (نسبت به عنوان).
+   */
+  subtitle?: Offset;
+  /**
    * بلوک‌های قفل‌شده (از ۱٫۸۸٫۰). بلوک قفل با درگ جابه‌جا نمی‌شود تا
    * چیدمانِ تنظیم‌شده با یک کشیدنِ اشتباهی به هم نریزد. اگر هیچ بلوکی قفل
    * نباشد این کلید اصلاً ذخیره نمی‌شود.
@@ -45,8 +52,9 @@ export interface LayoutRange {
  * سرصفحه در فارسی از گوشه‌ی بالا-راست شروع می‌شود؛ پس اجازه داریم آن را تا
  * وسط صحنه به چپ ببریم ولی فقط کمی به راست (وگرنه از کادر بیرون می‌افتد).
  */
-export const LAYOUT_LIMITS: Record<LayoutBlock, { x: LayoutRange; y: LayoutRange }> = {
+export const LAYOUT_LIMITS: Record<LayoutBlock | 'subtitle', { x: LayoutRange; y: LayoutRange }> = {
   heading: { x: { min: -700, max: 40 }, y: { min: -120, max: 320 } },
+  subtitle: { x: { min: -700, max: 40 }, y: { min: -200, max: 520 } },
   body: { x: { min: -260, max: 260 }, y: { min: -220, max: 180 } },
 };
 
@@ -86,6 +94,16 @@ export function normalizeSceneLayout(
       x: axis(value?.body?.x, LAYOUT_LIMITS.body.x),
       y: axis(value?.body?.y, LAYOUT_LIMITS.body.y),
     },
+    ...(value?.subtitle &&
+    (axis(value.subtitle.x, LAYOUT_LIMITS.subtitle.x) !== 0 ||
+      axis(value.subtitle.y, LAYOUT_LIMITS.subtitle.y) !== 0)
+      ? {
+          subtitle: {
+            x: axis(value.subtitle.x, LAYOUT_LIMITS.subtitle.x),
+            y: axis(value.subtitle.y, LAYOUT_LIMITS.subtitle.y),
+          },
+        }
+      : {}),
     ...(locked.length ? { locked } : {}),
   };
 }
@@ -119,7 +137,8 @@ export function hasLayout(layout?: SceneLayout | null): boolean {
     layout.heading.x !== 0 ||
     layout.heading.y !== 0 ||
     layout.body.x !== 0 ||
-    layout.body.y !== 0
+    layout.body.y !== 0 ||
+    Boolean(layout.subtitle && (layout.subtitle.x !== 0 || layout.subtitle.y !== 0))
   );
 }
 
@@ -134,4 +153,34 @@ export function moveBlock(
     { ...base, [block]: { x: offset.x, y: offset.y } },
     kind,
   );
+}
+
+/**
+ * جابه‌جاییِ مستقلِ زیرعنوان (۲٫۱٫۶)؛ `null` یعنی برگشتن به جای پیش‌فرض
+ * (همان ۳۸ پیکسل زیرِ عنوان).
+ */
+export function moveSubtitle(
+  base: SceneLayout | null | undefined,
+  offset: Offset | null,
+  kind?: SceneKind,
+): SceneLayout {
+  const current = normalizeSceneLayout(base, kind);
+  const next = { ...current };
+  if (offset && (offset.x !== 0 || offset.y !== 0)) {
+    next.subtitle = { x: Math.round(offset.x), y: Math.round(offset.y) };
+  } else {
+    delete next.subtitle;
+  }
+  return normalizeSceneLayout(next, kind);
+}
+
+/** جابه‌جاییِ هر بلوکِ متنیِ سرصفحه، با همان بازه‌های مجاز (۲٫۱٫۶) */
+export function withHeaderOffset(
+  base: SceneLayout | null | undefined,
+  block: 'heading' | 'subtitle',
+  offset: Offset,
+  kind?: SceneKind,
+): SceneLayout {
+  if (block === 'subtitle') return moveSubtitle(base, offset, kind);
+  return moveBlock(normalizeSceneLayout(base, kind), 'heading', offset, kind);
 }

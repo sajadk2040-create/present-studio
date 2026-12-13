@@ -10898,3 +10898,11 @@ body.is-scene-dragging * {
   font-family: inherit;
   font-size: var(--fs-sm);
 }
+
+/* کادرِ انتخابِ عنوان/زیرعنوان: خطِ چین بدونِ دستگیره (۲٫۱٫۶) */
+.stage-selection-box.is-plain {
+  border-style: dashed;
+  border-color: rgba(56, 232, 200, 0.55);
+  border-radius: 8px;
+  animation: none;
+}

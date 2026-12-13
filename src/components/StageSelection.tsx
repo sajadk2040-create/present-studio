@@ -13,6 +13,11 @@ export interface StageSelectionBox {
   y: number;
   w: number;
   h: number;
+  /**
+   * دستگیره‌ی تغییرِ اندازه داشته باشد؟ (۲٫۱٫۶) عنوان و زیرعنوان فقط انتخاب و
+   * جابه‌جا می‌شوند، نه بزرگ/کوچک؛ پس کادرشان دستگیره ندارد.
+   */
+  resizable?: boolean;
 }
 
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
@@ -88,7 +93,7 @@ export function StageSelection({
         return (
           <div
             key={box.id}
-            className="stage-selection-box"
+            className={`stage-selection-box${box.resizable === false ? ' is-plain' : ''}`}
             style={{
               left: `${(box.x / STAGE_W) * 100}%`,
               top: `${(box.y / STAGE_H) * 100}%`,
@@ -96,7 +101,7 @@ export function StageSelection({
               height: `${(box.h / STAGE_H) * 100}%`,
             }}
           >
-            {HANDLES.map((handle) => (
+            {(box.resizable === false ? [] : HANDLES).map((handle) => (
               <span
                 key={handle}
                 className={`stage-selection-handle is-${handle}`}

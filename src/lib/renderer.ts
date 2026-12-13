@@ -454,6 +454,17 @@ function rr(
   rrPath(ctx, x, y, w, h, r);
 }
 
+/** گزینه‌های سرصفحه (۲٫۱٫۶): `dx/dy` جابه‌جاییِ اعمال‌شده است تا ناحیهٔ
+ * کلیک هم در همان دستگاهِ مختصاتِ صحنه ثبت شود */
+interface HeadingOptions {
+  align?: 'right' | 'center';
+  x?: number;
+  y?: number;
+  maxWidth?: number;
+  dx?: number;
+  dy?: number;
+}
+
 interface TextOptions {
   size?: number;
   weight?: number | string;
@@ -2176,11 +2187,13 @@ export class StageRenderer {
    * برای «انداختنِ کارت روی کارت» و عوض‌کردنِ ترتیب نمایش استفاده می‌شود.
    */
   hitBoxAt(clientX: number, clientY: number, exclude?: string | null): string | null {
-    const point = this.pointerToItem(clientX, clientY);
-    if (!point) return null;
+    const scene = this.pointerToScene(clientX, clientY);
+    if (!scene) return null;
+    const model = this.toModel(scene);
     for (let i = this.hits.length - 1; i >= 0; i -= 1) {
       const hit = this.hits[i];
       if (exclude && hit.id === exclude) continue;
+      const point = hit.id === 'heading' || hit.id === 'subtitle' ? scene : model;
       if (
         point.x >= hit.x &&
         point.x <= hit.x + hit.w &&
@@ -2198,10 +2211,17 @@ export class StageRenderer {
    * بررسی می‌شود، چون همان چیزی است که روی بقیه کشیده شده.
    */
   hitTest(clientX: number, clientY: number): string | null {
-    const point = this.pointerToItem(clientX, clientY);
-    if (!point) return null;
+    const scene = this.pointerToScene(clientX, clientY);
+    if (!scene) return null;
+    /**
+     * سرصفحه (۲٫۱٫۶) بیرونِ زومِ دوربینِ محتوا رسم می‌شود، پس ناحیه‌اش در
+     * مختصاتِ صحنه ثبت شده است؛ بقیهٔ المان‌ها داخلِ همان زوم‌اند و با نقطهٔ
+     * «مدل» سنجیده می‌شوند.
+     */
+    const model = this.toModel(scene);
     for (let i = this.hits.length - 1; i >= 0; i -= 1) {
       const hit = this.hits[i];
+      const point = hit.id === 'heading' || hit.id === 'subtitle' ? scene : model;
       if (
         point.x >= hit.x &&
         point.x <= hit.x + hit.w &&
@@ -3820,7 +3840,7 @@ export class StageRenderer {
     scene: Scene,
     pal: Palette,
     alpha: number,
-    options: { align?: 'right' | 'center'; x?: number; y?: number; maxWidth?: number } = {},
+    options: HeadingOptions = {},
   ): void {
     const x = options.x ?? STAGE_W - 104;
     const y = options.y ?? 150;
@@ -3834,7 +3854,9 @@ export class StageRenderer {
       this.ctx.translate(dx, dy);
     }
     // برای خروجی‌های بزرگ، سرصفحه از گوشه‌ی بالا-راست خودش بزرگ‌تر می‌شود
-    this.withUiScale(x, y - 56, () => this.drawSceneHeadingBlock(scene, pal, alpha, options));
+    this.withUiScale(x, y - 56, () =>
+      this.drawSceneHeadingBlock(scene, pal, alpha, { ...options, dx, dy }),
+    );
     if (shift) this.ctx.restore();
   }
 
@@ -3842,7 +3864,7 @@ export class StageRenderer {
     scene: Scene,
     pal: Palette,
     alpha: number,
-    options: { align?: 'right' | 'center'; x?: number; y?: number; maxWidth?: number } = {},
+    options: HeadingOptions = {},
   ): void {
     const ctx = this.ctx;
     const align = options.align ?? 'right';
@@ -3909,9 +3931,30 @@ export class StageRenderer {
         sweep,
       );
       ctx.restore();
+      /** ناحیهٔ کلیکِ عنوان (۲٫۱٫۶): با همین کادر انتخاب و کشیده می‌شود */
+      this.markTextHit(
+        'heading',
+        shownTitle,
+        x,
+        y,
+        44,
+        800,
+        textAlign,
+        maxWidth,
+        options.dx ?? 0,
+        options.dy ?? 0,
+      );
     }
     if (scene.subtitle && subtitleAlpha > 0.001) {
+      /**
+       * زیرعنوان بلوکِ مستقل است (۲٫۱٫۶): جابه‌جاییِ خودش روی جابه‌جاییِ
+       * عنوان سوار می‌شود، پس پروژه‌های قدیمی همان جای قبلی را می‌گیرند.
+       */
+      const layout = normalizeSceneLayout(scene.layout, scene.kind);
+      const subDX = (layout.subtitle?.x ?? 0) - layout.heading.x;
+      const subDY = (layout.subtitle?.y ?? 0) - layout.heading.y;
       ctx.save();
+      if (subDX || subDY) ctx.translate(subDX, subDY);
       ctx.globalAlpha *= alpha * subtitleAlpha;
       ctx.textAlign = textAlign;
       this.drawTextHighlighted(
@@ -3931,7 +3974,62 @@ export class StageRenderer {
         sweep,
       );
       ctx.restore();
+      this.markTextHit(
+        'subtitle',
+        shownSubtitle,
+        x,
+        y + 38,
+        21,
+        400,
+        textAlign,
+        maxWidth,
+        (options.dx ?? 0) + subDX,
+        (options.dy ?? 0) + subDY,
+      );
     }
+  }
+
+  /**
+   * ثبتِ ناحیهٔ کلیکِ یک متنِ سرصفحه (۲٫۱٫۶).
+   *
+   * ایرادِ کاربر: «عناوین و زیر عناوین روی صفحه قابل انتخاب و جابجایی
+   * نیستند». تا حالا رندرر فقط ناحیهٔ کارت‌ها را ثبت می‌کرد؛ حالا عنوان و
+   * زیرعنوان هم ناحیهٔ کلیک دارند (با همان اندازه‌ای که واقعاً کشیده می‌شوند)
+   * تا با کلیک انتخاب و با کشیدن جابه‌جا شوند.
+   */
+  private markTextHit(
+    id: 'heading' | 'subtitle',
+    value: string,
+    x: number,
+    y: number,
+    size: number,
+    weight: number,
+    align: CanvasTextAlign,
+    maxWidth: number | undefined,
+    dx: number,
+    dy: number,
+  ): void {
+    if (!value || !value.trim()) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.direction = 'rtl';
+    let fontSize = size;
+    ctx.font = font(fontSize, weight);
+    let width = ctx.measureText(value).width;
+    if (maxWidth && width > maxWidth) {
+      const ratio = maxWidth / width;
+      if (ratio < 0.62) {
+        fontSize = Math.max(size * 0.72, size * ratio);
+        ctx.font = font(fontSize, weight);
+        width = ctx.measureText(value).width;
+      }
+      width = Math.min(width, maxWidth);
+    }
+    ctx.restore();
+    const w = Math.max(36, width);
+    const h = Math.max(20, fontSize * 1.35);
+    const left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+    this.markHit(id, Math.round(left + dx), Math.round(y - h * 0.8 + dy), Math.round(w), Math.round(h));
   }
 
   /**

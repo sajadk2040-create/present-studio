@@ -95,6 +95,7 @@ import {
   normalizeSceneLayout,
   supportsLayout,
   toggleBlockLock,
+  withHeaderOffset,
   type LayoutBlock,
   type Offset,
 } from './lib/layout';
@@ -262,6 +263,18 @@ export default function App() {
   const justDragged = useRef(false);
   /** نقطهٔ آغازِ کشیدنِ المان روی بوم؛ برای تشخیص «انداختن روی کارتِ دیگر» (۲٫۱٫۴) */
   const itemDragStart = useRef<{ x: number; y: number } | null>(null);
+  /**
+   * کشیدنِ عنوان/زیرعنوان روی بوم (۲٫۱٫۶). خواستهٔ کاربر: «عناوین و زیر عناوین
+   * روی صفحه قابل انتخاب و جابجایی نیستند» — حالا هر کدام بلوکِ خودشان را
+   * دارند: مبدأ = نقطهٔ شروعِ کشیدن، مقصد = همان نقطه به‌علاوهٔ جابه‌جاییِ
+   * فعلی، با همان بازه‌های مجازِ چیدمان.
+   */
+  const headerDrag = useRef<{
+    block: 'heading' | 'subtitle';
+    start: { x: number; y: number };
+    base: { x: number; y: number };
+    moved: boolean;
+  } | null>(null);
   const focusDragHint = useRef(false);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
@@ -1158,7 +1171,12 @@ export default function App() {
   const selectedItemIds = useMemo(() => {
     if (player.playing || present) return [] as string[];
     return selectedSceneLayers
-      .filter((layer) => layer.kind === 'item' && selectedLayers.includes(layer.id))
+      .filter(
+        (layer) =>
+          selectedLayers.includes(layer.id) &&
+          /* عنوان و زیرعنوان هم کادرِ انتخاب می‌گیرند، ولی بدونِ دستگیره (۲٫۱٫۶) */
+          (layer.kind === 'item' || layer.kind === 'heading' || layer.kind === 'subtitle'),
+      )
       .map((layer) => layer.id);
   }, [player.playing, present, selectedLayers, selectedSceneLayers]);
 
@@ -1196,6 +1214,8 @@ export default function App() {
           y: Math.round(hit.y),
           w: Math.round(hit.w),
           h: Math.round(hit.h),
+          /** فقط کارت‌ها دستگیرهٔ تغییرِ اندازه دارند (۲٫۱٫۶) */
+          resizable: /^item-[0-9]+$/.test(id),
         });
       });
       const key = boxes.map((box) => `${box.id}:${box.x},${box.y},${box.w},${box.h}`).join(';');
@@ -2770,6 +2790,29 @@ export default function App() {
               if (!point) return;
               const hit = renderer.hitTest(clientX, clientY);
               if (!hit) return;
+              /**
+               * عنوان و زیرعنوان (۲٫۱٫۶): با کلیک انتخاب و با کشیدن جابه‌جا
+               * می‌شوند — همان چیزی که کاربر روی بوم انتظار دارد.
+               */
+              if (hit === 'heading' || hit === 'subtitle') {
+                setSelectedLayers((current) => (current.includes(hit) ? current : [hit]));
+                if (!supportsLayout(selectedScene.kind)) {
+                  showToast('در صحنه‌های نقشه‌ای، جای عنوان با دوربین تعیین می‌شود.');
+                  return;
+                }
+                const layout = normalizeSceneLayout(selectedScene.layout, selectedScene.kind);
+                const base =
+                  hit === 'heading'
+                    ? layout.heading
+                    : (layout.subtitle ?? { x: 0, y: 0 });
+                headerDrag.current = {
+                  block: hit,
+                  start: { x: point.x, y: point.y },
+                  base: { x: base.x, y: base.y },
+                  moved: false,
+                };
+                return;
+              }
               const index = Number(hit.replace('item-', ''));
               // آیتم قفل‌شده با کشیدن جابه‌جا نمی‌شود
               if (isItemLocked(selectedScene, index)) {
@@ -2820,6 +2863,16 @@ export default function App() {
               }
             }}
             onPointerUpStage={(clientX, clientY) => {
+              if (headerDrag.current) {
+                const moved = headerDrag.current.moved;
+                headerDrag.current = null;
+                justDragged.current = moved;
+                itemDragStart.current = null;
+                if (moved) {
+                  showToast('جای عنوان ذخیره شد.');
+                }
+                return;
+              }
               /**
                * ترتیبِ نمایش با درگ (۲٫۱٫۴): اگر یک کارت را کشیدی و روی کارتِ
                * دیگری رهایش کردی، همان‌جا ترتیب عوض می‌شود — مثل جابه‌جاییِ
@@ -2935,6 +2988,31 @@ export default function App() {
                   }
                 }
                 renderer.setHover(renderer.pointerToItem(clientX, clientY));
+                return;
+              }
+              const header = headerDrag.current;
+              if (header) {
+                const point = renderer.pointerToScene(clientX, clientY);
+                if (point) {
+                  const dx = point.x - header.start.x;
+                  const dy = point.y - header.start.y;
+                  if (Math.abs(dx) > 1 || Math.abs(dy) > 1) header.moved = true;
+                  setProject((current) => ({
+                    ...current,
+                    scenes: current.scenes.map((scene) => {
+                      if (scene.id !== selectedIdRef.current) return scene;
+                      return {
+                        ...scene,
+                        layout: withHeaderOffset(
+                          scene.layout,
+                          header.block,
+                          { x: header.base.x + dx, y: header.base.y + dy },
+                          scene.kind,
+                        ),
+                      };
+                    }),
+                  }));
+                }
                 return;
               }
               renderer.setHover(inside ? renderer.pointerToItem(clientX, clientY) : null);
