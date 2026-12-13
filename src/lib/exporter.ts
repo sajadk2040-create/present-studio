@@ -380,7 +380,8 @@ export function buildSrt(spans: SceneSpan[]): string {
   const cues: string[] = [];
   let index = 1;
   for (const span of spans) {
-    const sentences = splitSentences(span.scene.narration);
+    // صحنه‌ای که نریشنش خاموش است زیرنویس هم ندارد (۲٫۰٫۵۷)
+    const sentences = span.scene.narrationOff ? [] : splitSentences(span.scene.narration);
     if (!sentences.length) continue;
     const chars = sentences.reduce((sum, s) => sum + s.length, 0) || 1;
     const usable = Math.max(1, span.duration - 0.9);

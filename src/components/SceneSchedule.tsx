@@ -19,7 +19,6 @@ import {
   type SceneLayer,
 } from '../lib/layers';
 import { toFa } from '../lib/timeline';
-import { RefreshIcon } from './icons';
 
 /**
  * نوارِ زمانِ «همین صحنه» (۲٫۰٫۴۸).
@@ -132,7 +131,6 @@ export function SceneSchedule({
   latest.current = { scene, duration, local, onChange };
 
   /** لایه‌هایی که زمانشان با کشیدنِ نوار عوض می‌شود (نقشه، المان‌ها و آیتم‌ها) */
-  const movable = layers.filter((layer) => layer.editable);
 
   const startOf = (layer: SceneLayer) => layerStart(scene, layer, duration);
 
@@ -296,15 +294,6 @@ export function SceneSchedule({
     return list;
   }, [duration]);
 
-  const resetAll = () => {
-    let next = scene;
-    for (const layer of movable.filter((entry) => entry.scope !== 'scene')) {
-      next = withLayerStart(next, layer, null, duration);
-      next = withLayerDuration(next, layer, null, duration);
-    }
-    onChange(next);
-  };
-
   const ratio = duration > 0 ? local / duration : 0;
 
   return (
@@ -315,30 +304,12 @@ export function SceneSchedule({
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
-      <div className="schedule-head">
-        <strong className="schedule-title">
-          خطِ زمانِ اجزا
-          <span className="schedule-sub">
-            {scene.title?.trim() || KIND_LABEL[scene.kind] || 'صحنه'} ·{' '}
-            {toFa(duration.toFixed(1)).replace('.', '٫')} ثانیه
-          </span>
-        </strong>
-        <span className="schedule-hint">
-          {scene.kind === 'map' || scene.kind === 'focus'
-            ? 'کلِ نقشه (مسیر، نقاط و توقف‌ها) یک ردیف است و نقاط در تایم‌لاین نمی‌آیند؛ نوارِ آن و هر المانِ اضافه‌شده را افقی بکش — نزدیکِ خطِ زمان خودش اسنپ می‌شود'
-            : 'هر المانی که اضافه کنی یک ردیف می‌گیرد — نوارش را افقی بکش تا زمانِ نمایشش جلو/عقب برود؛ نزدیکِ خطِ زمان اسنپ می‌شود'}
-        </span>
-        <button
-          type="button"
-          className="ghost-button schedule-action"
-          onClick={resetAll}
-          disabled={!movable.length}
-          title="زمان و مدتِ همهٔ المان‌ها به چیدمانِ خودکار برمی‌گردد"
-        >
-          <RefreshIcon size={12} /> بازنشانی
-        </button>
-      </div>
-
+      {/*
+        سرصفحهٔ نوار جمع شد (۲٫۰٫۵۷). خواستهٔ کاربر: «نوارِ تایم‌لاین را جمع و
+        جور کنیم، بالای نوار توضیحات را حذف کنیم، هر ردیف عنوانش داخلِ خودش
+        باشد و دکمهٔ بازنشانی لازم نیست». پس عنوان/زیرعنوان/توضیحِ بلند و دکمهٔ
+        بازنشانی رفتند و نامِ هر ردیف داخلِ نوارِ همان ردیف نوشته می‌شود.
+      */}
       <div className={`schedule-scroll${zoom > 1 ? ' is-zoomed' : ''}`}>
         <div className="schedule-canvas" style={{ width: `${Math.max(1, zoom) * 100}%` }}>
           {/* خط‌کش + ردیف‌ها در یک بستر، تا خطِ زمان روی همه‌شان کشیده شود */}
@@ -392,20 +363,20 @@ export function SceneSchedule({
                        انگشتی یک ردیف را انتخاب نکند (۲٫۰٫۴۸) */
                     onClick={() => onSelectLayers([layer.id])}
                   >
-                    <div
-                      className="schedule-row-head"
-                      onPointerDown={(event) => beginDrag(event, layer, 'move')}
-                    >
-                      <span className="schedule-row-time" title="شروع و مدتِ نمایش">
-                        {toFa(start.toFixed(1)).replace('.', '٫')}s ·{' '}
-                        {toFa(visible.toFixed(1)).replace('.', '٫')}s
-                      </span>
-                      <span className="schedule-row-name">{layer.label}</span>
-                      <span className={`schedule-row-badge${custom ? ' is-custom' : ''}`}>
-                        {fixed ? 'ثابت' : custom ? 'دستی' : 'خودکار'}
-                      </span>
-                    </div>
                     <div className="schedule-bar-area">
+                      {/*
+                        نامِ ردیف داخلِ خودِ ردیف (۲٫۰٫۵۷): اگر نوار از ابتدا
+                        شروع نشده، فضای خالیِ سمتِ راست عنوان را نشان می‌دهد؛
+                        وگرنه همان برچسبِ داخلِ نوار دیده می‌شود.
+                      */}
+                      {right > 12 ? (
+                        <span
+                          className="schedule-row-tag"
+                          style={{ right: '4px', maxWidth: `calc(${Math.min(90, right)}% - 8px)` }}
+                        >
+                          {layer.label}
+                        </span>
+                      ) : null}
                       <div
                         className={`schedule-bar kind-${layer.kind}${fixed ? ' is-fixed' : ''}${
                           dragId === layer.id ? ' is-dragging' : ''
@@ -420,7 +391,16 @@ export function SceneSchedule({
                             : 'این المان زمانِ خودکار دارد و فقط نمایش داده می‌شود'
                         }
                       >
-                        <span className="schedule-bar-label">{layer.label}</span>
+                        <span className="schedule-bar-label">
+                          <span className="schedule-bar-name">{layer.label}</span>
+                          {width > 24 ? (
+                            <span className="schedule-bar-meta">
+                              {toFa(start.toFixed(1)).replace('.', '٫')}s ·{' '}
+                              {toFa(visible.toFixed(1)).replace('.', '٫')}s ·{' '}
+                              {fixed ? 'ثابت' : custom ? 'دستی' : 'خودکار'}
+                            </span>
+                          ) : null}
+                        </span>
                         {layer.editable ? (
                           <span
                             className="schedule-bar-handle is-end"

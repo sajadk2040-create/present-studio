@@ -2478,9 +2478,10 @@ export class StageRenderer {
     this.localTime = local;
     this.depthClock = local;
     this.depthSpan = Math.max(0.8, span.duration);
-    this.speechSeconds = span.scene.narration.trim()
-      ? estimateSpeechSeconds(span.scene.narration, project.narration.rate)
-      : 0;
+    this.speechSeconds =
+      !span.scene.narrationOff && span.scene.narration.trim()
+        ? estimateSpeechSeconds(span.scene.narration, project.narration.rate)
+        : 0;
 
     this.captionBox =
       this.aspect === 'vertical'
@@ -13964,7 +13965,8 @@ export class StageRenderer {
     accent: string,
   ): void {
     // اعراب فقط برای موتور صدا است؛ روی صحنه و زیرنویس نمایش داده نمی‌شود
-    const captionSource = stripDiacritics(scene.narration ?? '');
+    // نریشنِ خاموشِ صحنه (۲٫۰٫۵۷) هیچ زیرنویسی هم نمی‌آورد
+    const captionSource = scene.narrationOff ? '' : stripDiacritics(scene.narration ?? '');
     const sentences = captionSource
       ? captionSource
           .split(/(?<=[.!؟?])\s+|\n+/)

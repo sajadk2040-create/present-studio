@@ -120,7 +120,8 @@ export function sceneDurationIssue(
   scene: Scene,
   narrationEnabled: boolean,
 ): 'short' | 'long' | null {
-  if (!narrationEnabled) return null;
+  // نریشنِ خاموشِ صحنه (۲٫۰٫۵۷) مثلِ صحنهٔ بی‌نریشن حساب می‌شود
+  if (!narrationEnabled || scene.narrationOff) return null;
   const text = scene.narration.trim();
   if (!text) return null;
   const speech = estimateSpeechSeconds(text, 1);
@@ -197,7 +198,7 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
       }
     }
 
-    if (narrationEnabled && !scene.narration.trim()) {
+    if (narrationEnabled && !scene.narrationOff && !scene.narration.trim()) {
       push('warn', `narration-empty-${index}`, index, where, 'نریشن ندارد', 'نریشن روشن است ولی متن این صحنه خالی است؛ در خروجی این صحنه بی‌صدا می‌ماند.');
     }
 

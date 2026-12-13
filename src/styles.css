@@ -204,6 +204,9 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 /* ---------------- دکمه‌ها ---------------- */
@@ -794,7 +797,20 @@ button {
 }
 
 .transport-spacer {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/*
+  ۲٫۰٫۵۷ — جمع‌وجورشدنِ دکمه‌های نمایش روی صفحه‌های کوچک.
+  ایرادِ کاربر: «با کوچک شدن صفحه چیدمانِ دکمه‌های نمایش به‌هم می‌ریزد».
+  گروهِ ابزارها دیگر با فاصله‌گذارِ خالی به خطِ بعد پرت نمی‌شود؛ خودش به سمتِ
+  پایانِ ردیف می‌چسبد و اگر جا کم شد، به‌جای شکستن، تمیز می‌شکند.
+*/
+.transport-tools {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  margin-inline-start: auto;
 }
 
 .transport-volume {
@@ -874,14 +890,16 @@ input[type='range']::-moz-range-thumb {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: linear-gradient(180deg, rgba(12, 19, 29, 0.9), rgba(9, 14, 21, 0.9));
-  padding: 10px 12px 12px;
+  padding: 6px 10px 8px;
 }
 
 .timeline-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-bottom: 4px;
 }
 
 .timeline-title {
@@ -2563,7 +2581,47 @@ kbd {
   }
 }
 
+@media (max-width: 1100px) {
+  .topbar {
+    gap: 12px;
+    padding: 10px 14px;
+    flex-wrap: wrap;
+  }
+
+  .topbar-actions {
+    margin-inline-start: auto;
+  }
+
+  .topbar-actions .icon-text-btn {
+    padding: 6px 9px;
+  }
+}
+
+@media (max-width: 900px) {
+  /* فاصله‌گذارِ خالی و اسلایدرِ صدا حذف می‌شوند تا دکمه‌ها یک ردیفِ تمیز بمانند */
+  .transport-spacer {
+    display: none;
+  }
+
+  .transport-volume {
+    display: none;
+  }
+
+  .transport-tools {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
 @media (max-width: 640px) {
+  .transport-main {
+    gap: 8px;
+  }
+
+  .transport-tools {
+    gap: 4px;
+  }
+
   .topbar {
     padding: 10px 14px;
     gap: 10px;
@@ -9419,8 +9477,8 @@ input[type='time'] {
 .schedule-rows {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 246px;
+  gap: 3px;
+  max-height: 208px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -9428,8 +9486,8 @@ input[type='time'] {
 .schedule-row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: 0;
+  padding: 2px 4px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.025);
@@ -9504,7 +9562,7 @@ input[type='time'] {
 
 .schedule-bar-area {
   position: relative;
-  height: 22px;
+  height: 20px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.03);
   overflow: hidden;
@@ -9534,9 +9592,43 @@ input[type='time'] {
   cursor: default;
 }
 
+/* نامِ ردیف در فضای خالیِ سمتِ راستِ نوار (۲٫۰٫۵۷) */
+.schedule-row-tag {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  overflow: hidden;
+  color: var(--faint);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* ۲٫۰٫۵۷ — نام و زمانِ هر ردیف داخلِ نوارِ همان ردیف */
 .schedule-bar-label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.schedule-bar-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-2xs);
+  color: var(--text);
+}
+
+.schedule-bar-meta {
+  flex: 0 0 auto;
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
 }
 
 .schedule-bar-handle {

@@ -434,8 +434,11 @@ export function Timeline({
         endAudioDrag();
       }}
     >
+      {/*
+        سرصفحهٔ نوار جمع شد (۲٫۰٫۵۷): عنوانِ «نوار زمان» حذف شد و فقط چیپِ
+        صحنه و کلیدهای کار مانده‌اند تا نوار کوتاه‌تر و بی‌توضیح باشد.
+      */}
       <div className="timeline-head">
-        <span className="timeline-title">نوار زمان</span>
         {selectedSpan ? (
           <span className="timeline-scene-chip" title="همهٔ تنظیم‌های زیر همین صحنه را نشان می‌دهند">
             صحنهٔ {toFa(selectedIndex + 1)} ·{' '}

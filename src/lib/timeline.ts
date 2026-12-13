@@ -825,6 +825,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         title: scene.title ?? '',
         subtitle: scene.subtitle ?? '',
         narration: scene.narration ?? '',
+        // نریشنِ خاموشِ صحنه (۲٫۰٫۵۷) — فقط وقتی خاموش است ذخیره می‌شود
+        narrationOff: scene.narrationOff ? true : undefined,
         // یادداشت گوینده: فقط وقتی چیزی نوشته شده باشد ذخیره می‌شود تا
         // پروژه‌ی قدیمی بایت‌به‌بایت همان JSON قبلی را بدهد
         notes: normalizeNotes(scene.notes),

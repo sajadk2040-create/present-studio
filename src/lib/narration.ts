@@ -178,9 +178,11 @@ export function speechText(text: string, settings: NarrationSettings): string {
  * می‌مانند. در غیر این صورت متن صحنه با پیش‌پردازش خودکار خوانده می‌شود.
  */
 export function sceneSpeechText(
-  scene: { narration?: string; speechOverride?: string | null },
+  scene: { narration?: string; speechOverride?: string | null; narrationOff?: boolean },
   settings: NarrationSettings,
 ): string {
+  // نریشنِ خاموشِ صحنه (۲٫۰٫۵۷): هیچ صدایی برای این صحنه ساخته/پخش نمی‌شود
+  if (scene.narrationOff) return '';
   const override = (scene.speechOverride ?? '').trim();
   if (override) return override;
   return scene.narration ?? '';
@@ -1272,6 +1274,15 @@ export class Narrator {
     raw?: boolean;
   }): void {
     const { key, text, playing, settings, restartToken, raw = false } = params;
+    /**
+     * خاموش‌کردنِ نریشن (۲٫۰٫۵۷): پیش از هر چیز باید همان صدای در حالِ پخش
+     * متوقف شود. پیش‌تر این بررسی بعد از «خواندنِ نمونه» بود و در نتیجه اگر
+     * کاربر وسطِ خواندن دکمهٔ قطعِ صدا را می‌زد، صدا ادامه می‌داد.
+     */
+    if (!settings.enabled) {
+      if (this.speaking || this.paused || this.startTimer !== null) this.stop();
+      return;
+    }
     // در حال «خواندن نمونه» فقط همان متن صحنه خوانده می‌شود
     if (this.previewing) {
       if (!playing) return;
@@ -1281,7 +1292,7 @@ export class Narrator {
       settings.engine === 'server' || settings.engine === 'local'
         ? true
         : Boolean(this.synth);
-    if (!canSpeak || !settings.enabled) {
+    if (!canSpeak) {
       if (this.speaking || this.paused) this.stop();
       return;
     }

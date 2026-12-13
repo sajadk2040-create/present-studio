@@ -1,10 +1,6 @@
-import type { AspectId } from '../lib/aspect';
-import { ASPECTS, aspectDef } from '../lib/aspect';
 import { MoveIcon, TargetIcon } from './icons';
 
 export interface StageToolbarProps {
-  aspect: AspectId;
-  onAspectChange: (aspect: AspectId) => void;
   canEditLayout: boolean;
   editingLayout: boolean;
   onToggleLayoutEdit: () => void;
@@ -21,10 +17,12 @@ export interface StageToolbarProps {
  * دکمه‌های «نسبت تصویر» و «جابه‌جایی چیدمان» پیش‌تر روی خودِ بوم شناور بودند
  * و جلوی کار روی اسلاید را می‌گرفتند. حالا بیرون از قاب‌اند و بوم فقط نمایش
  * و کلیک/کشیدن خودِ آیتم‌هاست.
+ *
+ * از ۲٫۰٫۵۷ خواستهٔ کاربر: «در بالای کادر نمایش گزینه‌های قاب را در دکمهٔ
+ * خروجی ببریم». پس چیپ‌های «قاب» از این نوار برداشته شدند؛ همان انتخابِ قاب
+ * (با پیش‌نمایشِ شکل و اندازهٔ خروجی) داخلِ پنجرهٔ «خروجی» است.
  */
 export function StageToolbar({
-  aspect,
-  onAspectChange,
   canEditLayout,
   editingLayout,
   onToggleLayoutEdit,
@@ -32,27 +30,8 @@ export function StageToolbar({
   onToggleCanvasEdit,
   selectedLabel,
 }: StageToolbarProps) {
-  const def = aspectDef(aspect);
   return (
     <div className="stage-toolbar" dir="rtl">
-      <span className="stage-toolbar-group" role="group" aria-label="نسبت تصویر">
-        <span className="stage-toolbar-label">قاب</span>
-        {ASPECTS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`chip-btn${item.id === def.id ? ' is-active' : ''}`}
-            onClick={() => onAspectChange(item.id)}
-            title={item.note}
-            aria-pressed={item.id === def.id}
-          >
-            {item.label}
-          </button>
-        ))}
-      </span>
-
-      <span className="stage-toolbar-sep" aria-hidden="true" />
-
       <button
         type="button"
         className={`chip-btn${canvasEdit ? ' is-active' : ''}`}

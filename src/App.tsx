@@ -174,11 +174,13 @@ function needsLocalModel(project: Project): boolean {
 }
 
 function narrationPieces(project: Project): SpeechPiece[] {
-  return project.scenes.map((scene) =>
-    hasSpeechOverride(scene)
+  return project.scenes.map((scene) => {
+    // صحنه‌ای که نریشنش خاموش است هیچ قطعه‌ای برای ساخت صدا ندارد (۲٫۰٫۵۷)
+    if (scene.narrationOff) return '';
+    return hasSpeechOverride(scene)
       ? { text: (scene.speechOverride ?? '').trim(), raw: true }
-      : scene.narration,
-  );
+      : scene.narration;
+  });
 }
 
 export default function App() {
@@ -2194,6 +2196,23 @@ export default function App() {
     [project.narration, updateProject],
   );
 
+  /**
+   * کلیدِ «قطعِ صدا / نریشن» (۲٫۰٫۵۷).
+   *
+   * ایرادِ کاربر: «در پخش نیز دکمهٔ قطعِ صدای نریشن را خاموش نمی‌کرد». تغییرِ
+   * `narration.enabled` فقط تنظیم را عوض می‌کرد و صدایی که همین حالا در حالِ
+   * خواندن بود (پیش‌نمایش یا وسطِ پخش) ادامه می‌داد. حالا با خاموش‌کردن، همان
+   * لحظه خواننده متوقف می‌شود و متنِ خوانده‌نشده هم پاک می‌شود.
+   */
+  const toggleNarrationAudio = useCallback(
+    (enabled: boolean) => {
+      changeNarration({ enabled });
+      if (!enabled) narrator.stop();
+    },
+    [changeNarration],
+  );
+
+
   /* ---------- تمام‌صفحه ---------- */
   const toggleFullscreen = useCallback(async () => {
     const frame = document.getElementById('stage-frame');
@@ -2255,7 +2274,7 @@ export default function App() {
         case 'n':
         case 'N':
           event.preventDefault();
-          changeNarration({ enabled: !project.narration.enabled });
+          toggleNarrationAudio(!project.narration.enabled);
           break;
         case 'Escape':
           setExportOpen(false);
@@ -2274,7 +2293,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [changeNarration, player, project.narration.enabled, toggleFullscreen]);
+  }, [player, project.narration.enabled, toggleFullscreen, toggleNarrationAudio]);
 
   /* ---------- فایل ---------- */
   const exportJson = useCallback(() => {
@@ -2497,6 +2516,7 @@ export default function App() {
               player.pause();
               setExportOpen(true);
             }}
+            title="خروجی ویدیو/تصویر/زیرنویس — انتخابِ قاب (نسبت تصویر) هم همین‌جاست"
           >
             <DownloadIcon size={16} />
             خروجی
@@ -2538,8 +2558,6 @@ export default function App() {
         >
           {!present ? (
             <StageToolbar
-              aspect={aspect}
-              onAspectChange={changeAspect}
               canEditLayout={canEditLayout}
               editingLayout={!player.playing && !present && !layoutHandlesHidden}
               onToggleLayoutEdit={toggleLayoutEdit}
@@ -2779,7 +2797,7 @@ export default function App() {
             onNext={player.next}
             onRestart={player.restart}
             onSeek={player.seek}
-            onNarrationToggle={(enabled) => changeNarration({ enabled })}
+            onNarrationToggle={toggleNarrationAudio}
             onCaptionsToggle={(captions) => changeNarration({ captions })}
             onVolume={(volume) => changeNarration({ volume })}
             onFullscreen={toggleFullscreen}

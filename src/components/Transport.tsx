@@ -100,7 +100,7 @@ export function Transport({
 
         <div className="transport-spacer" />
 
-        <div className="transport-group">
+        <div className="transport-group transport-tools">
           <IconButton
             label={narrationOn ? 'خاموش‌کردن نریشن' : 'روشن‌کردن نریشن'}
             onClick={() => onNarrationToggle(!narrationOn)}

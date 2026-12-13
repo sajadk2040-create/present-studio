@@ -1332,9 +1332,30 @@ export function Inspector({
         این صحنه لازم نیست» نباید پنل را شلوغ کند. حالا یک عنوانِ جمع‌شونده
         است، پیش‌فرض بسته، ولی متن و زمانش (مدت نمایش) بیرون و در دسترس می‌ماند.
       */}
-      <details className="panel-fold">
+      {/*
+        نریشنِ صحنه: کلیدِ روشن/خاموش (۲٫۰٫۵۷).
+
+        خواستهٔ کاربر: «در تنظیماتِ نریشن صحنه دکمهٔ روشن و خاموش باشد و در صورت
+        روشن‌شدن تنظیماتِ دیگر مثل مدتِ نمایش و متنِ صحنه و سایر جزئیات ظاهر
+        گردد». تا وقتی خاموش است فقط همین کلید دیده می‌شود؛ با روشن‌شدن، متن،
+        ابزارِ تلفظ، نریشنِ آماده و مدتِ نمایش می‌آید. متن پاک نمی‌شود؛ فقط
+        خواندن/زیرنویس/تخمینِ مدت از آن متوقف می‌شود.
+      */}
+      <Toggle
+        label="نریشن این صحنه"
+        hint={
+          scene.narrationOff
+            ? 'خاموش: این صحنه بی‌صدا و بی‌زیرنویس پخش می‌شود؛ متنش محفوظ می‌ماند'
+            : 'روشن: متن، مدتِ نمایش و جزئیاتِ نریشن همین پایین است'
+        }
+        checked={!scene.narrationOff}
+        onChange={(on) => patch({ narrationOff: on ? undefined : true })}
+      />
+
+      {!scene.narrationOff ? (
+      <details className="panel-fold" open>
         <summary>
-          <span>نریشن و یادداشت گوینده</span>
+          <span>متن و جزئیاتِ نریشن</span>
           <span className="panel-fold-hint">{toFa(scene.narration.length)} نویسه</span>
         </summary>
       <div className="field-label">
@@ -1556,6 +1577,10 @@ export function Inspector({
         </div>
       ) : null}
       </details>
+      ) : null}
+
+      {!scene.narrationOff ? (
+      <>
 
 
       <Toggle
@@ -1596,6 +1621,8 @@ export function Inspector({
         >
           به‌روزرسانی مدت از روی نریشن
         </button>
+      ) : null}
+      </>
       ) : null}
     </div>
   );
