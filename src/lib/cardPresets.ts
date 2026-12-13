@@ -9,18 +9,21 @@
  * عمومی است تا انواع دیگرِ المان هم بدونِ تغییرِ ذخیره‌سازی اضافه شوند.
  */
 
-import type { StatItem } from '../types';
+import type { OverlayItem, StatItem, Widget } from '../types';
 import { normalizeStatParts } from './cardParts';
 
-export type ElementPresetKind = 'stat';
+export type ElementPresetKind = 'stat' | 'widget' | 'overlay';
+
+/** بدنهٔ الگو، بسته به نوعش */
+export type ElementPresetBody = StatItem | Widget | OverlayItem;
 
 export interface ElementPreset {
   id: string;
   kind: ElementPresetKind;
-  /** نامی که کاربر می‌دهد (پیش‌فرض: برچسبِ خودِ کارت) */
+  /** نامی که کاربر می‌دهد (پیش‌فرض: عنوان/برچسبِ خودِ المان) */
   name: string;
-  /** بدنهٔ المان؛ برای کارت همان `StatItem` است */
-  body: StatItem;
+  /** بدنهٔ المان؛ کارتِ شاخص، کارتِ داشبورد یا المانِ رویدادی */
+  body: ElementPresetBody;
   savedAt: number;
 }
 
@@ -46,21 +49,35 @@ const newPresetId = (): string => {
 function normalizePreset(raw: unknown): ElementPreset | null {
   if (!raw || typeof raw !== 'object') return null;
   const entry = raw as Partial<ElementPreset>;
-  if (entry.kind !== 'stat') return null;
-  const body = (entry.body ?? {}) as StatItem;
-  if (typeof body.label !== 'string' && typeof body.value !== 'string') return null;
+  const kind = entry.kind;
+  if (kind !== 'stat' && kind !== 'widget' && kind !== 'overlay') return null;
+  const savedAt = Number(entry.savedAt) || Date.now();
+  const fallbackName = entry.name ? String(entry.name).slice(0, 60) : '';
+  if (kind === 'stat') {
+    const body = (entry.body ?? {}) as StatItem;
+    if (typeof body.label !== 'string' && typeof body.value !== 'string') return null;
+    return {
+      id: typeof entry.id === 'string' && entry.id ? entry.id : newPresetId(),
+      kind,
+      name: fallbackName || (body.label ?? 'کارت').toString().slice(0, 60),
+      body: {
+        ...body,
+        label: (body.label ?? '').toString(),
+        value: (body.value ?? '').toString(),
+        hint: body.hint ? body.hint.toString() : undefined,
+        parts: normalizeStatParts(body.parts) ?? undefined,
+      },
+      savedAt,
+    };
+  }
+  const body = (entry.body ?? {}) as { kind?: string; title?: string } & Record<string, unknown>;
+  if (typeof body.kind !== 'string') return null;
   return {
     id: typeof entry.id === 'string' && entry.id ? entry.id : newPresetId(),
-    kind: 'stat',
-    name: (entry.name ?? body.label ?? 'کارت').toString().slice(0, 60),
-    body: {
-      ...body,
-      label: (body.label ?? '').toString(),
-      value: (body.value ?? '').toString(),
-      hint: body.hint ? body.hint.toString() : undefined,
-      parts: normalizeStatParts(body.parts) ?? undefined,
-    },
-    savedAt: Number(entry.savedAt) || Date.now(),
+    kind,
+    name: fallbackName || (body.title ?? 'المان').toString().slice(0, 60),
+    body: body as unknown as Widget | OverlayItem,
+    savedAt,
   };
 }
 
@@ -95,20 +112,39 @@ export function listElementPresets(kind?: ElementPresetKind): ElementPreset[] {
   return kind ? all.filter((entry) => entry.kind === kind) : all;
 }
 
-/** ذخیرهٔ یک کارت به‌عنوان الگو؛ خروجی = همان الگوی ساخته‌شده */
-export function saveCardPreset(stat: StatItem, name?: string): ElementPreset {
+/**
+ * ذخیرهٔ هر المان به‌عنوان الگو (۲٫۱٫۱ برای کارت، ۲٫۱٫۲ برای بقیهٔ المان‌ها).
+ * شناسه‌ها هنگامِ «افزودن» تازه می‌شوند تا دو نسخه در یک صحنه قاطی نشوند.
+ */
+export function saveElementPreset(
+  kind: ElementPresetKind,
+  body: ElementPresetBody,
+  name?: string,
+): ElementPreset {
+  const label =
+    kind === 'stat'
+      ? (body as StatItem).label
+      : ((body as { title?: string }).title ?? '');
   const preset: ElementPreset = {
     id: newPresetId(),
-    kind: 'stat',
-    name: (name?.trim() || stat.label?.trim() || 'کارت بدونِ نام').slice(0, 60),
-    body: {
-      ...stat,
-      parts: normalizeStatParts(stat.parts) ?? undefined,
-    },
+    kind,
+    name: (name?.trim() || (label ?? '').trim() || 'المان بدونِ نام').slice(0, 60),
+    body:
+      kind === 'stat'
+        ? {
+            ...(body as StatItem),
+            parts: normalizeStatParts((body as StatItem).parts) ?? undefined,
+          }
+        : { ...(body as unknown as Record<string, unknown>) } as unknown as Widget | OverlayItem,
     savedAt: Date.now(),
   };
   writeAll([preset, ...readAll()]);
   return preset;
+}
+
+/** ذخیرهٔ یک کارت به‌عنوان الگو؛ خروجی = همان الگوی ساخته‌شده */
+export function saveCardPreset(stat: StatItem, name?: string): ElementPreset {
+  return saveElementPreset('stat', stat, name);
 }
 
 export function removeElementPreset(id: string): void {

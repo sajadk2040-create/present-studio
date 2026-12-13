@@ -1,7 +1,22 @@
+import { toFa } from '../lib/timeline';
+
 export interface StageToolbarProps {
   /** شناسه‌ی آیتم انتخاب‌شده، برای متن راهنما */
   selectedLabel?: string | null;
+  /** تعداد المان‌های انتخاب‌شده؛ از ۲ به بالا نوارِ تراز می‌آید (۲٫۱٫۲) */
+  selectionCount?: number;
+  onAlign?: (mode: 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY') => void;
+  onDistribute?: (axis: 'x' | 'y') => void;
 }
+
+const ALIGN_MODES = [
+  ['right', 'راست'],
+  ['centerX', 'وسط'],
+  ['left', 'چپ'],
+  ['top', 'بالا'],
+  ['centerY', 'میانه'],
+  ['bottom', 'پایین'],
+] as const;
 
 /**
  * نوار ابزار بالای بوم (از ۲٫۰٫۰).
@@ -14,7 +29,12 @@ export interface StageToolbarProps {
  * خروجی ببریم». پس چیپ‌های «قاب» از این نوار برداشته شدند؛ همان انتخابِ قاب
  * (با پیش‌نمایشِ شکل و اندازهٔ خروجی) داخلِ پنجرهٔ «خروجی» است.
  */
-export function StageToolbar({ selectedLabel }: StageToolbarProps) {
+export function StageToolbar({
+  selectedLabel,
+  selectionCount = 0,
+  onAlign,
+  onDistribute,
+}: StageToolbarProps) {
   return (
     <div className="stage-toolbar" dir="rtl">
       {/*
@@ -23,6 +43,48 @@ export function StageToolbar({ selectedLabel }: StageToolbarProps) {
         المانی را برای چیدمانِ دستی بگیرد؛ دکمه‌ای برای پنهان/نمایان‌کردن‌شان
         لازم نیست.
       */}
+      {/*
+        تراز و فاصله‌گذاری مستقیم بالای بوم (۲٫۱٫۲): خواستهٔ کاربر «امکان انتخاب
+        چند مورد و تراز کردن فاصله بین آن‌ها». فقط وقتی می‌آید که بیش از یک
+        المان انتخاب شده باشد، تا نوارِ بالای بوم شلوغ نشود.
+      */}
+      {onAlign && selectionCount >= 2 ? (
+        <div className="align-bar" role="group" aria-label="تراز المان‌های انتخاب‌شده">
+          <span className="align-bar-title">{toFa(selectionCount)} المان</span>
+          {ALIGN_MODES.map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              className="chip-btn"
+              onClick={() => onAlign(mode)}
+              title={`همهٔ المان‌های انتخاب‌شده از «${label}» هم‌تراز می‌شوند`}
+            >
+              {label}
+            </button>
+          ))}
+          {onDistribute && selectionCount >= 3 ? (
+            <>
+              <button
+                type="button"
+                className="chip-btn"
+                onClick={() => onDistribute('x')}
+                title="دو سر ثابت می‌مانند و فاصلهٔ افقیِ بین کارت‌ها یکسان می‌شود"
+              >
+                فاصلهٔ افقی
+              </button>
+              <button
+                type="button"
+                className="chip-btn"
+                onClick={() => onDistribute('y')}
+                title="دو سر ثابت می‌مانند و فاصلهٔ عمودیِ بین کارت‌ها یکسان می‌شود"
+              >
+                فاصلهٔ عمودی
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
       <span className="stage-toolbar-hint">
         {selectedLabel
           ? `انتخاب‌شده: ${selectedLabel} — بگیر و بکش تا جابه‌جا شود`

@@ -10765,3 +10765,19 @@ body.is-scene-dragging * {
   pointer-events: none;
   z-index: 4;
 }
+
+/* نوارِ ترازِ المان‌های انتخاب‌شده بالای بوم (۲٫۱٫۲) */
+.align-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.align-bar-title {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}

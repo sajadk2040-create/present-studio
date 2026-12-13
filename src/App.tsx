@@ -2636,7 +2636,12 @@ export default function App() {
           }}
         >
           {!present ? (
-            <StageToolbar selectedLabel={selectedLayerLabel} />
+            <StageToolbar
+              selectedLabel={selectedLayerLabel}
+              selectionCount={selectedLayers.length}
+              onAlign={alignItems}
+              onDistribute={distributeItems}
+            />
           ) : null}
           <Stage
             canvasRef={canvasRef}
