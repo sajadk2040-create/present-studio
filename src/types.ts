@@ -599,6 +599,12 @@ export interface BaseScene {
     stagger: number;
     guide: 'none' | 'underline';
   } | null;
+  /**
+   * افکتِ ورود/خروجِ هر آیتم، هم‌تراز با `itemTiming`/`itemDuration`
+   * (۲٫۰٫۵۳). خالی/`null` یعنی همان رفتارِ خودکارِ قبلی.
+   */
+  itemAnim?: (OverlayAnim | null)[] | null;
+  itemExit?: (OverlayExit | null)[] | null;
   /** فاصله‌ی زمانی ظاهر شدن موردهای فهرست/شاخص‌ها (ثانیه) */
   itemStagger?: number;
   /** انتظار پیش از ظاهر شدن نخستین مورد (ثانیه) */

@@ -9,6 +9,7 @@
 
 import type { OverlayAnim, OverlayExit, OverlayItem, OverlayKind, OverlayRow } from '../types';
 import { ITEM_TIMING_MAX } from './layers';
+import { EXIT_EFFECTS, ENTER_EFFECTS } from './itemFx';
 
 export const OVERLAY_KINDS: OverlayKind[] = [
   'callout',
@@ -288,10 +289,10 @@ export function normalizeOverlay(value: unknown): OverlayItem | null {
   if (Number.isFinite(opacity) && opacity < 0.99) {
     overlay.opacity = Math.round(clamp(opacity, 0.1, 1) * 100) / 100;
   }
-  if (OVERLAY_ENTER.some((entry) => entry.value === input.anim)) {
+  if (ENTER_EFFECTS.includes(input.anim as OverlayAnim)) {
     overlay.anim = input.anim;
   }
-  if (OVERLAY_EXIT.some((entry) => entry.value === input.animOut)) {
+  if (EXIT_EFFECTS.includes(input.animOut as OverlayExit)) {
     overlay.animOut = input.animOut;
   }
   const start = Number(input.start);

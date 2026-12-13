@@ -39,7 +39,9 @@ import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeChoreo, normalizeSceneAnim } from './anim';
 import {
   ITEM_TIMING_MAX,
+  normalizeItemAnim,
   normalizeItemDuration,
+  normalizeItemExit,
   normalizeItemLock,
   normalizeItemOffset,
   normalizeItemTiming,
@@ -865,6 +867,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         // زمان آیتم‌ها (۱٫۹۹٫۰): فقط وقتی کاربر جابه‌جا کرده باشد ذخیره می‌شود
         itemTiming: normalizeItemTiming(scene.itemTiming) ?? undefined,
         itemDuration: normalizeItemDuration(scene.itemDuration) ?? undefined,
+        itemAnim: normalizeItemAnim(scene.itemAnim) ?? undefined,
+        itemExit: normalizeItemExit(scene.itemExit) ?? undefined,
         itemOffset: normalizeItemOffset(scene.itemOffset) ?? undefined,
         itemLock: normalizeItemLock(scene.itemLock, 64) ?? undefined,
         /**

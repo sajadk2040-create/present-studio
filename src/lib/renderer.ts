@@ -64,8 +64,16 @@ import {
   zoomCameraAt,
   type MapCamera,
 } from './mapView';
-import { OVERLAY_ENTER_SECONDS, OVERLAY_EXIT_SECONDS, overlayEnterPose, overlayExitPose } from './overlays';
 import {
+  OVERLAY_ENTER_SECONDS,
+  OVERLAY_EXIT_SECONDS,
+  overlayEnterPose,
+  overlayExitPose,
+  type OverlayPose,
+} from './overlays';
+import {
+  itemEnterAt,
+  itemExitAt,
   layerDurationAt,
   layerOffset,
   layerStartAt,
@@ -2791,6 +2799,50 @@ export class StageRenderer {
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
     ctx.translate(-cx, -cy);
+  }
+
+  /** مقیاسِ جدا در محورِ افقی/عمودی حول یک مرکز (برای افکتِ «چرخش») */
+  private scaleAboutXY(cx: number, cy: number, sx: number, sy: number): void {
+    if (Math.abs(sx - 1) < 0.0005 && Math.abs(sy - 1) < 0.0005) return;
+    const ctx = this.ctx;
+    ctx.translate(cx, cy);
+    ctx.scale(sx, sy);
+    ctx.translate(-cx, -cy);
+  }
+
+  /**
+   * افکتِ کاتالوگ برای یک آیتمِ صحنه (۲٫۰٫۵۳).
+   *
+   * خواستهٔ کاربر: «همین کاتالوگِ ورود/خروج برای کارت‌های خودِ صحنه هم جداگانه
+   * تنظیم شود». اگر برای آن آیتم افکتی انتخاب نشده باشد `active: false` و حالتِ
+   * خنثی برمی‌گردد، پس ظاهرِ پروژه‌های قدیمی عیناً حفظ می‌شود.
+   */
+  private itemFxPose(
+    scene: Scene,
+    index: number,
+    appear: number,
+    fade: number,
+  ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean } {
+    const enter = itemEnterAt(scene, index);
+    const exit = itemExitAt(scene, index);
+    const neutral: OverlayPose = { alpha: 1, dx: 0, dy: 0, scale: 1, squash: 1 };
+    if (!enter && !exit) {
+      return { ...neutral, active: false, hasEnter: false, hasExit: false };
+    }
+    const t = clamp(appear, 0, 1);
+    const out = clamp(1 - fade, 0, 1);
+    const a = enter ? overlayEnterPose(enter, t, true) : neutral;
+    const b = exit ? overlayExitPose(exit, out, true) : neutral;
+    return {
+      alpha: a.alpha * b.alpha,
+      dx: a.dx + b.dx,
+      dy: a.dy + b.dy,
+      scale: a.scale * b.scale,
+      squash: a.squash * b.squash,
+      active: true,
+      hasEnter: Boolean(enter),
+      hasExit: Boolean(exit),
+    };
   }
 
   private drawBackground(pal: Palette, project: Project): void {
@@ -11445,18 +11497,32 @@ export class StageRenderer {
           ) * this.motion.drawer
         : 0;
       const y = startY + index * rowGap;
-      const slide = (1 - appear) * 26;
+      // پایانِ مدتِ نمایش (۲٫۰٫۴۷): بعد از این ثانیه‌ها نرم محو می‌شود
+      const durationFade = this.itemDurationFade(scene, index, from, local);
+      if (durationFade <= 0.001) return;
+      /**
+       * افکتِ کاتالوگِ همین سطر (۲٫۰٫۵۳). بی‌افکت ⇒ همان «برخاستنِ ۲۶ پیکسلی»
+       * قبلی؛ با افکت ⇒ جای آن را افکتِ انتخابی می‌گیرد.
+       */
+      const fx = this.itemFxPose(scene, index, appear, durationFade);
+      const slide = fx.hasEnter ? 0 : (1 - appear) * 26;
       const exitX = -exit * (STAGE_W * 0.55);
       const exitAlpha = 1 - exit;
       // جای دستی همین سطر روی صحنه (۱٫۹۹٫۲)
       const off = layerOffset(scene, index);
-      // پایانِ مدتِ نمایش (۲٫۰٫۴۷): بعد از این ثانیه‌ها نرم محو می‌شود
-      const durationFade = this.itemDurationFade(scene, index, from, local);
-      if (durationFade <= 0.001) return;
       // هاور روی یک مورد: نوار پشت سطر روشن می‌شود و شماره پررنگ
       ctx.save();
-      ctx.globalAlpha *= exitAlpha * durationFade;
-      ctx.translate(exitX + off.x, off.y);
+      ctx.globalAlpha *= exitAlpha * (fx.hasExit ? 1 : durationFade) * fx.alpha;
+      if (fx.scale !== 1 || fx.squash !== 1) {
+        // مرکزِ همان کادرِ سطر، تا «ترکیدن/چرخش» از مرکز خودش باز شود
+        this.scaleAboutXY(
+          138 + (STAGE_W - 292) / 2,
+          y + 20 - slide,
+          fx.scale * fx.squash,
+          fx.scale,
+        );
+      }
+      ctx.translate(fx.dx + exitX + off.x, fx.dy + off.y);
       const hovered = this.hovering(150, y - 22 - slide, STAGE_W - 320, 84);
       this.markHit(`item-${index}`, 150 + off.x, y - 22 - slide + off.y, STAGE_W - 320, 84);
       if (hovered) {
@@ -12530,13 +12596,24 @@ export class StageRenderer {
       const x = grid.right - grid.w - col * (grid.w + grid.gapX);
       const y = grid.top + row * (grid.h + grid.gapY);
       const appear = this.ease(clamp((local - sceneItemStart(scene, index)) / 0.55));
-      const lift = (1 - appear) * 26;
+      /** افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) — با «زوم کارت» و بزرگ‌نماییِ کارتِ فعال جمع می‌شود */
+      const fade = this.itemDurationFade(scene, index, sceneItemStart(scene, index), local);
+      if (fade <= 0.001) return;
+      const fx = this.itemFxPose(scene, index, appear, fade);
+      const lift = (fx.hasEnter ? 0 : (1 - appear) * 26) + fx.dy;
       const active = index === activeIndex ? clamp(local / 1.2) : 0;
       const hovered = this.hovering(x, y + lift, grid.w, grid.h);
       ctx.save();
+      ctx.globalAlpha *= (fx.hasExit ? 1 : fade) * fx.alpha;
       // کارت فعال کمی بزرگ‌تر می‌شود تا فوکس فقط به بلور وابسته نباشد
       const bump = 1 + 0.028 * active;
-      this.scaleAbout(x + grid.w / 2, y + grid.h / 2 + lift, this.cardScale(appear) * bump);
+      this.scaleAbout(
+        x + grid.w / 2,
+        y + grid.h / 2 + lift,
+        this.cardScale(appear) * bump * fx.scale,
+      );
+      if (fx.squash !== 1) this.scaleAboutXY(x + grid.w / 2, y + grid.h / 2 + lift, fx.squash, 1);
+      if (fx.dx) ctx.translate(fx.dx, 0);
       this.drawBoardWidget(widget, x, y + lift, grid.w, grid.h, appear, active, hovered, scenePal, accent);
       ctx.restore();
       // ناحیه‌ی فوکس: کارتی که نوبتش است (بقیه بلور می‌شوند)
@@ -12972,9 +13049,20 @@ export class StageRenderer {
       );
       if (durationFade <= 0.001) return;
 
+      /**
+       * افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) — روی همان بزرگ‌نماییِ کارت سوار
+       * می‌شود، پس با «زوم کارت‌ها» هم جمع می‌شود.
+       */
+      const fx = this.itemFxPose(scene, index, appear, durationFade);
       ctx.save();
-      ctx.globalAlpha *= durationFade;
-      this.scaleAbout(x + cardW / 2, y + cardH / 2 + lift, this.cardScale(appear));
+      ctx.globalAlpha *= (fx.hasExit ? 1 : durationFade) * fx.alpha;
+      this.scaleAbout(
+        x + cardW / 2,
+        y + cardH / 2 + lift,
+        this.cardScale(appear) * fx.scale,
+      );
+      if (fx.squash !== 1) this.scaleAboutXY(x + cardW / 2, y + cardH / 2 + lift, fx.squash, 1);
+      if (fx.dx || fx.dy) ctx.translate(fx.dx, fx.dy);
       drawPill(
         ctx,
         x,
@@ -13167,9 +13255,19 @@ export class StageRenderer {
       );
       if (durationFade <= 0.001) return;
 
+      /** افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) */
+      const fx = this.itemFxPose(scene, index, appear, durationFade);
       ctx.save();
-      ctx.globalAlpha *= durationFade;
-      this.scaleAbout(x + cardW / 2, y + cardHNow / 2 + lift, this.cardScale(appear));
+      ctx.globalAlpha *= (fx.hasExit ? 1 : durationFade) * fx.alpha;
+      this.scaleAbout(
+        x + cardW / 2,
+        y + cardHNow / 2 + lift,
+        this.cardScale(appear) * fx.scale,
+      );
+      if (fx.squash !== 1) {
+        this.scaleAboutXY(x + cardW / 2, y + cardHNow / 2 + lift, fx.squash, 1);
+      }
+      if (fx.dx || fx.dy) ctx.translate(fx.dx, fx.dy);
       ctx.save();
       drawPill(
         ctx,

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react';
-import type { Scene } from '../types';
+import type { OverlayAnim, OverlayExit, Scene } from '../types';
 import {
   ITEM_DURATION_MIN,
   ITEM_TIMING_MAX,
@@ -11,8 +11,11 @@ import {
   layerOffset,
   layerStart,
   layerVisible,
+  itemEnterAt,
+  itemExitAt,
   sceneItemStart,
   sceneLayers,
+  withItemFx,
   withItemLock,
   withLayerDuration,
   withLayerOffset,
@@ -20,6 +23,8 @@ import {
   type SceneLayer,
 } from '../lib/layers';
 import { OverlayFields } from './OverlayEditor';
+import { Select } from './primitives';
+import { OVERLAY_ENTER, OVERLAY_EXIT } from '../lib/overlays';
 import { normalizeSpatial, SPATIAL_ITEM_MOVE } from '../lib/spatial';
 import { toFa } from '../lib/timeline';
 
@@ -446,6 +451,51 @@ export function LayerEditor({
             ? `تا پایان صحنه (${toFa(Math.max(0, duration - startValue).toFixed(1))}s) روی صفحه می‌ماند`
             : `بعد از ${toFa((layerDurationAt(scene, layer.index) ?? 0).toFixed(1))}s نرم محو می‌شود`}
         </span>
+        {/*
+          کاتالوگِ ورود/خروجِ خودِ کارت (۲٫۰٫۵۳): همان فهرستِ المان‌های
+          اضافه‌شده، این‌جا برای آیتم‌های خودِ صحنه. «خودکار» یعنی همان رفتارِ
+          قبلی، پس تغییرِ ناخواسته‌ای در ظاهرِ پروژه‌های قدیمی نمی‌دهد.
+        */}
+        <label className="layer-editor-field">
+          <span>انیمیشنِ ورود</span>
+          <Select
+            value={itemEnterAt(scene, layer.index) ?? ''}
+            onChange={(event) =>
+              onChange(
+                withItemFx(scene, layer.index, {
+                  enter: (event.target.value || null) as OverlayAnim | null,
+                }),
+              )
+            }
+          >
+            <option value="">خودکار (همیشگی)</option>
+            {OVERLAY_ENTER.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label} — {entry.note}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="layer-editor-field">
+          <span>انیمیشنِ خروج</span>
+          <Select
+            value={itemExitAt(scene, layer.index) ?? ''}
+            onChange={(event) =>
+              onChange(
+                withItemFx(scene, layer.index, {
+                  exit: (event.target.value || null) as OverlayExit | null,
+                }),
+              )
+            }
+          >
+            <option value="">محوِ ساده (پیش‌فرض)</option>
+            {OVERLAY_EXIT.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label} — {entry.note}
+              </option>
+            ))}
+          </Select>
+        </label>
       </div>
 
       <ItemFields scene={scene} index={layer.index} onChange={onChange} />

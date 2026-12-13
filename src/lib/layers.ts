@@ -12,8 +12,9 @@
  * استفاده می‌کنند، پس عددی که در نوار زمان می‌بینی دقیقاً همان چیزی است که
  * رندر می‌شود.
  */
-import type { OverlayItem, Scene } from '../types';
+import type { OverlayAnim, OverlayExit, OverlayItem, Scene } from '../types';
 import { choreoDelay } from './anim';
+import { isEnterEffect, isExitEffect } from './itemFx';
 import { normalizeSpatial } from './spatial';
 
 /** لایه‌ی قابل نمایش در تایم‌لاین صحنه */
@@ -663,6 +664,64 @@ export function withLayerDuration(
     return withSceneWindow(scene, { duration }, sceneDuration);
   }
   return withLayerDurationAt(scene, layer.index, duration);
+}
+
+/* ======================================================================
+ * افکتِ ورود/خروجِ هر آیتم (۲٫۰٫۵۳)
+ *
+ * خواستهٔ کاربر: «همین کاتالوگِ ورود/خروج برای کارت‌های خودِ صحنه هم جداگانه
+ * تنظیم شود». دو آرایه هم‌تراز با `itemTiming`/`itemDuration`: هر خانه افکتِ
+ * همان آیتم است و `null` یعنی همان رفتارِ خودکارِ قبلی، تا پروژه‌های قدیمی
+ * عیناً مثل قبل دیده شوند.
+ * ====================================================================== */
+
+/** افکتِ ورودِ آیتم؛ `null` = رفتارِ خودکار */
+export function itemEnterAt(scene: Scene, index: number): OverlayAnim | null {
+  const value = scene.itemAnim?.[index];
+  return isEnterEffect(value) ? value : null;
+}
+
+/** افکتِ خروجِ آیتم؛ `null` = محوِ سادهٔ پایانِ مدت */
+export function itemExitAt(scene: Scene, index: number): OverlayExit | null {
+  const value = scene.itemExit?.[index];
+  return isExitEffect(value) ? value : null;
+}
+
+/** ثبت/پاک‌کردنِ افکتِ یک آیتم (هم‌تراز با تعدادِ آیتم‌های صحنه) */
+export function withItemFx(
+  scene: Scene,
+  index: number,
+  patch: { enter?: OverlayAnim | null; exit?: OverlayExit | null },
+): Scene {
+  const count = Math.max(index + 1, itemCount(scene), 1);
+  const list = <T,>(source: readonly (T | null)[] | null | undefined): (T | null)[] =>
+    Array.from({ length: count }, (_, cursor) => source?.[cursor] ?? null);
+  const next = { ...scene } as Scene;
+  if ('enter' in patch) {
+    const anim = list<OverlayAnim>(scene.itemAnim);
+    anim[index] = isEnterEffect(patch.enter) ? patch.enter : null;
+    next.itemAnim = anim.some((entry) => entry !== null) ? anim : null;
+  }
+  if ('exit' in patch) {
+    const exit = list<OverlayExit>(scene.itemExit);
+    exit[index] = isExitEffect(patch.exit) ? patch.exit : null;
+    next.itemExit = exit.some((entry) => entry !== null) ? exit : null;
+  }
+  return next;
+}
+
+/** نرمال‌سازیِ آرایهٔ افکتِ ورود (فایلِ پروژهٔ دستی/قدیمی نشکند) */
+export function normalizeItemAnim(input: unknown): (OverlayAnim | null)[] | null {
+  if (!Array.isArray(input)) return null;
+  const out = input.map((entry) => (isEnterEffect(entry) ? entry : null));
+  return out.some((entry) => entry !== null) ? out : null;
+}
+
+/** نرمال‌سازیِ آرایهٔ افکتِ خروج */
+export function normalizeItemExit(input: unknown): (OverlayExit | null)[] | null {
+  if (!Array.isArray(input)) return null;
+  const out = input.map((entry) => (isExitEffect(entry) ? entry : null));
+  return out.some((entry) => entry !== null) ? out : null;
 }
 
 /** نرمال‌سازی فهرست آیتم‌های قفل‌شده */
