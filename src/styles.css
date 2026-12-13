@@ -403,10 +403,14 @@ button {
   می‌مانند. عرضِ پنل از متغیرِ `--sidebar-w` می‌آید تا با یک کلید صفر شود.
 */
 .workspace {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: var(--sidebar-w, 372px) minmax(0, 1fr);
+  /* باز/جمع‌شدنِ پنل، نرم و فقط روی همین ستون (۲٫۰٫۶۱) */
+  transition: grid-template-columns 0.18s ease;
+  --sidebar-w: 372px;
 }
 
 .workspace.is-panel-hidden {
@@ -414,603 +418,62 @@ button {
 }
 
 .workspace.is-panel-hidden .sidebar {
-  display: none;
-}
-
-.stage-column {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 18px;
-  min-width: 0;
-  overflow-y: auto;
-  /*
-    نوارِ اسکرولِ ستونِ نمایش سمتِ راست می‌نشیند (خواستهٔ کاربر) — جای اسکرول
-    تابعِ جهتِ نوشتار است، پس خودِ ظرف LTR و فرزندها دوباره RTL می‌شوند.
-  */
-  direction: ltr;
-}
-
-.stage-column > * {
-  direction: rtl;
-}
-
-/* ---------------- نوار ابزار بالای بوم (۲٫۰٫۰) ---------------- */
-.stage-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  width: 100%;
-  padding: 6px 4px;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-
-.stage-toolbar-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.stage-toolbar-label {
-  color: var(--faint);
-  font-size: var(--fs-xs);
-  margin-inline-end: 2px;
-}
-
-.stage-toolbar-sep {
-  width: 1px;
-  height: 16px;
-  background: var(--border);
-}
-
-.stage-toolbar-hint {
-  margin-inline-start: auto;
-  color: var(--faint);
-  font-size: var(--fs-xs);
-  max-width: 46%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ---------------- کادرِ انتخابِ المان روی بوم (۲٫۰٫۶۰) ----------------
-   خواستهٔ کاربر: کارتِ شناورِ ویرایشگر روی صحنه نباشد؛ فقط دستگیره‌های دورِ
-   المانِ انتخاب‌شده. این لایه کلیک‌پذیر نیست تا گرفتنِ خودِ المان آزاد بماند. */
-.stage-selection {
-  position: absolute;
-  inset: 0;
-  z-index: 6;
+  /* پنل جمع می‌شود، ولی صفحه به‌هم نمی‌ریزد: عرض صفر + محو، نه حذفِ کلِ چیدمان */
+  opacity: 0;
   pointer-events: none;
+  visibility: hidden;
 }
 
-.stage-selection-box {
+/* فلشِ چسبیده به لبهٔ پنل: تنها کلیدِ باز/بسته (۲٫۰٫۶۱) */
+.panel-handle {
   position: absolute;
-  border: 1px solid rgba(56, 232, 200, 0.85);
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px rgba(4, 10, 16, 0.45);
-  animation: selection-pop 0.14s ease-out;
-}
-
-@keyframes selection-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.stage-selection-handle {
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #04120f;
-  border: 1.5px solid rgba(56, 232, 200, 0.95);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
-}
-
-.stage-selection-handle.is-nw { top: -5px; left: -5px; }
-.stage-selection-handle.is-n { top: -5px; left: calc(50% - 5px); }
-.stage-selection-handle.is-ne { top: -5px; right: -5px; }
-.stage-selection-handle.is-e { top: calc(50% - 5px); right: -5px; }
-.stage-selection-handle.is-se { bottom: -5px; right: -5px; }
-.stage-selection-handle.is-s { bottom: -5px; left: calc(50% - 5px); }
-.stage-selection-handle.is-sw { bottom: -5px; left: -5px; }
-.stage-selection-handle.is-w { top: calc(50% - 5px); left: -5px; }
-
-.stage-frame {
-  position: relative;
-  width: 100%;
-  aspect-ratio: var(--stage-ratio, 16 / 9);
-  border-radius: 18px;
-  overflow: hidden;
-  background: #05080f;
-  border: 1px solid var(--border);
-  box-shadow:
-    0 40px 90px -50px rgba(0, 0, 0, 0.95),
-    0 0 0 1px rgba(255, 255, 255, 0.02) inset;
-  cursor: pointer;
-  flex: 0 0 auto;
-}
-
-.stage-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.stage-frame:fullscreen {
-  aspect-ratio: auto;
-  height: 100vh;
-  width: 100vw;
-  border-radius: 0;
-  border: none;
+  z-index: 45;
+  top: 44%;
+  inset-inline-start: clamp(0px, calc(var(--sidebar-w) - 12px), calc(100% - 12px));
+  transform: translateY(-50%);
   display: grid;
   place-items: center;
-  background: #04070c;
-}
-
-.stage-frame:fullscreen .stage-canvas {
-  width: 100%;
-  height: 100%;
-  aspect-ratio: auto;
-}
-
-.stage-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  background: rgba(5, 8, 15, 0.82);
-  color: var(--muted);
-  font-size: var(--fs-md);
-}
-
-.stage-overlay p {
-  margin: 0;
-}
-
-.stage-error {
-  color: #ffc2ca;
-}
-
-/*
- * آماده‌سازی نقشه پیش از پخش (۲٫۰٫۳۶): نوارِ پیشرفت وسطِ بوم تا کاربر بداند
- * چرا پخش هنوز شروع نشده است.
- */
-.stage-prep {
-  gap: 10px;
-  background: rgba(5, 8, 15, 0.9);
-  z-index: 5;
-}
-
-.stage-prep-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.stage-prep-head .spinner {
-  width: 20px;
-  height: 20px;
-}
-
-.stage-prep-title {
-  font-size: var(--fs-lg);
-  font-weight: 700;
-  color: var(--text);
-}
-
-.stage-prep-bar {
-  width: min(320px, 62%);
-  height: 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  overflow: hidden;
-}
-
-.stage-prep-bar i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2, var(--accent)));
-  transition: width 0.18s ease;
-}
-
-.stage-prep-count {
-  font-size: var(--fs-sm);
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.stage-prep-hint {
-  font-size: var(--fs-xs);
-  color: var(--muted);
-}
-
-.spinner {
   width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.12);
-  border-top-color: var(--accent);
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.stage-hint {
-  position: absolute;
-  inset-inline-start: 50%;
-  top: 50%;
-  transform: translate(50%, -50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 18px 10px 12px;
-  border-radius: 99px;
-  background: rgba(6, 10, 17, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: rgba(11, 17, 27, 0.94);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    inset-inline-start 0.18s ease,
+    color 0.15s ease,
+    background 0.15s ease;
   backdrop-filter: blur(10px);
-  font-size: var(--fs-md);
-  color: rgba(233, 242, 251, 0.86);
-  pointer-events: none;
-  animation: floatIn 0.5s ease;
+  box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.9);
 }
 
-.stage-hint-play {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  color: #04120f;
-  background: var(--accent);
-}
-
-@keyframes floatIn {
-  from {
-    opacity: 0;
-    transform: translate(50%, -44%);
-  }
-}
-
-/* ---------------- نوار پخش ---------------- */
-
-.transport {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: linear-gradient(180deg, rgba(16, 26, 39, 0.9), rgba(10, 16, 24, 0.9));
-  padding: 10px 12px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-/*
-  ۲٫۰٫۵۸ — دکمه‌های «قطعِ صدا» و «زیرنویس» با تغییرِ اندازهٔ صفحه جابه‌جا
-  نمی‌شوند: ردیفِ پخش دیگر نمی‌شکند، فقط بخشِ وسط (نامِ صحنه/زمان) کوتاه
-  می‌شود و گروهِ ابزارها همیشه سرِ جای خودش می‌ماند.
-*/
-.transport-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: nowrap;
-  min-width: 0;
-}
-
-.play-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 18px;
-  border-radius: 10px;
-  border: none;
-  font-size: var(--fs-md);
-  font-weight: 700;
-  color: #04120f;
-  background: var(--accent);
-  box-shadow: 0 10px 24px -14px rgba(56, 232, 200, 0.9);
-}
-
-.play-btn:hover {
-  filter: brightness(1.06);
-}
-
-.transport-group {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--border);
-}
-
-.transport-time {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  font-size: var(--fs-md);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  font-variant-numeric: tabular-nums;
-  direction: ltr;
-}
-
-.transport-time .muted,
-.transport-sep {
-  color: var(--faint);
-  font-weight: 500;
-}
-
-.transport-scene {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.4;
-  min-width: 0;
-}
-
-.transport-scene-index {
-  font-size: var(--fs-xs);
-  color: var(--faint);
-}
-
-.transport-scene-name {
-  font-size: var(--fs-md);
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 200px;
-}
-
-.transport-spacer {
-  display: none;
-}
-
-.transport-scene {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.transport-time {
-  flex: 0 0 auto;
-}
-
-/*
-  ۲٫۰٫۵۷ — جمع‌وجورشدنِ دکمه‌های نمایش روی صفحه‌های کوچک.
-  ایرادِ کاربر: «با کوچک شدن صفحه چیدمانِ دکمه‌های نمایش به‌هم می‌ریزد».
-  گروهِ ابزارها دیگر با فاصله‌گذارِ خالی به خطِ بعد پرت نمی‌شود؛ خودش به سمتِ
-  پایانِ ردیف می‌چسبد و اگر جا کم شد، به‌جای شکستن، تمیز می‌شکند.
-*/
-.transport-tools {
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
-  margin-inline-start: auto;
-}
-
-.transport-volume {
-  display: inline-flex;
-  align-items: center;
-  width: 72px;
-}
-
-.transport-volume input {
-  width: 100%;
-}
-
-.transport-scrub {
-  width: 100%;
-  margin: 0;
-}
-
-.muted {
-  color: var(--faint);
-}
-
-/* ---------------- اسلایدر‌ها ---------------- */
-
-input[type='range'] {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 20px;
-  background: transparent;
-  cursor: pointer;
-}
-
-input[type='range']::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 99px;
-  background: rgba(148, 196, 255, 0.18);
-}
-
-input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 13px;
-  height: 13px;
-  margin-top: -4.5px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid #0a121c;
-  box-shadow: 0 0 0 3px rgba(56, 232, 200, 0.18);
-}
-
-input[type='range']::-moz-range-track {
-  height: 4px;
-  border-radius: 99px;
-  background: rgba(148, 196, 255, 0.18);
-}
-
-input[type='range']::-moz-range-thumb {
-  width: 13px;
-  height: 13px;
-  border: 2px solid #0a121c;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.transport-volume input[type='range']::-webkit-slider-runnable-track {
-  height: 3px;
-}
-
-.transport-volume input[type='range']::-webkit-slider-thumb {
-  width: 10px;
-  height: 10px;
-  margin-top: -3.5px;
-}
-
-/* ---------------- نوار زمان ---------------- */
-
-.timeline {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: linear-gradient(180deg, rgba(12, 19, 29, 0.9), rgba(9, 14, 21, 0.9));
-  padding: 6px 10px 8px;
-}
-
-.timeline-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  margin-bottom: 4px;
-}
-
-.timeline-title {
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--faint);
-}
-
-.timeline-meta {
-  font-size: var(--fs-xs);
-  color: var(--faint);
-  font-variant-numeric: tabular-nums;
-  direction: ltr;
-}
-
-.timeline-track {
-  position: relative;
-  height: 62px;
-  touch-action: none;
-  cursor: pointer;
-  padding-bottom: 4px;
-}
-
-.timeline-blocks {
-  display: flex;
-  gap: 5px;
-  height: 100%;
-}
-
-.timeline-block {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 54px;
-  padding: 7px 9px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
-  text-align: start;
-  overflow: hidden;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.timeline-block:hover {
-  border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.timeline-block.is-selected {
-  border-color: rgba(56, 232, 200, 0.5);
-  background: rgba(56, 232, 200, 0.1);
-}
-
-.timeline-block.is-active {
-  box-shadow: 0 0 0 1px rgba(56, 232, 200, 0.35) inset;
-}
-
-.timeline-block-icon {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  flex: 0 0 auto;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--muted);
-}
-
-.timeline-block-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.35;
-}
-
-.timeline-block-title {
-  font-size: var(--fs-sm);
+.panel-handle:hover {
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  background: rgba(20, 30, 42, 0.97);
+  border-color: rgba(56, 232, 200, 0.5);
 }
 
-.timeline-block-time {
-  font-size: var(--fs-2xs);
-  color: var(--faint);
-  direction: rtl;
+.panel-handle-arrow {
+  width: 8px;
+  height: 8px;
+  border-top: 1.8px solid currentColor;
+  border-inline-end: 1.8px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.18s ease;
 }
 
-.timeline-playhead {
-  position: absolute;
-  top: -2px;
-  bottom: 2px;
-  width: 2px;
-  background: var(--accent);
-  box-shadow: 0 0 12px rgba(56, 232, 200, 0.7);
-  pointer-events: none;
-  transform: translateX(50%);
+.panel-handle.is-collapsed .panel-handle-arrow {
+  transform: rotate(225deg);
 }
-
-html[dir='rtl'] .timeline-playhead {
-  transform: translateX(50%);
-}
-
-.timeline-playhead-handle {
-  position: absolute;
-  top: -4px;
-  left: 50%;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent);
-  transform: translateX(-50%);
-  box-shadow: 0 0 10px rgba(56, 232, 200, 0.9);
-}
-
-/* ---------------- سایدبار ---------------- */
 
 .sidebar {
   order: -1;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  transition: opacity 0.16s ease;
   max-height: 100%;
   display: flex;
   flex-direction: column;
@@ -2551,6 +2014,7 @@ kbd {
 
 @media (max-width: 1180px) {
   .workspace {
+    --sidebar-w: 330px;
     grid-template-columns: var(--sidebar-w, 330px) minmax(0, 1fr);
   }
 
@@ -10565,6 +10029,17 @@ body.is-scene-dragging * {
   border-radius: 8px;
   background: rgba(56, 232, 200, 0.16);
   color: var(--accent);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+/* ۲٫۰٫۶۱ — پیامِ تایم‌لاینِ بی‌ردیف: صحنه المانِ زمان‌بندی‌شدنی ندارد */
+.schedule-empty {
+  margin: 0;
+  padding: 14px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  color: var(--faint);
   font-size: var(--fs-xs);
   text-align: center;
 }

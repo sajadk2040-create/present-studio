@@ -130,7 +130,6 @@ import {
   MinusIcon,
   PlusIcon,
   WarningIcon,
-  PanelIcon,
 } from './components/icons';
 
 /**
@@ -225,7 +224,13 @@ export default function App() {
    * دستگیره‌های چیدمان روی پیش‌نمایش همیشه حاضرند (۲٫۰٫۵۶)؛ این فقط برای
    * پنهان‌کردنِ موقتِ آن‌هاست وقتی کاربر می‌خواهد صحنه را تمیز ببیند.
    */
-  const [layoutHandlesHidden, setLayoutHandlesHidden] = useState(false);
+  /**
+   * دستگیره‌های «عنوان» و «محتوا» روی بوم (۲٫۰٫۶۱). خواستهٔ کاربر: «پس از
+   * انتخابِ ردیف در تایم‌لاین دکمهٔ محتوا و عنوان ظاهر می‌شود که این هم جالب
+   * نیست». پس پیش‌فرض پنهان‌اند و فقط با کلیدِ «نمایشِ دستگیره‌ها» در نوارِ
+   * بالای بوم می‌آیند؛ خودِ جابه‌جاییِ مستقل هم از همان کلید انجام می‌شود.
+   */
+  const [layoutHandlesHidden, setLayoutHandlesHidden] = useState(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<StageRenderer | null>(null);
@@ -2565,20 +2570,6 @@ export default function App() {
           </button>
           <button
             type="button"
-            className={`icon-text-btn${panelOpen ? ' is-active' : ''}`}
-            onClick={() => setPanelOpen((open) => !open)}
-            aria-pressed={panelOpen}
-            title={
-              panelOpen
-                ? 'پنهان‌کردنِ پنلِ تنظیمات (سمتِ راست) و تمام‌عرض‌شدنِ صحنه'
-                : 'نمایشِ پنلِ تنظیمات در سمتِ راست'
-            }
-          >
-            <PanelIcon size={16} />
-            <span>{panelOpen ? 'پنهان‌کردنِ پنل' : 'پنلِ تنظیمات'}</span>
-          </button>
-          <button
-            type="button"
             className="primary-btn"
             onClick={() => {
               player.pause();
@@ -3000,7 +2991,24 @@ export default function App() {
           />
         </main>
 
-        <aside className="sidebar">
+        {/*
+          فلشِ باز/بسته‌کردنِ پنل (۲٫۰٫۶۱). خواستهٔ کاربر: «این دکمه در بالای صحنه
+          جالب نیست؛ باید یک فلش چسبیده به پنل باشد و با زدنِ آن باز و جمع شود».
+          پس دکمهٔ سرصفحه حذف شد و این دستگیره دقیقاً روی لبهٔ پنل می‌نشیند و
+          فقط همان ستونِ راست را جمع می‌کند (بقیهٔ صفحه دست نمی‌خورد).
+        */}
+        <button
+          type="button"
+          className={`panel-handle${panelOpen ? '' : ' is-collapsed'}`}
+          onClick={() => setPanelOpen((open) => !open)}
+          aria-expanded={panelOpen}
+          aria-controls="settings-panel"
+          title={panelOpen ? 'جمع‌کردنِ پنلِ تنظیمات' : 'بازکردنِ پنلِ تنظیمات'}
+        >
+          <span className="panel-handle-arrow" aria-hidden="true" />
+        </button>
+
+        <aside className="sidebar" id="settings-panel" aria-hidden={!panelOpen}>
           <nav className="tabs">
             {(Object.keys(TAB_LABELS) as Tab[]).map((key) => {
               const Icon = TAB_ICONS[key];

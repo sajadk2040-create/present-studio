@@ -106,7 +106,19 @@ export function SceneSchedule({
   onOpenSceneSettings,
   onOpenLayerSettings,
 }: SceneScheduleProps) {
-  const layers = useMemo(() => sceneLayers(scene), [scene]);
+  /**
+   * فقط المان‌های قابلِ جابه‌جایی و زمان‌بندی (۲٫۰٫۶۱).
+   *
+   * خواستهٔ کاربر: «در تایم‌لاین ردیفِ کل صحنه و همچنین تخته‌ی داشبورد که
+   * مقابلش نوشته ثابت، موارد این‌چنینی در تایم‌لاین نباشد؛ تنها المان‌های
+   * قابلِ جابه‌جایی و زمان‌بندی». پس ردیفِ «کل صحنه» (`scope === 'scene'`) و
+   * ردیف‌های غیرقابلِ‌ویرایش (عنوان/رسانه/آیتم‌های خودکار) حذف می‌شوند. ردیفِ
+   * «کلِ نقشه» می‌ماند، چون پنجرهٔ نمایشِ نقشه واقعاً جابه‌جا/زمان‌بندی می‌شود.
+   */
+  const layers = useMemo(
+    () => sceneLayers(scene).filter((layer) => layer.editable && layer.scope !== 'scene'),
+    [scene],
+  );
   const local = Math.max(0, Math.min(duration, time - sceneStart));
   const activeId = selectedLayers[selectedLayers.length - 1] ?? null;
   /**
@@ -345,6 +357,11 @@ export function SceneSchedule({
             </div>
 
             <div className="schedule-rows" role="list">
+              {layers.length === 0 ? (
+                <p className="schedule-empty">
+                  این صحنه المانِ قابلِ جابه‌جایی یا زمان‌بندی ندارد؛ ردیفی برای کشیدن نیست.
+                </p>
+              ) : null}
               {layers.map((layer) => {
                 const start = startOf(layer);
                 const visible = visibleOf(layer);
