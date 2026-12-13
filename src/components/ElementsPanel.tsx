@@ -17,6 +17,12 @@ import {
   overlayDemo,
 } from '../lib/overlays';
 import { buildSceneTemplate, SCENE_TEMPLATES, type SceneTemplateId } from '../lib/sceneTemplates';
+import {
+  ELEMENT_PRESETS_EVENT,
+  listElementPresets,
+  removeElementPreset,
+  type ElementPreset,
+} from '../lib/cardPresets';
 import { Field, IconButton, Segmented, Slider, TextInput, Toggle } from './primitives';
 import { DownIcon, PlusIcon, TrashIcon, UpIcon } from './icons';
 
@@ -197,6 +203,21 @@ export function ElementsPanel({
   onAddSceneTemplate,
 }: ElementsPanelProps) {
   const [progress, setProgress] = useState(1);
+  /**
+   * الگوهای ذخیره‌شده (۲٫۱٫۱): کارتی که کاربر در پنلِ صحنه «ذخیره به‌عنوان
+   * الگو» کرده، همین‌جا می‌آید تا در هر صحنهٔ شاخصی چندبار استفاده شود.
+   */
+  const [presets, setPresets] = useState<ElementPreset[]>(() => listElementPresets());
+  useEffect(() => {
+    const refresh = () => setPresets(listElementPresets());
+    refresh();
+    window.addEventListener(ELEMENT_PRESETS_EVENT, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(ELEMENT_PRESETS_EVENT, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
   const board = scene?.kind === 'board' ? (scene as BoardScene) : null;
   const widgets = board ? normalizeWidgets(board.elements) : [];
   const overlays = scene ? normalizeOverlays(scene.overlays) : [];
@@ -282,6 +303,58 @@ export function ElementsPanel({
           </ElementCard>
         ))}
       </div>
+
+      <div className="divider" />
+
+      <div className="elements-head">
+        <span>الگوهای کارت</span>
+        <span className="elements-count">{toFa(presets.length)} الگو</span>
+      </div>
+      {presets.length === 0 ? (
+        <p className="elements-empty">
+          هنوز الگویی ذخیره نکرده‌ای. در تبِ «صحنه»، پایینِ هر کارت دکمهٔ «ذخیره
+          به‌عنوان الگو» هست؛ همان کارت با انیمیشنِ قسمت‌ها و اندازه‌اش این‌جا
+          می‌آید و در هر صحنهٔ شاخصی قابلِ استفاده است.
+        </p>
+      ) : (
+        <div className="board-list">
+          {presets.map((preset) => (
+            <div className="board-row" key={preset.id}>
+              <div className="board-row-head">
+                <span className="board-row-name">{preset.name}</span>
+                <div className="board-row-actions">
+                  <button
+                    type="button"
+                    className="soft-btn preset-add"
+                    disabled={scene?.kind !== 'stats'}
+                    onClick={() => {
+                      if (!scene || scene.kind !== 'stats') return;
+                      onChangeScene({
+                        ...scene,
+                        stats: [...scene.stats, { ...preset.body }],
+                      });
+                    }}
+                    title={
+                      scene?.kind === 'stats'
+                        ? 'همین کارت را به صحنه اضافه کن'
+                        : 'الگوی کارت فقط به صحنهٔ «شاخص‌ها» اضافه می‌شود'
+                    }
+                  >
+                    <PlusIcon size={14} /> افزودن
+                  </button>
+                  <IconButton label="حذف" onClick={() => removeElementPreset(preset.id)}>
+                    <TrashIcon size={14} />
+                  </IconButton>
+                </div>
+              </div>
+              <span className="field-hint">
+                {preset.body.value} — {preset.body.label}
+                {preset.body.parts ? ' · با انیمیشنِ قسمت‌ها' : ''}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="divider" />
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { PlayIcon, WarningIcon } from './icons';
 import { LayoutHandles } from './LayoutHandles';
 import { StageSelection, type StageSelectionBox } from './StageSelection';
@@ -60,6 +60,17 @@ interface StageProps {
    * همین قاب نوارِ پیشرفت را نشان می‌دهد.
    */
   preparing?: { done: number; total: number } | null;
+  /**
+   * انتخابِ گروهی با کشیدنِ کادر (۲٫۱٫۱): خواستهٔ کاربر «با درگ کردن اطراف
+   * المان‌ها، المان‌ها انتخاب شوند». `onMarqueeReady` می‌گوید از همین نقطه
+   * می‌شود کادر کشید (روی فضای خالی) و `onMarquee` در پایانِ کشیدن مستطیل را
+   * با مختصاتِ پنجره می‌دهد.
+   */
+  onMarqueeReady?: (clientX: number, clientY: number) => boolean;
+  onMarquee?: (
+    rect: { x0: number; y0: number; x1: number; y1: number },
+    additive: boolean,
+  ) => void;
 }
 
 export function Stage({
@@ -88,6 +99,8 @@ export function Stage({
   onMapResetView,
   selection,
   preparing,
+  onMarqueeReady,
+  onMarquee,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<{
@@ -102,6 +115,24 @@ export function Stage({
    * بدون این تعویق، همان دوبار کلیک دو بار پخش را روشن/خاموش می‌کرد.
    */
   const clickTimer = useRef<number | null>(null);
+  /**
+   * کادرِ انتخابِ گروهی (۲٫۱٫۱): با ۶ پیکسل حرکت شروع می‌شود تا کلیکِ ساده
+   * تبدیل به کشیدنِ کادر نشود. مختصاتِ رسم نسبت به خودِ قاب است.
+   */
+  const marqueeRef = useRef<{
+    active: boolean;
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    additive: boolean;
+  } | null>(null);
+  const [marquee, setMarquee] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   useEffect(() => {
     const element = frameRef.current;
@@ -207,16 +238,81 @@ export function Stage({
       }}
       onPointerDown={(event) => {
         if (mapGestures) trackPointer(event, true);
+        const rect = frameRef.current?.getBoundingClientRect();
+        if (
+          rect &&
+          event.button === 0 &&
+          !present &&
+          onMarquee &&
+          rect.width > 0 &&
+          (onMarqueeReady?.(event.clientX, event.clientY) ?? false)
+        ) {
+          marqueeRef.current = {
+            active: false,
+            x0: event.clientX - rect.left,
+            y0: event.clientY - rect.top,
+            x1: event.clientX - rect.left,
+            y1: event.clientY - rect.top,
+            additive: event.shiftKey,
+          };
+        }
         onPointerDownStage?.(event.clientX, event.clientY);
       }}
       onPointerUp={(event) => {
+        const marqueeState = marqueeRef.current;
+        marqueeRef.current = null;
+        setMarquee(null);
+        if (marqueeState?.active) {
+          gestureRef.current.suppressClick = true;
+          // مختصاتِ کادر نسبت به قاب بود؛ برای تبدیل به مختصاتِ صحنه، افستِ قاب
+          // را برمی‌گردانیم تا برنامه با همان `pointerToScene` کار کند.
+          const rect = frameRef.current?.getBoundingClientRect();
+          const dx = rect?.left ?? 0;
+          const dy = rect?.top ?? 0;
+          onMarquee?.(
+            {
+              x0: marqueeState.x0 + dx,
+              y0: marqueeState.y0 + dy,
+              x1: marqueeState.x1 + dx,
+              y1: marqueeState.y1 + dy,
+            },
+            marqueeState.additive,
+          );
+        }
         if (mapGestures) trackPointer(event, false);
         onPointerUpStage?.(event.clientX, event.clientY);
       }}
       onPointerCancel={(event) => {
+        marqueeRef.current = null;
+        setMarquee(null);
         if (mapGestures) trackPointer(event, false);
       }}
       onPointerMove={(event) => {
+        const marqueeState = marqueeRef.current;
+        if (marqueeState) {
+          const rect = frameRef.current?.getBoundingClientRect();
+          if (rect) {
+            const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+            const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
+            if (
+              !marqueeState.active &&
+              (Math.abs(x - marqueeState.x0) > 6 || Math.abs(y - marqueeState.y0) > 6)
+            ) {
+              marqueeState.active = true;
+            }
+            marqueeState.x1 = x;
+            marqueeState.y1 = y;
+            if (marqueeState.active) {
+              setMarquee({
+                left: Math.min(marqueeState.x0, x),
+                top: Math.min(marqueeState.y0, y),
+                width: Math.abs(x - marqueeState.x0),
+                height: Math.abs(y - marqueeState.y0),
+              });
+              return;
+            }
+          }
+        }
         if (mapGestures) {
           const gesture = gestureRef.current;
           const active = gesture.pointers.has(event.pointerId);
@@ -252,6 +348,18 @@ export function Stage({
       }
     >
       <canvas ref={canvasRef as React.RefObject<HTMLCanvasElement>} className="stage-canvas" />
+      {marquee ? (
+        <div
+          className="stage-marquee"
+          aria-hidden="true"
+          style={{
+            left: `${marquee.left}px`,
+            top: `${marquee.top}px`,
+            width: `${marquee.width}px`,
+            height: `${marquee.height}px`,
+          }}
+        />
+      ) : null}
       {loading ? (
         <div className="stage-overlay">
           <span className="spinner" />

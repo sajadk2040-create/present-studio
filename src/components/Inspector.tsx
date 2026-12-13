@@ -67,6 +67,7 @@ import { LAYOUT_PRESETS, cellRects, makeCell, stateFromPreset } from '../lib/lay
 import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
 import { OVERLAY_ENTER } from '../lib/overlays';
+import { saveCardPreset } from '../lib/cardPresets';
 import {
   DEFAULT_STAT_FLOW,
   PART_DELAY_MAX,
@@ -213,7 +214,16 @@ import {
   type ZoomFlow,
   type ZoomRow,
 } from '../lib/zoomFlow';
-import { CheckIcon, DownIcon, PlusIcon, SwapIcon, TrashIcon, UpIcon, VolumeIcon } from './icons';
+import {
+  CheckIcon,
+  DownIcon,
+  PlusIcon,
+  SaveIcon,
+  SwapIcon,
+  TrashIcon,
+  UpIcon,
+  VolumeIcon,
+} from './icons';
 
 /** پیش‌نمایش زنده‌ی هایلایت: کدام بخش‌های متن صحنه با عبارت فعلی رنگ می‌گیرند */
 export function HighlightPreview({ scene, color }: { scene: Scene; color: string }) {
@@ -2694,6 +2704,12 @@ function StatsFields({
   scene: StatsScene;
   onChange: (stats: StatsScene['stats']) => void;
 }) {
+  /** پیامِ کوتاهِ «ذخیره شد» بدونِ بازکردنِ پنجره */
+  const [saved, setSaved] = useState<number | null>(null);
+  const savedHint = () => {
+    setSaved(Date.now());
+    window.setTimeout(() => setSaved(null), 2400);
+  };
   return (
     <div className="list-editor">
       <span className="field-label">شاخص‌ها</span>
@@ -2801,6 +2817,20 @@ function StatsFields({
               onChange(list);
             }}
           />
+          {/*
+            ذخیرهٔ همین کارت به‌عنوان الگو (۲٫۱٫۱) تا در پنلِ «المان‌ها» چندبار
+            قابلِ استفاده باشد — با همان انیمیشنِ قسمت‌ها و اندازه‌اش.
+          */}
+          <button
+            type="button"
+            className="soft-btn"
+            onClick={() => {
+              saveCardPreset(stat);
+              savedHint();
+            }}
+          >
+            <SaveIcon size={14} /> ذخیره به‌عنوان الگو
+          </button>
         </div>
       ))}
       <button
@@ -2812,6 +2842,11 @@ function StatsFields({
       >
         <PlusIcon size={14} /> افزودن شاخص
       </button>
+      {saved ? (
+        <span className="field-hint" role="status">
+          الگوی کارت ذخیره شد؛ در تبِ «المان‌ها» بخشِ «الگوهای کارت» پیدایش می‌کنی.
+        </span>
+      ) : null}
     </div>
   );
 }

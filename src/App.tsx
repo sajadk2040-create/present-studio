@@ -2678,6 +2678,45 @@ export default function App() {
               showToast('زوم نقشه به حالت خودکار صحنه برگشت.');
             }}
             selection={selectionBoxes}
+            onMarqueeReady={(clientX, clientY) => {
+              /**
+               * انتخابِ گروهی با کشیدنِ کادر (۲٫۱٫۱): فقط وقتی شروع می‌شود که
+               * اشاره‌گر روی فضای خالی باشد تا کشیدنِ خودِ المان قاطی نشود.
+               */
+              if (player.playing || present) return false;
+              if (!MOVABLE_ITEM_KINDS.has(selectedScene.kind)) return false;
+              const renderer = rendererRef.current;
+              if (!renderer) return false;
+              return !renderer.hitTest(clientX, clientY);
+            }}
+            onMarquee={(rect, additive) => {
+              const renderer = rendererRef.current;
+              if (!renderer) return;
+              const a = renderer.pointerToScene(rect.x0, rect.y0);
+              const b = renderer.pointerToScene(rect.x1, rect.y1);
+              if (!a || !b) return;
+              const left = Math.min(a.x, b.x);
+              const right = Math.max(a.x, b.x);
+              const top = Math.min(a.y, b.y);
+              const bottom = Math.max(a.y, b.y);
+              const picked = renderer
+                .hitBoxes()
+                .filter(
+                  (hit) =>
+                    hit.x < right &&
+                    hit.x + hit.w > left &&
+                    hit.y < bottom &&
+                    hit.y + hit.h > top,
+                )
+                .map((hit) => hit.id);
+              if (!picked.length) {
+                if (!additive) setSelectedLayers([]);
+                return;
+              }
+              setSelectedLayers((current) =>
+                additive ? Array.from(new Set([...current, ...picked])) : picked,
+              );
+            }}
             onPointerDownStage={(clientX, clientY) => {
               /**
                * اگر روی یک کارت سه‌بعدی کلیک شده باشد، کشیدن شروع می‌شود و

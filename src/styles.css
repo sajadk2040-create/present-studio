@@ -10748,3 +10748,20 @@ body.is-scene-dragging * {
   font-size: var(--fs-xs);
   text-align: center;
 }
+
+/* الگوی ذخیره‌شدهٔ کارت در پنلِ المان‌ها (۲٫۱٫۱) */
+.board-row .soft-btn.preset-add {
+  width: auto;
+  padding: 6px 10px;
+  font-size: var(--fs-sm);
+}
+
+/* کادرِ انتخابِ گروهی روی بوم (۲٫۱٫۱) */
+.stage-marquee {
+  position: absolute;
+  border: 1px dashed var(--border-strong);
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 4;
+}
