@@ -5,6 +5,8 @@ import { LayerEditor } from './SceneLayerRows';
 import {
   ITEM_DURATION_MIN,
   MAP_WINDOW_MIN,
+  SCENE_DURATION_MAX,
+  SCENE_DURATION_MIN,
   layerCustomDuration,
   layerHasCustomTiming,
   layerStart,
@@ -12,6 +14,7 @@ import {
   sceneLayers,
   withLayerDuration,
   withLayerStart,
+  withSceneDurationValue,
   withSceneWindow,
   type SceneLayer,
 } from '../lib/layers';
@@ -51,6 +54,8 @@ export interface SceneScheduleProps {
   onSeek: (time: number) => void;
   /** بزرگ‌نماییِ محور (۱ = اندازهٔ کامل) — از اسلایدرِ نوارِ زمان می‌آید */
   zoom?: number;
+  /** رفتن به پنلِ «تنظیماتِ صحنه» از کارتِ ردیفِ اول (۲٫۰٫۵۴) */
+  onOpenSceneSettings?: () => void;
 }
 
 /**
@@ -93,6 +98,7 @@ export function SceneSchedule({
   onChange,
   onSeek,
   zoom = 1,
+  onOpenSceneSettings,
 }: SceneScheduleProps) {
   const layers = useMemo(() => sceneLayers(scene), [scene]);
   const local = Math.max(0, Math.min(duration, time - sceneStart));
@@ -144,6 +150,20 @@ export function SceneSchedule({
     const live = latest.current;
     const delta = -(clientX - state.x) / state.pxPerSecond;
     const anchors = [0, live.duration, live.local];
+    /**
+     * ردیفِ «کل صحنه» (۲٫۰٫۵۴): کشیدنِ افقی، زمانِ صحنه را کم/زیاد می‌کند.
+     * کشیدن به چپ = زمانِ بیشتر (محور راست‌به‌چپ است)؛ لبه و بدنهٔ نوار هر دو
+     * همین کار را می‌کنند تا گرفتنش آسان باشد.
+     */
+    if (state.layer.scope === 'scene') {
+      const next = snapSeconds(state.visible + delta, state.pxPerSecond, [live.duration, live.local]);
+      const duration = Math.min(
+        SCENE_DURATION_MAX,
+        Math.max(SCENE_DURATION_MIN, Math.round(next * 10) / 10),
+      );
+      live.onChange(withSceneDurationValue(live.scene, duration));
+      return;
+    }
     if (state.mode === 'move') {
       const next = snapSeconds(state.start + delta, state.pxPerSecond, anchors);
       /**
@@ -278,7 +298,7 @@ export function SceneSchedule({
 
   const resetAll = () => {
     let next = scene;
-    for (const layer of movable) {
+    for (const layer of movable.filter((entry) => entry.scope !== 'scene')) {
       next = withLayerStart(next, layer, null, duration);
       next = withLayerDuration(next, layer, null, duration);
     }
@@ -443,7 +463,13 @@ export function SceneSchedule({
               بستن
             </button>
           </div>
-          <LayerEditor scene={scene} layer={selected} duration={duration} onChange={onChange} />
+          <LayerEditor
+            scene={scene}
+            layer={selected}
+            duration={duration}
+            onChange={onChange}
+            onOpenSceneSettings={onOpenSceneSettings}
+          />
         </div>
       ) : (
         <p className="scene-layers-empty">

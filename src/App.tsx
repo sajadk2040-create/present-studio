@@ -2943,6 +2943,7 @@ export default function App() {
             selectedLayers={selectedLayers}
             onSelectLayers={setSelectedLayers}
             sceneBpm={project.beats?.bpm}
+            onOpenSceneSettings={() => setTab('scene')}
           />
         </main>
 

@@ -11,12 +11,16 @@ import {
   layerOffset,
   layerStart,
   layerVisible,
+  SCENE_DURATION_MAX,
+  SCENE_DURATION_MIN,
   itemEnterAt,
   itemExitAt,
   sceneItemStart,
   sceneLayers,
   withItemFx,
   withItemLock,
+  withSceneAutoDuration,
+  withSceneDurationValue,
   withLayerDuration,
   withLayerOffset,
   withLayerStart,
@@ -100,6 +104,12 @@ export function SceneLayerRows({
   const beginDrag = useCallback(
     (event: React.PointerEvent<HTMLElement>, layer: SceneLayer) => {
       if (readOnly || !layer.editable) return;
+      /**
+       * ردیفِ «کل صحنه» در این پنل کشیده نمی‌شود (۲٫۰٫۵۴): نوارش هم‌عرضِ کلِ
+       * محور است و جابه‌جایی‌اش معنا ندارد؛ زمانِ صحنه از نوارِ زمانِ پایین
+       * (ردیفِ اول) یا از کارتِ همین ردیف تنظیم می‌شود.
+       */
+      if (layer.scope === 'scene') return;
       const track = trackRefs.current[layer.id];
       if (!track) return;
       event.preventDefault();
@@ -205,7 +215,7 @@ export function SceneLayerRows({
                     >
                       <span className="scene-layer-bar-cap" />
                       <span className="scene-layer-bar-text">{toFa(startAt.toFixed(1))}s</span>
-                      {layer.editable ? (
+                      {layer.editable && layer.scope !== 'scene' ? (
                         <span
                           className="scene-layer-knob"
                           onPointerDown={(event) => beginDrag(event, layer)}
@@ -235,11 +245,14 @@ export function LayerEditor({
   layer,
   duration,
   onChange,
+  onOpenSceneSettings,
 }: {
   scene: Scene;
   layer: SceneLayer;
   duration: number;
   onChange: (scene: Scene) => void;
+  /** رفتن به پنلِ «تنظیماتِ صحنه» از کارتِ ردیفِ اول (۲٫۰٫۵۴) */
+  onOpenSceneSettings?: () => void;
 }) {
   const custom = layerHasCustomTiming(scene, layer);
   const startValue = layerStart(scene, layer, duration);
@@ -260,6 +273,91 @@ export function LayerEditor({
       ),
     );
   };
+
+  /**
+   * ردیفِ «کل صحنه» (۲٫۰٫۵۴).
+   *
+   * ایرادِ کاربر: «در ردیفِ اول کل صحنه اضافه شده که نمی‌توان آن را جابه‌جا کرد
+   * و با کلیک روی آن تنظیماتش باز نمی‌شود، اما المان‌های ردیف‌های بعد این
+   * قابلیت را دارند». پس این ردیف هم انتخاب می‌شود و کارتِ خودش را دارد:
+   * عنوان، زمانِ صحنه (با +/− و عدد)، هم‌اندازه‌کردن با نریشن و رفتن به پنلِ
+   * کاملِ تنظیمات. کشیدنِ نوارش روی نوارِ زمان هم همین زمان را عوض می‌کند.
+   */
+  if (layer.kind === 'map' && layer.scope === 'scene') {
+    const manual = !scene.autoDuration;
+    const setDuration = (value: number) => {
+      if (!Number.isFinite(value)) return;
+      onChange(withSceneDurationValue(scene, value));
+    };
+    return (
+      <div className="layer-editor">
+        <div className="layer-editor-head">
+          <strong>کلِ این صحنه</strong>
+          <span className={`layer-editor-badge${manual ? ' is-custom' : ''}`}>
+            {manual ? 'زمان دستی' : 'هم‌اندازهٔ نریشن'}
+          </span>
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => onChange(withSceneAutoDuration(scene))}
+            disabled={!manual}
+            title="زمانِ صحنه از طولِ نریشن حساب شود"
+          >
+            هم‌اندازه با نریشن
+          </button>
+          {onOpenSceneSettings ? (
+            <button type="button" className="link-btn" onClick={onOpenSceneSettings}>
+              همهٔ تنظیماتِ صحنه
+            </button>
+          ) : null}
+        </div>
+
+        <div className="layer-editor-grid">
+          <label className="layer-editor-field">
+            <span>عنوانِ صحنه</span>
+            <input
+              value={scene.title ?? ''}
+              placeholder="عنوان این صحنه"
+              onChange={(event) => onChange({ ...scene, title: event.target.value } as Scene)}
+            />
+          </label>
+          <label className="layer-editor-field">
+            <span>زمانِ صحنه (ثانیه)</span>
+            <input
+              type="number"
+              min={SCENE_DURATION_MIN}
+              max={SCENE_DURATION_MAX}
+              step={0.1}
+              value={Number(duration.toFixed(1))}
+              onChange={(event) => setDuration(Number(event.target.value))}
+            />
+          </label>
+          <div className="schedule-quick-row">
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => setDuration(duration + 2)}
+              title="دو ثانیه به زمانِ صحنه اضافه می‌شود"
+            >
+              + ۲ ثانیه
+            </button>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => setDuration(duration - 2)}
+              title="دو ثانیه از زمانِ صحنه کم می‌شود"
+            >
+              − ۲ ثانیه
+            </button>
+          </div>
+          <span className="layer-editor-note">
+            نوارِ همین ردیف را روی نوارِ زمان افقی بکش: به چپ = زمانِ بیشتر، به راست =
+            کمتر. المان‌های ردیف‌های بعد هم داخلِ همین زمان چیده می‌شوند.
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   /**
    * ردیفِ نقشه (۲٫۰٫۴۹): خودِ نقشه یک آیتم است. تنظیماتش همان پنجرهٔ نمایش

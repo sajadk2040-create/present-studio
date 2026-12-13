@@ -181,6 +181,16 @@ import {
   IconButton,
 } from './primitives';
 import { sceneCaps } from '../lib/sceneCaps';
+import {
+  DEFAULT_PUNCH,
+  PUNCH_PHASE_LABEL,
+  PUNCH_TIME_MAX,
+  PUNCH_ZOOM_MAX,
+  PUNCH_ZOOM_MIN,
+  normalizePunch,
+  punchAt,
+  punchWindow,
+} from '../lib/punch';
 import { CheckIcon, DownIcon, PlusIcon, SwapIcon, TrashIcon, UpIcon, VolumeIcon } from './icons';
 
 /** پیش‌نمایش زنده‌ی هایلایت: کدام بخش‌های متن صحنه با عبارت فعلی رنگ می‌گیرند */
@@ -394,6 +404,8 @@ export function Inspector({
   const tour = normalizeCardTour(scene.cardTour);
   /** پک هایلایت: نشانگر رنگی پشت عبارت */
   const marker = normalizeMarker(scene.marker);
+  /** «زومِ روزنامه» روی یک ناحیهٔ همین صحنه (۲٫۰٫۵۴) */
+  const punch = normalizePunch(scene.punch);
   /**
    * کدام تنظیمات به این صحنه مربوط است (۲٫۰٫۹): صحنه‌ی نقشه/زوم فقط دوربین
    * است و کارت و ترتیب اجرا ندارد؛ پنل همان‌ها را نشان می‌دهد.
@@ -898,6 +910,104 @@ export function Inspector({
           ) : null}
         </>
       ) : null}
+        </>
+      ) : null}
+
+      {/*
+        «زومِ روزنامه» (۲٫۰٫۵۴): زوم روی یک ناحیهٔ صحنه با ترتیبِ ورود،
+        نگه‌داشتن و خروج — همان چیزی که کاربر در نمونهٔ ارسالی پسندیده بود.
+      */}
+      {caps.marker ? (
+        <>
+          <Toggle
+            label="زوم روی یک ناحیه (مثل زوم روزنامه)"
+            checked={Boolean(scene.punch)}
+            onChange={(on) => patch({ punch: on ? { ...DEFAULT_PUNCH } : null })}
+          />
+          {scene.punch && punch ? (
+            <>
+              <Slider
+                label="مرکزِ افقیِ ناحیه"
+                value={Math.round(punch.x * 100)}
+                min={0}
+                max={100}
+                step={1}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) => patch({ punch: { ...punch, x: value / 100 } })}
+              />
+              <Slider
+                label="مرکزِ عمودیِ ناحیه"
+                value={Math.round(punch.y * 100)}
+                min={0}
+                max={100}
+                step={1}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) => patch({ punch: { ...punch, y: value / 100 } })}
+              />
+              <Slider
+                label="میزانِ زوم"
+                value={Math.round(punch.zoom * 100)}
+                min={Math.round(PUNCH_ZOOM_MIN * 100)}
+                max={Math.round(PUNCH_ZOOM_MAX * 100)}
+                step={5}
+                format={(value) => `${toFa((value / 100).toFixed(2)).replace('.', '٫')}×`}
+                onChange={(value) => patch({ punch: { ...punch, zoom: value / 100 } })}
+              />
+              <Slider
+                label="شروعِ زوم"
+                value={punch.start}
+                min={0}
+                max={Math.max(0.5, scene.duration)}
+                step={0.1}
+                format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+                onChange={(value) => patch({ punch: { ...punch, start: value } })}
+              />
+              <Slider
+                label="طولِ ورود"
+                value={punch.enter}
+                min={0.1}
+                max={3}
+                step={0.1}
+                format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+                onChange={(value) => patch({ punch: { ...punch, enter: value } })}
+              />
+              <Slider
+                label="نگه‌داشتن روی ناحیه"
+                value={punch.hold}
+                min={0}
+                max={PUNCH_TIME_MAX}
+                step={0.1}
+                format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+                onChange={(value) => patch({ punch: { ...punch, hold: value } })}
+              />
+              <Slider
+                label="طولِ خروج"
+                value={punch.leave}
+                min={0.1}
+                max={3}
+                step={0.1}
+                format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+                onChange={(value) => patch({ punch: { ...punch, leave: value } })}
+              />
+              <Slider
+                label="محو‌شدنِ اطراف"
+                value={Math.round(punch.veil * 100)}
+                min={0}
+                max={85}
+                step={5}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                hint="۰٪ یعنی اطراف دست‌نخورده بماند"
+                onChange={(value) => patch({ punch: { ...punch, veil: value / 100 } })}
+              />
+              <p className="field-hint">
+                ترتیب: از ثانیهٔ {toFa(punch.start.toFixed(1))} زوم شروع می‌شود،{' '}
+                {toFa(punch.enter.toFixed(1))} ثانیه ورود، {toFa(punch.hold.toFixed(1))} ثانیه
+                نگه‌داشتن و {toFa(punch.leave.toFixed(1))} ثانیه خروج؛ زوم تا ثانیهٔ{' '}
+                {toFa(punchWindow(punch).end.toFixed(1))} تمام است. الان:{' '}
+                {PUNCH_PHASE_LABEL[punchAt(punch, sceneTime ?? 0).phase]} (روی خطِ زمان)
+              </p>
+            </>
+          ) : null}
         </>
       ) : null}
 

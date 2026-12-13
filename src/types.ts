@@ -585,6 +585,17 @@ export interface BaseScene {
   mapWindow?: { start: number; duration: number } | null;
   /** افکت نمایش متن صحنه (سرفصل و موردها) */
   textEffect?: 'none' | 'typewriter';
+  /** «زومِ روزنامه» روی یک ناحیهٔ صحنه (۲٫۰٫۵۴) — خالی = بی‌زوم */
+  punch?: {
+    x: number;
+    y: number;
+    zoom: number;
+    start: number;
+    enter: number;
+    hold: number;
+    leave: number;
+    veil: number;
+  } | null;
   /** عبارتی که هم‌زمان با گزارش هایلایت می‌شود */
   highlightPhrase?: string;
   /** رنگ هایلایت (خالی = رنگ لهجه‌ی صحنه) */

@@ -51,6 +51,8 @@ interface TimelineProps {
   onSelectLayers?: (ids: string[]) => void;
   /** ضرب پروژه برای زمان‌بندی قاب‌های گالری در تایم‌لاین آیتم‌ها */
   sceneBpm?: number;
+  /** رفتن به پنلِ «تنظیماتِ صحنه» از ردیفِ اولِ نوارِ زمان (۲٫۰٫۵۴) */
+  onOpenSceneSettings?: () => void;
 }
 
 export function Timeline({
@@ -74,6 +76,7 @@ export function Timeline({
   selectedLayers = [],
   onSelectLayers,
   sceneBpm,
+  onOpenSceneSettings,
 }: TimelineProps) {
   /**
    * حالت نوار زمان (از ۲٫۰٫۰): «آیتم‌های این صحنه» یک ردیف برای هر چیزی که
@@ -684,6 +687,7 @@ export function Timeline({
           onChange={onSceneChange}
           onSeek={onSeek}
           zoom={zoom}
+          onOpenSceneSettings={onOpenSceneSettings}
         />
       ) : null}
       {mode === 'scenes' ? (

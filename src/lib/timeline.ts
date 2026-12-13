@@ -1,6 +1,7 @@
 import { normalizeAspect } from './aspect';
 import { normalizeCaptionStyle } from './caption';
 import { normalizeBeats } from './beats';
+import { normalizePunch } from './punch';
 import { sanitizeCityPoints } from './mapEdit';
 
 import type {
@@ -867,6 +868,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         // زمان آیتم‌ها (۱٫۹۹٫۰): فقط وقتی کاربر جابه‌جا کرده باشد ذخیره می‌شود
         itemTiming: normalizeItemTiming(scene.itemTiming) ?? undefined,
         itemDuration: normalizeItemDuration(scene.itemDuration) ?? undefined,
+        punch: normalizePunch(scene.punch) ?? undefined,
         itemAnim: normalizeItemAnim(scene.itemAnim) ?? undefined,
         itemExit: normalizeItemExit(scene.itemExit) ?? undefined,
         itemOffset: normalizeItemOffset(scene.itemOffset) ?? undefined,

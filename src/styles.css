@@ -9921,3 +9921,11 @@ input[type='time'] {
   margin-inline-start: auto;
   direction: ltr;
 }
+
+/* ۲٫۰٫۵۴ — ردیفِ «کل صحنه» در نوارِ زمان: دکمه‌های سریعِ زمان */
+.schedule-quick-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}

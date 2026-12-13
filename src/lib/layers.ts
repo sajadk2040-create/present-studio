@@ -32,6 +32,12 @@ export interface SceneLayer {
   start: number;
   /** آیا کاربر می‌تواند زمانش را مستقیم روی نوار بکشد؟ */
   editable: boolean;
+  /**
+   * ردیفِ اول چه چیزی را نشان می‌دهد (۲٫۰٫۵۴):
+   *  • `mapWindow` — پنجرهٔ نمایشِ نقشه (فقط صحنه‌های نقشه/زوم)
+   *  • `scene` — خودِ صحنه؛ کشیدنِ نوارش زمانِ صحنه را کم/زیاد می‌کند
+   */
+  scope?: 'scene' | 'mapWindow';
   /** توضیح کوتاه: چرا قابل ویرایش نیست (برای tooltip) */
   hint?: string;
 }
@@ -377,6 +383,31 @@ export function withSceneWindow(
   } as Scene;
 }
 
+/* ======================================================================
+ * زمانِ خودِ صحنه از روی ردیفِ اول (۲٫۰٫۵۴)
+ * ====================================================================== */
+
+/** کوتاه‌ترین و بلندترین زمانِ صحنه (ثانیه) */
+export const SCENE_DURATION_MIN = 1;
+export const SCENE_DURATION_MAX = 600;
+
+/**
+ * زمانِ صحنه را مستقیم تنظیم می‌کند (کشیدنِ نوارِ ردیف یا فیلدِ عددی).
+ * `autoDuration` خاموش می‌شود، وگرنه با هر بازمحاسبهٔ نریشن مقدارِ کاربر
+ * دوباره به عددِ خودکار برمی‌گشت — همان الگویی که در ایرادهای قبلی هم دیده شد.
+ */
+export function withSceneDurationValue(scene: Scene, duration: number): Scene {
+  const value = Math.round(
+    Math.min(SCENE_DURATION_MAX, Math.max(SCENE_DURATION_MIN, duration)) * 10,
+  ) / 10;
+  return { ...scene, duration: value, autoDuration: false } as Scene;
+}
+
+/** برگشتِ زمانِ صحنه به «هم‌اندازهٔ نریشن» */
+export function withSceneAutoDuration(scene: Scene): Scene {
+  return { ...scene, autoDuration: true } as Scene;
+}
+
 /** آیا زمان‌بندیِ نقشه دستی است؟ */
 export function hasCustomWindow(scene: Scene): boolean {
   return Boolean(scene.mapWindow);
@@ -468,7 +499,7 @@ export function layerStart(scene: Scene, layer: SceneLayer, sceneDuration?: numb
     case 'item':
       return sceneItemStart(scene, layer.index);
     case 'map':
-      return sceneWindow(scene, sceneDuration).start;
+      return layer.scope === 'scene' ? 0 : sceneWindow(scene, sceneDuration).start;
     case 'overlay':
       return overlayStart(scene, layer.index);
     default:
@@ -483,7 +514,9 @@ export function layerHasCustomTiming(scene: Scene, layer: SceneLayer): boolean {
     const item = scene.overlays?.[layer.index] as OverlayItem | undefined;
     return typeof item?.start === 'number';
   }
-  if (layer.kind === 'map') return hasCustomWindow(scene);
+  if (layer.kind === 'map') {
+    return layer.scope === 'scene' ? !scene.autoDuration : hasCustomWindow(scene);
+  }
   return false;
 }
 
@@ -492,6 +525,8 @@ export function layerCustomDuration(scene: Scene, layer: SceneLayer): number | n
   if (layer.kind === 'item') return layerDurationAt(scene, layer.index);
   if (layer.kind === 'overlay') return overlayDurationAt(scene, layer.index);
   if (layer.kind === 'map') {
+    /** مدتِ خودِ صحنه «دستی» نیست؛ خودش همان مدتِ صحنه است */
+    if (layer.scope === 'scene') return null;
     return scene.mapWindow ? sceneWindow(scene).duration : null;
   }
   return null;
@@ -505,6 +540,7 @@ export function layerVisible(
 ): number {
   const start = layerStart(scene, layer, sceneDuration);
   if (layer.kind === 'map') {
+    if (layer.scope === 'scene') return Math.max(0.2, sceneDuration);
     return Math.max(0.2, sceneWindow(scene, sceneDuration).duration);
   }
   if (layer.kind === 'overlay') {
@@ -535,11 +571,19 @@ export function sceneLayers(scene: Scene, options?: LayerOptions): SceneLayer[] 
     kind: 'map',
     index: 0,
     label: isMapScene ? 'کلِ نقشه (مسیر و توقف‌ها)' : `کلِ صحنه · ${scene.title?.trim() || ''}`.trim(),
-    start: win.start,
-    editable: isMapScene,
+    start: isMapScene ? win.start : 0,
+    /**
+     * ردیفِ اول حالا در **همهٔ** صحنه‌ها قابلِ کشیدن است (۲٫۰٫۵۴). ایرادِ
+     * کاربر: «در ردیفِ اول کل صحنه اضافه شده که نمی‌توان آن را جابه‌جا کرد و با
+     * کلیک روی آن تنظیماتش باز نمی‌شود، اما المان‌های ردیف‌های بعد این
+     * قابلیت را دارند». در صحنهٔ نقشه‌ای، کشیدن طولِ پنجرهٔ نقشه را عوض می‌کند و
+     * در بقیهٔ صحنه‌ها زمانِ خودِ صحنه را کم/زیاد می‌کند.
+     */
+    editable: true,
+    scope: isMapScene ? 'mapWindow' : 'scene',
     hint: isMapScene
       ? 'این یک آیتم است: با کشیدنِ افقی، زمانِ نمایشِ نقشه در صحنه را جابه‌جا کن و با لبهٔ پایان، مدت را.'
-      : 'کل صحنه؛ برای جابه‌جاییِ زمانِ صحنه از نمای «همهٔ صحنه‌ها» استفاده کن.',
+      : 'نوارِ این ردیف خودِ صحنه است: افقی بکش تا زمانِ صحنه کم/زیاد شود.',
   });
   const mediaStart = choreoDelay(scene.choreo, 'media');
   if (hasMedia(scene)) {

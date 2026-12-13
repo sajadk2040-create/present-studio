@@ -71,6 +71,7 @@ import {
   overlayExitPose,
   type OverlayPose,
 } from './overlays';
+import { normalizePunch, punchAt, type PunchState } from './punch';
 import {
   itemEnterAt,
   itemExitAt,
@@ -1453,6 +1454,8 @@ export class StageRenderer {
    * می‌گذارند تا فوکس با `follow: 'auto'` روی همان کارت بنشیند.
    */
   private focusSpot: { x: number; y: number; rx: number; ry: number } | null = null;
+  /** وضعیتِ «زومِ روزنامه» در همین فریم (۲٫۰٫۵۴) */
+  private punchState: PunchState | null = null;
   /** بوم‌های کمکی بلور؛ یک‌بار ساخته و بین فریم‌ها بازاستفاده می‌شوند */
   private blurScratch: HTMLCanvasElement[] = [];
   private provinces: ProvinceData | null;
@@ -2435,6 +2438,7 @@ export class StageRenderer {
     this.hits.length = 0;
     this.spatialBasis = [];
     this.contentMap = null;
+    this.punchState = null;
     this.mapActive = false;
     /**
      * پرچم «نقشه‌ی روشن» فقط مالِ صحنه‌های نقشه است (۲٫۰٫۳)؛ اگر پاک نشود،
@@ -2537,6 +2541,20 @@ export class StageRenderer {
       ctx.translate(STAGE_W / 2, STAGE_H / 2);
       ctx.scale(contentScale, contentScale);
       ctx.translate(-STAGE_W / 2, -STAGE_H / 2 + drift.dy);
+    }
+    /**
+     * «زومِ روزنامه» (۲٫۰٫۵۴): کلِ محتوای صحنه حولِ یک ناحیه بزرگ می‌شود —
+     * ورود، نگه‌داشتن و خروجش از `punchAt` می‌آید (همان عددی که پنل نشان
+     * می‌دهد). بی‌زوم ⇒ هیچ تبدیلی اعمال نمی‌شود و تصویر عیناً قبلی می‌ماند.
+     */
+    const punch = normalizePunch(span.scene.punch);
+    this.punchState = punch ? punchAt(punch, local) : null;
+    if (this.punchState && this.punchState.amount > 0.001) {
+      const px = this.punchState.x * STAGE_W;
+      const py = this.punchState.y * STAGE_H;
+      ctx.translate(px, py);
+      ctx.scale(this.punchState.scale, this.punchState.scale);
+      ctx.translate(-px, -py);
     }
     /**
      * صحنه‌های متنی (عنوان و فهرست) بدنه‌ی خودشان هم بزرگ‌تر می‌شوند؛ چون متن
@@ -2668,6 +2686,13 @@ export class StageRenderer {
     if (scaleBody) this.uiScaleDepth -= 1;
     ctx.restore();
 
+    /**
+     * محو‌شدنِ اطرافِ ناحیهٔ زوم (۲٫۰٫۵۴): یک پردهٔ شعاعیِ نرم روی لبه‌ها،
+     * پیش از نوارها تا اطلاعاتِ بالای قاب تیز بماند.
+     */
+    if (this.punchState && this.punchState.veil > 0.005) {
+      this.drawPunchVeil(this.punchState, pal);
+    }
     // فوکس: بعد از محتوا و پیش از نوارها، تا فقط صحنه محو شود نه اطلاعات روی آن
     this.drawFocusDim(span.scene, pal, alpha, local, span.duration);
     // المان‌های رویدادی بعد از فوکس می‌آیند تا روی پس‌زمینه‌ی بلور هم تیز بمانند
@@ -2799,6 +2824,29 @@ export class StageRenderer {
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
     ctx.translate(-cx, -cy);
+  }
+
+  /**
+   * پردهٔ محوِ اطرافِ ناحیهٔ زوم (۲٫۰٫۵۴).
+   *
+   * چرا گرادیانِ شعاعی و نه بلورِ واقعی؟ بلورِ تمام‌قاب هر فریم یک بومِ کمکی و
+   * کپیِ کامل می‌خواهد (همان کاری که `blurOutside` برای فوکس می‌کند) و روی
+   * گوشی‌ها پخش را می‌لرزاند. گرادیان همان حسِ «بقیه محو شد» را با هزینهٔ صفر
+   * می‌دهد و اگر کاربر بلورِ کامل بخواهد، «فوکسِ صحنه» با حالتِ بلور همان را
+   * دارد.
+   */
+  private drawPunchVeil(state: PunchState, pal: Palette): void {
+    const ctx = this.ctx;
+    const cx = state.x * STAGE_W;
+    const cy = state.y * STAGE_H;
+    const outer = Math.max(STAGE_W, STAGE_H) * (0.92 - 0.22 * state.amount);
+    const grad = ctx.createRadialGradient(cx, cy, outer * 0.3, cx, cy, outer);
+    grad.addColorStop(0, 'rgba(4, 7, 12, 0)');
+    grad.addColorStop(1, hexToRgba(pal.bgTo, Math.min(0.85, state.veil)));
+    ctx.save();
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    ctx.restore();
   }
 
   /** مقیاسِ جدا در محورِ افقی/عمودی حول یک مرکز (برای افکتِ «چرخش») */
