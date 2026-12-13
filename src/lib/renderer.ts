@@ -7270,13 +7270,15 @@ export class StageRenderer {
     index: number,
     alpha: number,
     video?: HTMLVideoElement | null,
+    /** خاموشِ «دوربینِ کارت‌به‌کارت» ⇒ پنل بدونِ زومِ ورود (۲٫۰٫۶۵) */
+    still = false,
   ): void {
     const ctx = this.ctx;
     if (appear <= 0) return;
     const { x, y, w, h } = rect;
     const offset = (1 - appear) * 40;
     // زوم پنل‌ها: هم ورود ملایم قبلی، هم تنظیم زوم کارت‌های پروژه
-    const scaleIn = (0.94 + 0.06 * appear) * this.cardScale(appear);
+    const scaleIn = still ? 1 : (0.94 + 0.06 * appear) * this.cardScale(appear);
     ctx.save();
     ctx.globalAlpha *= alpha * appear;
     ctx.translate(x + w / 2, y + h / 2 + offset);
@@ -7430,6 +7432,8 @@ export class StageRenderer {
         accent,
         itemIndex,
         alpha,
+        null,
+        this.cardsStill(scene),
       );
     };
 
@@ -7578,6 +7582,7 @@ export class StageRenderer {
         order,
         alpha,
         video,
+        this.cardsStill(scene),
       );
       if (free.showCaptions && cell.caption) {
         this.drawCellCaption(
@@ -11554,6 +11559,8 @@ export class StageRenderer {
     // سقف زوم برای هر سطر حساب می‌شود؛ تنگ‌ترین سطر تعیین‌کننده است
     /** دوربینِ کارت‌به‌کارت (۲٫۰٫۶۳): `null` یعنی کاربر خاموشش کرده */
     const bulletTour = sceneCardTour(scene.cardTour, this.motion.rhythm);
+    /** خاموش = ردیف‌ها بی‌حرکت: نه دوربین، نه کشوی خروج (۲٫۰٫۶۴) */
+    const cardsStill = bulletTour === null;
     const requestedZoom = bulletTour?.zoom ?? 1;
     const fitZoom = Math.max(
       1,
@@ -11593,7 +11600,7 @@ export class StageRenderer {
       };
     }
     // ناحیه‌ی فوکس («محو = بلور») روی موردی که نوبتش است
-    if (bulletTour === null) this.focusSpot = null;
+    if (cardsStill) this.focusSpot = null;
     else this.focusOnCards(
       bulletsCamera,
       bulletAnchors,
@@ -11624,7 +11631,7 @@ export class StageRenderer {
         typeIn < 1 ? bullet.slice(0, Math.max(1, Math.round(bullet.length * typeIn))) : bullet;
       const emphasized = Boolean(phrase) && bullet.includes(phrase);
       // خروج با ease: هر ردیف کمی دیرتر از قبلی جمع می‌شود و از چپ می‌رود
-      const exit = this.motion.drawer > 0.01
+      const exit = !cardsStill && this.motion.drawer > 0.01
         ? this.ease(
             clamp((local - (bulletsExitStart + index * 0.05)) / 0.85),
           ) * this.motion.drawer
@@ -11637,7 +11644,8 @@ export class StageRenderer {
        * افکتِ کاتالوگِ همین سطر (۲٫۰٫۵۳). بی‌افکت ⇒ همان «برخاستنِ ۲۶ پیکسلی»
        * قبلی؛ با افکت ⇒ جای آن را افکتِ انتخابی می‌گیرد.
        */
-      const fx = this.itemFxPose(scene, index, appear, durationFade);
+      const fxRaw = this.itemFxPose(scene, index, appear, durationFade);
+      const fx = cardsStill ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       const slide = fx.hasEnter ? 0 : (1 - appear) * 26;
       const exitX = -exit * (STAGE_W * 0.55);
       const exitAlpha = 1 - exit;
@@ -12736,7 +12744,8 @@ export class StageRenderer {
       /** افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) — با «زوم کارت» و بزرگ‌نماییِ کارتِ فعال جمع می‌شود */
       const fade = this.itemDurationFade(scene, index, sceneItemStart(scene, index), local);
       if (fade <= 0.001) return;
-      const fx = this.itemFxPose(scene, index, appear, fade);
+      const fxRaw = this.itemFxPose(scene, index, appear, fade);
+      const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       const lift = (fx.hasEnter ? 0 : (1 - appear) * 26) + fx.dy;
       const active = index === activeIndex ? clamp(local / 1.2) : 0;
       const hovered = this.hovering(x, y + lift, grid.w, grid.h);
@@ -13193,7 +13202,8 @@ export class StageRenderer {
        * افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) — روی همان بزرگ‌نماییِ کارت سوار
        * می‌شود، پس با «زوم کارت‌ها» هم جمع می‌شود.
        */
-      const fx = this.itemFxPose(scene, index, appear, durationFade);
+      const fxRaw = this.itemFxPose(scene, index, appear, durationFade);
+      const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : durationFade) * fx.alpha;
       this.scaleAbout(
@@ -13359,7 +13369,12 @@ export class StageRenderer {
     );
     const statStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.4)) + this.choreoItems(scene);
     const statStagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.18));
-    const drawerAmount = this.motion.drawer;
+    /**
+     * کشوی کارت (۲٫۰٫۶۴): با خاموش‌بودنِ «دوربینِ کارت‌به‌کارت» هر کارت
+     * بسته وارد می‌شد و بعد باز می‌شد (و در پایان جمع می‌شد) — همان چیزی که
+     * کاربر «زوم این/اوت روی هر کارت» می‌دید. حالا کارت‌ها یک‌جا و کامل می‌آیند.
+     */
+    const drawerAmount = still ? 0 : this.motion.drawer;
     const exitStart = Math.max(statStart + 0.5, scene.duration - exitWindow);
     const CLOSED_H = 62;
 
@@ -13397,8 +13412,9 @@ export class StageRenderer {
       );
       if (durationFade <= 0.001) return;
 
-      /** افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) */
-      const fx = this.itemFxPose(scene, index, appear, durationFade);
+      /** افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) — خاموشِ کارت‌ها، بدونِ اسکیل (۲٫۰٫۶۵) */
+      const fxRaw = this.itemFxPose(scene, index, appear, durationFade);
+      const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : durationFade) * fx.alpha;
       this.scaleAbout(
