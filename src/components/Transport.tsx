@@ -134,7 +134,10 @@ export function Transport({
             <ExpandIcon size={17} />
           </IconButton>
           <button type="button" className="ghost-btn" onClick={onFullscreen}>
-            تمام‌صفحه
+            <span className="transport-fullscreen-label">تمام‌صفحه</span>
+            <span className="transport-fullscreen-icon" aria-hidden="true">
+              ⤢
+            </span>
           </button>
         </div>
       </div>

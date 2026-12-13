@@ -4,9 +4,6 @@ export interface StageToolbarProps {
   canEditLayout: boolean;
   editingLayout: boolean;
   onToggleLayoutEdit: () => void;
-  /** ویرایش محتوای آیتم روی خود بوم (۲٫۰٫۰) */
-  canvasEdit: boolean;
-  onToggleCanvasEdit: () => void;
   /** شناسه‌ی آیتم انتخاب‌شده، برای متن راهنما */
   selectedLabel?: string | null;
 }
@@ -26,22 +23,14 @@ export function StageToolbar({
   canEditLayout,
   editingLayout,
   onToggleLayoutEdit,
-  canvasEdit,
-  onToggleCanvasEdit,
   selectedLabel,
 }: StageToolbarProps) {
   return (
     <div className="stage-toolbar" dir="rtl">
-      <button
-        type="button"
-        className={`chip-btn${canvasEdit ? ' is-active' : ''}`}
-        onClick={onToggleCanvasEdit}
-        aria-pressed={canvasEdit}
-        title="با کلیک روی هر آیتم، ویرایشگر متن و زمانش کنار خودش باز می‌شود"
-      >
-        <TargetIcon size={13} /> ویرایش روی بوم
-      </button>
-
+      {/*
+        کلیدِ «ویرایش روی بوم» حذف شد (۲٫۰٫۵۸): انتخاب و جابه‌جاییِ آیتم‌ها
+        مستقیم روی خودِ صحنه انجام می‌شود، بدونِ حالتِ جدا.
+      */}
       {canEditLayout ? (
         <button
           type="button"

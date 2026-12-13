@@ -430,3 +430,12 @@ export const UnlockIcon = (props: IconProps) => (
     <path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.4-1.2" />
   </Base>
 );
+
+/** آیکونِ «پنلِ تنظیمات» (۲٫۰٫۵۸): نمایش/پنهان‌کردنِ ستونِ کنارِ برنامه */
+export const PanelIcon = (props: IconProps) => (
+  <Base {...props}>
+    <rect x="3.2" y="4.5" width="17.6" height="15" rx="3" />
+    <path d="M15.4 4.5v15" />
+    <path d="M6.4 9.2h5.4M6.4 12.4h5.4M6.4 15.6h3.4" />
+  </Base>
+);

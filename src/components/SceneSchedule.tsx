@@ -55,6 +55,12 @@ export interface SceneScheduleProps {
   zoom?: number;
   /** رفتن به پنلِ «تنظیماتِ صحنه» از کارتِ ردیفِ اول (۲٫۰٫۵۴) */
   onOpenSceneSettings?: () => void;
+  /**
+   * باز کردنِ تنظیماتِ ردیف در پنلِ کنارِ برنامه (۲٫۰٫۵۸).
+   * خواستهٔ کاربر: «با کلیک روی هر ردیف، تنظیماتش در همین پنل سمت چپ ظاهر شود».
+   * بنابراین ویرایشگرِ زیرِ ردیف‌ها برداشته شد و همین‌جا خبر می‌دهیم.
+   */
+  onOpenLayerSettings?: (layerId: string) => void;
 }
 
 /**
@@ -98,11 +104,15 @@ export function SceneSchedule({
   onSeek,
   zoom = 1,
   onOpenSceneSettings,
+  onOpenLayerSettings,
 }: SceneScheduleProps) {
   const layers = useMemo(() => sceneLayers(scene), [scene]);
   const local = Math.max(0, Math.min(duration, time - sceneStart));
   const activeId = selectedLayers[selectedLayers.length - 1] ?? null;
-  const selected = layers.find((layer) => layer.id === activeId) ?? null;
+  /**
+   * ردیفِ فعال فقط برای نشانه‌گذاریِ ردیف استفاده می‌شود؛ تنظیماتش در پنلِ
+   * کنارِ برنامه باز می‌شود (۲٫۰٫۵۸) و ویرایشگرِ داخلی برداشته شد.
+   */
   /**
    * وضعیتِ کشیدنِ نوار (۲٫۰٫۵۱). عددهای شروع/مدت همان لحظهٔ گرفتنِ نوار نگه
    * داشته می‌شوند تا هر `pointermove` نسبت به مبدأ حساب شود، نه نسبت به
@@ -120,7 +130,6 @@ export function SceneSchedule({
   } | null>(null);
   const seekDrag = useRef<{ x: number; moved: boolean } | null>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
-  const editorRef = useRef<HTMLDivElement>(null);
   /** کشیدن جاری؛ با تغییرش شنونده‌های پنجره وصل/قطع می‌شوند */
   const [dragId, setDragId] = useState<string | null>(null);
   /**
@@ -269,13 +278,6 @@ export function SceneSchedule({
     seekDrag.current = null;
   };
 
-  /** با انتخابِ هر ردیف، ویرایشگرِ همان المان خودش را به دید می‌آورد (۲٫۰٫۵۱) */
-  useEffect(() => {
-    if (!selected) return;
-    const node = editorRef.current;
-    node?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
-  }, [selected?.id]);
-
   /** جابه‌جاییِ زمانِ پخش از روی خط‌کش (تنها راهِ seek در این نوار) */
   const seekTo = (clientX: number) => {
     const ruler = rulerRef.current;
@@ -361,7 +363,10 @@ export function SceneSchedule({
                     }`}
                     /* انتخاب فقط با «زدن» (click)، نه با شروعِ لمس — تا اسکرولِ
                        انگشتی یک ردیف را انتخاب نکند (۲٫۰٫۴۸) */
-                    onClick={() => onSelectLayers([layer.id])}
+                    onClick={() => {
+                      onSelectLayers([layer.id]);
+                      onOpenLayerSettings?.(layer.id);
+                    }}
                   >
                     <div className="schedule-bar-area">
                       {/*
@@ -426,37 +431,10 @@ export function SceneSchedule({
         </div>
       </div>
 
-      {selected ? (
-        <div className="schedule-editor" ref={editorRef}>
-          <div className="schedule-editor-head">
-            <strong>تنظیماتِ «{selected.label}»</strong>
-            <span className="schedule-editor-sub">
-              {toFa(startOf(selected).toFixed(1)).replace('.', '٫')}s ·{' '}
-              {toFa(visibleOf(selected).toFixed(1)).replace('.', '٫')}s
-            </span>
-            <button
-              type="button"
-              className="ghost-button schedule-action"
-              onClick={() => onSelectLayers([])}
-              title="بستنِ تنظیمات (انتخاب برداشته می‌شود)"
-            >
-              بستن
-            </button>
-          </div>
-          <LayerEditor
-            scene={scene}
-            layer={selected}
-            duration={duration}
-            onChange={onChange}
-            onOpenSceneSettings={onOpenSceneSettings}
-          />
-        </div>
-      ) : (
-        <p className="scene-layers-empty">
-          روی نوار یا سرِ هر ردیف بزن تا تنظیماتِ همان المان — شروع، مدتِ نمایش، جا روی
-          صحنه، اندازه و محتوا — همین‌جا باز شود.
-        </p>
-      )}
+      {/*
+        ویرایشگرِ داخلِ نوار برداشته شد (۲٫۰٫۵۸): با کلیک روی هر ردیف، تنظیماتِ
+        همان ردیف در پنلِ تنظیمات (سمتِ راست) باز می‌شود، نه زیرِ ردیف‌ها.
+      */}
     </div>
   );
 }

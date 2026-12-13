@@ -38,6 +38,7 @@ import { learnPatterns, migrateLexiconOnce, saveGlobalLexicon } from './lib/lexi
 import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
+import { LayerEditor } from './components/SceneLayerRows';
 import { SceneLayers } from './components/SceneLayers';
 import { normalizeSpatial } from './lib/spatial';
 import {
@@ -128,6 +129,7 @@ import {
   MinusIcon,
   PlusIcon,
   WarningIcon,
+  PanelIcon,
 } from './components/icons';
 
 /**
@@ -201,6 +203,8 @@ export default function App() {
   /** کشیدن یک المان روی صحنه (۱٫۹۴٫۰) */
   const [widgetDrop, setWidgetDrop] = useState(false);
   const [present, setPresent] = useState(false);
+  /** پنلِ تنظیمات (سمتِ راست) — قابلِ نمایش/پنهان‌کردن (۲٫۰٫۵۸) */
+  const [panelOpen, setPanelOpen] = useState(true);
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
@@ -234,7 +238,11 @@ export default function App() {
   /** لایه‌ی انتخاب‌شده در تایم‌لاین همان صحنه (۱٫۹۹٫۰) */
   const [selectedLayers, setSelectedLayers] = useState<string[]>([]);
   /** ویرایش محتوای آیتم روی خود بوم (۲٫۰٫۰) */
-  const [canvasEdit, setCanvasEdit] = useState(true);
+  /**
+   * ویرایشِ مستقیمِ بوم همیشه روشن است (۲٫۰٫۵۸). خواستهٔ کاربر: «برای جابه‌جاییِ
+   * المان‌های صحنه دکمه اضافه نشه و همان المان را جابه‌جا کنیم مثل محیط canvas».
+   * پس کلیدِ «ویرایش روی بوم» برداشته شد و درگ/انتخابِ آیتم‌ها بی‌شرط کار می‌کند.
+   */
   /** کشیدن مستقیم یک آیتم سه‌بعدی روی بوم (۱٫۹۹٫۱) */
   const itemDrag = useRef<{
     id: string;
@@ -1135,11 +1143,11 @@ export default function App() {
    * می‌آید تا کنار خودش بنشیند، نه گوشه‌ی صفحه.
    */
   const activeItemLayer = useMemo(() => {
-    if (!canvasEdit || player.playing || present) return null;
+    if (player.playing || present) return null;
     const id = selectedLayers[selectedLayers.length - 1] ?? null;
     if (!id) return null;
     return selectedSceneLayers.find((layer) => layer.id === id && layer.kind === 'item') ?? null;
-  }, [canvasEdit, player.playing, present, selectedLayers, selectedSceneLayers]);
+  }, [player.playing, present, selectedLayers, selectedSceneLayers]);
 
   const [itemBox, setItemBox] = useState<ItemBox | null>(null);
   const activeItemId = activeItemLayer?.id ?? null;
@@ -1197,6 +1205,17 @@ export default function App() {
     },
     [selectedScene, updateScene],
   );
+
+  /**
+   * ردیفِ انتخاب‌شده روی نوارِ زمان (۲٫۰٫۵۸): تنظیماتِ همان ردیف در تبِ «صحنه»
+   * و بالای پنلِ تنظیمات باز می‌شود — خواستهٔ کاربر: «با کلیک روی هر ردیف
+   * تنظیماتش در همین پنل سمت چپ ظاهر شود».
+   */
+  const panelLayer = useMemo(() => {
+    if (!selectedScene || selectedLayers.length !== 1) return null;
+    const layers = sceneLayers(selectedScene, { bpm: project.beats?.bpm });
+    return layers.find((layer) => layer.id === selectedLayers[0]) ?? null;
+  }, [selectedScene, selectedLayers, project.beats?.bpm]);
 
   const resetLayout = useCallback(() => {
     const scene = selectedScene;
@@ -2511,6 +2530,20 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={`icon-text-btn${panelOpen ? ' is-active' : ''}`}
+            onClick={() => setPanelOpen((open) => !open)}
+            aria-pressed={panelOpen}
+            title={
+              panelOpen
+                ? 'پنهان‌کردنِ پنلِ تنظیمات (سمتِ راست) و تمام‌عرض‌شدنِ صحنه'
+                : 'نمایشِ پنلِ تنظیمات در سمتِ راست'
+            }
+          >
+            <PanelIcon size={16} />
+            <span>{panelOpen ? 'پنهان‌کردنِ پنل' : 'پنلِ تنظیمات'}</span>
+          </button>
+          <button
+            type="button"
             className="primary-btn"
             onClick={() => {
               player.pause();
@@ -2524,7 +2557,7 @@ export default function App() {
         </div>
       </header>
 
-      <div className="workspace">
+      <div className={`workspace${panelOpen ? '' : ' is-panel-hidden'}`}>
         <main
           className={`stage-column${widgetDrop ? ' is-widget-drop' : ''}`}
           ref={stageColumnRef}
@@ -2561,13 +2594,6 @@ export default function App() {
               canEditLayout={canEditLayout}
               editingLayout={!player.playing && !present && !layoutHandlesHidden}
               onToggleLayoutEdit={toggleLayoutEdit}
-              canvasEdit={canvasEdit}
-              onToggleCanvasEdit={() => {
-                setCanvasEdit((value) => {
-                  if (value) setSelectedLayers([]);
-                  return !value;
-                });
-              }}
               selectedLabel={activeItemLayer?.label ?? null}
             />
           ) : null}
@@ -2706,7 +2732,7 @@ export default function App() {
                * برمی‌دارد (حس «بوم ویرایشگر»، ۲٫۰٫۰) نه اینکه پخش را عوض کند.
                */
               if (!hit) {
-                if (canvasEdit && !player.playing && selectedLayers.length) {
+                if (!player.playing && selectedLayers.length) {
                   setSelectedLayers([]);
                   return true;
                 }
@@ -2913,36 +2939,12 @@ export default function App() {
               ))}
             </div>
           ) : null}
-          <SceneLayers
-            scene={selectedScene}
-            project={project}
-            sceneStart={spans[selectedIndex]?.start ?? 0}
-            duration={spans[selectedIndex]?.duration ?? selectedScene.duration}
-            time={player.time}
-            selectedLayers={selectedLayers}
-            onSelectLayers={setSelectedLayers}
-            onAlign={alignItems}
-            onDistribute={distributeItems}
-            presets={scenePresets}
-            onSavePreset={storeLayoutPreset}
-            onApplyPreset={applyStoredPreset}
-            onApplyPresetToAll={applyStoredPresetToAll}
-            onDeletePreset={deleteStoredPreset}
-            onRenamePreset={renameStoredPreset}
-            onMovePreset={moveStoredPreset}
-            onPreviewPreset={setPreviewPresetId}
-            onAdoptPreset={adoptPreset}
-            onResetSameKind={resetSameKind}
-            onExportPresets={exportPresets}
-            onImportPresets={() => presetFileRef.current?.click()}
-            onClearPresets={clearPresetsForSceneKind}
-            defaultPresetId={project.layoutDefaults?.[selectedScene.kind] ?? null}
-            onSetDefaultPreset={toggleDefaultPreset}
-            previewPresetName={previewScene ? previewPreset?.name ?? null : null}
-            onChange={updateScene}
-            onSeek={(value) => player.seek(value)}
-            bpm={project.beats?.bpm}
-          />
+          {/*
+            «لایه‌های این صحنه» از زیرِ دکمه‌های پخش برداشته شد (۲٫۰٫۵۸) —
+            خواستهٔ کاربر: «زیرِ دکمه‌های پخش که نوشته لایه‌های این صحنه به‌نظرم
+            حذف کنیم». همان بخش (با الگوهای چیدمان و قفل/تراز) به تبِ «المان‌ها»
+            در پنلِ تنظیمات منتقل شد تا جایش شلوغِ صحنه نباشد.
+          */}
           <Timeline
             spans={spans}
             selectedIndex={selectedIndex}
@@ -2965,6 +2967,12 @@ export default function App() {
             onSelectLayers={setSelectedLayers}
             sceneBpm={project.beats?.bpm}
             onOpenSceneSettings={() => setTab('scene')}
+            onOpenLayerSettings={(layerId) => {
+              // کلیک روی هر ردیف ⇒ تنظیماتِ همان ردیف در پنلِ تنظیمات (۲٫۰٫۵۸)
+              setSelectedLayers([layerId]);
+              setPanelOpen(true);
+              setTab('scene');
+            }}
           />
         </main>
 
@@ -3004,14 +3012,69 @@ export default function App() {
             ) : null}
 
             {tab === 'elements' ? (
-              <ElementsPanel
-                project={project}
+              <>
+                <ElementsPanel
+                  project={project}
+                  scene={selectedScene}
+                  onChangeScene={updateScene}
+                  onAddWidget={addWidget}
+                  onAddOverlay={addOverlay}
+                  onAddSceneTemplate={addSceneTemplate}
+                />
+              <SceneLayers
                 scene={selectedScene}
-                onChangeScene={updateScene}
-                onAddWidget={addWidget}
-                onAddOverlay={addOverlay}
-                onAddSceneTemplate={addSceneTemplate}
+                project={project}
+                sceneStart={spans[selectedIndex]?.start ?? 0}
+                duration={spans[selectedIndex]?.duration ?? selectedScene.duration}
+                time={player.time}
+                selectedLayers={selectedLayers}
+                onSelectLayers={setSelectedLayers}
+                onAlign={alignItems}
+                onDistribute={distributeItems}
+                presets={scenePresets}
+                onSavePreset={storeLayoutPreset}
+                onApplyPreset={applyStoredPreset}
+                onApplyPresetToAll={applyStoredPresetToAll}
+                onDeletePreset={deleteStoredPreset}
+                onRenamePreset={renameStoredPreset}
+                onMovePreset={moveStoredPreset}
+                onPreviewPreset={setPreviewPresetId}
+                onAdoptPreset={adoptPreset}
+                onResetSameKind={resetSameKind}
+                onExportPresets={exportPresets}
+                onImportPresets={() => presetFileRef.current?.click()}
+                onClearPresets={clearPresetsForSceneKind}
+                defaultPresetId={project.layoutDefaults?.[selectedScene.kind] ?? null}
+                onSetDefaultPreset={toggleDefaultPreset}
+                previewPresetName={previewScene ? previewPreset?.name ?? null : null}
+                onChange={updateScene}
+                onSeek={(value) => player.seek(value)}
+                bpm={project.beats?.bpm}
               />
+              </>
+            ) : null}
+
+            {tab === 'scene' && selectedScene && panelLayer ? (
+              <section className="panel-layer-card" aria-label="تنظیماتِ ردیفِ نوارِ زمان">
+                <header className="panel-layer-card-head">
+                  <strong>تنظیماتِ «{panelLayer.label}»</strong>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => setSelectedLayers([])}
+                    title="بستنِ این کارت (انتخابِ ردیف برداشته می‌شود)"
+                  >
+                    بستن
+                  </button>
+                </header>
+                <LayerEditor
+                  scene={selectedScene}
+                  layer={panelLayer}
+                  duration={spans[selectedIndex]?.duration ?? selectedScene.duration}
+                  onChange={updateScene}
+                  onOpenSceneSettings={() => setTab('scene')}
+                />
+              </section>
             ) : null}
 
             {tab === 'scene' && selectedScene ? (

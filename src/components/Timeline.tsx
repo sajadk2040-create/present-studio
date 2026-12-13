@@ -53,6 +53,8 @@ interface TimelineProps {
   sceneBpm?: number;
   /** رفتن به پنلِ «تنظیماتِ صحنه» از ردیفِ اولِ نوارِ زمان (۲٫۰٫۵۴) */
   onOpenSceneSettings?: () => void;
+  /** باز کردنِ تنظیماتِ ردیف در پنلِ تنظیمات (۲٫۰٫۵۸) */
+  onOpenLayerSettings?: (layerId: string) => void;
 }
 
 export function Timeline({
@@ -77,6 +79,7 @@ export function Timeline({
   onSelectLayers,
   sceneBpm,
   onOpenSceneSettings,
+  onOpenLayerSettings,
 }: TimelineProps) {
   /**
    * حالت نوار زمان (از ۲٫۰٫۰): «آیتم‌های این صحنه» یک ردیف برای هر چیزی که
@@ -691,6 +694,7 @@ export function Timeline({
           onSeek={onSeek}
           zoom={zoom}
           onOpenSceneSettings={onOpenSceneSettings}
+          onOpenLayerSettings={onOpenLayerSettings}
         />
       ) : null}
       {mode === 'scenes' ? (
