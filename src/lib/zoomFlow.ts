@@ -30,6 +30,16 @@ export interface ZoomStop {
   rotate: number;
 }
 
+export type ZoomEase = 'inout' | 'linear' | 'out' | 'in';
+
+/** نقطه‌ای که زوم اوت به آن برمی‌گردد (۲٫۰٫۵۹) — «این زوم اوت به کدام نقطه برگردد» */
+export interface ZoomExit {
+  x: number;
+  y: number;
+  /** زومِ پایانی؛ ۱ = نمای کاملِ صحنه */
+  zoom: number;
+}
+
 export interface ZoomFlow {
   stops: ZoomStop[];
   /** از کدام ثانیهٔ صحنه شروع شود */
@@ -50,6 +60,16 @@ export interface ZoomFlow {
   frame: boolean;
   /** شدتِ پردهٔ محوِ بیرونِ ناحیه (۰ تا ۱) — جایگزین اگر بلور نباشد */
   veil: number;
+  /** نقطهٔ بازگشتِ زوم اوت (۲٫۰٫۵۹) */
+  exit: ZoomExit;
+  /** منحنیِ حرکت؛ پیش‌فرض نرمِ ease-in-out */
+  ease: ZoomEase;
+  /**
+   * هایلایتِ زمان‌بندی‌شده در دلِ حرکتِ دوربین (بندِ ۵ کاربر): عبارت در ثانیهٔ
+   * `at` (نسبت به شروعِ زوم) ظاهر می‌شود و `duration` ثانیه روشن می‌ماند —
+   * دقیقاً همان «دوربین حرکت می‌کند و بخشی از متن هایلایت می‌شود».
+   */
+  highlight?: { phrase: string; at: number; duration: number } | null;
 }
 
 export const ZOOM_ZOOM_MIN = 1.1;
@@ -70,6 +90,9 @@ export const DEFAULT_ZOOM_FLOW: ZoomFlow = {
   frame: false,
   blur: 0.5,
   veil: 0.35,
+  exit: { x: 0.5, y: 0.5, zoom: 1 },
+  ease: 'inout',
+  highlight: null,
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -112,6 +135,24 @@ export function normalizeZoomFlow(value?: Partial<ZoomFlow> | null): ZoomFlow | 
     frame: value.frame === true,
     blur: num(value.blur, DEFAULT_ZOOM_FLOW.blur, 0, 1),
     veil: num(value.veil, DEFAULT_ZOOM_FLOW.veil, 0, 1),
+    exit: {
+      x: num(value.exit?.x, DEFAULT_ZOOM_FLOW.exit.x, 0, 1),
+      y: num(value.exit?.y, DEFAULT_ZOOM_FLOW.exit.y, 0, 1),
+      zoom: num(value.exit?.zoom, DEFAULT_ZOOM_FLOW.exit.zoom, 1, ZOOM_ZOOM_MAX),
+    },
+    ease:
+      value.ease === 'linear' || value.ease === 'out' || value.ease === 'in'
+        ? value.ease
+        : 'inout',
+    highlight: (() => {
+      const phrase = (value.highlight?.phrase ?? '').trim();
+      if (!phrase) return null;
+      return {
+        phrase,
+        at: num(value.highlight?.at, 0.6, 0, ZOOM_TIME_MAX),
+        duration: num(value.highlight?.duration, 1.4, 0.2, ZOOM_TIME_MAX),
+      };
+    })(),
   };
 }
 
@@ -131,6 +172,9 @@ export function zoomFlowFromPunch(punch: PunchSettings): ZoomFlow {
     frame: false,
     blur: punch.blur ?? 0,
     veil: punch.veil,
+    exit: { x: punch.x, y: punch.y, zoom: 1 },
+    ease: 'inout',
+    highlight: null,
   };
 }
 
@@ -152,6 +196,25 @@ const smooth = (value: number) => {
   const k = clamp(value, 0, 1);
   return k * k * (3 - 2 * k);
 };
+
+/**
+ * منحنیِ حرکتِ دوربین (۲٫۰٫۵۹): خواستهٔ کاربر «این زوم این و اوت و حرکت به
+ * صورتِ ease in out باشد و این تنظیم هم قابلِ تنظیم باشد».
+ */
+export const ZOOM_EASE_LABEL: Record<ZoomEase, string> = {
+  inout: 'نرم (Ease In Out)',
+  linear: 'خطی',
+  out: 'تند شروع، نرم پایان',
+  in: 'نرم شروع، تند پایان',
+};
+
+function eased(t: number, ease: ZoomEase): number {
+  const k = clamp(t, 0, 1);
+  if (ease === 'linear') return k;
+  if (ease === 'out') return 1 - (1 - k) * (1 - k);
+  if (ease === 'in') return k * k;
+  return k * k * (3 - 2 * k);
+}
 
 const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 
@@ -196,7 +259,7 @@ export function zoomFlowAt(flow: ZoomFlow | null | undefined, local: number): Zo
   let cursor = flow.start;
   // ورود
   if (local < cursor + flow.enter) {
-    const t = smooth((local - cursor) / Math.max(0.01, flow.enter));
+    const t = eased((local - cursor) / Math.max(0.01, flow.enter), flow.ease);
     return {
       amount: t,
       scale: lerp(1, first.zoom, t),
@@ -230,7 +293,7 @@ export function zoomFlowAt(flow: ZoomFlow | null | undefined, local: number): Zo
     // حرکت به توقفِ بعد (مرکز، بزرگ‌نمایی و چرخش با هم)
     if (local < cursor + flow.pan) {
       const next = flow.stops[index + 1];
-      const t = smooth((local - cursor) / Math.max(0.01, flow.pan));
+      const t = eased((local - cursor) / Math.max(0.01, flow.pan), flow.ease);
       return {
         amount: 1,
         scale: lerp(stop.zoom, next.zoom, t),
@@ -244,14 +307,15 @@ export function zoomFlowAt(flow: ZoomFlow | null | undefined, local: number): Zo
     }
     cursor += flow.pan;
   }
-  // خروج/زوم اوت از آخرین توقف
+  // خروج/زوم اوت از آخرین توقف تا نقطهٔ بازگشت (۲٫۰٫۵۹)
   const last = flow.stops[flow.stops.length - 1];
-  const t = smooth((local - cursor) / Math.max(0.01, flow.leave));
+  const exit = flow.exit ?? { x: last.x, y: last.y, zoom: 1 };
+  const t = eased((local - cursor) / Math.max(0.01, flow.leave), flow.ease);
   return {
     amount: 1 - t,
-    scale: lerp(last.zoom, 1, t),
-    x: last.x,
-    y: last.y,
+    scale: lerp(last.zoom, exit.zoom, t),
+    x: lerp(last.x, exit.x, t),
+    y: lerp(last.y, exit.y, t),
     rotate: lerp(last.rotate, 0, t),
     veil: flow.veil * (1 - t),
     phase: 'out',
@@ -402,3 +466,83 @@ export const ZOOM_PHASE_LABEL: Record<ZoomState['phase'], string> = {
   pan: 'حرکت به توقفِ بعد',
   out: 'زوم اوت',
 };
+
+/* ------------------------------------------------------------------ *
+ * نوارِ دوربین: ردیف‌های پشتِ‌سرِهمِ همان چیدمان (بندِ ۴ کاربر)
+ * ------------------------------------------------------------------ */
+
+export interface ZoomRow {
+  id: string;
+  /** 'in' = زوم این، 'hold' = ماندن روی توقف، 'pan' = حرکت، 'out' = زوم اوت */
+  kind: 'in' | 'hold' | 'pan' | 'out';
+  label: string;
+  /** ثانیه */
+  duration: number;
+  /** شمارهٔ توقفِ متناظر (برای ویرایش/جابه‌جایی) */
+  stop: number;
+  /** مکانِ ردیف روی نوار (ثانیه، از شروعِ زوم) */
+  at: number;
+}
+
+/**
+ * فازهای چیدمان به‌ترتیبِ اجرا، برای نمایش به‌صورتِ نوارهای زیرِ هم در پنل.
+ * طولِ کلِ نوار = `zoomFlowSpan`.
+ */
+export function zoomFlowRows(flow: ZoomFlow): ZoomRow[] {
+  const rows: ZoomRow[] = [];
+  let cursor = 0;
+  rows.push({ id: 'in', kind: 'in', label: 'زوم این', duration: flow.enter, stop: 0, at: cursor });
+  cursor += flow.enter;
+  flow.stops.forEach((stop, index) => {
+    rows.push({
+      id: `hold-${index}`,
+      kind: 'hold',
+      label: `ماندن روی توقف ${index + 1}`,
+      duration: Math.max(0, stop.hold),
+      stop: index,
+      at: cursor,
+    });
+    cursor += Math.max(0, stop.hold);
+    if (index < flow.stops.length - 1) {
+      rows.push({
+        id: `pan-${index}`,
+        kind: 'pan',
+        label: `حرکت به توقف ${index + 2}`,
+        duration: flow.pan,
+        stop: index,
+        at: cursor,
+      });
+      cursor += flow.pan;
+    }
+  });
+  rows.push({
+    id: 'out',
+    kind: 'out',
+    label: 'زوم اوت',
+    duration: flow.leave,
+    stop: flow.stops.length - 1,
+    at: cursor,
+  });
+  return rows;
+}
+
+/**
+ * وضعیتِ هایلایتِ زمان‌بندی‌شده در ثانیهٔ محلیِ صحنه (بندِ ۵ کاربر).
+ * `null` = همین الان هایلایتی از این چیدمان نیست؛ در آن حالت متنِ خودِ صحنه
+ * (sweepِ هم‌گام با نریشن) مثلِ قبل کار می‌کند.
+ */
+export function zoomHighlightAt(
+  flow: ZoomFlow | null | undefined,
+  local: number,
+): { phrase: string; progress: number } | null {
+  const cue = flow?.highlight;
+  if (!flow || !cue) return null;
+  const from = flow.start + cue.at;
+  const to = from + Math.max(0.2, cue.duration);
+  if (local < from) return null;
+  if (local >= to) {
+    // بعد از پنجره، تا پایانِ خودِ زوم روشن می‌ماند و بعد آزاد می‌شود
+    return local <= zoomFlowWindow(flow).end ? { phrase: cue.phrase, progress: 1 } : null;
+  }
+  return { phrase: cue.phrase, progress: eased((local - from) / Math.max(0.2, cue.duration), flow.ease) };
+}

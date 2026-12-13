@@ -607,6 +607,12 @@ export interface BaseScene {
     frame?: boolean;
     blur: number;
     veil: number;
+    /** نقطهٔ بازگشتِ زوم اوت (۲٫۰٫۵۹) */
+    exit?: { x: number; y: number; zoom: number };
+    /** منحنیِ حرکت: نرم/خطی/… */
+    ease?: 'inout' | 'linear' | 'out' | 'in';
+    /** هایلایتِ زمان‌بندی‌شده در دلِ حرکتِ دوربین */
+    highlight?: { phrase: string; at: number; duration: number } | null;
   } | null;
   /** «زومِ روزنامه» تک‌توقفیِ نسخه‌های قبل (۲٫۰٫۵۴) — سازگاری */
   punch?: {

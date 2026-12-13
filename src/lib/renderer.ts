@@ -76,6 +76,7 @@ import {
   normalizeZoomFlow,
   zoomFlowAt,
   zoomFlowFromPunch,
+  zoomHighlightAt,
   type ZoomFlow,
   type ZoomState,
 } from './zoomFlow';
@@ -1465,6 +1466,8 @@ export class StageRenderer {
   private zoomState: ZoomState | null = null;
   /** چیدمانِ زومِ فعالِ همین فریم (برای شکلِ ناحیه و شدتِ بلور) */
   private zoomFlow: ZoomFlow | null = null;
+  /** هایلایتِ زمان‌بندی‌شدهٔ دلِ حرکتِ دوربین (۲٫۰٫۵۹) */
+  private zoomHighlight: { phrase: string; progress: number } | null = null;
   /** بوم‌های کمکی بلور؛ یک‌بار ساخته و بین فریم‌ها بازاستفاده می‌شوند */
   private blurScratch: HTMLCanvasElement[] = [];
   private provinces: ProvinceData | null;
@@ -2449,6 +2452,7 @@ export class StageRenderer {
     this.contentMap = null;
     this.zoomState = null;
     this.zoomFlow = null;
+    this.zoomHighlight = null;
     this.mapActive = false;
     /**
      * پرچم «نقشه‌ی روشن» فقط مالِ صحنه‌های نقشه است (۲٫۰٫۳)؛ اگر پاک نشود،
@@ -2563,6 +2567,8 @@ export class StageRenderer {
       normalizeZoomFlow(span.scene.zoomFlow) ?? (legacyPunch ? zoomFlowFromPunch(legacyPunch) : null);
     this.zoomFlow = flow;
     this.zoomState = flow ? zoomFlowAt(flow, local) : null;
+    // هایلایتِ هم‌زمان با حرکتِ دوربین (بندِ ۵ کاربر)
+    this.zoomHighlight = flow ? zoomHighlightAt(flow, local) : null;
     if (this.zoomState && this.zoomState.amount > 0.001) {
       const px = this.zoomState.x * STAGE_W;
       const py = this.zoomState.y * STAGE_H;
@@ -3789,8 +3795,8 @@ export class StageRenderer {
         : scene.subtitle;
     // هایلایت هم‌زمان با گزارش: تا پایان نریشن تخمینی، خط زیرِ عبارت پر می‌شود
     const speechSpan = this.speechSeconds > 0 ? Math.max(1, this.speechSeconds) : 1.6;
-    const sweep = clamp((this.localTime - 0.2) / speechSpan);
-    const highlight = scene.highlightPhrase;
+    const sweep = this.highlightSweep(clamp((this.localTime - 0.2) / speechSpan));
+    const highlight = this.highlightPhrase(scene) || undefined;
     const highlightColor = scene.highlightColor?.trim() || pal.accent;
     this.drawTextHighlighted(
       shownTitle,
@@ -11053,7 +11059,7 @@ export class StageRenderer {
     // پنجره‌ی متن حول جمله‌ی فعال می‌لغزد (مثل تله‌پرامپتر)
     const maxStart = Math.max(0, cues.length - visible);
     const windowStart = Math.min(maxStart, Math.max(0, active - Math.floor(visible / 2)));
-    const phrase = scene.highlightPhrase?.trim() ?? '';
+    const phrase = this.highlightPhrase(scene).trim();
     const marker = markerColorOf(normalizeMarker(scene.marker), accent) ?? {
       style: 'band' as const,
       color: accent,
@@ -11099,9 +11105,9 @@ export class StageRenderer {
           accent,
           lineHeight: 28,
           maxLines: 2,
-          sweep: reveal,
+          sweep: this.highlightSweep(reveal),
           marker,
-          markerReveal: reveal,
+          markerReveal: this.highlightSweep(reveal),
         });
       } else {
         drawParagraph(ctx, cue.text, panelX + panelW - 24, y + 6, panelW - 56, {
@@ -11590,7 +11596,7 @@ export class StageRenderer {
     // زمان‌بندی موردها قابل تنظیم است: تأخیر شروع و فاصله‌ی بین‌شان
     const itemStart = Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + this.choreoItems(scene);
     const stagger = Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.32));
-    const phrase = scene.highlightPhrase?.trim() ?? '';
+    const phrase = this.highlightPhrase(scene).trim();
     const highlightColor = scene.highlightColor?.trim() || accent;
     const marker = markerColorOf(normalizeMarker(scene.marker), accent);
     const speechSpan =
@@ -11674,9 +11680,11 @@ export class StageRenderer {
           color: pal.ink,
           accent: highlightColor,
           lineHeight: 42,
-          sweep: clamp((local - from - 0.2) / speechSpan),
+          sweep: this.highlightSweep(clamp((local - from - 0.2) / speechSpan)),
           marker,
-          markerReveal: clamp((local - from - 0.2 - markerDelay) / Math.max(0.45, speechSpan * 0.8)),
+          markerReveal: this.highlightSweep(
+            clamp((local - from - 0.2 - markerDelay) / Math.max(0.45, speechSpan * 0.8)),
+          ),
           maxLines: 2,
         });
       } else {
@@ -13516,7 +13524,7 @@ export class StageRenderer {
       const quoteLines = layoutRichText(
         ctx,
         quote,
-        scene.highlightPhrase ?? '',
+        this.highlightPhrase(scene),
         1220,
         50,
         700,
@@ -13528,7 +13536,7 @@ export class StageRenderer {
         color: pal.ink,
         accent: scene.highlightColor?.trim() || accent,
         lineHeight: 82,
-        sweep: clamp((local - 0.25) / speechSpan),
+        sweep: this.highlightSweep(clamp((local - 0.25) / speechSpan)),
         maxLines: 4,
       });
       const lineHeight = Math.max(0, lineCount);
@@ -13822,7 +13830,22 @@ export class StageRenderer {
   }
 
   /**
-   * پیش‌نمایش یک ویجت برای پنل «المان‌ها» (۱٫۹۴٫۰).
+   * عبارتِ هایلایتِ همین فریم: اگر چیدمانِ زوم یک هایلایتِ زمان‌بندی‌شده داشته
+   * باشد، همان اولویت دارد (۲٫۰٫۵۹) — وگرنه عبارتِ خودِ صحنه.
+   */
+  private highlightPhrase(scene: Scene): string {
+    const cue = this.zoomHighlight;
+    if (cue) return cue.phrase;
+    return scene.highlightPhrase ?? '';
+  }
+
+  /** پیشرفتِ رنگ‌گرفتنِ هایلایت؛ در حالتِ نشانهٔ زمانی از خودِ نشانه می‌آید */
+  private highlightSweep(fallback: number): number {
+    return this.zoomHighlight ? this.zoomHighlight.progress : fallback;
+  }
+
+  /**
+   * پیش‌نمایش یک ویجت برای پنل «المان‌ها" (۱٫۹۴٫۰).
    *
    * همان تابع رسم خود صحنه استفاده می‌شود تا پیش‌نمایش دقیقاً همان چیزی باشد
    * که بعد از افزودن روی صحنه دیده می‌شود — با همان انیمیشن و پیش‌فرض‌ها.

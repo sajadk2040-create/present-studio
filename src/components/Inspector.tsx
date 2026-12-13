@@ -180,6 +180,7 @@ import {
 import { sceneCaps } from '../lib/sceneCaps';
 import {
   DEFAULT_ZOOM_FLOW,
+  ZOOM_EASE_LABEL,
   ZOOM_PRESETS,
   ZOOM_STOPS_MAX,
   ZOOM_TIME_MAX,
@@ -188,8 +189,11 @@ import {
   ZOOM_PHASE_LABEL,
   normalizeZoomFlow,
   zoomFlowAt,
+  zoomFlowRows,
   zoomFlowWindow,
   zoomPresetById,
+  type ZoomFlow,
+  type ZoomRow,
 } from '../lib/zoomFlow';
 import { CheckIcon, DownIcon, PlusIcon, SwapIcon, TrashIcon, UpIcon, VolumeIcon } from './icons';
 
@@ -319,6 +323,102 @@ const TONE_LABEL: Record<'natural' | 'spoken' | 'formal', string> = {
   spoken: 'گفتاری',
   formal: 'رسمی',
 };
+
+/**
+ * «نوارِ دوربین» (۲٫۰٫۵۹) — بندِ ۴ کاربر:
+ * «این زوم دوربین با سایر انیمیشن‌های المان‌های همان صحنه به‌صورتِ نوار زیرِ هم
+ * باشند که هم ترتیبِ نمایش و مدتِ زمانشان را بتوانیم تغییر بدیم».
+ *
+ * هر فازِ چیدمان یک ردیف است (زوم این ← ماندن ← حرکت ← … ← زوم اوت) با نوارِ
+ * هم‌مقیاس و ورودیِ مدت؛ ترتیبِ توقف‌ها هم با ▲▼ عوض می‌شود.
+ */
+function ZoomCameraRows({
+  flow,
+  onChange,
+}: {
+  flow: ZoomFlow;
+  onChange: (next: ZoomFlow) => void;
+}) {
+  const rows = zoomFlowRows(flow);
+  const total = Math.max(0.1, rows.reduce((sum, row) => sum + Math.max(0, row.duration), 0));
+
+  const setDuration = (row: ZoomRow, value: number) => {
+    const safe = Math.max(0.05, Math.round(value * 10) / 10);
+    if (row.kind === 'in') return onChange({ ...flow, enter: safe });
+    if (row.kind === 'out') return onChange({ ...flow, leave: safe });
+    if (row.kind === 'pan') return onChange({ ...flow, pan: safe });
+    return onChange({
+      ...flow,
+      stops: flow.stops.map((stop, index) =>
+        index === row.stop ? { ...stop, hold: Math.max(0, Math.round(value * 10) / 10) } : stop,
+      ),
+    });
+  };
+
+  const moveStop = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= flow.stops.length) return;
+    const stops = flow.stops.slice();
+    const [moved] = stops.splice(index, 1);
+    stops.splice(target, 0, moved);
+    onChange({ ...flow, stops });
+  };
+
+  return (
+    <div className="cam-rows" dir="rtl">
+      {rows.map((row) => (
+        <div key={row.id} className={`cam-row is-${row.kind}`}>
+          <span className="cam-row-name">{row.label}</span>
+          {row.kind === 'hold' && flow.stops.length > 1 ? (
+            <span className="cam-row-arrows">
+              <button
+                type="button"
+                className="cam-arrow"
+                onClick={() => moveStop(row.stop, -1)}
+                disabled={row.stop === 0}
+                title="این توقف زودتر اجرا شود"
+              >
+                ▲
+              </button>
+              <button
+                type="button"
+                className="cam-arrow"
+                onClick={() => moveStop(row.stop, 1)}
+                disabled={row.stop === flow.stops.length - 1}
+                title="این توقف دیرتر اجرا شود"
+              >
+                ▼
+              </button>
+            </span>
+          ) : null}
+          <span className="cam-row-track" aria-hidden="true">
+            <span
+              className="cam-row-bar"
+              style={{
+                right: `${(row.at / total) * 100}%`,
+                width: `${Math.max(3, (Math.max(0, row.duration) / total) * 100)}%`,
+              }}
+            />
+          </span>
+          <input
+            className="cam-row-input"
+            type="number"
+            min={0}
+            max={ZOOM_TIME_MAX}
+            step={0.1}
+            value={Math.round(row.duration * 10) / 10}
+            onChange={(event) => setDuration(row, Number(event.target.value))}
+            aria-label={`مدتِ ${row.label} (ثانیه)`}
+          />
+        </div>
+      ))}
+      <p className="field-hint">
+        طولِ کلِ حرکت: {toFa(total.toFixed(1)).replace('.', '٫')} ثانیه — عددِ هر ردیف مدتِ
+        همان بخش است؛ ترتیبِ توقف‌ها با ▲▼ عوض می‌شود.
+      </p>
+    </div>
+  );
+}
 
 export function Inspector({
   scene,
@@ -1080,6 +1180,145 @@ export function Inspector({
                   patch({ zoomFlow: { ...flow, focus: { ...flow.focus, h: value / 100 } } })
                 }
               />
+              <Field
+                label="نقطهٔ بازگشتِ زوم اوت"
+                hint="زوم اوت روی همین نقطه تمام می‌شود (نه لزوماً جای شروع)"
+              >
+                <div className="zoom-exit-grid">
+                  <label className="mini-field">
+                    <span>افقی</span>
+                    <input
+                      className="cam-row-input"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={Math.round(flow.exit.x * 100)}
+                      onChange={(event) =>
+                        patch({
+                          zoomFlow: {
+                            ...flow,
+                            exit: { ...flow.exit, x: Number(event.target.value) / 100 },
+                          },
+                        })
+                      }
+                      aria-label="نقطهٔ بازگشت، افقی (درصد)"
+                    />
+                  </label>
+                  <label className="mini-field">
+                    <span>عمودی</span>
+                    <input
+                      className="cam-row-input"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={Math.round(flow.exit.y * 100)}
+                      onChange={(event) =>
+                        patch({
+                          zoomFlow: {
+                            ...flow,
+                            exit: { ...flow.exit, y: Number(event.target.value) / 100 },
+                          },
+                        })
+                      }
+                      aria-label="نقطهٔ بازگشت، عمودی (درصد)"
+                    />
+                  </label>
+                  <label className="mini-field">
+                    <span>زوم پایانی</span>
+                    <input
+                      className="cam-row-input"
+                      type="number"
+                      min={100}
+                      max={Math.round(ZOOM_ZOOM_MAX * 100)}
+                      step={5}
+                      value={Math.round(flow.exit.zoom * 100)}
+                      onChange={(event) =>
+                        patch({
+                          zoomFlow: {
+                            ...flow,
+                            exit: { ...flow.exit, zoom: Number(event.target.value) / 100 },
+                          },
+                        })
+                      }
+                      aria-label="زومِ پایانیِ زوم اوت (درصد)"
+                    />
+                  </label>
+                </div>
+              </Field>
+              <Field label="منحنیِ حرکت" hint="سرعتِ زوم این، حرکت و زوم اوت">
+                <Segmented
+                  options={[
+                    { value: 'inout', label: 'نرم' },
+                    { value: 'linear', label: 'خطی' },
+                    { value: 'out', label: 'تند→نرم' },
+                    { value: 'in', label: 'نرم→تند' },
+                  ]}
+                  value={flow.ease}
+                  onChange={(ease) => patch({ zoomFlow: { ...flow, ease } })}
+                />
+              </Field>
+              <Field
+                label="هایلایتِ هم‌زمان با حرکتِ دوربین"
+                hint="عبارتی که وسطِ حرکت روشن می‌شود؛ خالی = هایلایتِ معمولِ صحنه"
+              >
+                <TextInput
+                  value={flow.highlight?.phrase ?? ''}
+                  onChange={(event) => {
+                    const phrase = event.target.value;
+                    patch({
+                      zoomFlow: {
+                        ...flow,
+                        highlight: phrase.trim()
+                          ? {
+                              phrase,
+                              at: flow.highlight?.at ?? 0.6,
+                              duration: flow.highlight?.duration ?? 1.4,
+                            }
+                          : null,
+                      },
+                    });
+                  }}
+                  placeholder="مثلاً «بازرسی محموله»"
+                />
+              </Field>
+              {flow.highlight ? (
+                <>
+                  <Slider
+                    label="شروعِ هایلایت (از شروعِ زوم)"
+                    value={flow.highlight.at}
+                    min={0}
+                    max={Math.max(1, zoomFlowWindow(flow).end - flow.start)}
+                    step={0.1}
+                    format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+                    onChange={(value) =>
+                      patch({
+                        zoomFlow: { ...flow, highlight: { ...flow.highlight!, at: value } },
+                      })
+                    }
+                  />
+                  <Slider
+                    label="طولِ روشن‌ماندنِ هایلایت"
+                    value={flow.highlight.duration}
+                    min={0.2}
+                    max={6}
+                    step={0.1}
+                    format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+                    onChange={(value) =>
+                      patch({
+                        zoomFlow: { ...flow, highlight: { ...flow.highlight!, duration: value } },
+                      })
+                    }
+                  />
+                </>
+              ) : null}
+              <Field
+                label="نوارِ دوربین"
+                hint="زوم این، ماندن، حرکت و زوم اوت — پشتِ سرِ هم، با مدتِ قابلِ تنظیم"
+              >
+                <ZoomCameraRows flow={flow} onChange={(next) => patch({ zoomFlow: next })} />
+              </Field>
               <Toggle
                 label="کادرِ ناحیهٔ فوکس دیده شود"
                 hint="خطِ نقطه‌چینِ لهجه‌ای دورِ همان مستطیل/دایره که با دوربین می‌گردد"

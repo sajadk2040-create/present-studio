@@ -10355,3 +10355,212 @@ input[type='time'] {
   stroke-width: 1.6;
   stroke-dasharray: 3 3;
 }
+
+/* ======================================================================
+   ۲٫۰٫۵۹ — نوارِ دوربینِ زوم (ردیف‌های زیرِ هم) و نقطهٔ بازگشت
+   ====================================================================== */
+.cam-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cam-row {
+  display: grid;
+  grid-template-columns: minmax(74px, auto) auto minmax(0, 1fr) 52px;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-2xs);
+  color: var(--muted);
+}
+
+.cam-row-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cam-row-arrows {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.cam-arrow {
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.cam-arrow:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.cam-row-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+
+.cam-row-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.cam-row.is-out .cam-row-bar {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.cam-row.is-pan .cam-row-bar {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.cam-row-input {
+  width: 100%;
+  padding: 2px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  text-align: center;
+}
+
+.zoom-exit-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* ======================================================================
+   ۲٫۰٫۵۹ — فهرستِ صحنه‌ها: تامبنیل، درگ برای ترتیب، منوی راست‌کلیک
+   ====================================================================== */
+.scene-row {
+  padding: 6px 8px;
+  gap: 8px;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.scene-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #05080f;
+  display: block;
+}
+
+.scene-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.scene-thumb .kind-thumb {
+  border-radius: 0;
+  height: 100%;
+}
+
+.scene-thumb-index {
+  position: absolute;
+  bottom: 2px;
+  inset-inline-end: 4px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(4, 8, 14, 0.72);
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+}
+
+.scene-grip {
+  flex: 0 0 auto;
+  color: var(--faint);
+  font-size: var(--fs-sm);
+  opacity: 0;
+  cursor: grab;
+  transition: opacity 0.15s ease;
+}
+
+.scene-row:hover .scene-grip,
+.scene-row.is-selected .scene-grip {
+  opacity: 1;
+}
+
+.scene-list li.is-drop-before .scene-row {
+  box-shadow: 0 2px 0 var(--accent) inset;
+}
+
+.scene-list li.is-drop-after .scene-row {
+  box-shadow: 0 -2px 0 var(--accent) inset;
+}
+
+.scene-list li.is-dragging .scene-row {
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.scene-list li.is-dragging {
+  opacity: 1;
+}
+
+/* منوی راست‌کلیکِ صحنه */
+.scene-menu {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  min-width: 148px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: rgba(9, 14, 22, 0.97);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.9);
+}
+
+.scene-menu button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  text-align: start;
+  cursor: pointer;
+}
+
+.scene-menu button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.scene-menu button.is-danger {
+  color: #ff9aa6;
+}
+
+.scene-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

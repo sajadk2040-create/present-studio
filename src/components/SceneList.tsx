@@ -1,16 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Scene, SceneKind, SceneSpan } from '../types';
 import { toFa } from '../lib/timeline';
-import {
-  CopyIcon,
-  DownIcon,
-  FileIcon,
-  PlusIcon,
-  SparkIcon,
-  TrashIcon,
-  UpIcon,
-} from './icons';
-import { IconButton, KIND_LABEL, KindIcon } from './primitives';
+import { CopyIcon, FileIcon, PlusIcon, SparkIcon, TrashIcon } from './icons';
+import { KIND_LABEL, KindIcon } from './primitives';
 import { SceneKindThumb } from './SceneKindThumb';
 
 const ADD_KINDS: SceneKind[] = [
@@ -46,7 +38,10 @@ interface SceneListProps {
   onOpenPresets?: () => void;
   onDelete: (id: string) => void;
   onDuplicate: (id: string) => void;
-  onMove: (id: string, direction: -1 | 1) => void;
+  /** جابه‌جایی با درگ (۲٫۰٫۵۹) — جای دکمه‌های بالا/پایین */
+  onReorder: (from: number, to: number) => void;
+  /** تامبنیلِ آمادهٔ هر صحنه (اختیاری؛ نبودش = پیش‌نمایشِ شماتیک) */
+  thumbs?: Record<string, string>;
 }
 
 /**
@@ -70,7 +65,8 @@ export function SceneList({
   onOpenPresets,
   onDelete,
   onDuplicate,
-  onMove,
+  onReorder,
+  thumbs,
 }: SceneListProps) {
   /**
    * «افزودن صحنه» جمع‌شونده است (۲٫۰٫۵۸): خواستهٔ کاربر «گزینهٔ افزودن صحنه
@@ -79,6 +75,102 @@ export function SceneList({
    */
   const [addOpen, setAddOpen] = useState(false);
   const [mapMode, setMapMode] = useState<SceneKind>('map');
+  /**
+   * درگ برای جابه‌جاییِ ترتیب (۲٫۰٫۵۹): خواستهٔ کاربر «لیستِ صحنه‌ها با درگ
+   * ترتیبشان عوض شود و دکمه‌های بالا/پایین حذف شوند».
+   */
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [drop, setDrop] = useState<{ index: number; after: boolean } | null>(null);
+  const dragRef = useRef<{
+    from: number;
+    startY: number;
+    over: number;
+    after: boolean;
+    moved: boolean;
+  } | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  /** منوی راست‌کلیک: کپی و حذف */
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenu(null);
+    };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
+
+  /**
+   * ردیفی که نشانگر روی آن است و اینکه در نیمهٔ بالایی است یا پایینی. خطِ
+   * نشانگرِ دراپ همان‌جا کشیده می‌شود تا معلوم باشد «بالای این ردیف» یا
+   * «پایینش» می‌افتد.
+   */
+  const slotAtY = (clientY: number): { over: number; after: boolean } => {
+    const list = listRef.current;
+    if (!list) return { over: 0, after: false };
+    const rows = Array.from(list.querySelectorAll('li'));
+    for (let i = 0; i < rows.length; i += 1) {
+      const rect = rows[i].getBoundingClientRect();
+      const middle = rect.top + rect.height / 2;
+      if (clientY < middle) return { over: i, after: false };
+    }
+    return { over: Math.max(0, rows.length - 1), after: true };
+  };
+
+  /**
+   * اندیسِ مقصد در آرایهٔ کوتاه‌شده (بعد از برداشتنِ ردیفِ کشیده‌شده) — همان
+   * چیزی که `onReorder` می‌گیرد.
+   */
+  const targetIndex = (from: number, over: number, after: boolean): number => {
+    const base = over > from ? over - 1 : over;
+    return base + (after ? 1 : 0);
+  };
+
+  const beginDrag = (index: number) => (event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0) return;
+    dragRef.current = {
+      from: index,
+      startY: event.clientY,
+      over: index,
+      after: true,
+      moved: false,
+    };
+    setDragIndex(index);
+    setDrop({ index, after: true });
+    const onMove = (moveEvent: PointerEvent) => {
+      const state = dragRef.current;
+      if (!state) return;
+      if (!state.moved && Math.abs(moveEvent.clientY - state.startY) < 4) return;
+      state.moved = true;
+      const slot = slotAtY(moveEvent.clientY);
+      if (slot.over !== state.over || slot.after !== state.after) {
+        state.over = slot.over;
+        state.after = slot.after;
+        setDrop({ index: slot.over, after: slot.after });
+      }
+    };
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      const state = dragRef.current;
+      dragRef.current = null;
+      setDragIndex(null);
+      setDrop(null);
+      if (!state || !state.moved) return;
+      const to = targetIndex(state.from, state.over, state.after);
+      if (to !== state.from) onReorder(state.from, to);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  };
 
   return (
     <div className="panel-section">
@@ -159,16 +251,33 @@ export function SceneList({
         ) : null}
       </div>
 
-      <ul className="scene-list">
+      <ul className="scene-list" ref={listRef}>
         {scenes.map((scene, index) => {
           const span = spans[index];
           const active = scene.id === selectedId;
+          const dragging = dragIndex === index;
+          const dropLine =
+            dragIndex !== null && dragIndex !== index && drop?.index === index
+              ? drop.after
+                ? ' is-drop-after'
+                : ' is-drop-before'
+              : '';
+          const thumb = thumbs?.[scene.id];
           return (
-            <li key={scene.id}>
+            <li
+              key={scene.id}
+              className={`${dragging ? 'is-dragging' : ''}${dropLine}`}
+            >
               <div
                 className={`scene-row${active ? ' is-selected' : ''}`}
                 onClick={() => onSelect(index)}
                 onDoubleClick={() => onOpen(index)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  onSelect(index);
+                  setMenu({ id: scene.id, x: event.clientX, y: event.clientY });
+                }}
+                onPointerDown={beginDrag(index)}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(event) => {
@@ -178,56 +287,66 @@ export function SceneList({
                     onOpen(index);
                   }
                 }}
+                title="بکش تا جایش عوض شود · راست‌کلیک: کپی و حذف"
               >
-                <span className={`scene-kind kind-${scene.kind}`}>
-                  <KindIcon kind={scene.kind} size={14} />
+                {/*
+                  تامبنیلِ همان صحنه (۲٫۰٫۵۹): اگر رندرِ کوچک آماده باشد همان
+                  تصویر، وگرنه پیش‌نمایشِ شماتیکِ نوعِ صحنه.
+                */}
+                <span className={`scene-thumb kind-${scene.kind}`}>
+                  {thumb ? (
+                    <img src={thumb} alt="" draggable={false} />
+                  ) : (
+                    <SceneKindThumb kind={scene.kind} />
+                  )}
+                  <span className="scene-thumb-index">{toFa(index + 1)}</span>
                 </span>
                 <span className="scene-body">
-                  <span className="scene-title">{scene.title || 'بدون عنوان'}</span>
+                  <span className="scene-title">{scene.title || KIND_LABEL[scene.kind]}</span>
                   <span className="scene-meta">
-                    {KIND_LABEL[scene.kind]}
-                    <span className="dot">·</span>
-                    {toFa((span?.duration ?? scene.duration).toFixed(1))} ثانیه
-                    {scene.autoDuration ? (
-                      <>
-                        <span className="dot">·</span>
-                        خودکار
-                      </>
-                    ) : null}
+                    {toFa((span?.duration ?? scene.duration).toFixed(1)).replace('.', '٫')} ثانیه
                   </span>
                 </span>
-                <span className="scene-actions" onClick={(event) => event.stopPropagation()}>
-                  <IconButton
-                    label="بالا"
-                    onClick={() => onMove(scene.id, -1)}
-                    disabled={index === 0}
-                  >
-                    <UpIcon size={14} />
-                  </IconButton>
-                  <IconButton
-                    label="پایین"
-                    onClick={() => onMove(scene.id, 1)}
-                    disabled={index === scenes.length - 1}
-                  >
-                    <DownIcon size={14} />
-                  </IconButton>
-                  <IconButton label="تکثیر" onClick={() => onDuplicate(scene.id)}>
-                    <CopyIcon size={14} />
-                  </IconButton>
-                  <IconButton
-                    label="حذف"
-                    variant="danger"
-                    onClick={() => onDelete(scene.id)}
-                    disabled={scenes.length <= 1}
-                  >
-                    <TrashIcon size={14} />
-                  </IconButton>
+                <span className="scene-grip" aria-hidden="true">
+                  ⠿
                 </span>
               </div>
             </li>
           );
         })}
       </ul>
+
+      {menu ? (
+        <div
+          className="scene-menu"
+          style={{ top: `${menu.y}px`, left: `${menu.x}px` }}
+          onPointerDown={(event) => event.stopPropagation()}
+          role="menu"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onDuplicate(menu.id);
+              setMenu(null);
+            }}
+          >
+            <CopyIcon size={13} /> کپی از صحنه
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="is-danger"
+            disabled={scenes.length <= 1}
+            onClick={() => {
+              onDelete(menu.id);
+              setMenu(null);
+            }}
+          >
+            <TrashIcon size={13} /> حذفِ صحنه
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

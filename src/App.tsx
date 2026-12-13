@@ -39,6 +39,7 @@ import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
 import { LayerEditor } from './components/SceneLayerRows';
+import { useSceneThumbs } from './components/SceneThumbs';
 import { SceneLayers } from './components/SceneLayers';
 import { normalizeSpatial } from './lib/spatial';
 import {
@@ -1206,6 +1207,9 @@ export default function App() {
     [selectedScene, updateScene],
   );
 
+  /** تامبنیلِ زندهٔ صحنه‌ها برای فهرست (۲٫۰٫۵۹) */
+  const sceneThumbs = useSceneThumbs(project, spans, provinces);
+
   /**
    * ردیفِ انتخاب‌شده روی نوارِ زمان (۲٫۰٫۵۸): تنظیماتِ همان ردیف در تبِ «صحنه»
    * و بالای پنلِ تنظیمات باز می‌شود — خواستهٔ کاربر: «با کلیک روی هر ردیف
@@ -1615,6 +1619,22 @@ export default function App() {
     },
     [project.scenes, showToast],
   );
+
+  /**
+   * جابه‌جاییِ صحنه با درگ در فهرست (۲٫۰٫۵۹). خواستهٔ کاربر: «لیستِ صحنه‌ها با
+   * درگ ترتیبشان عوض شود و دکمه‌های بالا/پایین حذف شوند».
+   */
+  const reorderScene = useCallback((from: number, to: number) => {
+    setProject((current) => {
+      if (from === to) return current;
+      const scenes = current.scenes.slice();
+      if (from < 0 || from >= scenes.length) return current;
+      const [moved] = scenes.splice(from, 1);
+      const target = Math.max(0, Math.min(scenes.length, to));
+      scenes.splice(target, 0, moved);
+      return { ...current, scenes };
+    });
+  }, []);
 
   const moveScene = useCallback((id: string, direction: -1 | 1) => {
     setProject((current) => {
@@ -3007,7 +3027,8 @@ export default function App() {
                 onOpenPresets={() => setPresetsOpen(true)}
                 onDelete={deleteScene}
                 onDuplicate={duplicateSceneById}
-                onMove={moveScene}
+                onReorder={reorderScene}
+                thumbs={sceneThumbs}
               />
             ) : null}
 
