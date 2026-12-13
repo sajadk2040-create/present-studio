@@ -214,7 +214,11 @@ export default function App() {
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [info, setInfo] = useState<NarratorInfo>(narrator.getInfo());
   const [picking, setPicking] = useState<null | { mode: 'map' | 'focus'; sceneId: string }>(null);
-  const [layoutEdit, setLayoutEdit] = useState(false);
+  /**
+   * دستگیره‌های چیدمان روی پیش‌نمایش همیشه حاضرند (۲٫۰٫۵۶)؛ این فقط برای
+   * پنهان‌کردنِ موقتِ آن‌هاست وقتی کاربر می‌خواهد صحنه را تمیز ببیند.
+   */
+  const [layoutHandlesHidden, setLayoutHandlesHidden] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<StageRenderer | null>(null);
@@ -1129,11 +1133,11 @@ export default function App() {
    * می‌آید تا کنار خودش بنشیند، نه گوشه‌ی صفحه.
    */
   const activeItemLayer = useMemo(() => {
-    if (!canvasEdit || player.playing || present || layoutEdit) return null;
+    if (!canvasEdit || player.playing || present) return null;
     const id = selectedLayers[selectedLayers.length - 1] ?? null;
     if (!id) return null;
     return selectedSceneLayers.find((layer) => layer.id === id && layer.kind === 'item') ?? null;
-  }, [canvasEdit, player.playing, present, layoutEdit, selectedLayers, selectedSceneLayers]);
+  }, [canvasEdit, player.playing, present, selectedLayers, selectedSceneLayers]);
 
   const [itemBox, setItemBox] = useState<ItemBox | null>(null);
   const activeItemId = activeItemLayer?.id ?? null;
@@ -1198,20 +1202,19 @@ export default function App() {
     updateScene({ ...scene, layout: null });
   }, [selectedScene, updateScene]);
 
+  /**
+   * بندِ ۹ درخواستِ کاربر: «جابه‌جایی با کلیک و جابهجا کردن روی صحنه». پس حالتِ
+   * جدا لازم نیست؛ دستگیره‌ها هر وقت پخش نباشد روی خودِ پیش‌نمایش هستند و همین
+   * کلید فقط پنهان/نمایانشان می‌کند.
+   */
   const toggleLayoutEdit = useCallback(() => {
-    const next = !layoutEdit;
-    setLayoutEdit(next);
-    if (next) {
-      player.pause();
-      setPresent(false);
-      // پیش‌نمایش را روی همان صحنه‌ای که انتخاب شده می‌آوریم تا درگ روی صحنه‌ی درست باشد
-      player.seekScene(selectedIndex);
-    }
-  }, [layoutEdit, player, selectedIndex]);
+    setLayoutHandlesHidden((hidden) => !hidden);
+    player.pause();
+  }, [player]);
 
   useEffect(() => {
-    if (!canEditLayout || present) setLayoutEdit(false);
-  }, [canEditLayout, present]);
+    if (present) setLayoutHandlesHidden(false);
+  }, [present]);
 
   /* ---------- انتخاب نقطه روی نقشه ---------- */
   const pickingScene = picking
@@ -2538,7 +2541,7 @@ export default function App() {
               aspect={aspect}
               onAspectChange={changeAspect}
               canEditLayout={canEditLayout}
-              editingLayout={layoutEdit && !player.playing}
+              editingLayout={!player.playing && !present && !layoutHandlesHidden}
               onToggleLayoutEdit={toggleLayoutEdit}
               canvasEdit={canvasEdit}
               onToggleCanvasEdit={() => {
@@ -2561,7 +2564,7 @@ export default function App() {
             present={present}
             aspect={aspect}
             canEditLayout={canEditLayout}
-            editingLayout={layoutEdit && !player.playing}
+            editingLayout={!player.playing && !present && !layoutHandlesHidden}
             layout={sceneLayout}
             onToggleLayoutEdit={toggleLayoutEdit}
             onMoveLayoutBlock={moveLayoutBlock}
@@ -3011,10 +3014,6 @@ export default function App() {
                   saveGlobalLexicon(next);
                   showToast(`تلفظ «${word}» ذخیره شد.`);
                 }}
-                onEditLayout={toggleLayoutEdit}
-                layoutEditing={layoutEdit && !player.playing}
-                onResetLayout={resetLayout}
-                onToggleLayerLock={toggleLayerLock}
                 onPreviewStop={(kind, index, enter) => {
                   /**
                    * پیش‌نمایش توقف (۲٫۰٫۲۱ / ۲٫۰٫۲۵): زمان را خودِ رندرر

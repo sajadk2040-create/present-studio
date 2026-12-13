@@ -281,7 +281,7 @@ export function Stage({
           onClose={() => onToggleLayoutEdit?.()}
         />
       ) : null}
-      {!loading && !error && !preparing && !playing && atStart && !editingLayout ? (
+      {!loading && !error && !preparing && !playing && atStart ? (
         <div className="stage-hint">
           <span className="stage-hint-play">
             <PlayIcon size={22} />

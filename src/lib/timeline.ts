@@ -2,6 +2,7 @@ import { normalizeAspect } from './aspect';
 import { normalizeCaptionStyle } from './caption';
 import { normalizeBeats } from './beats';
 import { normalizePunch } from './punch';
+import { normalizeZoomFlow } from './zoomFlow';
 import { sanitizeCityPoints } from './mapEdit';
 
 import type {
@@ -869,6 +870,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         itemTiming: normalizeItemTiming(scene.itemTiming) ?? undefined,
         itemDuration: normalizeItemDuration(scene.itemDuration) ?? undefined,
         punch: normalizePunch(scene.punch) ?? undefined,
+        zoomFlow: normalizeZoomFlow(scene.zoomFlow) ?? undefined,
         itemAnim: normalizeItemAnim(scene.itemAnim) ?? undefined,
         itemExit: normalizeItemExit(scene.itemExit) ?? undefined,
         itemOffset: normalizeItemOffset(scene.itemOffset) ?? undefined,

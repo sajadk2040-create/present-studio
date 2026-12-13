@@ -69,10 +69,10 @@ export function StageToolbar({
           className={`chip-btn${editingLayout ? ' is-active' : ''}`}
           onClick={onToggleLayoutEdit}
           aria-pressed={editingLayout}
-          title="دستگیره‌های چیدمان (عنوان، آیتم‌ها، المان‌ها) روی بوم می‌آیند"
+          title="دستگیره‌های چیدمان همیشه روی بوم‌اند؛ با این کلید پنهان یا نمایانشان کنید"
         >
           <MoveIcon size={13} />
-          {editingLayout ? 'پایان جابه‌جایی' : 'جابه‌جایی چیدمان'}
+          {editingLayout ? 'پنهان‌کردنِ دستگیره‌ها' : 'نمایشِ دستگیره‌ها'}
         </button>
       ) : null}
 

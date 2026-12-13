@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { LockIcon, MoveIcon, RefreshIcon, StopIcon } from './icons';
+import { RefreshIcon, StopIcon } from './icons';
 import { swapEndpoints, withCityChoice } from '../lib/mapEdit';
-import { isBlockLocked, normalizeSceneLayout, supportsLayout, type LayoutBlock } from '../lib/layout';
 import {
   CHOREO_LABELS,
   CHOREO_STEP_MAX,
@@ -150,8 +149,6 @@ import { MAP_PRESETS, activeMapPreset } from '../lib/mapPresets';
 import { routing, routeProviderLabel } from '../lib/routing';
 import { CityPicker } from './CityPicker';
 import { ImageIcon, MapIcon, SparkIcon, TargetIcon } from './icons';
-import { OverlayFields } from './OverlayEditor';
-import { normalizeOverlays } from '../lib/overlays';
 import {
   FOCUS_ZOOM_MAX,
   FOCUS_ZOOM_MIN,
@@ -182,15 +179,18 @@ import {
 } from './primitives';
 import { sceneCaps } from '../lib/sceneCaps';
 import {
-  DEFAULT_PUNCH,
-  PUNCH_PHASE_LABEL,
-  PUNCH_TIME_MAX,
-  PUNCH_ZOOM_MAX,
-  PUNCH_ZOOM_MIN,
-  normalizePunch,
-  punchAt,
-  punchWindow,
-} from '../lib/punch';
+  DEFAULT_ZOOM_FLOW,
+  ZOOM_PRESETS,
+  ZOOM_STOPS_MAX,
+  ZOOM_TIME_MAX,
+  ZOOM_ZOOM_MAX,
+  ZOOM_ZOOM_MIN,
+  ZOOM_PHASE_LABEL,
+  normalizeZoomFlow,
+  zoomFlowAt,
+  zoomFlowWindow,
+  zoomPresetById,
+} from '../lib/zoomFlow';
 import { CheckIcon, DownIcon, PlusIcon, SwapIcon, TrashIcon, UpIcon, VolumeIcon } from './icons';
 
 /** پیش‌نمایش زنده‌ی هایلایت: کدام بخش‌های متن صحنه با عبارت فعلی رنگ می‌گیرند */
@@ -252,14 +252,6 @@ interface InspectorProps {
   narration?: { speaking: boolean; paused: boolean };
   /** توقف خواندن جاری */
   onStopNarration?: () => void;
-  /** بازگشت چیدمان صحنه به حالت پیش‌فرض */
-  onResetLayout?: () => void;
-  /** روشن/خاموش کردن حالت جابه‌جایی روی پیش‌نمایش */
-  onEditLayout?: () => void;
-  /** قفل/بازکردن لایه (از ۱٫۸۸٫۰) */
-  onToggleLayerLock?: (block: LayoutBlock) => void;
-  /** حالت جابه‌جایی روشن است */
-  layoutEditing?: boolean;
   /** پیش‌نمایش توقف؛ `enter` انیمیشن ورود را پخش می‌کند (۲٫۰٫۲۱/۲۵) */
   onPreviewStop?: (
     kind: 'waypoint' | 'stop',
@@ -328,32 +320,6 @@ const TONE_LABEL: Record<'natural' | 'spoken' | 'formal', string> = {
   formal: 'رسمی',
 };
 
-/**
- * صحنه‌هایی که کارتِ «المان‌های اضافه‌شده» همیشه در پنلشان هست تا کاربر
- * بداند می‌تواند المان اضافه کند (۲٫۰٫۴۹) — بقیهٔ صحنه‌ها فقط وقتی چیزی
- * اضافه شده باشد.
- */
-const ALWAYS_SHOW_OVERLAYS = new Set<Scene['kind']>([
-  'map',
-  'focus',
-  'title',
-  'bullets',
-  'stats',
-  'chart',
-  'highlight',
-  'gallery',
-  'quote',
-  'report',
-  'table',
-  'social',
-  'trail',
-  'board',
-  'spatial',
-  'newspaper',
-  'clip',
-  'org',
-]);
-
 export function Inspector({
   scene,
   project,
@@ -364,10 +330,6 @@ export function Inspector({
   onSavePronunciation,
   narration,
   onStopNarration,
-  onResetLayout,
-  onEditLayout,
-  onToggleLayerLock,
-  layoutEditing = false,
   onPreviewStop,
   stopMoments,
   sceneTime,
@@ -377,7 +339,6 @@ export function Inspector({
    * المان‌های اضافه‌شده (۲٫۰٫۴۹): شمارش از همان نرمال‌سازیِ خودِ برنامه تا
    * کارتِ خالی/خراب باعث نمایشِ پنلِ بی‌مورد نشود.
    */
-  const overlayCount = normalizeOverlays(scene.overlays).length;
   const speechSeconds = estimateSpeechSeconds(scene.narration, project.narration.rate);
   const narrationRef = useRef<HTMLTextAreaElement | null>(null);
   const [manualTip, setManualTip] = useState('');
@@ -404,8 +365,8 @@ export function Inspector({
   const tour = normalizeCardTour(scene.cardTour);
   /** پک هایلایت: نشانگر رنگی پشت عبارت */
   const marker = normalizeMarker(scene.marker);
-  /** «زومِ روزنامه» روی یک ناحیهٔ همین صحنه (۲٫۰٫۵۴) */
-  const punch = normalizePunch(scene.punch);
+  /** «زومِ روزنامهٔ» چندتوقفیِ همین صحنه (۲٫۰٫۵۶) */
+  const flow = normalizeZoomFlow(scene.zoomFlow);
   /**
    * کدام تنظیمات به این صحنه مربوط است (۲٫۰٫۹): صحنه‌ی نقشه/زوم فقط دوربین
    * است و کارت و ترتیب اجرا ندارد؛ پنل همان‌ها را نشان می‌دهد.
@@ -449,63 +410,12 @@ export function Inspector({
         />
       </Field>
 
-      {supportsLayout(scene.kind) ? (
-        <>
-          <div className="divider" />
-          <div className="panel-title small">
-            <MoveIcon size={15} /> جای عنوان و محتوا
-          </div>
-          <div className="layout-row">
-            <button
-              type="button"
-              className={`layout-edit-btn${layoutEditing ? ' is-active' : ''}`}
-              onClick={onEditLayout}
-            >
-              <MoveIcon size={14} />
-              {layoutEditing ? 'در حال جابه‌جایی…' : 'جابه‌جایی روی پیش‌نمایش'}
-            </button>
-            {(['heading', 'body'] as LayoutBlock[]).map((block) => {
-              const locked = isBlockLocked(scene.layout, block);
-              return (
-                <button
-                  key={block}
-                  type="button"
-                  className={`layout-reset-btn${locked ? ' is-active' : ''}`}
-                  onClick={() => onToggleLayerLock?.(block)}
-                  title={
-                    locked
-                      ? 'قفل این لایه باز شود تا با درگ جابه‌جا شود'
-                      : 'قفل‌کردن لایه تا با یک درگ اشتباهی جابه‌جا نشود'
-                  }
-                >
-                  <LockIcon size={13} />
-                  {block === 'heading' ? 'قفل عنوان' : 'قفل محتوا'}
-                  {locked ? ' ✓' : ''}
-                </button>
-              );
-            })}
-            {(() => {
-              const layout = normalizeSceneLayout(scene.layout, scene.kind);
-              const moved = Boolean(layout.heading.x || layout.heading.y || layout.body.x || layout.body.y);
-              return (
-                <button
-                  type="button"
-                  className="layout-reset-btn"
-                  onClick={onResetLayout}
-                  disabled={!moved}
-                  title={moved ? 'بازگشت به چیدمان پیش‌فرض' : 'چیدمان پیش‌فرض است'}
-                >
-                  <RefreshIcon size={13} /> بازنشانی
-                </button>
-              );
-            })()}
-          </div>
-          <p className="field-hint">
-            یا دستگیره‌های روی پیش‌نمایش را بکشید. جابه‌جایی فقط برای همین صحنه ذخیره می‌شود و در
-            همه‌ی خروجی‌ها (۱۶:۹، ۹:۱۶ و ۱:۱) همان نسبت می‌ماند.
-          </p>
-        </>
-      ) : null}
+      {/*
+        بخشِ «جای عنوان و محتوا» از تنظیمات حذف شد (۲٫۰٫۵۶). خواستهٔ کاربر:
+        «عملاً کاری انجام نمی‌دهد؛ از تنظیماتِ صحنه حذفش کن و اگر می‌شود با
+        کلیک و جابه‌جا کردن روی خودِ صحنه انجام شود». حالا دستگیره‌های جابه‌جایی
+        روی پیش‌نمایش همیشه حاضرند (هر وقت پخش نباشد) و همین‌جا تنظیم نمی‌شوند.
+      */}
 
       {caps.enterExit ? (
         <>
@@ -914,113 +824,299 @@ export function Inspector({
       ) : null}
 
       {/*
-        «زومِ روزنامه» (۲٫۰٫۵۴): زوم روی یک ناحیهٔ صحنه با ترتیبِ ورود،
-        نگه‌داشتن و خروج — همان چیزی که کاربر در نمونهٔ ارسالی پسندیده بود.
+        «زومِ روزنامهٔ» چندتوقفی (۲٫۰٫۵۶).
+
+        خواستهٔ کاربر: «زوم این و اوت مثل روزنامه که به ترتیب اجزا را نشان دهد؛
+        زوم سپس حرکت به یک جهت و بعد زوم اوت؛ چند مدل زوم؛ سازوکاری برای زوم‌های
+        متنوع». هر توقف یک ناحیه است؛ دوربین بین توقف‌ها حرکت می‌کند و آخر کار
+        زوم اوت می‌کند. مدل‌های آماده (پانچ، سفرِ سه‌توقفی، حرکت افقی/عمودی، کج)
+        با یک کلیک همین فهرست را پر می‌کنند.
       */}
       {caps.marker ? (
         <>
+          <div className="divider" />
+          <div className="panel-title small">
+            <SparkIcon size={15} /> زومِ روزنامه (چند توقفی)
+          </div>
+          <Field label="مدلِ آمادهٔ زوم" hint="با انتخابِ هر مدل، توقف‌ها و زمان‌بندی همان مدل می‌شود">
+            <Select
+              value=""
+              onChange={(event) => {
+                const preset = zoomPresetById(event.target.value);
+                if (!preset) return;
+                patch({
+                  zoomFlow: preset.build(
+                    scene.duration,
+                    'items' in scene && Array.isArray(scene.items) ? scene.items.length : 3,
+                  ),
+                });
+              }}
+            >
+              <option value="">انتخاب یک مدل…</option>
+              {ZOOM_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label} — {preset.note}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Toggle
-            label="زوم روی یک ناحیه (مثل زوم روزنامه)"
-            checked={Boolean(scene.punch)}
-            onChange={(on) => patch({ punch: on ? { ...DEFAULT_PUNCH } : null })}
+            label="زوم روی صحنه (با ترتیبِ ورود و خروج)"
+            checked={Boolean(flow)}
+            onChange={(on) => patch({ zoomFlow: on ? { ...DEFAULT_ZOOM_FLOW } : null })}
           />
-          {scene.punch && punch ? (
+          {flow ? (
             <>
-              <Slider
-                label="مرکزِ افقیِ ناحیه"
-                value={Math.round(punch.x * 100)}
-                min={0}
-                max={100}
-                step={1}
-                format={(value) => `${toFa(Math.round(value))}٪`}
-                onChange={(value) => patch({ punch: { ...punch, x: value / 100 } })}
-              />
-              <Slider
-                label="مرکزِ عمودیِ ناحیه"
-                value={Math.round(punch.y * 100)}
-                min={0}
-                max={100}
-                step={1}
-                format={(value) => `${toFa(Math.round(value))}٪`}
-                onChange={(value) => patch({ punch: { ...punch, y: value / 100 } })}
-              />
-              <Slider
-                label="میزانِ زوم"
-                value={Math.round(punch.zoom * 100)}
-                min={Math.round(PUNCH_ZOOM_MIN * 100)}
-                max={Math.round(PUNCH_ZOOM_MAX * 100)}
-                step={5}
-                format={(value) => `${toFa((value / 100).toFixed(2)).replace('.', '٫')}×`}
-                onChange={(value) => patch({ punch: { ...punch, zoom: value / 100 } })}
-              />
+              {flow.stops.map((stop, index) => (
+                <div className="zoom-stop" key={`stop-${index}`}>
+                  <div className="zoom-stop-head">
+                    <strong>توقفِ {toFa(index + 1)}</strong>
+                    <span className="zoom-stop-hint">
+                      {flow.stops.length > 1
+                        ? index === 0
+                          ? 'شروع'
+                          : index === flow.stops.length - 1
+                            ? 'پایان'
+                            : 'میانی'
+                        : 'تنها توقف'}
+                    </span>
+                    {flow.stops.length > 1 ? (
+                      <button
+                        type="button"
+                        className="link-btn is-stop"
+                        onClick={() =>
+                          patch({
+                            zoomFlow: {
+                              ...flow,
+                              stops: flow.stops.filter((_, cursor) => cursor !== index),
+                            },
+                          })
+                        }
+                        title="این توقف حذف شود"
+                      >
+                        حذف
+                      </button>
+                    ) : null}
+                  </div>
+                  <Slider
+                    label="مرکزِ افقی"
+                    value={Math.round(stop.x * 100)}
+                    min={0}
+                    max={100}
+                    step={1}
+                    format={(value) => `${toFa(Math.round(value))}٪`}
+                    onChange={(value) =>
+                      patch({
+                        zoomFlow: {
+                          ...flow,
+                          stops: flow.stops.map((entry, cursor) =>
+                            cursor === index ? { ...entry, x: value / 100 } : entry,
+                          ),
+                        },
+                      })
+                    }
+                  />
+                  <Slider
+                    label="مرکزِ عمودی"
+                    value={Math.round(stop.y * 100)}
+                    min={0}
+                    max={100}
+                    step={1}
+                    format={(value) => `${toFa(Math.round(value))}٪`}
+                    onChange={(value) =>
+                      patch({
+                        zoomFlow: {
+                          ...flow,
+                          stops: flow.stops.map((entry, cursor) =>
+                            cursor === index ? { ...entry, y: value / 100 } : entry,
+                          ),
+                        },
+                      })
+                    }
+                  />
+                  <Slider
+                    label="زومِ این توقف"
+                    value={Math.round(stop.zoom * 100)}
+                    min={Math.round(ZOOM_ZOOM_MIN * 100)}
+                    max={Math.round(ZOOM_ZOOM_MAX * 100)}
+                    step={5}
+                    format={(value) => `${toFa((value / 100).toFixed(2)).replace('.', '٫')}×`}
+                    onChange={(value) =>
+                      patch({
+                        zoomFlow: {
+                          ...flow,
+                          stops: flow.stops.map((entry, cursor) =>
+                            cursor === index ? { ...entry, zoom: value / 100 } : entry,
+                          ),
+                        },
+                      })
+                    }
+                  />
+                  <Slider
+                    label="ماندن روی این توقف"
+                    value={stop.hold}
+                    min={0}
+                    max={ZOOM_TIME_MAX}
+                    step={0.1}
+                    format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
+                    onChange={(value) =>
+                      patch({
+                        zoomFlow: {
+                          ...flow,
+                          stops: flow.stops.map((entry, cursor) =>
+                            cursor === index ? { ...entry, hold: value } : entry,
+                          ),
+                        },
+                      })
+                    }
+                  />
+                  <Slider
+                    label="زاویهٔ دوربین (چرخش)"
+                    value={stop.rotate}
+                    min={-6}
+                    max={6}
+                    step={0.5}
+                    format={(value) => `${toFa(value.toFixed(1))}°`}
+                    hint="صفر = افقی؛ مثبت و منفی صحنه را ملایم می‌چرخاند"
+                    onChange={(value) =>
+                      patch({
+                        zoomFlow: {
+                          ...flow,
+                          stops: flow.stops.map((entry, cursor) =>
+                            cursor === index ? { ...entry, rotate: value } : entry,
+                          ),
+                        },
+                      })
+                    }
+                  />
+                </div>
+              ))}
+              <button
+                type="button"
+                className="soft-btn"
+                disabled={flow.stops.length >= ZOOM_STOPS_MAX}
+                onClick={() =>
+                  patch({
+                    zoomFlow: {
+                      ...flow,
+                      stops: [...flow.stops, { ...flow.stops[flow.stops.length - 1] }],
+                    },
+                  })
+                }
+                title="یک توقفِ تازه (کپیِ آخری) تا دوربین بعد از آن به این ناحیه حرکت کند"
+              >
+                + توقفِ تازه (تا {toFa(ZOOM_STOPS_MAX)} توقف)
+              </button>
               <Slider
                 label="شروعِ زوم"
-                value={punch.start}
+                value={flow.start}
                 min={0}
                 max={Math.max(0.5, scene.duration)}
                 step={0.1}
                 format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
-                onChange={(value) => patch({ punch: { ...punch, start: value } })}
+                onChange={(value) => patch({ zoomFlow: { ...flow, start: value } })}
               />
               <Slider
                 label="طولِ ورود"
-                value={punch.enter}
+                value={flow.enter}
                 min={0.1}
                 max={3}
                 step={0.1}
                 format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
-                onChange={(value) => patch({ punch: { ...punch, enter: value } })}
+                onChange={(value) => patch({ zoomFlow: { ...flow, enter: value } })}
               />
               <Slider
-                label="نگه‌داشتن روی ناحیه"
-                value={punch.hold}
-                min={0}
-                max={PUNCH_TIME_MAX}
+                label="طولِ حرکت بین توقف‌ها"
+                value={flow.pan}
+                min={0.1}
+                max={4}
                 step={0.1}
                 format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
-                onChange={(value) => patch({ punch: { ...punch, hold: value } })}
+                onChange={(value) => patch({ zoomFlow: { ...flow, pan: value } })}
               />
               <Slider
-                label="طولِ خروج"
-                value={punch.leave}
+                label="طولِ خروج (زوم اوت)"
+                value={flow.leave}
                 min={0.1}
                 max={3}
                 step={0.1}
                 format={(value) => `${toFa(value.toFixed(1))} ثانیه`}
-                onChange={(value) => patch({ punch: { ...punch, leave: value } })}
+                onChange={(value) => patch({ zoomFlow: { ...flow, leave: value } })}
+              />
+              <Field
+                label="شکلِ ناحیهٔ فوکس"
+                hint="مستطیل = کادرِ دقیق، دایره = محدودهٔ گرد؛ اندازه‌اش را پایین تنظیم کنید"
+              >
+                <Segmented
+                  options={[
+                    { value: 'ellipse', label: 'بیضیِ نرم' },
+                    { value: 'rect', label: 'مستطیل' },
+                    { value: 'circle', label: 'دایره' },
+                  ]}
+                  value={flow.shape}
+                  onChange={(shape) => patch({ zoomFlow: { ...flow, shape } })}
+                />
+              </Field>
+              <Slider
+                label="پهنای ناحیهٔ فوکس"
+                value={Math.round(flow.focus.w * 100)}
+                min={10}
+                max={100}
+                step={2}
+                format={(value) => `${toFa(Math.round(value))}٪ صحنه`}
+                hint="همین محدوده با حرکتِ دوربین روی صحنه جابه‌جا می‌شود"
+                onChange={(value) =>
+                  patch({ zoomFlow: { ...flow, focus: { ...flow.focus, w: value / 100 } } })
+                }
+              />
+              <Slider
+                label="بلندی ناحیهٔ فوکس"
+                value={Math.round(flow.focus.h * 100)}
+                min={10}
+                max={100}
+                step={2}
+                format={(value) => `${toFa(Math.round(value))}٪ صحنه`}
+                onChange={(value) =>
+                  patch({ zoomFlow: { ...flow, focus: { ...flow.focus, h: value / 100 } } })
+                }
+              />
+              <Toggle
+                label="کادرِ ناحیهٔ فوکس دیده شود"
+                hint="خطِ نقطه‌چینِ لهجه‌ای دورِ همان مستطیل/دایره که با دوربین می‌گردد"
+                checked={flow.frame}
+                onChange={(frame) => patch({ zoomFlow: { ...flow, frame } })}
               />
               <Slider
                 label="بلورِ اطراف"
-                value={Math.round((punch.blur ?? 0) * 100)}
+                value={Math.round(flow.blur * 100)}
                 min={0}
                 max={100}
                 step={5}
                 format={(value) => `${toFa(Math.round(value))}٪`}
-                hint="بقیهٔ صحنه تار می‌شود و فقط ناحیهٔ زوم تیز می‌ماند؛ ۰ = خاموش"
-                onChange={(value) => patch({ punch: { ...punch, blur: value / 100 } })}
+                hint="بقیهٔ صحنه تار می‌شود و فقط ناحیهٔ توقف تیز می‌ماند؛ ۰ = خاموش"
+                onChange={(value) => patch({ zoomFlow: { ...flow, blur: value / 100 } })}
               />
               <Slider
                 label="محو‌شدنِ اطراف"
-                value={Math.round(punch.veil * 100)}
+                value={Math.round(flow.veil * 100)}
                 min={0}
                 max={85}
                 step={5}
                 format={(value) => `${toFa(Math.round(value))}٪`}
                 hint="پردهٔ نرم؛ اگر بلور خاموش یا در دسترس نباشد همین کار می‌کند"
-                onChange={(value) => patch({ punch: { ...punch, veil: value / 100 } })}
+                onChange={(value) => patch({ zoomFlow: { ...flow, veil: value / 100 } })}
               />
               <p className="field-hint">
-                ترتیب: از ثانیهٔ {toFa(punch.start.toFixed(1))} زوم شروع می‌شود،{' '}
-                {toFa(punch.enter.toFixed(1))} ثانیه ورود، {toFa(punch.hold.toFixed(1))} ثانیه
-                نگه‌داشتن و {toFa(punch.leave.toFixed(1))} ثانیه خروج؛ زوم تا ثانیهٔ{' '}
-                {toFa(punchWindow(punch).end.toFixed(1))} تمام است. الان:{' '}
-                {PUNCH_PHASE_LABEL[punchAt(punch, sceneTime ?? 0).phase]} (روی خطِ زمان)
+                ترتیب: از ثانیهٔ {toFa(flow.start.toFixed(1))} ورود، روی هر توقف به اندازهٔ
+                خودش ماندن، {toFa(flow.pan.toFixed(1))} ثانیه حرکت بین هر دو توقف و در پایان{' '}
+                {toFa(flow.leave.toFixed(1))} ثانیه زوم اوت؛ کلِ زوم تا ثانیهٔ{' '}
+                {toFa(zoomFlowWindow(flow).end.toFixed(1))} تمام است. الان روی خطِ زمان:{' '}
+                {ZOOM_PHASE_LABEL[zoomFlowAt(flow, sceneTime ?? 0).phase]}
               </p>
             </>
           ) : null}
         </>
       ) : null}
-
       {scene.kind === 'bullets' || scene.kind === 'stats' ? (
         <>
           <Slider
@@ -1221,27 +1317,26 @@ export function Inspector({
       ) : null}
 
       {/*
-        تنظیماتِ المان‌های اضافه‌شده (۲٫۰٫۴۹): برای هر نوع صحنه‌ای که المان
-        دارد. پیش‌تر المان فقط اضافه می‌شد و هیچ پنلی برای اندازه، جا، چرخش،
-        شفافیت، افکتِ ورود و زمانش نبود.
+        تنظیماتِ المان‌ها از پنلِ «تنظیماتِ صحنه» برداشته شد (۲٫۰٫۵۶).
+        خواستهٔ کاربر: «در تنظیماتِ صحنه، قسمتِ المان‌های اضافه‌شده جایگاهی
+        ندارد». حالا هر المان تنظیماتش را از ردیفِ خودش روی نوارِ زمان می‌گیرد
+        (کارتِ «تنظیماتِ …» زیرِ همان نوار) و از تبِ «المان‌ها» اضافه می‌شود —
+        همان‌جا که زمانش هم معلوم است.
       */}
-      {overlayCount > 0 || ALWAYS_SHOW_OVERLAYS.has(scene.kind) ? (
-        <>
-          <div className="divider" />
-          <div className="panel-title small">
-            <SparkIcon size={15} /> المان‌های اضافه‌شده
-          </div>
-          <OverlayFields
-            scene={scene}
-            onChange={onChange}
-            duration={scene.duration}
-            atTime={sceneTime}
-          />
-        </>
-      ) : null}
 
       <div className="divider" />
 
+      {/*
+        نریشن/یادداشت گوینده و ابزارهای تلفظ جمع شد (۲٫۰٫۵۶). خواستهٔ کاربر:
+        «در پنجرهٔ تنظیمات، تنظیماتِ نریشن، یادداشت گوینده و سایر مواردی که در
+        این صحنه لازم نیست» نباید پنل را شلوغ کند. حالا یک عنوانِ جمع‌شونده
+        است، پیش‌فرض بسته، ولی متن و زمانش (مدت نمایش) بیرون و در دسترس می‌ماند.
+      */}
+      <details className="panel-fold">
+        <summary>
+          <span>نریشن و یادداشت گوینده</span>
+          <span className="panel-fold-hint">{toFa(scene.narration.length)} نویسه</span>
+        </summary>
       <div className="field-label">
         <span>نریشن صحنه</span>
         {speaking ? (
@@ -1460,6 +1555,8 @@ export function Inspector({
           ) : null}
         </div>
       ) : null}
+      </details>
+
 
       <Toggle
         label="مدت صحنه از روی نریشن"
@@ -4250,7 +4347,6 @@ const GALLERY_MOTIONS: Array<{ value: GalleryScene['gallery']['motion']; label: 
   { value: 'still', label: 'ثابت' },
 ];
 
-
 function FreeLayoutFieldsInner({
   scene,
   project,
@@ -4749,8 +4845,6 @@ function SocialFields({
 }
 
 /* ---------------- نمودار ---------------- */
-
-
 
 function ChartFields({
   scene,

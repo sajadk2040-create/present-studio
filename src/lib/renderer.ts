@@ -71,7 +71,14 @@ import {
   overlayExitPose,
   type OverlayPose,
 } from './overlays';
-import { normalizePunch, punchAt, type PunchState } from './punch';
+import { normalizePunch } from './punch';
+import {
+  normalizeZoomFlow,
+  zoomFlowAt,
+  zoomFlowFromPunch,
+  type ZoomFlow,
+  type ZoomState,
+} from './zoomFlow';
 import {
   itemEnterAt,
   itemExitAt,
@@ -1454,8 +1461,10 @@ export class StageRenderer {
    * می‌گذارند تا فوکس با `follow: 'auto'` روی همان کارت بنشیند.
    */
   private focusSpot: { x: number; y: number; rx: number; ry: number } | null = null;
-  /** وضعیتِ «زومِ روزنامه» در همین فریم (۲٫۰٫۵۴) */
-  private punchState: PunchState | null = null;
+  /** وضعیتِ «زومِ روزنامه» در همین فریم (۲٫۰٫۵۴/۵۶) */
+  private zoomState: ZoomState | null = null;
+  /** چیدمانِ زومِ فعالِ همین فریم (برای شکلِ ناحیه و شدتِ بلور) */
+  private zoomFlow: ZoomFlow | null = null;
   /** بوم‌های کمکی بلور؛ یک‌بار ساخته و بین فریم‌ها بازاستفاده می‌شوند */
   private blurScratch: HTMLCanvasElement[] = [];
   private provinces: ProvinceData | null;
@@ -2438,7 +2447,8 @@ export class StageRenderer {
     this.hits.length = 0;
     this.spatialBasis = [];
     this.contentMap = null;
-    this.punchState = null;
+    this.zoomState = null;
+    this.zoomFlow = null;
     this.mapActive = false;
     /**
      * پرچم «نقشه‌ی روشن» فقط مالِ صحنه‌های نقشه است (۲٫۰٫۳)؛ اگر پاک نشود،
@@ -2547,13 +2557,20 @@ export class StageRenderer {
      * ورود، نگه‌داشتن و خروجش از `punchAt` می‌آید (همان عددی که پنل نشان
      * می‌دهد). بی‌زوم ⇒ هیچ تبدیلی اعمال نمی‌شود و تصویر عیناً قبلی می‌ماند.
      */
-    const punch = normalizePunch(span.scene.punch);
-    this.punchState = punch ? punchAt(punch, local) : null;
-    if (this.punchState && this.punchState.amount > 0.001) {
-      const px = this.punchState.x * STAGE_W;
-      const py = this.punchState.y * STAGE_H;
+    const legacyPunch = normalizePunch(span.scene.punch);
+    const flow =
+      normalizeZoomFlow(span.scene.zoomFlow) ?? (legacyPunch ? zoomFlowFromPunch(legacyPunch) : null);
+    this.zoomFlow = flow;
+    this.zoomState = flow ? zoomFlowAt(flow, local) : null;
+    if (this.zoomState && this.zoomState.amount > 0.001) {
+      const px = this.zoomState.x * STAGE_W;
+      const py = this.zoomState.y * STAGE_H;
       ctx.translate(px, py);
-      ctx.scale(this.punchState.scale, this.punchState.scale);
+      // زاویهٔ دوربین/صحنه (۲٫۰٫۵۶): چرخشِ ملایمِ محتوا حولِ همان ناحیه
+      if (Math.abs(this.zoomState.rotate) > 0.01) {
+        ctx.rotate((this.zoomState.rotate * Math.PI) / 180);
+      }
+      ctx.scale(this.zoomState.scale, this.zoomState.scale);
       ctx.translate(-px, -py);
     }
     /**
@@ -2692,19 +2709,52 @@ export class StageRenderer {
      * دسترس نباشد یا شدتِ بلور صفر باشد، پردهٔ محوِ نرم می‌آید.
      * پیش از نوارها تا اطلاعاتِ بالای قاب تیز بماند.
      */
-    if (this.punchState && this.punchState.amount > 0.02) {
-      const state = this.punchState;
-      const blurStrength = clamp((punch?.blur ?? 0) * state.amount);
+    if (this.zoomState && this.zoomState.amount > 0.02) {
+      const state = this.zoomState;
+      const shape = this.zoomFlow?.shape ?? 'ellipse';
+      const blurStrength = clamp((this.zoomFlow?.blur ?? 0) * state.amount);
+      /**
+       * ناحیهٔ تیز (بندِ ۸ کاربر: «ناحیهٔ فوکس دقیقاً با مستطیل یا دایره مشخص
+       * شود»): اندازه‌اش از پنل می‌آید و شکلش مستطیلِ گرد، بیضی یا دایره است.
+       */
+      const focusW = this.zoomFlow?.focus.w ?? 0.68;
+      const focusH = this.zoomFlow?.focus.h ?? 0.84;
+      const box = { rx: (STAGE_W * focusW) / 2, ry: (STAGE_H * focusH) / 2 };
+      if (shape === 'circle') box.rx = box.ry;
       const blurred =
         blurStrength > 0.02 &&
         this.blurOutside({
           cx: state.x * STAGE_W,
           cy: state.y * STAGE_H,
-          rx: STAGE_W * 0.34,
-          ry: STAGE_H * 0.42,
+          rx: box.rx,
+          ry: box.ry,
           strength: blurStrength,
+          shape: shape === 'rect' ? 'rect' : 'ellipse',
         });
       if (!blurred && state.veil > 0.005) this.drawPunchVeil(state, pal);
+      /**
+       * کادرِ «ناحیهٔ فوکس» (۲٫۰٫۵۶ — بند ۸): وقتی کاربر بخواهد، همین مستطیل/
+       * دایره با خطِ نازکِ لهجه‌ای روی تصویر کشیده می‌شود تا معلوم باشد کدام
+       * محدوده دارد با دوربین حرکت می‌کند.
+       */
+      if (this.zoomFlow?.frame) {
+        const cx = state.x * STAGE_W;
+        const cy = state.y * STAGE_H;
+        ctx.save();
+        ctx.globalAlpha = clamp(0.18 + 0.5 * state.amount);
+        ctx.strokeStyle = pal.accent;
+        ctx.lineWidth = 4;
+        ctx.setLineDash([26, 16]);
+        if (shape === 'rect') {
+          rr(ctx, cx - box.rx, cy - box.ry, box.rx * 2, box.ry * 2, 26);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, box.rx, box.ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
     // فوکس: بعد از محتوا و پیش از نوارها، تا فقط صحنه محو شود نه اطلاعات روی آن
     this.drawFocusDim(span.scene, pal, alpha, local, span.duration);
@@ -2848,7 +2898,10 @@ export class StageRenderer {
    * می‌دهد و اگر کاربر بلورِ کامل بخواهد، «فوکسِ صحنه» با حالتِ بلور همان را
    * دارد.
    */
-  private drawPunchVeil(state: PunchState, pal: Palette): void {
+  private drawPunchVeil(
+    state: { x: number; y: number; amount: number; veil: number },
+    pal: Palette,
+  ): void {
     const ctx = this.ctx;
     const cx = state.x * STAGE_W;
     const cy = state.y * STAGE_H;
@@ -13614,6 +13667,8 @@ export class StageRenderer {
     strength: number;
     /** بدون ناحیه‌ی شارپ: کل بوم تار می‌شود */
     full?: boolean;
+    /** شکلِ ناحیه‌ی تیز؛ `rect` = مستطیلِ گرد با لبه‌ی دقیق (۲٫۰٫۵۶) */
+    shape?: 'ellipse' | 'rect';
   }): boolean {
     const strength = clamp(area.strength);
     if (strength <= 0.01) return true;
@@ -13667,7 +13722,41 @@ export class StageRenderer {
 
     // ماسک بیضوی بلور: مرکز شفاف (ناحیه‌ی فوکس) و بیرون مات، با لبه‌ی نرم.
     // با یک مقیاس عمودی، گرادیان دایره‌ای به بیضی تبدیل می‌شود.
+    const isRect = area.shape === 'rect';
+    /** مسیرِ مستطیلِ گرد در مختصاتِ پیکسلِ بوم (بدونِ ترانسفورم) */
+    const rectPath = (target: CanvasRenderingContext2D): void => {
+      const x = devX - devRX;
+      const y = devY - devRY;
+      const w = devRX * 2;
+      const h = devRY * 2;
+      const radius = Math.max(0, Math.min(38, Math.min(w, h) / 2));
+      target.beginPath();
+      target.moveTo(x + radius, y);
+      target.lineTo(x + w - radius, y);
+      target.quadraticCurveTo(x + w, y, x + w, y + radius);
+      target.lineTo(x + w, y + h - radius);
+      target.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+      target.lineTo(x + radius, y + h);
+      target.quadraticCurveTo(x, y + h, x, y + h - radius);
+      target.lineTo(x, y + radius);
+      target.quadraticCurveTo(x, y, x + radius, y);
+      target.closePath();
+    };
     const maskFor = (target: CanvasRenderingContext2D, inside: boolean): void => {
+      /**
+       * مستطیل (۲٫۰٫۵۶): لبه‌ی دقیق، بدونِ گرادیان. `inside` = ناحیه را نگه دار،
+       * `!inside` = ناحیه را از لایه‌ی بلور پاک کن تا تصویرِ تیزِ زیرش دیده شود.
+       */
+      if (isRect) {
+        target.save();
+        target.setTransform(1, 0, 0, 1, 0, 0);
+        target.globalCompositeOperation = inside ? 'destination-in' : 'destination-out';
+        rectPath(target);
+        target.fillStyle = '#000';
+        target.fill();
+        target.restore();
+        return;
+      }
       target.save();
       target.globalCompositeOperation = 'destination-in';
       target.translate(devX, devY);

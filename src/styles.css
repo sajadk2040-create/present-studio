@@ -5063,6 +5063,11 @@ kbd {
   color: var(--accent);
 }
 
+/*
+  ۲٫۰٫۵۶ — دستگیره‌های چیدمان همیشه روی پیش‌نمایش‌اند (بند ۹: «جابه‌جایی با کلیک
+  و جابه‌جا کردن روی صحنه»). پس لایهٔ تمام‌صفحه دیگر پس‌زمینه و کلیک‌خوری ندارد:
+  فقط نوار و دستگیره‌ها کلیک می‌گیرند و بقیهٔ صحنه مثل قبل قابلِ کلیک می‌ماند.
+*/
 .layout-layer {
   position: absolute;
   inset: 0;
@@ -5070,14 +5075,13 @@ kbd {
   cursor: default;
   touch-action: none;
   user-select: none;
-  background:
-    linear-gradient(rgba(56, 232, 200, 0.05), rgba(56, 232, 200, 0.05)),
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 79px,
-      rgba(56, 232, 200, 0.12) 79px 80px
-    ),
-    repeating-linear-gradient(0deg, transparent 0 79px, rgba(56, 232, 200, 0.12) 79px 80px);
+  pointer-events: none;
+  background: none;
+}
+
+.layout-layer > .layout-bar,
+.layout-layer > .layout-grip {
+  pointer-events: auto;
 }
 
 .layout-bar {
@@ -9928,4 +9932,69 @@ input[type='time'] {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* ۲٫۰٫۵۶ — توقف‌های «زومِ روزنامه» در پنلِ تنظیمات */
+.zoom-stop {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.zoom-stop-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
+.zoom-stop-hint {
+  margin-inline-start: auto;
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+}
+
+/* ۲٫۰٫۵۶ — بخش‌های جمع‌شوندهٔ پنل (نریشن/یادداشت) */
+.panel-fold {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 2px 10px;
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.panel-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.panel-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel-fold > summary::before {
+  content: '▾';
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+  transition: transform 0.15s ease;
+}
+
+.panel-fold:not([open]) > summary::before {
+  transform: rotate(-90deg);
+}
+
+.panel-fold-hint {
+  margin-inline-start: auto;
+  font-size: var(--fs-2xs);
+  color: var(--faint);
 }

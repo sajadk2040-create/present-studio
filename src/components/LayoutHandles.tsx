@@ -111,8 +111,13 @@ export function LayoutHandles({
         <button type="button" className="layout-bar-btn" onClick={onReset} title="بازگشت به چیدمان پیش‌فرض">
           <RefreshIcon size={13} /> بازنشانی
         </button>
-        <button type="button" className="layout-bar-btn is-primary" onClick={onClose}>
-          <CheckIcon size={13} /> پایان
+        <button
+          type="button"
+          className="layout-bar-btn is-primary"
+          onClick={onClose}
+          title="دستگیره‌ها پنهان می‌شوند تا صحنه را تمیز ببینید؛ با کلیدِ نوارِ بالا برمی‌گردند"
+        >
+          <CheckIcon size={13} /> پنهان‌کردن
         </button>
       </div>
 

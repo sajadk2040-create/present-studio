@@ -585,7 +585,23 @@ export interface BaseScene {
   mapWindow?: { start: number; duration: number } | null;
   /** افکت نمایش متن صحنه (سرفصل و موردها) */
   textEffect?: 'none' | 'typewriter';
-  /** «زومِ روزنامه» روی یک ناحیهٔ صحنه (۲٫۰٫۵۴) — خالی = بی‌زوم */
+  /**
+   * «زومِ روزنامهٔ» چندتوقفی (۲٫۰٫۵۶): فهرستِ توقف‌ها + زمان‌بندیِ ورود/حرکت/
+   * خروج + شکلِ ناحیهٔ تیز و بلورِ اطراف. خالی = بی‌زوم.
+   */
+  zoomFlow?: {
+    stops: Array<{ x: number; y: number; zoom: number; hold: number; rotate: number }>;
+    start: number;
+    enter: number;
+    pan: number;
+    leave: number;
+    shape: 'ellipse' | 'rect' | 'circle';
+    focus: { w: number; h: number };
+    frame?: boolean;
+    blur: number;
+    veil: number;
+  } | null;
+  /** «زومِ روزنامه» تک‌توقفیِ نسخه‌های قبل (۲٫۰٫۵۴) — سازگاری */
   punch?: {
     x: number;
     y: number;
