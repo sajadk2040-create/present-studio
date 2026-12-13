@@ -141,6 +141,7 @@ import {
   normalizeCardTour,
   normalizeFocus,
   normalizeMotion,
+  sceneCardTour,
 } from '../lib/motion';
 import { locatePhrase, splitHighlight } from '../lib/renderer';
 import { useRouteSnapshot } from '../hooks/useRouteSnapshot';
@@ -686,40 +687,63 @@ export function Inspector({
         onChange={(value) => patch({ cardZoom: value / 100 })}
       />
       ) : null}
-      {caps.cards && scene.kind === 'stats' ? (
+      {caps.cards ? (() => {
+        /**
+         * تنظیمِ مؤثرِ دوربین (۲٫۰٫۶۳): خاموش = null، خودکار = مقدارِ ریتمِ
+         * پروژه، دستی = خودِ شیء. اسلایدرها همیشه همین مقدارِ مؤثر را نشان
+         * می‌دهند تا در حالتِ خودکار هم قابلِ دیدن و تغییر باشند.
+         */
+        const autoTour = sceneCardTour(undefined, motion.rhythm) ?? { ...DEFAULT_CARD_TOUR };
+        const effectiveTour = sceneCardTour(scene.cardTour, motion.rhythm);
+        const shownTour = effectiveTour ?? autoTour;
+        return (
         <>
+          {/*
+            دوربینِ کارت‌به‌کارت (۲٫۰٫۶۳).
+
+            خواستهٔ کاربر: «پس از نمایش، روی هر کارت زوم اتفاق می‌افتد که
+            تنظیماتی برای فعال/غیرفعال‌کردنش و رفتارش نیست». حالا `null` یعنی
+            خاموشِ قطعی (ریتمِ پروژه هم روشنش نمی‌کند)، نبودِ مقدار یعنی خودکار و
+            شیء یعنی تنظیمِ دستیِ همان صحنه.
+          */}
           <Toggle
-            label="دوربین روی کارت‌ها"
-            checked={Boolean(scene.cardTour)}
-            onChange={(on) => patch({ cardTour: on ? { ...DEFAULT_CARD_TOUR } : null })}
+            label="دوربینِ کارت‌به‌کارت (زوم روی هر کارت)"
+            hint="روشن: دوربین روی هر کارت زوم می‌کند و برمی‌گردد؛ خاموش: کارت‌ها همگی با هم و بدون زوم دیده می‌شوند"
+            checked={scene.cardTour !== null}
+            onChange={(on) => patch({ cardTour: on ? { ...shownTour } : null })}
           />
-          {scene.cardTour && tour ? (
+          {effectiveTour ? (
             <>
               <Slider
-                label="بزرگ‌نمایی دوربین"
-                value={Math.round(tour.zoom * 100)}
+                label="بزرگ‌نمایی هر کارت"
+                value={Math.round(shownTour.zoom * 100)}
                 min={105}
                 max={220}
                 step={5}
                 format={(value) => `${toFa(Math.round(value))}٪`}
                 hint="روی هر کارت زوم می‌کند، عقب می‌آید و سراغ کارت بعدی می‌رود"
                 onChange={(value) =>
-                  patch({ cardTour: { ...tour, zoom: value / 100 } })
+                  patch({ cardTour: { ...shownTour, zoom: value / 100 } })
                 }
               />
               <Slider
                 label="توقف روی هر کارت"
-                value={Math.round(tour.hold * 10) / 10}
+                value={Math.round(shownTour.hold * 10) / 10}
                 min={0.2}
                 max={2.5}
                 step={0.1}
                 format={(value) => `${toFa(value.toFixed(1)).replace('.', '٫')} ثانیه`}
-                onChange={(value) => patch({ cardTour: { ...tour, hold: value } })}
+                onChange={(value) => patch({ cardTour: { ...shownTour, hold: value } })}
               />
             </>
-          ) : null}
+          ) : (
+            <p className="field-hint">
+              خاموش است؛ کارت‌ها بدونِ زومِ دوربین نمایش داده می‌شوند.
+            </p>
+          )}
         </>
-      ) : null}
+        );
+      })() : null}
       {caps.spotlight ? (
         <>
       <Toggle

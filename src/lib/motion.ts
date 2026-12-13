@@ -379,6 +379,29 @@ export const CARD_TOUR_ZOOM_MAX = 2.2;
 export const CARD_TOUR_HOLD_MIN = 0.15;
 export const CARD_TOUR_HOLD_MAX = 3;
 
+/**
+ * تنظیمِ نهاییِ «دوربینِ کارت‌به‌کارت» یک صحنه (۲٫۰٫۶۳).
+ *
+ * خواستهٔ کاربر: «در صحنهٔ کارت‌ها پس از نمایش روی هر کارت زوم اتفاق می‌افتد که
+ * تنظیماتی برای فعال/غیرفعال‌کردنش و رفتارش نیست». پیش‌تر نبودِ مقدار با
+ * «خودکار بر اساس ریتمِ پروژه» یکی بود و راهی برای خاموش‌کردنش نبود.
+ *
+ *  • `null`      → خاموش (کاربر خودش خاموش کرده؛ ریتمِ پروژه هم آن را روشن نمی‌کند)
+ *  • `undefined` → خودکار (همان رفتارِ پروژه‌های قدیمی: از ریتمِ پروژه)
+ *  • شیء         → مقدارِ دستیِ همان صحنه
+ */
+export function sceneCardTour(
+  sceneValue: Partial<CardTourSettings> | null | undefined,
+  rhythm: number,
+  /** وزنِ زوم در حالتِ خودکار؛ فهرست ۰٫۳ و کارت‌های آماری ۰٫۳۸ */
+  weight = 0.3,
+): CardTourSettings | null {
+  if (sceneValue === null) return null;
+  if (sceneValue) return normalizeCardTour(sceneValue);
+  if (!(Number(rhythm) > 0.01)) return null;
+  return normalizeCardTour({ zoom: 1 + weight * Number(rhythm), hold: 0.5 });
+}
+
 export function normalizeCardTour(
   value?: Partial<CardTourSettings> | null,
 ): CardTourSettings | null {

@@ -1071,6 +1071,38 @@ html[dir='rtl'] .timeline-playhead {
   transform: rotate(225deg);
 }
 
+/*
+ * پنلِ جمع‌شده = فضای بیشتر برای خودِ ارائه (۲٫۰٫۶۳).
+ *
+ * خواستهٔ کاربر: «پس از بسته‌شدنِ پنلِ سمت راست، تصویرِ پیش‌نمایش و نوارِ
+ * زمان‌بندی را به تناسب بزرگ کن تا کلِ صفحه را بپوشاند». سقفِ ارتفاعِ کادرِ
+ * نمایش کمتر می‌شود (چون جای خالیِ بیشتری هست) و ردیف‌های نوارِ زمان هم کمی
+ * بلندتر می‌شوند تا همان فضای آزادشده را پر کنند.
+ */
+.workspace.is-panel-hidden .stage-column {
+  padding: 14px 18px;
+}
+
+.workspace.is-panel-hidden .stage-frame {
+  max-width: calc(max(320px, 100dvh - 330px) * var(--stage-scale, 1.7778));
+}
+
+.workspace.is-panel-hidden .timeline {
+  padding: 8px 12px 10px;
+}
+
+.workspace.is-panel-hidden .schedule-row {
+  padding: 4px;
+}
+
+.workspace.is-panel-hidden .schedule-bar {
+  min-height: 26px;
+}
+
+.workspace.is-panel-hidden .timeline-track {
+  min-height: 92px;
+}
+
 .sidebar {
   order: -1;
   min-width: 0;

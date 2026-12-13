@@ -2053,6 +2053,11 @@ export default function App() {
     return null;
   }, [player, spans]);
 
+  /**
+   * پخش در صحنه‌ای که نقشه ندارد، پشتِ دروازهٔ کاشی‌ها نمی‌ماند (۲٫۰٫۶۳):
+   * کاشی‌ها در پس‌زمینه گرم می‌شوند و فقط صحنهٔ نقشه منتظرشان می‌ماند.
+   */
+  const liveIsMapRef = useRef(false);
   const togglePlayback = useCallback(() => {
     narrator.unlock();
     /** توقف فوری؛ هیچ دروازه‌ای بینِ «توقف» و کاربر نیست */
@@ -2073,8 +2078,12 @@ export default function App() {
        * می‌شود؛ تا کامل نشدن، پخش شروع نمی‌شود. پیش‌تر پخش بلافاصله شروع
        * می‌شد و چند ثانیهٔ اول نقشهٔ شماتیک دیده می‌شد.
        */
-      await ensureMapTiles();
-      if (!stillWanted()) return;
+      if (liveIsMapRef.current) {
+        await ensureMapTiles();
+        if (!stillWanted()) return;
+      } else {
+        void ensureMapTiles();
+      }
       /**
        * پیش‌پردازش صدا (از ۱٫۹۲٫۰): اگر «پیش‌پردازش خودکار» روشن باشد و صدا
        * هنوز آماده نباشد، اول ساخته می‌شود و بعد پخش شروع می‌شود؛ همین کار
@@ -2440,6 +2449,17 @@ export default function App() {
   }, [player, showToast]);
 
   const sceneIndexAtTime = spanIndexAt(spans, player.time);
+  /**
+   * نوعِ صحنهٔ زیرِ نوارِ پخش. «لودینگِ نقشه» و نوارِ آماده‌سازیِ کاشی‌ها فقط
+   * برای صحنهٔ نقشه/زومِ محله معنا دارد (۲٫۰٫۶۳)؛ پیش‌تر روی هر صحنه‌ای نشان
+   * داده می‌شد، حتی وقتی پروژه یا آن صحنه اصلاً نقشه نداشت.
+   */
+  const liveSceneKind = spans[sceneIndexAtTime]?.scene.kind ?? null;
+  const liveNeedsMap = liveSceneKind === 'map' || liveSceneKind === 'focus';
+  /** برای دروازهٔ پخش (ref است تا کلوزرِ togglePlayback کهنه نشود) */
+  useEffect(() => {
+    liveIsMapRef.current = liveNeedsMap;
+  }, [liveNeedsMap]);
 
   /**
    * صحنه‌ی نقشه‌ی فعال برای کنترل سریع: اول صحنه‌ی زیر نوار پخش و اگر آن نقشه
@@ -2625,9 +2645,9 @@ export default function App() {
           ) : null}
           <Stage
             canvasRef={canvasRef}
-            loading={!provinces && !mapError}
+            loading={liveNeedsMap && !provinces && !mapError}
             error={mapError}
-            preparing={mapPrep}
+            preparing={liveNeedsMap ? mapPrep : null}
             playing={player.playing}
             atStart={player.time < 0.05}
             onToggle={togglePlayback}
@@ -2753,7 +2773,13 @@ export default function App() {
                 }
                 return false;
               }
-              if (!shiftKey && hit === active && selectedLayers.length === 1) return false;
+              /*
+               * کلیک روی هر المان همیشه «انتخاب» است و هیچ‌وقت پخش را عوض
+               * نمی‌کند (۲٫۰٫۶۳). ایرادِ کاربر: «با کلیک روی هر آیتم روی صفحه،
+               * لودینگِ نقشه باز می‌شود و پلی می‌شود» — چون کلیکِ دوم روی
+               * همان المان به پخش می‌افتاد و پخش، آماده‌سازیِ نقشهٔ پروژه را
+               * شروع می‌کرد.
+               */
               setSelectedLayers((current) => {
                 if (shiftKey) {
                   return current.includes(hit)

@@ -222,6 +222,7 @@ import {
 import {
   cardTourCamera,
   cardZoomScale,
+  sceneCardTour,
   drawerPose,
   steppedProgress,
   cinematicDrift,
@@ -11541,7 +11542,9 @@ export class StageRenderer {
       return { x: columnCenterX + shift.x, y: startY + index * rowGap + 8 + shift.y };
     });
     // سقف زوم برای هر سطر حساب می‌شود؛ تنگ‌ترین سطر تعیین‌کننده است
-    const requestedZoom = scene.cardTour?.zoom ?? (this.motion.rhythm > 0.01 ? 1 + 0.3 * this.motion.rhythm : 1);
+    /** دوربینِ کارت‌به‌کارت (۲٫۰٫۶۳): `null` یعنی کاربر خاموشش کرده */
+    const bulletTour = sceneCardTour(scene.cardTour, this.motion.rhythm);
+    const requestedZoom = bulletTour?.zoom ?? 1;
     const fitZoom = Math.max(
       1,
       Math.min(...bulletAnchors.map((anchor) => this.fitCameraZoom(Infinity, colBox, anchor.x, anchor.y))),
@@ -11553,8 +11556,6 @@ export class StageRenderer {
      * کافی است؛ حرکت اصلی صحنه از ورود سطرها و بلور فوکس می‌آید.
      */
     const bulletsZoom = Math.max(1, Math.min(requestedZoom, fitZoom, 1.06));
-    const bulletTour =
-      scene.cardTour ?? (this.motion.rhythm > 0.01 ? { zoom: 1 + 0.3 * this.motion.rhythm, hold: 0.5 } : null);
     const bulletsCamera = cardTourCamera(
       bulletAnchors,
       local - ((Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + this.choreoItems(scene)) + 0.45),
@@ -13129,7 +13130,7 @@ export class StageRenderer {
       anchors,
       local - tourDelay,
       Math.max(0.6, scene.duration - tourDelay),
-      scene.cardTour ?? null,
+      sceneCardTour(scene.cardTour, this.motion.rhythm),
     );
     if (camera && camera.scale > 1.0005) {
       ctx.translate(STAGE_W / 2, STAGE_H / 2);
@@ -13257,7 +13258,10 @@ export class StageRenderer {
     pal: Palette,
     accent: string,
   ): void {
-    if (this.motion.drawer <= 0.001 && this.motion.rhythm <= 0.001 && !scene.cardTour) {
+    if (
+      this.motion.drawer <= 0.001 &&
+      sceneCardTour(scene.cardTour, this.motion.rhythm) === null
+    ) {
       this.drawStatsSceneClassic(scene, local, alpha, pal, accent);
       return;
     }
@@ -13303,11 +13307,7 @@ export class StageRenderer {
      * «ریتم دوربین» پروژه روشن باشد، همان حرکت تیترهای روزنامه این‌جا هم
      * اجرا می‌شود: زوم روی هر کارت، توقف کوتاه، برگشت و رفتن به کارت بعدی.
      */
-    const rhythmTour =
-      scene.cardTour ??
-      (this.motion.rhythm > 0.01
-        ? { zoom: 1 + 0.38 * this.motion.rhythm, hold: 0.55 }
-        : null);
+    const rhythmTour = sceneCardTour(scene.cardTour, this.motion.rhythm, 0.38);
     const exitWindow = Math.min(1.1, Math.max(0.5, scene.duration * 0.18));
     const camera = cardTourCamera(
       anchors,

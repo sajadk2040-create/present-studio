@@ -855,7 +855,13 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
           typeof scene.cardZoom === 'number' && Number.isFinite(scene.cardZoom)
             ? normalizeCardZoom(scene.cardZoom)
             : undefined,
-        cardTour: normalizeCardTour(scene.cardTour),
+        /*
+         * خاموشِ عمدی باید «null» ذخیره شود و خاموش‌نبودن اصلاً نوشته نشود
+         * (۲٫۰٫۶۳)؛ وگرنه بازخوانی، همه را خاموش می‌کند.
+         */
+        cardTour: scene.cardTour === null ? null : scene.cardTour
+          ? normalizeCardTour(scene.cardTour)
+          : undefined,
         marker: normalizeMarker(scene.marker),
         typeStyle: normalizeTypeStyle(scene.typeStyle),
         // چیدمان وقتی ذخیره می‌شود که جابه‌جایی یا قفل لایه وجود داشته باشد
