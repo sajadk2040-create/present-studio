@@ -1801,6 +1801,75 @@ html[dir='rtl'] .timeline-playhead {
   gap: 7px;
 }
 
+/* ---------------- انیمیشنِ قسمت‌های کارت (۲٫۱٫۰) ---------------- */
+
+.card-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.card-parts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-parts-head .soft-btn {
+  width: auto;
+  padding: 6px 10px;
+  font-size: var(--fs-sm);
+}
+
+.card-parts .soft-btn.is-quiet {
+  color: var(--muted);
+}
+
+.part-row {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
+}
+
+.part-row.is-open {
+  border-color: var(--border-strong);
+}
+
+.part-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: right;
+  cursor: pointer;
+}
+
+.part-row-name {
+  font-weight: 600;
+}
+
+.part-row-meta {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.part-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+
 /* ---------------- پنل نریشن ---------------- */
 
 .status-card {

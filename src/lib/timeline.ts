@@ -2,6 +2,7 @@ import { normalizeAspect } from './aspect';
 import { normalizeCaptionStyle } from './caption';
 import { normalizeBeats } from './beats';
 import { normalizePunch } from './punch';
+import { normalizeStatFlow, normalizeStatParts } from './cardParts';
 import { normalizeZoomFlow } from './zoomFlow';
 import { sanitizeCityPoints } from './mapEdit';
 
@@ -24,6 +25,7 @@ import type {
   Scene,
   SceneSpan,
   StatsScene,
+  StatItem,
   StopAnim,
   StopExitAnim,
   TableData,
@@ -796,6 +798,28 @@ export function stopAnim(value: unknown): StopAnim {
     : 'reveal';
 }
 
+/**
+ * شاخص‌های یک صحنه (۲٫۱٫۰): فیلدهای قدیمی همان‌طور می‌مانند و تنها
+ * «انیمیشنِ قسمت‌های کارت» و «اندازهٔ خودِ کارت» اضافه می‌شوند — و مثلِ بقیهٔ
+ * فیلدهای تازه، وقتی کاربر تنظیم نکرده باشد اصلاً نوشته نمی‌شوند.
+ */
+function normalizeStats(raw: unknown): StatItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry) => {
+    const item = (entry ?? {}) as StatItem;
+    const parts = normalizeStatParts(item.parts);
+    const scale = Number(item.scale);
+    return {
+      ...item,
+      parts: parts ?? undefined,
+      scale:
+        Number.isFinite(scale) && scale > 0
+          ? Math.min(1.3, Math.max(0.7, Number(scale.toFixed(2))))
+          : undefined,
+    } as StatItem;
+  });
+}
+
 export function normalizeProject(raw: unknown, fallback: Project): Project {
   if (!raw || typeof raw !== 'object') return fallback;
   const input = raw as Partial<Project>;
@@ -1250,7 +1274,9 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
           return {
             ...base,
             kind: 'stats',
-            stats: Array.isArray((scene as StatsScene).stats) ? (scene as StatsScene).stats : [],
+            // انیمیشنِ قسمت‌های کارت و ترتیبِ نمایش (۲٫۱٫۰)
+            stats: normalizeStats((scene as StatsScene).stats),
+            statFlow: normalizeStatFlow((scene as StatsScene).statFlow) ?? undefined,
           } as StatsScene;
         case 'quote':
           return {

@@ -2636,12 +2636,7 @@ export default function App() {
           }}
         >
           {!present ? (
-            <StageToolbar
-              canEditLayout={canEditLayout}
-              editingLayout={!player.playing && !present && !layoutHandlesHidden}
-              onToggleLayoutEdit={toggleLayoutEdit}
-              selectedLabel={selectedLayerLabel}
-            />
+            <StageToolbar selectedLabel={selectedLayerLabel} />
           ) : null}
           <Stage
             canvasRef={canvasRef}

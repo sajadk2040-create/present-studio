@@ -1,9 +1,4 @@
-import { MoveIcon, TargetIcon } from './icons';
-
 export interface StageToolbarProps {
-  canEditLayout: boolean;
-  editingLayout: boolean;
-  onToggleLayoutEdit: () => void;
   /** شناسه‌ی آیتم انتخاب‌شده، برای متن راهنما */
   selectedLabel?: string | null;
 }
@@ -19,31 +14,15 @@ export interface StageToolbarProps {
  * خروجی ببریم». پس چیپ‌های «قاب» از این نوار برداشته شدند؛ همان انتخابِ قاب
  * (با پیش‌نمایشِ شکل و اندازهٔ خروجی) داخلِ پنجرهٔ «خروجی» است.
  */
-export function StageToolbar({
-  canEditLayout,
-  editingLayout,
-  onToggleLayoutEdit,
-  selectedLabel,
-}: StageToolbarProps) {
+export function StageToolbar({ selectedLabel }: StageToolbarProps) {
   return (
     <div className="stage-toolbar" dir="rtl">
       {/*
-        کلیدِ «ویرایش روی بوم» حذف شد (۲٫۰٫۵۸): انتخاب و جابه‌جاییِ آیتم‌ها
-        مستقیم روی خودِ صحنه انجام می‌شود، بدونِ حالتِ جدا.
+        کلیدِ «نمایشِ دستگیره‌ها» حذف شد (۲٫۱٫۰): خواستهٔ کاربر «دکمهٔ بالای
+        صفحهٔ نمایش (دستگیره‌ها) حذف شود». دستگیره‌ها فقط وقتی می‌آیند که کاربر
+        المانی را برای چیدمانِ دستی بگیرد؛ دکمه‌ای برای پنهان/نمایان‌کردن‌شان
+        لازم نیست.
       */}
-      {canEditLayout ? (
-        <button
-          type="button"
-          className={`chip-btn${editingLayout ? ' is-active' : ''}`}
-          onClick={onToggleLayoutEdit}
-          aria-pressed={editingLayout}
-          title="دستگیره‌های چیدمان همیشه روی بوم‌اند؛ با این کلید پنهان یا نمایانشان کنید"
-        >
-          <MoveIcon size={13} />
-          {editingLayout ? 'پنهان‌کردنِ دستگیره‌ها' : 'نمایشِ دستگیره‌ها'}
-        </button>
-      ) : null}
-
       <span className="stage-toolbar-hint">
         {selectedLabel
           ? `انتخاب‌شده: ${selectedLabel} — بگیر و بکش تا جابه‌جا شود`

@@ -58,10 +58,27 @@ import type {
   TravelMode,
   LayoutState,
   OrgScene,
+  StatFlow,
+  StatItem,
+  StatPart,
+  StatPartFx,
 } from '../types';
 import { LAYOUT_PRESETS, cellRects, makeCell, stateFromPreset } from '../lib/layoutGrid';
 import { fileToMedia } from '../lib/media';
 import { GLYPH_OPTIONS } from '../lib/glyphs';
+import { OVERLAY_ENTER } from '../lib/overlays';
+import {
+  DEFAULT_STAT_FLOW,
+  PART_DELAY_MAX,
+  PART_DURATION_MAX,
+  PART_DURATION_MIN,
+  STAT_PART_LABEL,
+  STAT_PART_NOTE,
+  STAT_PART_ORDER,
+  normalizePartFx,
+  normalizeStatFlow,
+  sampleParts,
+} from '../lib/cardParts';
 import {
   DEFAULT_REGION,
   DEFAULT_REGION_STYLE,
@@ -1472,10 +1489,52 @@ export function Inspector({
       ) : null}
 
       {scene.kind === 'stats' ? (
-        <StatsFields
-          scene={scene}
-          onChange={(stats) => onChange({ ...scene, stats } as StatsScene)}
-        />
+        <>
+          <StatsFields
+            scene={scene}
+            onChange={(stats) => onChange({ ...scene, stats } as StatsScene)}
+          />
+          {/*
+            ترتیبِ نمایشِ قسمت‌های کارت‌ها (۲٫۱٫۰): «معکوس» همان زنجیره را
+            برعکس می‌چیند — آخرین قسمت اول می‌آید و `gap` فاصله می‌اندازد.
+          */}
+          {scene.stats.some((item) => Boolean(item.parts)) ? (
+            <>
+              <Toggle
+                label="ترتیبِ معکوسِ قسمت‌ها"
+                hint="مراحلِ داخلِ هر کارت برعکس اجرا می‌شوند (مثلاً اول عدد، آخر عنوان)"
+                checked={(normalizeStatFlow(scene.statFlow) ?? DEFAULT_STAT_FLOW).order === 'reverse'}
+                onChange={(on) =>
+                  onChange({
+                    ...scene,
+                    statFlow: {
+                      order: on ? 'reverse' : 'forward',
+                      gap: (normalizeStatFlow(scene.statFlow) ?? DEFAULT_STAT_FLOW).gap,
+                    },
+                  } as StatsScene)
+                }
+              />
+              <Slider
+                label="فاصلهٔ مراحلِ معکوس"
+                value={Math.round((normalizeStatFlow(scene.statFlow) ?? DEFAULT_STAT_FLOW).gap * 100)}
+                min={0}
+                max={60}
+                step={2}
+                format={(value) => `${toFa(Math.round(value))} صدمِ ثانیه`}
+                hint="بیشتر = بینِ قسمت‌ها در ترتیبِ معکوس مکث بیشتری می‌افتد"
+                onChange={(value) =>
+                  onChange({
+                    ...scene,
+                    statFlow: {
+                      order: (normalizeStatFlow(scene.statFlow) ?? DEFAULT_STAT_FLOW).order,
+                      gap: value / 100,
+                    },
+                  } as StatsScene)
+                }
+              />
+            </>
+          ) : null}
+        </>
       ) : null}
 
       {scene.kind === 'social' ? (
@@ -2502,6 +2561,132 @@ function BulletsFields({
   );
 }
 
+/**
+ * انیمیشنِ قسمت‌های یک کارت (۲٫۱٫۰).
+ *
+ * خواستهٔ کاربر: «هر کارت عنوان، آیکون، مقدار و توضیح دارد؛ انیمیشن هر قسمت
+ * جدا تنظیم شود، زمان‌بندی داشته باشد و ترتیب معکوس هم ممکن باشد». هر قسمت یک
+ * ردیفِ جمع‌شو است: افکت، تأخیر و مدت؛ «ترتیبِ نمونه» همان زنجیرهٔ
+ * بسته ← باز ← هایلایت ← شمارش را می‌نویسد.
+ */
+function StatPartsEditor({
+  item,
+  onChange,
+}: {
+  item: StatItem;
+  onChange: (next: StatItem) => void;
+}) {
+  const [openPart, setOpenPart] = useState<StatPart | null>(null);
+  const enabled = Boolean(item.parts && Object.keys(item.parts).length);
+  const fxOf = (part: StatPart) => normalizePartFx(part, item.parts?.[part]);
+  const patchPart = (part: StatPart, patch: Partial<StatPartFx>) => {
+    const next: Record<string, StatPartFx> = { ...(item.parts ?? {}) } as Record<string, StatPartFx>;
+    next[part] = { ...fxOf(part), ...patch };
+    onChange({ ...item, parts: next as StatItem['parts'] });
+  };
+  const effectLabel = (value: string) =>
+    OVERLAY_ENTER.find((entry) => entry.value === value)?.label ?? value;
+
+  return (
+    <div className="card-parts">
+      <div className="card-parts-head">
+        <span className="field-label">قسمت‌های کارت</span>
+        <button
+          type="button"
+          className={`soft-btn${enabled ? ' is-quiet' : ''}`}
+          onClick={() => onChange({ ...item, parts: enabled ? undefined : sampleParts() })}
+        >
+          {enabled ? 'حذفِ انیمیشنِ قسمت‌ها' : 'افزودن انیمیشنِ قسمت‌ها'}
+        </button>
+      </div>
+      {enabled ? (
+        <>
+          <span className="field-hint">
+            هر قسمت افکت، تأخیر و مدتِ خودش را دارد؛ همه با ease-in-out پروژه.
+          </span>
+          {STAT_PART_ORDER.map((part) => {
+            const fx = fxOf(part);
+            const open = openPart === part;
+            return (
+              <div className={`part-row${open ? ' is-open' : ''}`} key={part}>
+                <button
+                  type="button"
+                  className="part-row-head"
+                  onClick={() => setOpenPart(open ? null : part)}
+                  aria-expanded={open}
+                >
+                  <span className="part-row-name">{STAT_PART_LABEL[part]}</span>
+                  <span className="part-row-meta">
+                    {effectLabel(fx.enter)} · {toFa(fx.delay.toFixed(2)).replace('.', '٫')}s
+                    {fx.emphasis === 'highlight' ? ' · هایلایت' : ''}
+                    {fx.emphasis === 'count' ? ' · شمارش' : ''}
+                  </span>
+                </button>
+                {open ? (
+                  <div className="part-row-body">
+                    <span className="field-hint">{STAT_PART_NOTE[part]}</span>
+                    <Select
+                      value={fx.enter}
+                      onChange={(event) =>
+                        patchPart(part, { enter: event.target.value as StatPartFx['enter'] })
+                      }
+                    >
+                      {OVERLAY_ENTER.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label} — {option.note}
+                        </option>
+                      ))}
+                    </Select>
+                    <Slider
+                      label="تأخیر از ورودِ کارت"
+                      value={Math.round(fx.delay * 100)}
+                      min={0}
+                      max={PART_DELAY_MAX * 100}
+                      step={5}
+                      format={(value) => `${toFa((Math.round(value) / 100).toFixed(2)).replace('.', '٫')} ثانیه`}
+                      onChange={(value) => patchPart(part, { delay: value / 100 })}
+                    />
+                    <Slider
+                      label="مدتِ افکت"
+                      value={Math.round(fx.duration * 100)}
+                      min={PART_DURATION_MIN * 100}
+                      max={PART_DURATION_MAX * 100}
+                      step={5}
+                      format={(value) => `${toFa((Math.round(value) / 100).toFixed(2)).replace('.', '٫')} ثانیه`}
+                      onChange={(value) => patchPart(part, { duration: value / 100 })}
+                    />
+                    {part === 'title' || part === 'value' ? (
+                      <Toggle
+                        label={part === 'title' ? 'هایلایتِ عنوان' : 'شمارشِ عدد'}
+                        hint={
+                          part === 'title'
+                            ? 'نوارِ رنگی بعد از ورود، پشتِ عنوان کشیده می‌شود'
+                            : 'عدد از صفر تا مقدارِ نهایی شمرده می‌شود'
+                        }
+                        checked={fx.emphasis === (part === 'title' ? 'highlight' : 'count')}
+                        onChange={(on) =>
+                          patchPart(part, {
+                            emphasis: on ? (part === 'title' ? 'highlight' : 'count') : 'none',
+                          })
+                        }
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </>
+      ) : (
+        <span className="field-hint">
+          بدونِ تنظیم، کارت یک‌جا وارد می‌شود. با «افزودن» مراحلِ نمونه ساخته
+          می‌شود: عنوان، آیکون، مقدار و توضیح به‌ترتیب.
+        </span>
+      )}
+    </div>
+  );
+}
+
 function StatsFields({
   scene,
   onChange,
@@ -2594,6 +2779,28 @@ function StatsFields({
           <span className="field-hint">
             عدد شناسایی‌شده: {faNumber(parseFaNumber(stat.value))}
           </span>
+          <Slider
+            label="اندازهٔ همین کارت"
+            value={Math.round((stat.scale ?? 1) * 100)}
+            min={80}
+            max={120}
+            step={1}
+            format={(value) => `${toFa(Math.round(value))}٪`}
+            hint="فقط این کارت بزرگ/کوچک می‌شود؛ چیدمان بقیه جابه‌جا نمی‌شود"
+            onChange={(value) => {
+              const next = [...scene.stats];
+              next[index] = { ...stat, scale: value / 100 };
+              onChange(next);
+            }}
+          />
+          <StatPartsEditor
+            item={stat}
+            onChange={(next) => {
+              const list = [...scene.stats];
+              list[index] = next;
+              onChange(list);
+            }}
+          />
         </div>
       ))}
       <button

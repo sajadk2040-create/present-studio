@@ -220,6 +220,14 @@ import {
   normalizeNewspaper,
 } from './newspaper';
 import {
+  allPartFx,
+  countProgress,
+  hasStatParts,
+  highlightProgress,
+  partPose,
+  partSchedule,
+} from './cardParts';
+import {
   cardTourCamera,
   cardZoomScale,
   sceneCardTour,
@@ -13420,7 +13428,7 @@ export class StageRenderer {
       this.scaleAbout(
         x + cardW / 2,
         y + cardHNow / 2 + lift,
-        this.cardScale(appear, still) * fx.scale,
+        this.cardScale(appear, still) * fx.scale * (stat.scale ?? 1),
       );
       if (fx.squash !== 1) {
         this.scaleAboutXY(x + cardW / 2, y + cardHNow / 2 + lift, fx.squash, 1);
@@ -13443,6 +13451,37 @@ export class StageRenderer {
         ctx.fill();
       }
 
+      /**
+       * انیمیشنِ قسمت‌های همین کارت (۲٫۱٫۰): عنوان، آیکون، مقدار و توضیح هر
+       * کدام پنجرهٔ زمانی و افکتِ خودشان را دارند (با easing پروژه = ease-in-out)
+       * و ترتیبشان با `statFlow` می‌تواند معکوس شود. بدونِ تنظیمِ کاربر،
+       * دقیقاً رفتار نسخه‌های قبل اجرا می‌شود.
+       */
+      const customParts = hasStatParts(stat);
+      const partFx = customParts ? allPartFx(stat) : null;
+      const partWindows = customParts ? partSchedule(stat, scene.statFlow) : null;
+      const elapsedHere = Math.max(0, local - sceneItemStart(scene, index));
+      const poseFor = (part: 'title' | 'icon' | 'value' | 'desc') => {
+        if (!partFx) return null;
+        const window = partWindows?.find((entry) => entry.part === part);
+        const shift = window ? window.start - partFx[part].delay : 0;
+        return partPose(partFx[part], elapsedHere - shift, this.motion.easing);
+      };
+      /** یک قسمت را با محو/جابه‌جاییِ خودش رسم کن */
+      const withPart = (part: 'title' | 'icon' | 'value' | 'desc', draw: () => void) => {
+        const state = poseFor(part);
+        if (!state) {
+          draw();
+          return;
+        }
+        if (state.pose.alpha <= 0.004) return;
+        ctx.save();
+        ctx.globalAlpha *= state.pose.alpha;
+        ctx.translate(state.pose.dx, state.pose.dy);
+        draw();
+        ctx.restore();
+      };
+
       // محتوای کشو: هنگام بسته‌بودن پنهان است و با باز شدن کامل ظاهر می‌شود
       ctx.save();
       rr(ctx, x, y + lift, cardW, cardHNow, 22);
@@ -13452,10 +13491,16 @@ export class StageRenderer {
         const badge = 48;
         const bx = x + 26;
         const by = y + 42 + lift;
-        rr(ctx, bx, by, badge, badge, 15);
-        ctx.fillStyle = hexToRgba(accent, 0.15);
-        ctx.fill();
-        this.drawGlyph(stat.icon, bx + badge / 2, by + badge / 2, badge * 0.58, accent, appear);
+        const iconState = poseFor('icon');
+        withPart('icon', () => {
+          if (iconState && Math.abs(iconState.pose.scale - 1) > 0.0005) {
+            this.scaleAbout(bx + badge / 2, by + badge / 2, iconState.pose.scale);
+          }
+          rr(ctx, bx, by, badge, badge, 15);
+          ctx.fillStyle = hexToRgba(accent, 0.15);
+          ctx.fill();
+          this.drawGlyph(stat.icon!, bx + badge / 2, by + badge / 2, badge * 0.58, accent, appear);
+        });
       }
 
       // نوار بالای کارت
@@ -13465,29 +13510,44 @@ export class StageRenderer {
       ctx.fill();
 
       const target = parseFaNumber(stat.value);
-      const animated = animateStatValue(stat.value, target, appear);
-      drawText(ctx, animated, x + cardW - 30, y + 168 + lift, {
-        size: 62,
-        weight: 800,
-        color: pal.ink,
-        maxWidth: cardW - 54,
+      const valueProgress = customParts ? countProgress(stat, elapsedHere) : appear;
+      const animated = animateStatValue(stat.value, target, valueProgress);
+      withPart('value', () => {
+        drawText(ctx, animated, x + cardW - 30, y + 168 + lift, {
+          size: 62,
+          weight: 800,
+          color: pal.ink,
+          maxWidth: cardW - 54,
+        });
       });
       if (stat.hint) {
-        drawText(ctx, stat.hint, x + cardW - 30, y + 218 + lift, {
-          size: 15,
-          weight: 500,
-          color: accent,
-          maxWidth: cardW - 60,
+        withPart('desc', () => {
+          drawText(ctx, stat.hint!, x + cardW - 30, y + 218 + lift, {
+            size: 15,
+            weight: 500,
+            color: accent,
+            maxWidth: cardW - 60,
+          });
         });
       }
       ctx.restore();
 
       // عنوان کارت همیشه دیده می‌شود؛ در حالت بسته وسط نوار بالا می‌نشیند
-      drawText(ctx, stat.label, x + cardW - 30, y + 31 + 47 * pose.open + lift, {
-        size: 18,
-        weight: 600,
-        color: pal.inkDim,
-        maxWidth: cardW - 60,
+      const titleY = y + 31 + 47 * pose.open + lift;
+      const sweep = customParts ? highlightProgress(stat, 'title', elapsedHere) : 0;
+      withPart('title', () => {
+        if (sweep > 0.001) {
+          const full = Math.min(cardW - 60, 210);
+          rr(ctx, x + cardW - 30 - full * sweep, titleY - 22, full * sweep, 30, 14);
+          ctx.fillStyle = hexToRgba(accent, 0.22);
+          ctx.fill();
+        }
+        drawText(ctx, stat.label, x + cardW - 30, titleY, {
+          size: 18,
+          weight: 600,
+          color: pal.inkDim,
+          maxWidth: cardW - 60,
+        });
       });
       // بدنه‌ی کارت
       ctx.restore();

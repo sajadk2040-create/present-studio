@@ -454,6 +454,35 @@ export type GlyphName =
   | 'bolt'
   | 'users';
 
+/** قسمت‌های یک کارتِ شاخص (۲٫۱٫۰) — هر قسمت انیمیشن خودش را دارد */
+export type StatPart = 'title' | 'icon' | 'value' | 'desc';
+
+/**
+ * انیمیشنِ یک قسمت از کارت.
+ *
+ * خواستهٔ کاربر: «هر کارت قسمت‌های مختلفی دارد (عنوان، آیکون، مقدار، توضیح) و
+ * انیمیشن‌ها برای هر قسمت جدا قابلِ تنظیم باشد… زمان‌بندی و ترتیبِ معکوس هم
+ * داشته باشد». `delay` نسبت به لحظهٔ ورودِ همان کارت است و `duration` طولِ
+ * افکت؛ همه با ease-in-out پروژه اجرا می‌شوند.
+ */
+export interface StatPartFx {
+  /** افکتِ ورود این قسمت */
+  enter: OverlayAnim;
+  /** تأخیر از ورودِ کارت (ثانیه) */
+  delay: number;
+  /** مدتِ افکت (ثانیه) */
+  duration: number;
+  /** تاکیدِ بعد از ورود: هایلایتِ متن یا شمارشِ عدد */
+  emphasis: 'none' | 'highlight' | 'count';
+}
+
+/** ترتیبِ داخلِ کارت‌ها؛ معکوس = آخرین قسمت اول می‌آید (۲٫۱٫۰) */
+export interface StatFlow {
+  order: 'forward' | 'reverse';
+  /** فاصلهٔ زمانی بین شروعِ قسمت‌ها هنگامِ معکوس‌کردن (ثانیه) */
+  gap: number;
+}
+
 export interface StatItem {
   label: string;
   value: string;
@@ -463,6 +492,13 @@ export interface StatItem {
   trend?: 'up' | 'down' | 'flat' | null;
   /** عدد تغییر، مثلاً «۱۲٪» یا «۲٫۴ روز» */
   delta?: string;
+  /**
+   * انیمیشنِ قسمت‌های همین کارت (۲٫۱٫۰). نبودنش = رفتار همهٔ نسخه‌های قبل؛
+   * فقط قسمتی که کاربر تنظیم کرده ذخیره می‌شود.
+   */
+  parts?: Partial<Record<StatPart, StatPartFx>> | null;
+  /** اندازهٔ همین کارت نسبت به بقیه (۱ = هم‌اندازه) */
+  scale?: number | null;
 }
 
 export interface BaseScene {
@@ -713,6 +749,8 @@ export interface BulletsScene extends BaseScene {
 export interface StatsScene extends BaseScene {
   kind: 'stats';
   stats: StatItem[];
+  /** ترتیبِ نمایشِ قسمت‌های کارت‌ها (۲٫۱٫۰)؛ خالی = همان رفتار قبلی */
+  statFlow?: StatFlow | null;
 }
 
 export interface FocusScene extends BaseScene {
