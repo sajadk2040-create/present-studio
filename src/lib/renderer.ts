@@ -2234,6 +2234,44 @@ export class StageRenderer {
     return null;
   }
 
+  /**
+   * ناحیهٔ زیرِ اشاره‌گر به‌همراهِ جای عمودیِ کلیک داخلِ آن (۲٫۱٫۷).
+   *
+   * برای «دوبار کلیک روی هر قسمت» لازم است بدانیم کاربر روی کدام خط از کارت
+   * کلیک کرده است؛ `ratio` = ۰ بالای کادر، ۱ پایینِ آن. نسبت با همان نقطه‌ای
+   * حساب می‌شود که `hitTest` با آن مقایسه می‌کند (سرصفحه در مختصاتِ صحنه،
+   * بقیه در مختصاتِ مدل)، پس با زومِ دوربین هم درست می‌ماند.
+   */
+  pickAt(
+    clientX: number,
+    clientY: number,
+  ): { id: string; x: number; y: number; w: number; h: number; ratio: number } | null {
+    const scene = this.pointerToScene(clientX, clientY);
+    if (!scene) return null;
+    const model = this.toModel(scene);
+    for (let i = this.hits.length - 1; i >= 0; i -= 1) {
+      const hit = this.hits[i];
+      const point = hit.id === 'heading' || hit.id === 'subtitle' ? scene : model;
+      if (
+        point.x >= hit.x &&
+        point.x <= hit.x + hit.w &&
+        point.y >= hit.y &&
+        point.y <= hit.y + hit.h
+      ) {
+        const ratio = hit.h > 0 ? (point.y - hit.y) / hit.h : 0.5;
+        return {
+          id: hit.id,
+          x: hit.x,
+          y: hit.y,
+          w: hit.w,
+          h: hit.h,
+          ratio: Math.min(1, Math.max(0, ratio)),
+        };
+      }
+    }
+    return null;
+  }
+
   /** همه‌ی ناحیه‌های کلیک آخرین فریم (برای تست) */
   hitBoxes(): Array<{ id: string; x: number; y: number; w: number; h: number }> {
     return this.hits.map((hit) => ({ ...hit }));

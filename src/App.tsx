@@ -76,6 +76,8 @@ import {
 } from './lib/layers';
 import { StageToolbar } from './components/StageToolbar';
 import type { StageSelectionBox } from './components/StageSelection';
+import { InlineTextEditor } from './components/InlineTextEditor';
+import { textTargetAt, type TextField } from './lib/textFields';
 import { SceneList } from './components/SceneList';
 import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
@@ -275,6 +277,17 @@ export default function App() {
     base: { x: number; y: number };
     moved: boolean;
   } | null>(null);
+  /**
+   * ویرایشِ درجای متن با دوبار کلیک روی بوم (۲٫۱٫۷). خواستهٔ کاربر: «با دوبار
+   * کلیک روی هر قسمت بتونیم متنش را تغییر بدیم». `id` همان شناسهٔ ناحیهٔ رندرر
+   * است (`heading`، `subtitle`، `item-N`) یا `scene` برای متن‌های بدنه.
+   */
+  const [textEdit, setTextEdit] = useState<{
+    id: string;
+    focusKey: string;
+    box: { x: number; y: number; w: number; h: number };
+    sceneId: string;
+  } | null>(null);
   const focusDragHint = useRef(false);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
@@ -295,6 +308,63 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
+
+  /**
+   * متن‌های همان بخشی که دوبار کلیک شده است (۲٫۱٫۷). اگر صحنه عوض شود،
+   * کارت ویرایش هم بسته می‌شود تا متنِ صحنهٔ دیگر ویرایش نشود.
+   */
+  const textEditTarget = useMemo(() => {
+    if (!textEdit || textEdit.sceneId !== selectedScene?.id) return null;
+    return textTargetAt(selectedScene, textEdit.id === 'scene' ? null : textEdit.id);
+  }, [textEdit, selectedScene]);
+
+  const closeTextEditor = useCallback(
+    (reason: 'done' | 'cancel') => {
+      setTextEdit(null);
+      if (reason === 'done') showToast('متن به‌روز شد.');
+    },
+    [showToast],
+  );
+
+  /** یک فیلدِ کارتِ ویرایش را روی همان صحنه می‌نویسد (اثرِ فوری در رندر) */
+  const applyTextField = useCallback((field: TextField, value: string) => {
+    setProject((current) => ({
+      ...current,
+      scenes: current.scenes.map((scene) =>
+        scene.id === selectedIdRef.current ? field.apply(scene, value) : scene,
+      ),
+    }));
+  }, []);
+
+  /**
+   * دوبار کلیک روی بوم: بخشِ زیرِ اشاره‌گر پیدا می‌شود و کارتِ ویرایشِ متنِ
+   * همان بخش باز می‌شود. اگر آن بخش متنی برای ویرایش نداشت، پیام می‌دهد.
+   */
+  const openTextEditorAt = useCallback(
+    (clientX: number, clientY: number) => {
+      const renderer = rendererRef.current;
+      if (!renderer || !selectedScene) return;
+      const pick = renderer.pickAt(clientX, clientY);
+      const target = textTargetAt(selectedScene, pick?.id ?? null, pick?.ratio ?? 0.5);
+      if (!target) {
+        showToast('این بخش متنی برای ویرایش ندارد — روی عنوان، زیرعنوان یا یک کارت دوبار کلیک کن.');
+        return;
+      }
+      const point = renderer.pointerToScene(clientX, clientY);
+      const box =
+        pick && pick.w > 0 && pick.h > 0
+          ? { x: pick.x, y: pick.y, w: pick.w, h: pick.h }
+          : { x: point?.x ?? 0, y: point?.y ?? 0, w: 1, h: 1 };
+      setTextEdit({
+        id: target.id,
+        focusKey: target.focusKey,
+        box,
+        sceneId: selectedScene.id,
+      });
+      if (target.id !== 'scene') setSelectedLayers([target.id]);
+    },
+    [selectedScene, showToast],
+  );
 
   const handleSceneChange = useCallback(
     (index: number) => {
@@ -332,6 +402,11 @@ export default function App() {
     loop,
     preview: previewScene,
   });
+
+  /** کارتِ ویرایشِ متن با شروعِ پخش یا حالتِ ارائه بسته می‌شود (۲٫۱٫۷) */
+  useEffect(() => {
+    setTextEdit((current) => (current ? null : current));
+  }, [player.playing, present]);
 
   /** دسترسی پایدار به API پخش برای افکت‌های وابسته به پروژه (۲٫۰۱۶) */
   const previewApiRef = useRef<any>(null);
@@ -2778,7 +2853,10 @@ export default function App() {
                 additive ? Array.from(new Set([...current, ...picked])) : picked,
               );
             }}
+            onEditText={openTextEditorAt}
             onPointerDownStage={(clientX, clientY) => {
+              /** کلیک روی جای دیگرِ بوم، کارتِ ویرایشِ متن را می‌بندد (۲٫۱٫۷) */
+              setTextEdit((current) => (current ? null : current));
               itemDragStart.current = { x: clientX, y: clientY };
               /**
                * اگر روی یک کارت سه‌بعدی کلیک شده باشد، کشیدن شروع می‌شود و
@@ -3017,7 +3095,23 @@ export default function App() {
               }
               renderer.setHover(inside ? renderer.pointerToItem(clientX, clientY) : null);
             }}
-          />
+          >
+            {textEditTarget && textEdit ? (
+              <InlineTextEditor
+                key={`${textEdit.sceneId}:${textEdit.id}:${Math.round(textEdit.box.x)}:${Math.round(textEdit.box.y)}`}
+                target={textEditTarget}
+                focusKey={textEdit.focusKey}
+                anchor={{
+                  left: (textEdit.box.x / 1600) * 100,
+                  top: (textEdit.box.y / 900) * 100,
+                  width: (textEdit.box.w / 1600) * 100,
+                  height: (textEdit.box.h / 900) * 100,
+                }}
+                onChange={applyTextField}
+                onClose={closeTextEditor}
+              />
+            ) : null}
+          </Stage>
           {info.preparing ? (
             <div className="prep-chip" role="status">
               <span className="prep-chip-dot" />

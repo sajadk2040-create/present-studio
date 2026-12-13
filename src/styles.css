@@ -10906,3 +10906,130 @@ body.is-scene-dragging * {
   border-radius: 8px;
   animation: none;
 }
+
+/* ====================================================================
+ * ویرایشگرِ درجای متن روی بوم (۲٫۱٫۷)
+ *
+ * خواستهٔ کاربر: «با دوبار کلیک روی هر قسمت بتونیم متنش را تغییر بدیم».
+ * کارت روی همان المان می‌نشیند؛ ظاهرِ تیره و هم‌خانوادهٔ بقیهٔ پنل‌هاست تا با
+ * محتوای صحنه قاطی نشود.
+ * ==================================================================== */
+.stage-text-edit-ring {
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+  border: 1px dashed rgba(56, 232, 200, 0.75);
+  border-radius: var(--radius-sm);
+  background: rgba(56, 232, 200, 0.08);
+  animation: text-edit-ring-in 0.16s ease-out;
+}
+
+@keyframes text-edit-ring-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.stage-text-editor {
+  position: absolute;
+  z-index: 8;
+  display: grid;
+  gap: 8px;
+  max-height: 76%;
+  overflow: auto;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--panel) 92%, #000);
+  box-shadow: 0 18px 40px rgba(2, 8, 14, 0.55);
+  animation: text-edit-in 0.16s var(--ease-ui);
+  direction: rtl;
+}
+
+@keyframes text-edit-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.stage-text-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
+.stage-text-editor-head strong {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stage-text-editor-close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.stage-text-editor-close:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.stage-text-editor-fields {
+  display: grid;
+  gap: 7px;
+}
+
+.stage-text-editor-field {
+  display: grid;
+  gap: 3px;
+  font-size: var(--fs-2xs);
+  color: var(--muted);
+}
+
+.stage-text-editor-field input,
+.stage-text-editor-field textarea {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.stage-text-editor-field input:focus,
+.stage-text-editor-field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.stage-text-editor-note {
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+  line-height: 1.6;
+}
+
+.stage-hint-edit {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  font-style: normal;
+  color: var(--muted);
+}

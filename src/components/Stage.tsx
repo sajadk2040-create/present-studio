@@ -72,10 +72,18 @@ interface StageProps {
    * با مختصاتِ پنجره می‌دهد.
    */
   onMarqueeReady?: (clientX: number, clientY: number) => boolean;
+  /**
+   * دوبار کلیک روی بوم (۲٫۱٫۷): خواستهٔ کاربر «با دوبار کلیک روی هر قسمت
+   * بتونیم متنش را تغییر بدیم». مختصاتِ خامِ مرورگر می‌آید و پیدا کردنِ همان
+   * بخش کارِ رندرر است.
+   */
+  onEditText?: (clientX: number, clientY: number) => void;
   onMarquee?: (
     rect: { x0: number; y0: number; x1: number; y1: number },
     additive: boolean,
   ) => void;
+  /** لایه‌های روی بوم (ویرایشگرِ درجای متن، ۲٫۱٫۷) */
+  children?: React.ReactNode;
 }
 
 export function Stage({
@@ -107,6 +115,8 @@ export function Stage({
   preparing,
   onMarqueeReady,
   onMarquee,
+  onEditText,
+  children,
 }: StageProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<{
@@ -234,7 +244,15 @@ export function Stage({
         }
         onToggle();
       }}
-      onDoubleClick={() => {
+      onDoubleClick={(event) => {
+        /**
+         * دوبار کلیک در ویرایشگر = ویرایشِ متنِ همان بخش (۲٫۱٫۷)؛ در حالتِ
+         * ارائه کاری نمی‌کند. روی نقشه، همان رفتارِ قبلی (بازنشانیِ زوم) می‌ماند.
+         */
+        if (!present && onEditText) {
+          onEditText(event.clientX, event.clientY);
+          return;
+        }
         if (!mapGestures) return;
         if (clickTimer.current) {
           window.clearTimeout(clickTimer.current);
@@ -412,10 +430,15 @@ export function Stage({
           <span className="stage-hint-play">
             <PlayIcon size={22} />
           </span>
-          <span>برای پخش کلیک کنید</span>
+          <span>
+            برای پخش کلیک کنید
+            {/* راهنمای ویرایشِ درجا (۲٫۱٫۷) */}
+            <em className="stage-hint-edit">دوبار کلیک روی هر بخش = ویرایشِ متنش</em>
+          </span>
         </div>
       ) : null}
       <StageSelection boxes={selection ?? []} onResize={onResizeItem} />
+      {children}
     </div>
   );
 }
