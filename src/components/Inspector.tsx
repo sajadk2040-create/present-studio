@@ -80,10 +80,21 @@ import {
   STAT_PART_LABEL,
   STAT_PART_NOTE,
   STAT_PART_ORDER,
+  hasStatParts,
   normalizePartFx,
   normalizeStatFlow,
   sampleParts,
 } from '../lib/cardParts';
+import {
+  CARD_CHOREO_LIMITS,
+  CARD_ENTER_OPTIONS,
+  CARD_EXIT_OPTIONS,
+  cardChoreo,
+  withCardChoreo,
+  type CardChoreo,
+  type CardEnterMode,
+  type CardExitMode,
+} from '../lib/cardChoreo';
 import {
   DEFAULT_REGION,
   DEFAULT_REGION_STYLE,
@@ -2802,7 +2813,20 @@ function StatsFields({
       <span className="field-hint">
         ترتیبِ نمایش با درگ روی بوم: کارت را بگیر و روی کارتِ دیگر رها کن.
       </span>
-      {scene.stats.map((stat, index) => (
+      {scene.stats.map((stat, index) => {
+        /**
+         * تغییرِ «ورود/نمایش/خروج» همین کارت (۲٫۱٫۵). با اولین تغییر،
+         * انیمیشنِ قسمت‌ها هم روشن می‌شود تا محتوای کارت به ترتیب بیاید و
+         * ترتیبِ برعکسِ خروج هم دیده شود.
+         */
+        const applyChoreo = (patch: Partial<CardChoreo>) => {
+          let next = withCardChoreo(stat, patch);
+          if (!hasStatParts(next)) next = { ...next, parts: sampleParts() };
+          const list = [...scene.stats];
+          list[index] = next;
+          onChange(list);
+        };
+        return (
         <div className="stat-row" key={index}>
           <div className="stat-row-grid">
             <Field label="مقدار">
@@ -2963,6 +2987,75 @@ function StatsFields({
               }}
             />
           </div>
+          {/*
+            «ورود، نمایش و خروجِ همین کارت» (۲٫۱٫۵). خواستهٔ کاربر: «برای هر کارت
+            نحوه ورود و نمایش و خروج قابل تنظیم باشه؛ کارت با حالت جمع وارد شود،
+            کشویی باز شود، داخلش به ترتیب نمایش داده شود و خروج هم معکوسِ همان».
+          */}
+          <div className="card-look card-choreo">
+            <div className="card-look-head">
+              <span className="field-label">ورود، نمایش و خروج</span>
+              <span className="field-hint">فقط همین کارت</span>
+            </div>
+            <Select
+              value={cardChoreo(stat).enter}
+              onChange={(event) =>
+                applyChoreo({ enter: event.target.value as CardEnterMode })
+              }
+            >
+              {CARD_ENTER_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label} — {option.note}
+                </option>
+              ))}
+            </Select>
+            <Slider
+              label="مکث قبل از بازشدن"
+              value={Math.round(cardChoreo(stat).openDelay * 100)}
+              min={CARD_CHOREO_LIMITS.openDelay.min * 100}
+              max={CARD_CHOREO_LIMITS.openDelay.max * 100}
+              step={5}
+              format={(value) => `${toFa((Math.round(value) / 100).toFixed(2)).replace('.', '٫')} ثانیه`}
+              onChange={(value) => applyChoreo({ openDelay: value / 100 })}
+            />
+            <Slider
+              label="مدتِ بازشدنِ کشویی"
+              value={Math.round(cardChoreo(stat).openDuration * 100)}
+              min={CARD_CHOREO_LIMITS.openDuration.min * 100}
+              max={CARD_CHOREO_LIMITS.openDuration.max * 100}
+              step={5}
+              format={(value) => `${toFa((Math.round(value) / 100).toFixed(2)).replace('.', '٫')} ثانیه`}
+              onChange={(value) => applyChoreo({ openDuration: value / 100 })}
+            />
+            <Select
+              value={cardChoreo(stat).exit}
+              onChange={(event) => applyChoreo({ exit: event.target.value as CardExitMode })}
+            >
+              {CARD_EXIT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label} — {option.note}
+                </option>
+              ))}
+            </Select>
+            <Slider
+              label="مدتِ خروج"
+              value={Math.round(cardChoreo(stat).exitDuration * 100)}
+              min={CARD_CHOREO_LIMITS.exitDuration.min * 100}
+              max={CARD_CHOREO_LIMITS.exitDuration.max * 100}
+              step={5}
+              format={(value) => `${toFa((Math.round(value) / 100).toFixed(2)).replace('.', '٫')} ثانیه`}
+              onChange={(value) => applyChoreo({ exitDuration: value / 100 })}
+            />
+            <span className="field-hint">
+              ترتیبِ نمایش و خروجِ محتوای کارت همان «قسمت‌های کارت» است؛ خروج برعکسِ
+              ورود اجرا می‌شود.
+            </span>
+            {hasStatParts(stat) ? null : (
+              <span className="field-hint">
+                با اولین تغییر، انیمیشنِ قسمت‌ها هم روشن می‌شود تا محتوا به ترتیب بیاید.
+              </span>
+            )}
+          </div>
           <StatPartsEditor
             item={stat}
             onChange={(next) => {
@@ -2986,7 +3079,8 @@ function StatsFields({
             <SaveIcon size={14} /> ذخیره به‌عنوان الگو
           </button>
         </div>
-      ))}
+        );
+      })}
       <button
         type="button"
         className="soft-btn"

@@ -10851,3 +10851,50 @@ body.is-scene-dragging * {
   background: transparent;
   cursor: pointer;
 }
+
+/* ویرایشگرِ درجای ردیفِ عنوان/زیرعنوان روی نوارِ زمان (۲٫۱٫۵) */
+.schedule-inline-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-inline-start: 12px;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.schedule-inline-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 100%;
+  font-size: var(--fs-sm);
+}
+
+.schedule-inline-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.schedule-inline-field.is-wide {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.schedule-inline-field input {
+  width: 100%;
+  min-width: 76px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--field-bg, rgba(0, 0, 0, 0.2));
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+}

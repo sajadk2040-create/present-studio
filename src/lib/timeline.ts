@@ -40,6 +40,7 @@ import type {
   Marker,
 } from '../types';
 import { makeOrgNode, normalizeOrg } from './org';
+import { normalizeCardChoreo } from './cardChoreo';
 import { normalizeChoreo, normalizeSceneAnim } from './anim';
 import {
   ITEM_TIMING_MAX,
@@ -813,6 +814,8 @@ function normalizeStats(raw: unknown): StatItem[] {
     return {
       ...item,
       parts: parts ?? undefined,
+      /** نحوهٔ ورود/خروجِ کارت (۲٫۱٫۵): فقط وقتی کاربر تنظیم کرده باشد */
+      choreo: normalizeCardChoreo(item.choreo) ?? undefined,
       scale:
         Number.isFinite(scale) && scale > 0
           ? Math.min(2, Math.max(0.6, Number(scale.toFixed(2))))

@@ -72,6 +72,8 @@ import {
   type OverlayPose,
 } from './overlays';
 import { normalizePunch } from './punch';
+import { cardChoreo, hasCardChoreo, partExitFactor } from './cardChoreo';
+import { STAT_PART_ORDER } from './cardParts';
 import {
   normalizeZoomFlow,
   zoomFlowAt,
@@ -13386,9 +13388,15 @@ export class StageRenderer {
     pal: Palette,
     accent: string,
   ): void {
+    /**
+     * مسیرِ کشویی (۲٫۱٫۵): اگر کاربر برای حتی یک کارت «ورود/نمایش/خروج»
+     * تنظیم کرده باشد، همان مسیر اجرا می‌شود تا تنظیمش واقعاً دیده شود —
+     * حتی وقتی حرکتِ کشوییِ عمومیِ پروژه خاموش است.
+     */
     if (
       this.motion.drawer <= 0.001 &&
-      sceneCardTour(scene.cardTour, this.motion.rhythm) === null
+      sceneCardTour(scene.cardTour, this.motion.rhythm) === null &&
+      !scene.stats.some((stat) => hasCardChoreo(stat))
     ) {
       this.drawStatsSceneClassic(scene, local, alpha, pal, accent);
       return;
@@ -13476,7 +13484,7 @@ export class StageRenderer {
      * بسته وارد می‌شد و بعد باز می‌شد (و در پایان جمع می‌شد) — همان چیزی که
      * کاربر «زوم این/اوت روی هر کارت» می‌دید. حالا کارت‌ها یک‌جا و کامل می‌آیند.
      */
-    const drawerAmount = still ? 0 : this.motion.drawer;
+    const projectDrawer = still ? 0 : this.motion.drawer;
     const exitStart = Math.max(statStart + 0.5, scene.duration - exitWindow);
     const CLOSED_H = 62;
 
@@ -13488,22 +13496,39 @@ export class StageRenderer {
        * کشوی کارت (از ۱٫۹۳٫۰): کارت بسته با فقط عنوان وارد می‌شود، بعد باز
        * می‌شود؛ در پایان اول جمع می‌شود و بعد از سمت چپ بیرون می‌رود.
        */
+      /**
+       * نحوهٔ ورود/خروجِ همین کارت (۲٫۱٫۵): کارتِ تنظیم‌شده زمان‌بندیِ خودش را
+       * دارد؛ کارتِ بی‌تنظیم همان رفتارِ قبلی را نگه می‌دارد.
+       */
+      const choreo = cardChoreo(stat);
+      const customCard = hasCardChoreo(stat);
+      const cardAmount = customCard ? (choreo.enter === 'drawer' ? 1 : 0) : projectDrawer;
+      const cardExitStart = exitStart + index * 0.07;
+      /** محتوای کارت اول به ترتیبِ برعکس می‌رود، بعد خودِ کارت جمع می‌شود */
+      const contentExitStart = cardExitStart;
+      const closeStart = cardExitStart + choreo.exitDuration * 0.45;
+      const closeDur = Math.max(0.12, choreo.exitDuration * 0.55);
       const pose = drawerPose(
         local,
         {
-          start: statStart + index * statStagger,
-          openDur: 0.62,
-          exitStart: exitStart + index * 0.07,
-          exitDur: 0.95,
+          start: statStart + index * statStagger + choreo.openDelay,
+          openDur: choreo.openDuration,
+          exitStart: choreo.exit === 'fade' ? undefined : closeStart,
+          exitDur: choreo.exit === 'fade' ? undefined : closeDur,
           side: -1,
-          amount: drawerAmount,
+          amount: cardAmount,
         },
         this.motion.easing,
       );
+      /** «فقط جمع‌شدن» یعنی کارت جایش می‌ماند و به پهلو نمی‌رود */
+      const slideOut = choreo.exit === 'collapse' ? 0 : pose.exit;
+      /** «محو» یعنی کارت باز می‌ماند و کم‌رنگ می‌شود */
+      const fadeOut =
+        choreo.exit === 'fade' ? 1 - clamp((local - cardExitStart) / choreo.exitDuration) : 1;
       const off = layerOffset(scene, index);
       /** بزرگیِ همین کارت (از دستگیره‌های کادر) — ۲٫۱٫۳ */
       const itemScale = sceneItemScale(scene, index);
-      const x = baseX + pose.exit * (cardW + gap) * 1.3 * pose.side + off.x;
+      const x = baseX + slideOut * (cardW + gap) * 1.3 * pose.side + off.x;
       const cardHNow = CLOSED_H + (cardH - CLOSED_H) * pose.open;
       const lift = (1 - appear) * 24 + off.y;
       /** اندازهٔ نشستهٔ همین کارت (۲٫۱٫۴): دستگیره‌ها دورِ خودِ کارتِ بزرگ‌شده */
@@ -13524,7 +13549,7 @@ export class StageRenderer {
       const fxRaw = this.itemFxPose(scene, index, appear, durationFade);
       const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       ctx.save();
-      ctx.globalAlpha *= (fx.hasExit ? 1 : durationFade) * fx.alpha;
+      ctx.globalAlpha *= (fx.hasExit ? 1 : durationFade) * fx.alpha * fadeOut;
       this.scaleAbout(
         x + cardW / 2,
         y + cardHNow / 2 + lift,
@@ -13574,11 +13599,29 @@ export class StageRenderer {
       const partFx = customParts ? allPartFx(stat) : null;
       const partWindows = customParts ? partSchedule(stat, scene.statFlow) : null;
       const elapsedHere = Math.max(0, local - sceneItemStart(scene, index));
+      /**
+       * خروجِ معکوسِ محتوا (۲٫۱٫۵): هر قسمت به ترتیبِ برعکسِ ورودش محو
+       * می‌شود؛ بالاترین `order` اول می‌رود. برای کارتِ «محو» این مرحله
+       * اجرا نمی‌شود چون خودِ کارت یک‌جا کم‌رنگ می‌شود.
+       */
+      const contentExitProgress =
+        choreo.exit === 'fade'
+          ? 0
+          : clamp((local - contentExitStart) / Math.max(0.12, choreo.exitDuration * 0.45));
+      const partOrderOf = (part: 'title' | 'icon' | 'value' | 'desc') =>
+        partFx?.[part].order ?? STAT_PART_ORDER.indexOf(part) + 1;
+      const partExitOf = (part: 'title' | 'icon' | 'value' | 'desc') =>
+        contentExitProgress <= 0
+          ? 1
+          : partExitFactor(partOrderOf(part), STAT_PART_ORDER.length, contentExitProgress);
       const poseFor = (part: 'title' | 'icon' | 'value' | 'desc') => {
         if (!partFx) return null;
         const window = partWindows?.find((entry) => entry.part === part);
         const shift = window ? window.start - partFx[part].delay : 0;
-        return partPose(partFx[part], elapsedHere - shift, this.motion.easing);
+        const state = partPose(partFx[part], elapsedHere - shift, this.motion.easing);
+        const exitAlpha = partExitOf(part);
+        if (exitAlpha >= 1) return state;
+        return { ...state, pose: { ...state.pose, alpha: state.pose.alpha * exitAlpha } };
       };
       /** یک قسمت را با محو/جابه‌جاییِ خودش رسم کن */
       const withPart = (part: 'title' | 'icon' | 'value' | 'desc', draw: () => void) => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { Scene } from '../types';
 import { KIND_LABEL } from './primitives';
 import { LayerEditor } from './SceneLayerRows';
@@ -371,9 +371,16 @@ export function SceneSchedule({
                 const custom = layerHasCustomTiming(scene, layer);
                 const active = activeId === layer.id;
                 const fixed = !layer.editable;
+                /**
+                 * عنوان و زیرعنوان (۲٫۱٫۵): ویرایشگرِ درجا مستقیم زیرِ همان ردیف
+                 * می‌آید. ایرادِ کاربر: «عنوان و زیر عنوان در تایم لاین اومدن اما
+                 * قابل تغییر نیستند» — پیش‌تر فقط کارتِ پنلِ کنار باز می‌شد و اگر
+                 * پنل جمع بود، هیچ راهی برای تغییر نبود.
+                 */
+                const inlineEditable = layer.kind === 'heading' || layer.kind === 'subtitle';
                 return (
+                  <Fragment key={layer.id}>
                   <div
-                    key={layer.id}
                     role="listitem"
                     className={`schedule-row kind-${layer.kind}${active ? ' is-selected' : ''}${
                       fixed ? ' is-fixed' : ''
@@ -434,6 +441,88 @@ export function SceneSchedule({
                       </div>
                     </div>
                   </div>
+                  {active && inlineEditable ? (
+                    <div className="schedule-inline-editor">
+                      <div className="schedule-inline-head">
+                        <strong>{layer.kind === 'heading' ? 'عنوانِ صحنه' : 'زیرعنوان'}</strong>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => onChange(withLayerStart(scene, layer, null, duration))}
+                          title="زمان به ترتیبِ اجرای صحنه برمی‌گردد"
+                        >
+                          زمان خودکار
+                        </button>
+                      </div>
+                      <label className="schedule-inline-field is-wide">
+                        <span>{layer.kind === 'heading' ? 'متنِ عنوان' : 'متنِ زیرعنوان'}</span>
+                        <input
+                          value={
+                            layer.kind === 'heading' ? (scene.title ?? '') : (scene.subtitle ?? '')
+                          }
+                          placeholder={layer.kind === 'heading' ? 'عنوان این صحنه' : 'زیرعنوان'}
+                          onChange={(event) =>
+                            onChange(
+                              (layer.kind === 'heading'
+                                ? { ...scene, title: event.target.value }
+                                : { ...scene, subtitle: event.target.value }) as Scene,
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="schedule-inline-field">
+                        <span>شروع (ثانیه)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={duration}
+                          step={0.1}
+                          value={Number(start.toFixed(1))}
+                          onChange={(event) => {
+                            const value = Number(event.target.value);
+                            if (!Number.isFinite(value)) return;
+                            onChange(
+                              withLayerStart(
+                                scene,
+                                layer,
+                                Math.round(Math.max(0, Math.min(duration, value)) * 10) / 10,
+                                duration,
+                              ),
+                            );
+                          }}
+                        />
+                      </label>
+                      <label className="schedule-inline-field">
+                        <span>مدتِ نمایش (ثانیه)</span>
+                        <input
+                          type="number"
+                          min={ITEM_DURATION_MIN}
+                          max={Math.max(ITEM_DURATION_MIN, duration - start)}
+                          step={0.1}
+                          placeholder="تا پایان صحنه"
+                          value={layerCustomDuration(scene, layer) ?? ''}
+                          onChange={(event) => {
+                            const raw = event.target.value;
+                            if (raw === '') {
+                              onChange(withLayerDuration(scene, layer, null, duration));
+                              return;
+                            }
+                            const value = Number(raw);
+                            if (!Number.isFinite(value)) return;
+                            onChange(
+                              withLayerDuration(
+                                scene,
+                                layer,
+                                Math.max(ITEM_DURATION_MIN, Math.round(value * 10) / 10),
+                                duration,
+                              ),
+                            );
+                          }}
+                        />
+                      </label>
+                    </div>
+                  ) : null}
+                  </Fragment>
                 );
               })}
             </div>
