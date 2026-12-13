@@ -49,6 +49,7 @@ import {
   normalizeItemLock,
   normalizeItemOffset,
   normalizeItemTiming,
+  normalizeLayerTiming,
 } from './layers';
 import { normalizeLayoutDefaults, normalizeLayoutPresets } from './layoutPresets';
 import { normalizeLayoutState } from './layoutGrid';
@@ -814,7 +815,7 @@ function normalizeStats(raw: unknown): StatItem[] {
       parts: parts ?? undefined,
       scale:
         Number.isFinite(scale) && scale > 0
-          ? Math.min(1.3, Math.max(0.7, Number(scale.toFixed(2))))
+          ? Math.min(2, Math.max(0.6, Number(scale.toFixed(2))))
           : undefined,
     } as StatItem;
   });
@@ -912,6 +913,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         // زمان آیتم‌ها (۱٫۹۹٫۰): فقط وقتی کاربر جابه‌جا کرده باشد ذخیره می‌شود
         itemTiming: normalizeItemTiming(scene.itemTiming) ?? undefined,
         itemDuration: normalizeItemDuration(scene.itemDuration) ?? undefined,
+        /**
+         * زمان‌بندیِ عنوان/زیرعنوان (۲٫۱٫۴): فقط وقتی کاربر روی نوارِ زمان
+         * کشیده باشد نوشته می‌شود.
+         */
+        layerTiming:
+          normalizeLayerTiming((scene as { layerTiming?: unknown }).layerTiming) ?? undefined,
         // بزرگیِ هر آیتم روی صحنه (۲٫۱٫۳): فقط وقتی دستگیره‌ها آن را عوض کرده‌اند
         itemScale: normalizeItemScale(scene.itemScale) ?? undefined,
         punch: normalizePunch(scene.punch) ?? undefined,

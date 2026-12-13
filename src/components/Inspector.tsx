@@ -2799,6 +2799,9 @@ function StatsFields({
   return (
     <div className="list-editor">
       <span className="field-label">شاخص‌ها</span>
+      <span className="field-hint">
+        ترتیبِ نمایش با درگ روی بوم: کارت را بگیر و روی کارتِ دیگر رها کن.
+      </span>
       {scene.stats.map((stat, index) => (
         <div className="stat-row" key={index}>
           <div className="stat-row-grid">

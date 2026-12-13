@@ -88,6 +88,7 @@ import {
   layerStartAt,
   overlayStart,
   overlayVisibleSeconds,
+  partLayerAlpha,
   sceneItemStart,
   sceneWindow,
 } from './layers';
@@ -2142,6 +2143,55 @@ export class StageRenderer {
   }
 
   /**
+   * ثبتِ ناحیه با احتسابِ بزرگیِ المان (۲٫۱٫۴).
+   *
+   * ایرادِ کاربر: «با بزرگ کردن المان، دستگیره‌های تنظیم بزرگ نمی‌شود».
+   * کارت با ضریبِ اندازه حولِ مرکزش بزرگ می‌شد ولی ناحیهٔ کلیک/کادرِ انتخاب
+   * همان اندازهٔ قبل می‌ماند. این‌جا همان ضریب روی کادر هم اعمال می‌شود تا
+   * دستگیره‌ها دقیقاً دورِ خودِ المان بنشینند.
+   */
+  private markScaledHit(
+    id: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    scale: number,
+  ): void {
+    if (!(scale > 0) || Math.abs(scale - 1) < 0.001) {
+      this.markHit(id, x, y, w, h);
+      return;
+    }
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const sw = w * scale;
+    const sh = h * scale;
+    this.markHit(id, cx - sw / 2, cy - sh / 2, sw, sh);
+  }
+
+  /**
+   * شناسهٔ المانی که نقطهٔ صفحه داخلش است، به‌جز یک شناسه (۲٫۱٫۴):
+   * برای «انداختنِ کارت روی کارت» و عوض‌کردنِ ترتیب نمایش استفاده می‌شود.
+   */
+  hitBoxAt(clientX: number, clientY: number, exclude?: string | null): string | null {
+    const point = this.pointerToItem(clientX, clientY);
+    if (!point) return null;
+    for (let i = this.hits.length - 1; i >= 0; i -= 1) {
+      const hit = this.hits[i];
+      if (exclude && hit.id === exclude) continue;
+      if (
+        point.x >= hit.x &&
+        point.x <= hit.x + hit.w &&
+        point.y >= hit.y &&
+        point.y <= hit.y + hit.h
+      ) {
+        return hit.id;
+      }
+    }
+    return null;
+  }
+
+  /**
    * آیتم زیر اشاره‌گر (شناسه‌ی لایه یا null). آخرین ناحیه‌ی ثبت‌شده اول
    * بررسی می‌شود، چون همان چیزی است که روی بقیه کشیده شده.
    */
@@ -2209,6 +2259,19 @@ export class StageRenderer {
     const p = this.hoverPoint;
     if (!p) return false;
     return p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
+  }
+
+  /**
+   * هاورِ یک المانِ بزرگ‌شده (۲٫۱٫۴): همان کادرِ کلیک، نه اندازهٔ پیش از
+   * بزرگ‌نمایی — وگرنه لبه‌های کارتِ بزرگ‌شده هاور نمی‌شد.
+   */
+  private hoveringScaled(x: number, y: number, w: number, h: number, scale: number): boolean {
+    if (!(scale > 0) || Math.abs(scale - 1) < 0.001) return this.hovering(x, y, w, h);
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const sw = w * scale;
+    const sh = h * scale;
+    return this.hovering(cx - sw / 2, cy - sh / 2, sw, sh);
   }
 
   /**
@@ -3784,20 +3847,21 @@ export class StageRenderer {
     const x = options.x ?? STAGE_W - 104;
     const y = options.y ?? 150;
     const maxWidth = options.maxWidth ?? 780;
-    // ترتیب اجرا: اگر کاربر عنوان را به نوبت دوم/سوم برده باشد، تا نوبتش
-    // نرسیده رسم نمی‌شود (بدون ترتیب سفارشی همان alpha قبلی می‌ماند).
+    /**
+     * ترتیب اجرا (۱٫۹۷٫۰) × زمان‌بندیِ دستیِ همین بخش (۲٫۱٫۴): عنوان و
+     * زیرعنوان هر کدام پنجرهٔ خودشان را دارند و مستقل محو/ظاهر می‌شوند،
+     * دقیقاً همان اعدادی که در تایم‌لاینِ صحنه دیده می‌شود.
+     */
     const headingGate = choreoGate(scene.choreo, 'heading', this.localTime);
-    if (headingGate <= 0.001) return;
-    ctx.save();
-    ctx.globalAlpha *= alpha * headingGate;
+    const headingPart = partLayerAlpha(scene, 'heading', this.localTime);
+    const subtitlePart = partLayerAlpha(scene, 'subtitle', this.localTime);
+    const titleAlpha = headingGate * headingPart;
+    const subtitleAlpha = headingGate * subtitlePart;
+    if (titleAlpha <= 0.001 && (subtitleAlpha <= 0.001 || !scene.subtitle)) return;
     const textAlign: CanvasTextAlign = align === 'center' ? 'center' : 'right';
-    ctx.textAlign = textAlign;
 
     const barWidth = 54;
     const barX = align === 'center' ? x - barWidth / 2 : x - barWidth;
-    ctx.fillStyle = pal.accent;
-    rr(ctx, barX, y - 48, barWidth, 4, 2);
-    ctx.fill();
 
     const lightMap = this.mapIsLight;
     // افکت ماشین‌تحریر: سرفصل و زیرعنوان در ابتدای صحنه حرف‌به‌حرف می‌آیند
@@ -3818,23 +3882,36 @@ export class StageRenderer {
     const sweep = this.highlightSweep(clamp((this.localTime - 0.2) / speechSpan));
     const highlight = this.highlightPhrase(scene) || undefined;
     const highlightColor = scene.highlightColor?.trim() || pal.accent;
-    this.drawTextHighlighted(
-      shownTitle,
-      x,
-      y,
-      {
-        size: 44,
-        weight: 800,
-        color: lightMap ? '#0b1220' : pal.ink,
-        align: textAlign,
-        maxWidth,
-        shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.75)' : undefined,
-      },
-      typeIn >= 1 ? highlight : undefined,
-      highlightColor,
-      sweep,
-    );
-    if (scene.subtitle) {
+
+    if (titleAlpha > 0.001) {
+      ctx.save();
+      ctx.globalAlpha *= alpha * titleAlpha;
+      ctx.textAlign = textAlign;
+      ctx.fillStyle = pal.accent;
+      rr(ctx, barX, y - 48, barWidth, 4, 2);
+      ctx.fill();
+      this.drawTextHighlighted(
+        shownTitle,
+        x,
+        y,
+        {
+          size: 44,
+          weight: 800,
+          color: lightMap ? '#0b1220' : pal.ink,
+          align: textAlign,
+          maxWidth,
+          shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.75)' : undefined,
+        },
+        typeIn >= 1 ? highlight : undefined,
+        highlightColor,
+        sweep,
+      );
+      ctx.restore();
+    }
+    if (scene.subtitle && subtitleAlpha > 0.001) {
+      ctx.save();
+      ctx.globalAlpha *= alpha * subtitleAlpha;
+      ctx.textAlign = textAlign;
       this.drawTextHighlighted(
         shownSubtitle,
         x,
@@ -3851,8 +3928,8 @@ export class StageRenderer {
         highlightColor,
         sweep,
       );
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   /**
@@ -11677,7 +11754,14 @@ export class StageRenderer {
       }
       ctx.translate(fx.dx + exitX + off.x, fx.dy + off.y);
       const hovered = this.hovering(150, y - 22 - slide, STAGE_W - 320, 84);
-      this.markHit(`item-${index}`, 150 + off.x, y - 22 - slide + off.y, STAGE_W - 320, 84);
+      this.markScaledHit(
+        `item-${index}`,
+        150 + off.x,
+        y - 22 - slide + off.y,
+        STAGE_W - 320,
+        84,
+        rowScale,
+      );
       if (hovered) {
         rr(ctx, 138, y - 22 - slide, STAGE_W - 292, 84, 20);
         ctx.fillStyle = hexToRgba(accent, 0.09);
@@ -13202,8 +13286,12 @@ export class StageRenderer {
       const lift = (1 - appear) * 24 + off.y;
       /** بزرگیِ همین کارت (از دستگیره‌های کادر) — ۲٫۱٫۳ */
       const itemScale = sceneItemScale(scene, index);
-      const hovered = this.hovering(x, y + lift, cardW, cardH);
-      if (appear > 0.4) this.markHit(`item-${index}`, x, y + lift, cardW, cardH);
+      /** اندازهٔ نشستهٔ همین کارت (۲٫۱٫۴): کادرِ انتخاب هم همین‌قدر بزرگ می‌شود */
+      const settledScale = (stat.scale ?? 1) * itemScale;
+      const hovered = this.hoveringScaled(x, y + lift, cardW, cardH, settledScale);
+      if (appear > 0.4) {
+        this.markScaledHit(`item-${index}`, x, y + lift, cardW, cardH, settledScale);
+      }
       const durationFade = this.itemDurationFade(
         scene,
         index,
@@ -13223,7 +13311,7 @@ export class StageRenderer {
       this.scaleAbout(
         x + cardW / 2,
         y + cardH / 2 + lift,
-        this.cardScale(appear, still) * fx.scale * itemScale,
+        this.cardScale(appear, still) * fx.scale * settledScale,
       );
       if (fx.squash !== 1) this.scaleAboutXY(x + cardW / 2, y + cardH / 2 + lift, fx.squash, 1);
       if (fx.dx || fx.dy) ctx.translate(fx.dx, fx.dy);
@@ -13418,8 +13506,12 @@ export class StageRenderer {
       const x = baseX + pose.exit * (cardW + gap) * 1.3 * pose.side + off.x;
       const cardHNow = CLOSED_H + (cardH - CLOSED_H) * pose.open;
       const lift = (1 - appear) * 24 + off.y;
-      const hovered = this.hovering(x, y + lift, cardW, cardHNow);
-      if (appear > 0.4) this.markHit(`item-${index}`, x, y + lift, cardW, cardHNow);
+      /** اندازهٔ نشستهٔ همین کارت (۲٫۱٫۴): دستگیره‌ها دورِ خودِ کارتِ بزرگ‌شده */
+      const settledScale = (stat.scale ?? 1) * itemScale;
+      const hovered = this.hoveringScaled(x, y + lift, cardW, cardHNow, settledScale);
+      if (appear > 0.4) {
+        this.markScaledHit(`item-${index}`, x, y + lift, cardW, cardHNow, settledScale);
+      }
       const durationFade = this.itemDurationFade(
         scene,
         index,
@@ -13436,7 +13528,7 @@ export class StageRenderer {
       this.scaleAbout(
         x + cardW / 2,
         y + cardHNow / 2 + lift,
-        this.cardScale(appear, still) * fx.scale * (stat.scale ?? 1) * itemScale,
+        this.cardScale(appear, still) * fx.scale * settledScale,
       );
       if (fx.squash !== 1) {
         this.scaleAboutXY(x + cardW / 2, y + cardHNow / 2 + lift, fx.squash, 1);

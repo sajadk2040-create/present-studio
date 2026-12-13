@@ -454,6 +454,86 @@ export function LayerEditor({
     );
   }
 
+  /**
+   * ردیفِ عنوان و زیرعنوان (۲٫۱٫۴): خواستهٔ کاربر «عنوان و زیر عنوان ... در یک
+   * ردیف تایم‌لاین بیاد و قابل جابجایی، زمان‌بندی و تغییر باشد» — پس هم متن،
+   * هم ثانیهٔ ورود و هم مدتِ نمایش از همین کارت عوض می‌شود و روی نوار هم
+   * کشیدنی است.
+   */
+  if (layer.kind === 'heading' || layer.kind === 'subtitle') {
+    const isHeading = layer.kind === 'heading';
+    return (
+      <div className="layer-editor">
+        <div className="layer-editor-head">
+          <strong>{isHeading ? 'عنوانِ صحنه' : 'زیرعنوانِ صحنه'}</strong>
+          <span className={`layer-editor-badge${custom ? ' is-custom' : ''}`}>
+            {custom ? 'زمان دستی' : 'خودکار'}
+          </span>
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => onChange(withLayerStart(scene, layer, null, duration))}
+            title="زمان به همان ترتیبِ اجرای صحنه برمی‌گردد"
+          >
+            زمان خودکار
+          </button>
+        </div>
+        <div className="layer-editor-grid">
+          <label className="layer-editor-field">
+            <span>{isHeading ? 'متنِ عنوان' : 'متنِ زیرعنوان'}</span>
+            <input
+              value={isHeading ? (scene.title ?? '') : (scene.subtitle ?? '')}
+              placeholder={isHeading ? 'عنوان این صحنه' : 'زیرعنوان این صحنه'}
+              onChange={(event) =>
+                onChange(
+                  (isHeading
+                    ? { ...scene, title: event.target.value }
+                    : { ...scene, subtitle: event.target.value }) as Scene,
+                )
+              }
+            />
+          </label>
+          <label className="layer-editor-field">
+            <span>شروع (ثانیه)</span>
+            <input
+              type="number"
+              min={0}
+              max={duration}
+              step={0.1}
+              value={Number(startValue.toFixed(1))}
+              onChange={(event) => setStart(Number(event.target.value))}
+            />
+          </label>
+          <label className="layer-editor-field">
+            <span>مدتِ نمایش (ثانیه)</span>
+            <input
+              type="number"
+              min={ITEM_DURATION_MIN}
+              max={Math.max(ITEM_DURATION_MIN, duration - startValue)}
+              step={0.1}
+              placeholder="تا پایان صحنه"
+              value={customDuration ?? ''}
+              onChange={(event) => {
+                const raw = event.target.value;
+                if (raw === '') {
+                  setDuration(null);
+                  return;
+                }
+                const value = Number(raw);
+                if (!Number.isFinite(value)) return;
+                setDuration(value);
+              }}
+            />
+          </label>
+          <span className="layer-editor-note">
+            از ثانیهٔ {toFa(startValue.toFixed(1))} تا {toFa((startValue + visible).toFixed(1))} دیده
+            می‌شود؛ روی نوارِ همین ردیف هم می‌توانی بکشی.
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   if (layer.kind !== 'item') {
     return (
       <div className="layer-editor is-readonly">

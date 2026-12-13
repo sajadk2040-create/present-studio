@@ -18,7 +18,7 @@ import { isEnterEffect, isExitEffect } from './itemFx';
 import { normalizeSpatial } from './spatial';
 
 /** لایه‌ی قابل نمایش در تایم‌لاین صحنه */
-export type LayerKind = 'map' | 'heading' | 'media' | 'item' | 'overlay';
+export type LayerKind = 'map' | 'heading' | 'subtitle' | 'media' | 'item' | 'overlay';
 
 export interface SceneLayer {
   /** شناسه‌ی پایدار برای React و برای نگه‌داشتن انتخاب */
@@ -105,6 +105,124 @@ export const ITEM_TIMING_MAX = 600;
 export const ITEM_TIMING_MIN = 0;
 /** کوتاه‌ترین مدتِ نمایشِ یک آیتم (ثانیه) — ۲٫۰٫۴۷ */
 export const ITEM_DURATION_MIN = 0.3;
+
+/* ======================================================================
+ * زمان‌بندیِ بخش‌های ثابتِ صحنه (۲٫۱٫۴)
+ *
+ * خواستهٔ کاربر: «عنوان و زیر عنوان و هر آنچه در صحنه هست در یک ردیف تایم‌لاین
+ * بیاید و قابل جابجایی، زمان‌بندی و تغییر باشد». تا حالا ردیفِ عنوان و رسانه
+ * فقط نمایشی بود. حالا هر کدام بستهٔ زمانیِ خودش را دارد و در
+ * `scene.layerTiming` ذخیره می‌شود؛ رندرر هم همان بازه را اجرا می‌کند.
+ * ====================================================================== */
+
+/** شناسهٔ بخش‌های ثابتِ صحنه که در تایم‌لاین ردیف دارند */
+export const PART_LAYER_IDS = ['heading', 'subtitle', 'media'] as const;
+export type PartLayerId = (typeof PART_LAYER_IDS)[number];
+
+/** زمانِ خودکارِ هر بخش، همان چیزی که رندرر از «ترتیب اجرا» می‌گیرد */
+export function partLayerAutoStart(scene: Scene, id: PartLayerId): number {
+  if (id === 'heading') return choreoDelay(scene.choreo, 'heading');
+  if (id === 'subtitle') return choreoDelay(scene.choreo, 'heading') + 0.18;
+  return choreoDelay(scene.choreo, 'media');
+}
+
+/** رکوردِ زمان دستیِ یک بخش (یا `null`) */
+export function layerTimingEntry(
+  scene: Scene,
+  id: string,
+): { start: number | null; duration: number | null } | null {
+  const entry = scene.layerTiming?.[id];
+  if (!entry) return null;
+  const start = typeof entry.start === 'number' && Number.isFinite(entry.start) ? entry.start : null;
+  const duration =
+    typeof entry.duration === 'number' && Number.isFinite(entry.duration) ? entry.duration : null;
+  if (start === null && duration === null) return null;
+  return { start, duration };
+}
+
+/** نوشتنِ زمان یک بخش؛ `null` یعنی همان مقدار خودکار */
+function writeLayerTiming(
+  scene: Scene,
+  id: PartLayerId,
+  patch: { start?: number | null; duration?: number | null },
+): Scene {
+  const current = scene.layerTiming?.[id] ?? {};
+  const nextEntry = {
+    start: patch.start !== undefined ? patch.start : (current.start ?? null),
+    duration: patch.duration !== undefined ? patch.duration : (current.duration ?? null),
+  };
+  const start =
+    nextEntry.start === null || nextEntry.start === undefined
+      ? null
+      : Math.round(Math.min(ITEM_TIMING_MAX, Math.max(0, nextEntry.start)) * 100) / 100;
+  const duration =
+    nextEntry.duration === null || nextEntry.duration === undefined
+      ? null
+      : Math.round(
+          Math.min(ITEM_TIMING_MAX, Math.max(ITEM_DURATION_MIN, nextEntry.duration)) * 100,
+        ) / 100;
+  const map: Record<string, { start: number | null; duration: number | null }> = {};
+  Object.entries(scene.layerTiming ?? {}).forEach(([key, value]) => {
+    if (!value) return;
+    const writeStart = typeof value.start === 'number' && Number.isFinite(value.start) ? value.start : null;
+    const writeDuration =
+      typeof value.duration === 'number' && Number.isFinite(value.duration) ? value.duration : null;
+    if (writeStart === null && writeDuration === null) return;
+    map[key] = { start: writeStart, duration: writeDuration };
+  });
+  if (start === null && duration === null) delete map[id];
+  else map[id] = { start, duration };
+  return {
+    ...scene,
+    layerTiming: Object.keys(map).length ? map : null,
+  } as Scene;
+}
+
+/** نرمال‌سازیِ زمان‌بندیِ بخش‌ها هنگام بازخوانی پروژه */
+export function normalizeLayerTiming(
+  input: unknown,
+): Record<string, { start: number | null; duration: number | null }> | null {
+  if (!input || typeof input !== 'object') return null;
+  const out: Record<string, { start: number | null; duration: number | null }> = {};
+  Object.entries(input as Record<string, unknown>).forEach(([key, raw]) => {
+    if (!(PART_LAYER_IDS as readonly string[]).includes(key)) return;
+    if (!raw || typeof raw !== 'object') return;
+    const entry = raw as { start?: unknown; duration?: unknown };
+    const start = Number(entry.start);
+    const duration = Number(entry.duration);
+    const nextStart =
+      entry.start === null || entry.start === undefined || !Number.isFinite(start)
+        ? null
+        : Math.round(Math.min(ITEM_TIMING_MAX, Math.max(0, start)) * 100) / 100;
+    const nextDuration =
+      entry.duration === null || entry.duration === undefined || !Number.isFinite(duration)
+        ? null
+        : Math.round(
+            Math.min(ITEM_TIMING_MAX, Math.max(ITEM_DURATION_MIN, duration)) * 100,
+          ) / 100;
+    if (nextStart === null && nextDuration === null) return;
+    out[key] = { start: nextStart, duration: nextDuration };
+  });
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * ضریبِ نمایشِ یک بخش در ثانیهٔ `localTime`.
+ * بدونِ تنظیمِ دستی همیشه ۱ است (رفتار نسخه‌های قبل)؛ با تنظیم، ورودِ نرم
+ * (۰٫۳۵ ثانیه) و محوِ پایانی (۰٫۴۵ ثانیه) دارد تا پرش دیده نشود.
+ */
+export function partLayerAlpha(scene: Scene, id: PartLayerId, localTime: number): number {
+  const entry = layerTimingEntry(scene, id);
+  if (!entry) return 1;
+  const start = entry.start ?? partLayerAutoStart(scene, id);
+  const end =
+    entry.duration !== null ? start + entry.duration : Math.max(start + ITEM_DURATION_MIN, scene.duration);
+  if (localTime < start || localTime > end) return 0;
+  const fadeIn = start <= 0.01 ? 1 : Math.min(1, (localTime - start) / 0.35);
+  const remaining = end - localTime;
+  const fadeOut = remaining >= Math.max(0.45, (end - start) * 0.2) ? 1 : Math.min(1, remaining / 0.45);
+  return Math.max(0, Math.min(1, fadeIn * fadeOut));
+}
 
 /** نرمال‌سازی آرایهٔ مدتِ نمایشِ آیتم‌ها */
 export function normalizeItemDuration(input: unknown): (number | null)[] | null {
@@ -321,6 +439,73 @@ function itemLabels(scene: Scene): string[] {
   }
 }
 
+/**
+ * جابه‌جاییِ یک آیتم به جای index دیگر (۲٫۱٫۴).
+ *
+ * خواستهٔ کاربر: «با درگ انجام بشه» — کارت را روی بوم بگیر و روی کارتِ دیگر
+ * رها کن تا ترتیبِ نمایششان عوض شود. چون جابه‌جاییِ دستیِ همان کارت هم ثبت
+ * شده است، آفستِ دو جای درگیر پاک می‌شود تا هر دو سرِ جای تازه بنشینند.
+ */
+export function reorderSceneItems(scene: Scene, from: number, to: number): Scene {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from === to) return scene;
+  const move = <T,>(list: T[]): T[] => {
+    if (from < 0 || to < 0 || from >= list.length || to >= list.length) return list;
+    const next = [...list];
+    const [picked] = next.splice(from, 1);
+    next.splice(to, 0, picked);
+    return next;
+  };
+  const clearOffsets = (target: Scene): Scene => {
+    if (!target.itemOffset) return target;
+    const list = [...target.itemOffset];
+    if (from < list.length) list[from] = null;
+    if (to < list.length) list[to] = null;
+    return { ...target, itemOffset: list.some((entry) => entry !== null) ? list : null } as Scene;
+  };
+  switch (scene.kind) {
+    case 'bullets':
+      return clearOffsets({ ...scene, bullets: move(scene.bullets) } as Scene);
+    case 'stats':
+      return clearOffsets({ ...scene, stats: move(scene.stats) } as Scene);
+    case 'report':
+      return {
+        ...scene,
+        report: { ...scene.report, items: move(scene.report?.items ?? []) },
+      } as Scene;
+    case 'table':
+      return {
+        ...scene,
+        table: { ...scene.table, rows: move(scene.table?.rows ?? []) },
+      } as Scene;
+    case 'spatial': {
+      const spatial = normalizeSpatial(scene.spatial);
+      return clearOffsets({
+        ...scene,
+        spatial: { ...spatial, items: move(spatial.items) },
+      } as Scene);
+    }
+    case 'board':
+      return clearOffsets({ ...scene, elements: move(scene.elements ?? []) } as Scene);
+    case 'gallery':
+      return {
+        ...scene,
+        gallery: { ...scene.gallery, mediaIds: move(scene.gallery?.mediaIds ?? []) },
+      } as Scene;
+    case 'chart':
+      return {
+        ...scene,
+        chart: { ...scene.chart, items: move(scene.chart?.items ?? []) },
+      } as Scene;
+    case 'org':
+      return {
+        ...scene,
+        org: { ...scene.org, nodes: move(scene.org?.nodes ?? []) },
+      } as Scene;
+    default:
+      return scene;
+  }
+}
+
 /** آیتم‌های این صحنه چند تا هستند؟ */
 export function itemCount(scene: Scene): number {
   return itemLabels(scene).length;
@@ -502,6 +687,17 @@ export function layerStart(scene: Scene, layer: SceneLayer, sceneDuration?: numb
       return layer.scope === 'scene' ? 0 : sceneWindow(scene, sceneDuration).start;
     case 'overlay':
       return overlayStart(scene, layer.index);
+    case 'heading':
+    case 'subtitle':
+    case 'media': {
+      /**
+       * بخش‌های ثابتِ صحنه هم زمان دستی دارند (۲٫۱٫۴): ردیفِ عنوان/زیرعنوان/
+       * رسانه در تایم‌لاین کشیدنی است و همان عدد، همان چیزی است که رندرر
+       * اجرا می‌کند.
+       */
+      const entry = layerTimingEntry(scene, layer.id);
+      return entry?.start ?? layer.start;
+    }
     default:
       return layer.start;
   }
@@ -517,6 +713,10 @@ export function layerHasCustomTiming(scene: Scene, layer: SceneLayer): boolean {
   if (layer.kind === 'map') {
     return layer.scope === 'scene' ? !scene.autoDuration : hasCustomWindow(scene);
   }
+  if (layer.kind === 'heading' || layer.kind === 'subtitle' || layer.kind === 'media') {
+    const entry = layerTimingEntry(scene, layer.id);
+    return entry !== null && entry.start !== null;
+  }
   return false;
 }
 
@@ -528,6 +728,9 @@ export function layerCustomDuration(scene: Scene, layer: SceneLayer): number | n
     /** مدتِ خودِ صحنه «دستی» نیست؛ خودش همان مدتِ صحنه است */
     if (layer.scope === 'scene') return null;
     return scene.mapWindow ? sceneWindow(scene).duration : null;
+  }
+  if (layer.kind === 'heading' || layer.kind === 'subtitle' || layer.kind === 'media') {
+    return layerTimingEntry(scene, layer.id)?.duration ?? null;
   }
   return null;
 }
@@ -548,6 +751,11 @@ export function layerVisible(
   }
   if (layer.kind === 'item') {
     return layerVisibleSeconds(scene, layer.index, start, sceneDuration);
+  }
+  if (layer.kind === 'heading' || layer.kind === 'subtitle' || layer.kind === 'media') {
+    const custom = layerTimingEntry(scene, layer.id)?.duration ?? null;
+    if (custom === null) return Math.max(0.2, sceneDuration - start);
+    return Math.max(0.2, Math.min(custom, Math.max(0.2, sceneDuration - start)));
   }
   return Math.max(0.2, sceneDuration - start);
 }
@@ -635,16 +843,32 @@ export function sceneLayers(scene: Scene, options?: LayerOptions): SceneLayer[] 
    * المان‌های اضافه‌شده می‌ماند.
    */
   if (!isMapScene) {
+    /**
+     * عنوان و زیرعنوان هر کدام ردیفِ خودشان را دارند و کشیدنی‌اند (۲٫۱٫۴) —
+     * خواستهٔ کاربر: «عنوان و زیر عنوان و هر آنچه در صحنه هست در یک ردیف
+     * تایم‌لاین بیاید و قابل جابجایی، زمان‌بندی و تغییر باشد».
+     */
     const headingStart = choreoDelay(scene.choreo, 'heading');
     layers.push({
       id: 'heading',
       kind: 'heading',
       index: 0,
       label: scene.title?.trim() || 'عنوان صحنه',
-      start: headingStart,
-      editable: false,
-      hint: `از ترتیب اجرا می‌آید (${headingStart.toFixed(2)} ثانیه). فقط برای انتخاب.`,
+      start: layerTimingEntry(scene, 'heading')?.start ?? headingStart,
+      editable: true,
+      hint: 'روی نوار بکش تا زمانِ آمدنِ عنوان عوض شود؛ لبهٔ پایان = مدتِ نمایش.',
     });
+    if (scene.subtitle?.trim()) {
+      layers.push({
+        id: 'subtitle',
+        kind: 'subtitle',
+        index: 0,
+        label: scene.subtitle.trim(),
+        start: layerTimingEntry(scene, 'subtitle')?.start ?? headingStart + 0.18,
+        editable: true,
+        hint: 'زیرعنوان زمانِ خودش را دارد؛ روی نوار بکش یا از کارتِ همین ردیف تنظیم کن.',
+      });
+    }
   }
   return layers;
 }
@@ -676,6 +900,9 @@ export function withLayerStart(
    * و خودِ نقشه. بقیه (عنوان/رسانه) از ترتیب اجرا می‌آیند.
    */
   if (layer.kind === 'overlay') return withOverlayStart(scene, layer.index, start);
+  if (layer.kind === 'heading' || layer.kind === 'subtitle' || layer.kind === 'media') {
+    return writeLayerTiming(scene, layer.id as PartLayerId, { start });
+  }
   if (layer.kind === 'map') {
     if (start === null) return { ...scene, mapWindow: null } as Scene;
     return withSceneWindow(scene, { start }, sceneDuration);
@@ -703,6 +930,9 @@ export function withLayerDuration(
   sceneDuration?: number,
 ): Scene {
   if (layer.kind === 'overlay') return withOverlayDuration(scene, layer.index, duration);
+  if (layer.kind === 'heading' || layer.kind === 'subtitle' || layer.kind === 'media') {
+    return writeLayerTiming(scene, layer.id as PartLayerId, { duration });
+  }
   if (layer.kind === 'map') {
     if (duration === null) return { ...scene, mapWindow: null } as Scene;
     return withSceneWindow(scene, { duration }, sceneDuration);

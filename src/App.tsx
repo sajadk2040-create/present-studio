@@ -69,6 +69,7 @@ import {
   isItemLocked,
   layerOffset,
   MOVABLE_ITEM_KINDS,
+  reorderSceneItems,
   sceneLayers,
   withLayerOffset,
   type SceneLayer,
@@ -259,6 +260,8 @@ export default function App() {
     group: Array<{ index: number; base: { x: number; y: number } }>;
   } | null>(null);
   const justDragged = useRef(false);
+  /** نقطهٔ آغازِ کشیدنِ المان روی بوم؛ برای تشخیص «انداختن روی کارتِ دیگر» (۲٫۱٫۴) */
+  const itemDragStart = useRef<{ x: number; y: number } | null>(null);
   const focusDragHint = useRef(false);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
@@ -2756,6 +2759,7 @@ export default function App() {
               );
             }}
             onPointerDownStage={(clientX, clientY) => {
+              itemDragStart.current = { x: clientX, y: clientY };
               /**
                * اگر روی یک کارت سه‌بعدی کلیک شده باشد، کشیدن شروع می‌شود و
                * دوربین قفل می‌ماند تا کارت دقیقاً زیر اشاره‌گر بیاید.
@@ -2815,11 +2819,41 @@ export default function App() {
                 }
               }
             }}
-            onPointerUpStage={() => {
+            onPointerUpStage={(clientX, clientY) => {
+              /**
+               * ترتیبِ نمایش با درگ (۲٫۱٫۴): اگر یک کارت را کشیدی و روی کارتِ
+               * دیگری رهایش کردی، همان‌جا ترتیب عوض می‌شود — مثل جابه‌جاییِ
+               * اسلاید در پاورپوینت. برای کلیکِ ساده (بدونِ حرکتِ واقعی) هیچ
+               * کاری نمی‌کنیم تا انتخاب دست‌نخورده بماند.
+               */
+              const drag = itemDrag.current;
+              const start = itemDragStart.current;
+              itemDragStart.current = null;
               rendererRef.current?.endSpatialDrag();
               rendererRef.current?.endOffsetDrag();
-              justDragged.current = Boolean(itemDrag.current?.moved);
+              justDragged.current = Boolean(drag?.moved);
               itemDrag.current = null;
+              if (!drag?.moved || drag.mode !== 'offset' || drag.group.length !== 1) return;
+              if (!start) return;
+              const travelled = Math.hypot(clientX - start.x, clientY - start.y);
+              if (travelled < 8) return;
+              const from = Number(drag.id.replace('item-', ''));
+              if (!Number.isInteger(from) || from < 0) return;
+              const target = rendererRef.current?.hitBoxAt(clientX, clientY, drag.id) ?? null;
+              if (!target || !target.startsWith('item-')) return;
+              const to = Number(target.replace('item-', ''));
+              if (!Number.isInteger(to) || to < 0 || to === from) return;
+              setProject((current) => ({
+                ...current,
+                scenes: current.scenes.map((scene) => {
+                  if (scene.id !== selectedIdRef.current) return scene;
+                  return reorderSceneItems(scene, from, to);
+                }),
+              }));
+              setSelectedLayers([`item-${to}`]);
+              showToast(
+                `کارت به جای ${toFa(to + 1)} رفت — ترتیبِ نمایشِ کارت‌ها عوض شد.`,
+              );
             }}
             onPickItem={(clientX, clientY, shiftKey) => {
               if (justDragged.current) {
