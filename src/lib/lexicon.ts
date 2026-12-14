@@ -1,24 +1,62 @@
 /**
  * الگوهای تلفظ (واژگان اعراب‌دار) که از اصلاح‌های دستی کاربر یاد گرفته می‌شوند.
  *
- * قاعده: هر واژه‌ای که در متن صحنه حرکت (اعراب) داشته باشد، به‌عنوان «الگو»
- * ذخیره می‌شود تا در همه‌ی صحنه‌ها و پروژه‌های بعدی همان تلفظ استفاده شود.
- * این‌طور هر اصلاح فقط یک‌بار لازم است و اعراب‌گذاری دوباره تکرار نمی‌شود.
+ * قاعده (۲٫۱٫۱۸): فقط **اصلاحِ خودِ کاربر** الگو می‌سازد. تا پیش از این، هر
+ * واژه‌ای که در متن حرکت داشت الگو می‌شد — از جمله خروجیِ دکمهٔ «اعراب‌گذاری
+ * خودکار». نتیجه‌اش همان چیزی بود که کاربر گزارش کرد:
+ *
+ *   «با زدن دکمهٔ اعراب‌گذاری خودکار، کلمات به واژگان تلفظ اضافه می‌شوند به
+ *    همان اشتباه اولیه، و پس از اصلاح من هم دیگر آن واژگان تغییر نمی‌کنند.»
+ *
+ * حالا خروجیِ خودکارِ موتور با اصلاحِ کاربر مقایسه می‌شود؛ اگر یکی بود، الگو
+ * ساخته نمی‌شود. پس فقط جایی که کاربر دست می‌برد، الگو ذخیره می‌شود — و همان
+ * الگو در همه‌ی صحنه‌ها، همه‌ی پروژه‌ها و (با حافظهٔ مرورگر) همه‌ی نشست‌ها
+ * به‌کار می‌رود.
  */
 
 import { diacritize, hasDiacritics, stripDiacritics } from 'fa-tts';
 
 export type Lexicon = Record<string, string>;
 
+/** گزینه‌های اعراب که خروجیِ خودکار را تعیین می‌کنند */
+export interface PatternOptions {
+  /** کسرهٔ اضافهٔ خودکار (پیش‌فرض روشن) */
+  ezafe?: boolean;
+  /** سکونِ پایانیِ خودکار (پیش‌فرض روشن) */
+  sukun?: boolean;
+}
+
 const STORAGE_KEY = 'present-studio:lexicon:v1';
+const MIGRATION_FLAG = 'present-studio:lexicon:migrated:v3';
+
+/** حرکت‌های وابسته به جمله در پایانِ واژه (کسرهٔ اضافه، سکون، همزهٔ اضافه) */
+function trimContextMarks(form: string): string {
+  return form.replace(/[\u0650\u0652\u0654]+$/u, '');
+}
+
+/**
+ * خروجیِ خودکارِ موتور برای یک واژهٔ تنها.
+ *
+ * با همین عدد، «الگوی خودکار» از «اصلاحِ کاربر» جدا می‌شود؛ واژهٔ تنها اضافه
+ * نمی‌گیرد، پس خروجی پایدار و مستقل از جمله است.
+ */
+export function autoPattern(bare: string, options: PatternOptions = {}): string {
+  return trimContextMarks(
+    diacritize(bare, { ezafe: options.ezafe !== false, sukun: options.sukun !== false }),
+  );
+}
 
 /** واژه‌های متن را جدا می‌کند (نیم‌فاصله حفظ می‌شود) */
 function tokenize(text: string): string[] {
-  return text.split(/[\s.,!?؟؛:«»()\-–—…\n\r\t•*|/]+/u).filter(Boolean);
+  /**
+   * «،» (ویرگول فارسی) هم باید جدا شود؛ پیش‌تر نه، و واژه‌ی چسبیده به ویرگول
+   * به‌خاطر نویسه‌ی غیرفارسی رد می‌شد و الگویش هیچ‌وقت ذخیره نمی‌شد (۲٫۱٫۱۸).
+   */
+  return text.split(/[\s.,،؛;:!?؟٬«»()\-–—…\n\r\t•*|/\\]+/u).filter(Boolean);
 }
 
 /** واژه‌های اعراب‌دار متن را به‌صورت الگو برمی‌گرداند */
-export function extractPatterns(text: string): Lexicon {
+export function extractPatterns(text: string, options: PatternOptions = {}): Lexicon {
   const out: Lexicon = {};
   for (const token of tokenize(text ?? '')) {
     if (!hasDiacritics(token)) continue;
@@ -26,18 +64,17 @@ export function extractPatterns(text: string): Lexicon {
     if (!bare || bare === token) continue;
     // فقط واژه‌های فارسی
     if (!/^[\u0621-\u06CC\u200c]+$/.test(bare)) continue;
-    // کسره‌ی اضافه‌ی پایان واژه جزو «تلفظ» نیست؛ وقت لازم خودکار اضافه می‌شود
-    const form = token.replace(/[\u0650\u0654]+$/u, '');
-    // اگر شکل واژه دقیقاً همان خروجی «اعراب‌گذاری خودکار» است، الگو نیست؛
-    // ذخیره‌اش می‌کرد که بعداً روی تلفظ دستی و پیش‌فرض سوار شود و خرابش کند
-    if (form === diacritize(bare)) continue;
+    // کسره‌ی اضافه/سکونِ پایان واژه جزو «تلفظ» نیست؛ وقتِ لازم خودکار می‌آید
+    const form = trimContextMarks(token);
+    // شکلِ خالی یا شکلِ خودِ موتور، «اصلاح» نیست
     if (!form || form === bare) continue;
+    if (form === autoPattern(bare, options)) continue;
     out[bare] = form;
   }
   return out;
 }
 
-/** الگوهای ذخیره‌شده در این مرورگر (مشترک بین پروژه‌ها) */
+/** الگوهای ذخیره‌شده در این مرورگر (مشترک بین پروژه‌ها و نشست‌ها) */
 export function loadGlobalLexicon(): Lexicon {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -71,32 +108,40 @@ export function clearGlobalLexicon(): void {
 }
 
 /**
- * الگوهایی که دقیقاً همان خروجی اعراب‌گذاری خودکار هستند حذف می‌شوند؛
- * چون از نسخه‌ی ۱٫۲۷ برای موتور درون‌مرورگر اعراب خودکار خاموش است و این
- * الگوها فقط همان اعرابِ زیان‌بار را برمی‌گرداندند. اصلاح‌های واقعی کاربر
- * (که با خروجی خودکار متفاوت‌اند) دست‌نخورده می‌مانند.
+ * الگوهایی که فقط همان خروجیِ خودکار موتور هستند حذف می‌شوند.
+ *
+ * این‌ها از نسخه‌های قبل (که اعراب‌گذاری خودکار هم الگو می‌شد) مانده‌اند و
+ * دقیقاً همان اشتباهِ اولیه را تثبیت می‌کردند. اصلاح‌های واقعی کاربر (که با
+ * خروجی خودکار متفاوت‌اند) دست‌نخورده می‌مانند.
  */
-export function pruneAutoPatterns(lexicon: Lexicon): { lexicon: Lexicon; removed: number } {
+export function pruneAutoPatterns(
+  lexicon: Lexicon,
+  options: PatternOptions = {},
+): { lexicon: Lexicon; removed: number } {
   const kept: Lexicon = {};
   let removed = 0;
   for (const [word, form] of Object.entries(lexicon)) {
-    if (stripDiacritics(form) === stripDiacritics(word) && form === diacritize(word)) {
+    const bare = stripDiacritics(word).trim();
+    if (!bare) {
       removed += 1;
       continue;
     }
-    kept[word] = form;
+    if (trimContextMarks(form) === autoPattern(bare, options)) {
+      removed += 1;
+      continue;
+    }
+    kept[bare] = form;
   }
   return { lexicon: kept, removed };
 }
 
 /** یک‌بار پس از به‌روزرسانی، الگوهای خودکارِ قدیمی را پاک می‌کند */
-export function migrateLexiconOnce(): { removed: number } {
-  const FLAG = 'present-studio:lexicon:migrated:v2';
+export function migrateLexiconOnce(options: PatternOptions = {}): { removed: number } {
   try {
-    if (localStorage.getItem(FLAG)) return { removed: 0 };
-    const { lexicon, removed } = pruneAutoPatterns(loadGlobalLexicon());
+    if (localStorage.getItem(MIGRATION_FLAG)) return { removed: 0 };
+    const { lexicon, removed } = pruneAutoPatterns(loadGlobalLexicon(), options);
     saveGlobalLexicon(lexicon);
-    localStorage.setItem(FLAG, '1');
+    localStorage.setItem(MIGRATION_FLAG, '1');
     return { removed };
   } catch {
     return { removed: 0 };
@@ -114,12 +159,12 @@ export function globalLexiconSize(): number {
 export function learnPatterns(
   texts: string[],
   current: Lexicon = {},
-  options: { persist?: boolean } = {},
+  options: { persist?: boolean } & PatternOptions = {},
 ): { lexicon: Lexicon; added: number } {
   const merged: Lexicon = { ...loadGlobalLexicon(), ...current };
   let added = 0;
   for (const text of texts) {
-    const patterns = extractPatterns(text);
+    const patterns = extractPatterns(text, options);
     for (const [word, form] of Object.entries(patterns)) {
       if (merged[word] === form) continue;
       merged[word] = form;
@@ -128,6 +173,59 @@ export function learnPatterns(
   }
   if (options.persist !== false && added > 0) saveGlobalLexicon(merged);
   return { lexicon: merged, added };
+}
+
+/** متن الگوها برای نمایش/برون‌بری: هر خط «واژه = شکل» */
+export function lexiconToText(lexicon: Lexicon): string {
+  return Object.entries(lexicon)
+    .map(([word, form]) => `${word} = ${form}`)
+    .join('\n');
+}
+
+/** متنِ «واژه = شکل» را به الگو تبدیل می‌کند (برون‌بری/درون‌بری) */
+export function parseLexiconText(text: string): Lexicon {
+  const out: Lexicon = {};
+  const source = (text ?? '').trim();
+  if (!source) return out;
+  /** هم فایل JSON و هم متنِ خطی پذیرفته می‌شود */
+  if (source.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(source) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        for (const [word, form] of Object.entries(parsed as Record<string, unknown>)) {
+          const key = stripDiacritics(word).trim();
+          if (typeof form === 'string' && key && form.trim()) out[key] = form.trim();
+        }
+      }
+      return out;
+    } catch {
+      /* متن خطی است */
+    }
+  }
+  for (const line of source.split(/\r?\n/u)) {
+    const [rawWord, ...rest] = line.split(/[=:]/u);
+    const word = stripDiacritics(rawWord ?? '').trim();
+    const form = rest.join('=').trim();
+    if (word && form) out[word] = form;
+  }
+  return out;
+}
+
+/** ادغام الگوی تازه در الگوی موجود (تازه برنده است) */
+export function mergeLexicons(
+  base: Lexicon,
+  incoming: Lexicon,
+): { lexicon: Lexicon; added: number; changed: number } {
+  const lexicon: Lexicon = { ...base };
+  let added = 0;
+  let changed = 0;
+  for (const [word, form] of Object.entries(incoming)) {
+    if (!word.trim() || !form.trim()) continue;
+    if (!(word in lexicon)) added += 1;
+    else if (lexicon[word] !== form) changed += 1;
+    lexicon[word] = form;
+  }
+  return { lexicon, added, changed };
 }
 
 /** متن نمایشی (زیرنویس/پیش‌نمایش) بدون اعراب — اعراب فقط برای موتور صدا */

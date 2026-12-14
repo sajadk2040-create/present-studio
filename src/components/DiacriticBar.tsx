@@ -15,6 +15,11 @@ interface DiacriticBarProps {
   lexicon?: Record<string, string>;
   /** کسره‌ی اضافه در اعراب‌گذاری خودکار */
   ezafe?: boolean;
+  /**
+   * سکونِ پایانی در اعراب‌گذاری خودکار (۲٫۱٫۱۸) — همان تنظیمی که موتور صدا
+   * استفاده می‌کند، تا آن‌چه در کادر می‌بینی همان باشد که خوانده می‌شود.
+   */
+  sukun?: boolean;
   /** پیام کوتاه برای نمایش زیر کادر */
   onTip?: (tip: string) => void;
   disabled?: boolean;
@@ -37,6 +42,7 @@ export function DiacriticBar({
   inputRef,
   lexicon,
   ezafe,
+  sukun,
   onTip,
   disabled,
   hasSelection,
@@ -61,13 +67,13 @@ export function DiacriticBar({
     if (!value.trim()) return;
     const { start, end } = selection();
     if (end > start) {
-      const marked = diacritize(value.slice(start, end), { extra: lexicon, ezafe });
+      const marked = diacritize(value.slice(start, end), { extra: lexicon, ezafe, sukun });
       onChange(value.slice(0, start) + marked + value.slice(end));
       onTip?.('بخش انتخاب‌شده اعراب‌گذاری شد.');
       restoreCaret(start + marked.length);
       return;
     }
-    onChange(diacritize(value, { extra: lexicon, ezafe }));
+    onChange(diacritize(value, { extra: lexicon, ezafe, sukun }));
     onTip?.('متن اعراب‌گذاری شد؛ هر واژه را می‌توانید دستی اصلاح کنید.');
   };
 

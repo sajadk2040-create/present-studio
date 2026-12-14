@@ -1466,6 +1466,51 @@ html[dir='rtl'] .timeline-playhead {
   border: 1px dashed var(--line, rgba(255, 255, 255, 0.12));
 }
 
+.lexicon-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hidden-input {
+  display: none;
+}
+
+.lexicon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.lexicon-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+  font-size: var(--fs-sm);
+}
+
+.lexicon-word {
+  color: var(--text, inherit);
+  white-space: nowrap;
+}
+
+.lexicon-form {
+  flex: 1;
+  min-width: 0;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .narration-note {
   margin: 4px 0 2px;
   font-size: var(--fs-xs);

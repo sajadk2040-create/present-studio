@@ -672,6 +672,11 @@ export function splitHardCompounds(input: string): string {
  * ۹) نقشه‌ی تلفظ (بازنویسی آوایی واژه‌های سخت)
  * ------------------------------------------------------------------ */
 
+/** حرکت‌های وابسته به جمله در پایانِ واژه (کسرهٔ اضافه، سکون، همزهٔ اضافه) */
+function trimContextMarks(form: string): string {
+  return form.replace(/[\u0650\u0652\u0654]+$/u, '');
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -756,7 +761,11 @@ export function effectivePronunciationMap(
  * در متن اعراب‌دار، حروف واژه با حرکت جدا شده‌اند («کِریدور») و جایگزینی
  * ساده‌ی «کریدور» نمی‌گیرد؛ این‌جا بین حروف اجازه‌ی حرکت می‌دهیم.
  */
-export function applyLexiconForms(input: string, map?: Record<string, string>): string {
+export function applyLexiconForms(
+  input: string,
+  map?: Record<string, string>,
+  options: { ezafe?: boolean; sukun?: boolean } = {},
+): string {
   if (!map) return input;
   let text = input;
   for (const [word, form] of Object.entries(map)) {
@@ -774,11 +783,27 @@ export function applyLexiconForms(input: string, map?: Record<string, string>): 
       `(?<![\\u0621-\\u06FF\\u200c])${body}[\\u064B-\\u0652]*(?![\\u0621-\\u06FF\\u200c])`,
       'gu',
     );
-    // اعراب دستی خود کاربر همیشه مقدم است: اگر همان‌جا حرکت دارد و شکلش با
-    // واژگان یکی نیست («شبکه» که کاربر خودش اعراب داده)، دست نمی‌زنیم
-    text = text.replace(pattern, (match: string) =>
-      hasDiacritics(match) && match !== value ? match : value,
-    );
+    /**
+     * الگوی کاربر برنده است — مگر این‌که همان‌جا اصلاحِ دستیِ خودِ متن باشد (۲٫۱٫۱۸).
+     *
+     * پیش‌تر هر واژه‌ای که حرکت داشت دست‌نخورده می‌ماند؛ پس اعرابِ «خودکاری» که
+     * دکمهٔ اعراب‌گذاری در متن نوشته بود، الگوی اصلاح‌شدهٔ کاربر را باطل می‌کرد
+     * («پس از اصلاح من هم دیگر آن واژگان تغییر نمی‌کنند»). حالا اگر شکلِ متن
+     * دقیقاً خروجیِ خودکار موتور باشد، جای خود را به الگو می‌دهد.
+     */
+    text = text.replace(pattern, (match: string) => {
+      if (match === value) return match;
+      if (!hasDiacritics(match)) return value;
+      const auto = trimContextMarks(
+        diacritize(stripDiacritics(match), {
+          ezafe: options.ezafe !== false,
+          sukun: options.sukun !== false,
+        }),
+      );
+      if (trimContextMarks(match) === auto) return value;
+      /** اصلاحِ دستیِ خودِ متن، مقدس است */
+      return match;
+    });
   }
   return text;
 }
@@ -1076,7 +1101,9 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   text = stripUnsafeMarks(text);
 
   // ۸.۷) شکل‌های واژگان کاربر، حتی اگر متن اعراب گرفته باشد
-  if (lexicon) text = applyLexiconForms(text, lexicon);
+  if (lexicon) {
+    text = applyLexiconForms(text, lexicon, { ezafe: ezafeOn, sukun: options.sukun !== false });
+  }
 
   // ۹) مکث‌گذاری گفتاری (شدت مکث با حالت خواندن تعیین می‌شود)
   if (!smartPauses) text = addPauseMarks(text, { smart: false });

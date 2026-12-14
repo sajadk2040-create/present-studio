@@ -14,7 +14,14 @@ import { ThemeGallery } from './ThemeGallery';
 import { themeSpec } from '../lib/themes';
 import { toFa } from '../lib/timeline';
 import { EASING_LABELS, EASING_ORDER, normalizeMotion, type EasingName } from '../lib/motion';
-import { clearGlobalLexicon, loadGlobalLexicon, saveGlobalLexicon } from '../lib/lexicon';
+import {
+  clearGlobalLexicon,
+  lexiconToText,
+  loadGlobalLexicon,
+  mergeLexicons,
+  parseLexiconText,
+  saveGlobalLexicon,
+} from '../lib/lexicon';
 import {
   checkServer,
   DEFAULT_TTS_SERVER,
@@ -127,6 +134,32 @@ export function NarrationPanel({
       .map(([word, form]) => `${word} = ${form}`)
       .join('\n'),
   );
+  /** پیام کوتاهِ کارهای الگو (برون‌بری/درون‌بری/حذف) */
+  const [lexiconTip, setLexiconTip] = useState('');
+  const importRef = useRef<HTMLInputElement | null>(null);
+  const lexiconEntries = useMemo(
+    () => Object.entries(project.narration.diacriticLexicon ?? {}).sort(([a], [b]) => a.localeCompare(b, 'fa')),
+    [project.narration.diacriticLexicon],
+  );
+  /**
+   * برون‌بریِ الگوها (۲٫۱٫۱۸): کاربر گفت «این فرهنگ لغات … با کاربران مختلف غنی‌تر
+   * شود». فایلِ خروجی هم برای پشتیبان‌گیری است و هم برای کاربر دیگری که
+   * با «درون‌بری» روی تجربه‌ی تو سوار می‌شود.
+   */
+  const exportLexicon = () => {
+    const data = loadGlobalLexicon();
+    const merged = { ...data, ...(project.narration.diacriticLexicon ?? {}) };
+    const blob = new Blob([JSON.stringify(merged, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'present-studio-pronunciation.json';
+    anchor.click();
+    URL.revokeObjectURL(url);
+    setLexiconTip(`${toFa(Object.keys(merged).length)} الگو در فایل ذخیره شد.`);
+  };
   const serverMode = project.narration.engine === 'server';
   const localMode = project.narration.engine === 'local';
 
@@ -757,36 +790,116 @@ export function NarrationPanel({
       />
       <Field
         label="الگوهای تلفظ"
-        hint="هر اصلاح دستی یا اعراب‌گذاری خودکار، خودکار ذخیره می‌شود و در همه‌ی صحنه‌ها و پروژه‌های بعدی به‌کار می‌رود"
+        hint="فقط اصلاح‌های خودت ذخیره می‌شوند (اعراب‌گذاری خودکار هیچ الگویی نمی‌سازد) و در همه‌ی صحنه‌ها، پروژه‌های بعدی و نشست‌های بعدی همین مرورگر به‌کار می‌روند"
       >
         <div className="lexicon-summary">
-          <span>{toFa(Object.keys(project.narration.diacriticLexicon ?? {}).length)} الگو ذخیره شده</span>
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => {
-              clearGlobalLexicon();
-              onChange({ diacriticLexicon: {} });
-              setLexiconLines('');
-            }}
-          >
-            پاک‌کردن الگوها
-          </button>
+          <span>{toFa(lexiconEntries.length)} الگو ذخیره شده</span>
+          <div className="lexicon-actions">
+            <button
+              type="button"
+              className="link-btn"
+              title="الگوها را در یک فایل ذخیره کن تا برای کاربر دیگر هم قابل استفاده باشد"
+              onClick={exportLexicon}
+            >
+              برون‌بری فایل
+            </button>
+            <button
+              type="button"
+              className="link-btn"
+              title="فایل الگوهای کاربر دیگر را بارگذاری کن؛ الگوهای مشترک ادغام می‌شوند"
+              onClick={() => importRef.current?.click()}
+            >
+              درون‌بری
+            </button>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                clearGlobalLexicon();
+                onChange({ diacriticLexicon: {} });
+                setLexiconLines('');
+                setLexiconTip('همه‌ی الگوها پاک شدند.');
+              }}
+            >
+              پاک‌کردن
+            </button>
+          </div>
         </div>
+        <input
+          ref={importRef}
+          type="file"
+          accept=".json,.txt,application/json,text/plain"
+          className="hidden-input"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            void file.text().then((raw) => {
+              const incoming = parseLexiconText(raw);
+              const count = Object.keys(incoming).length;
+              if (!count) {
+                setLexiconTip('این فایل هیچ الگوی معتبری نداشت.');
+                return;
+              }
+              const { lexicon, added, changed } = mergeLexicons(
+                project.narration.diacriticLexicon ?? {},
+                incoming,
+              );
+              onChange({ diacriticLexicon: lexicon });
+              saveGlobalLexicon(lexicon);
+              setLexiconLines(lexiconToText(lexicon));
+              setLexiconTip(`${toFa(added)} الگوی تازه و ${toFa(changed)} اصلاح اضافه شد.`);
+            });
+          }}
+        />
+        {lexiconEntries.length ? (
+          <div className="lexicon-list" role="list">
+            {lexiconEntries.map(([word, form]) => (
+              <div className="lexicon-row" role="listitem" key={word}>
+                <span className="lexicon-word">{word}</span>
+                <span className="lexicon-form" dir="rtl">
+                  {form}
+                </span>
+                <button
+                  type="button"
+                  className="link-btn"
+                  title="این الگو را بردار تا اعراب‌گذاری خودکار دوباره تصمیم بگیرد"
+                  onClick={() => {
+                    const next = { ...(project.narration.diacriticLexicon ?? {}) };
+                    delete next[word];
+                    onChange({ diacriticLexicon: next });
+                    saveGlobalLexicon(next);
+                    setLexiconLines(lexiconToText(next));
+                  }}
+                >
+                  حذف
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="narration-note">
+            هنوز الگویی ذخیره نشده. یک واژه را در متن اعراب‌گذاری یا اصلاح کن؛ همان لحظه این‌جا
+            ذخیره می‌شود.
+          </p>
+        )}
+        {lexiconTip ? <p className="status-meta">{lexiconTip}</p> : null}
       </Field>
       <Field
         label="واژگان تلفظ"
-        hint="هر خط: واژه = شکل اعراب‌دار یا هجابندی‌شده. الگوی اثبات‌شده: هجاها با فاصله + حرکت کامل + سکون پایان، مثل «پرترددترین = پُر تَر دُد تَرینْ»"
+        hint="هر خط: واژه = شکل اعراب‌دار یا هجابندی‌شده. الگوی اثبات‌شده: هجاها با فاصله + حرکت کامل + سکون پایان، مثل «پرترددترین = پُر تَرَدُد تَرینْ»"
       >
         <TextArea
           className="lexicon-input"
           rows={3}
           dir="rtl"
-          placeholder={'مدیرعامل = مُدیرعامِل\nپرترددترین = پُر تَر دُد تَرینْ\nپهلو = پَهلوی'}
+          placeholder={'مدیرعامل = مُدیرعامِل\nپرترددترین = پُر تَرَدُد تَرینْ\nپهلو = پَهلوی'}
           value={lexiconLines}
           onChange={(event) => {
             setLexiconLines(event.target.value);
-            onChange({ diacriticLexicon: parseLexiconLines(event.target.value) });
+            const parsed = parseLexiconLines(event.target.value);
+            onChange({ diacriticLexicon: parsed });
+            saveGlobalLexicon(parsed);
           }}
         />
       </Field>
@@ -827,6 +940,7 @@ export function NarrationPanel({
             inputRef={testRef}
             lexicon={project.narration.diacriticLexicon}
             ezafe={ezafeEnabled(project.narration)}
+            sukun={project.narration.sukun !== false}
             onTip={setTestTip}
           />
           <div className="test-phrase-actions">

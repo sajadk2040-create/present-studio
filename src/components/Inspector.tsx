@@ -1748,6 +1748,7 @@ export function Inspector({
         inputRef={narrationRef}
         lexicon={project.narration.diacriticLexicon}
         ezafe={ezafeModeFor(project.narration) === 'smart'}
+        sukun={project.narration.sukun !== false}
         hasSelection={Boolean(selectedText)}
         onTip={setManualTip}
       />

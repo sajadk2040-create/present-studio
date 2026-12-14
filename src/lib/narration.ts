@@ -1149,7 +1149,15 @@ export class Narrator {
         }
       }
       this.prepareDone += 1;
-      this.prepareMessage = `آماده‌سازی صدا: ${this.prepareDone} از ${sentences.length}`;
+      /**
+       * عددِ پیشرفت **در پیام نمی‌آید** (۲٫۱٫۱۸).
+       *
+       * کاربر: «کادر آماده‌سازی صدا ۲ از ۲۲ را دوبار می‌نویسد». پیام و عدد
+       * هر دو در رابط نمایش داده می‌شوند؛ عدد از `prepareDone/prepareTotal`
+       * خوانده می‌شود و پیام فقط مرحله را می‌گوید.
+       */
+      this.prepareMessage =
+        engine === 'local' ? 'در حال ساخت صدا با مدل مرورگر…' : 'در حال ساخت صدا با سرور…';
       this.emit();
     }
 

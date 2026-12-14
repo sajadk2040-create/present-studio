@@ -31,7 +31,13 @@ import {
 import { loadTileBundle } from './lib/tileBundle';
 import { isTileStoreAvailable, storedTileStats } from './lib/tileStore';
 
-import { hasSpeechOverride, narrator, type NarratorInfo, type SpeechPiece } from './lib/narration';
+import {
+  ezafeEnabled,
+  hasSpeechOverride,
+  narrator,
+  type NarratorInfo,
+  type SpeechPiece,
+} from './lib/narration';
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
 import { learnPatterns, migrateLexiconOnce, saveGlobalLexicon } from './lib/lexicon';
@@ -2369,19 +2375,35 @@ export default function App() {
    * تا در همه‌ی صحنه‌ها و پروژه‌های بعدی استفاده شود. دیگر لازم نیست یک واژه
    * را دوباره اعراب‌گذاری کنید.
    */
+  const patternOptions = useMemo(
+    () => ({
+      ezafe: ezafeEnabled(project.narration),
+      sukun: project.narration.sukun !== false,
+    }),
+    [project.narration.ezafe, project.narration.ezafeMode, project.narration.engine, project.narration.sukun],
+  );
+
   useEffect(() => {
-    migrateLexiconOnce();
+    /**
+     * پاک‌سازیِ الگوهای «خودکارِ» قدیمی (۲٫۱٫۱۸): نسخه‌های قبل، خروجیِ دکمهٔ
+     * اعراب‌گذاری خودکار را هم الگو می‌کردند و همان اشتباه را تثبیت می‌کردند.
+     */
+    migrateLexiconOnce(patternOptions);
     const texts = project.scenes.map((scene) => scene.narration ?? '');
     const signature = texts.join('\u0001');
     if (signature === learnSigRef.current) return;
     learnSigRef.current = signature;
-    const { lexicon, added } = learnPatterns(texts, project.narration.diacriticLexicon ?? {});
+    const { lexicon, added } = learnPatterns(
+      texts,
+      project.narration.diacriticLexicon ?? {},
+      patternOptions,
+    );
     if (added <= 0) return;
     setProject((current) => ({
       ...current,
       narration: { ...current.narration, diacriticLexicon: lexicon },
     }));
-  }, [project.scenes, project.narration.diacriticLexicon]);
+  }, [project.scenes, project.narration.diacriticLexicon, patternOptions]);
 
   const previewNarration = useCallback(
     (text: string, raw = false) => {
