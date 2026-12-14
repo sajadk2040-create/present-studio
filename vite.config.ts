@@ -31,7 +31,57 @@ function modelAssets(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const match = /^\/model-assets\/([^?#]+)/.exec(req.url ?? '');
-        const source = match ? MODEL_ASSET_SOURCES[decodeURIComponent(match[1])] : undefined;
+        const name = match ? decodeURIComponent(match[1]) : '';
+        const source = name ? MODEL_ASSET_SOURCES[name] : undefined;
+        if (!source) {
+          next();
+          return;
+        }
+        const file = path.join(rootDir, source);
+        /**
+         * `application/wasm` لازم است (۲٫۱٫۳۵): فونمایزر با
+         * `WebAssembly.instantiateStreaming` بالا می‌آید و اگر نوعِ محتوا
+         * `application/octet-stream` باشد، مرورگر آن را رد می‌کند و در بدترین
+         * حالت بارگذاری بی‌پاسخ می‌ماند — همان «گام ۲ · ۹۰٪».
+         */
+        const type = name.endsWith('.wasm')
+          ? 'application/wasm'
+          : 'application/octet-stream';
+        stat(file)
+          .then((info) => {
+            res.setHeader('Content-Type', type);
+            res.setHeader('Accept-Ranges', 'bytes');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            /** بارگذارِ emscripten برای فایلِ `.data` درخواستِ بازه‌ای می‌فرستد */
+            const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+            if (range) {
+              const start = range[1] ? Number(range[1]) : 0;
+              const end = range[2]
+                ? Math.min(Number(range[2]), Math.max(0, info.size - 1))
+                : Math.max(0, info.size - 1);
+              if (!Number.isFinite(start) || start > end || start >= info.size) {
+                res.statusCode = 416;
+                res.setHeader('Content-Range', `bytes */${info.size}`);
+                res.end();
+                return;
+              }
+              res.statusCode = 206;
+              res.setHeader('Content-Range', `bytes ${start}-${end}/${info.size}`);
+              res.setHeader('Content-Length', String(end - start + 1));
+              createReadStream(file, { start, end }).pipe(res);
+              return;
+            }
+            res.setHeader('Content-Length', String(info.size));
+            createReadStream(file).pipe(res);
+          })
+          .catch(() => next());
+      });
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const match = /^\/model-assets\/([^?#]+)/.exec(req.url ?? '');
+        const name = match ? decodeURIComponent(match[1]) : '';
+        const source = name ? MODEL_ASSET_SOURCES[name] : undefined;
         if (!source) {
           next();
           return;
@@ -39,7 +89,30 @@ function modelAssets(): Plugin {
         const file = path.join(rootDir, source);
         stat(file)
           .then((info) => {
-            res.setHeader('Content-Type', 'application/octet-stream');
+            res.setHeader(
+              'Content-Type',
+              name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream',
+            );
+            res.setHeader('Accept-Ranges', 'bytes');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+            if (range) {
+              const start = range[1] ? Number(range[1]) : 0;
+              const end = range[2]
+                ? Math.min(Number(range[2]), Math.max(0, info.size - 1))
+                : Math.max(0, info.size - 1);
+              if (!Number.isFinite(start) || start > end || start >= info.size) {
+                res.statusCode = 416;
+                res.setHeader('Content-Range', `bytes */${info.size}`);
+                res.end();
+                return;
+              }
+              res.statusCode = 206;
+              res.setHeader('Content-Range', `bytes ${start}-${end}/${info.size}`);
+              res.setHeader('Content-Length', String(end - start + 1));
+              createReadStream(file, { start, end }).pipe(res);
+              return;
+            }
             res.setHeader('Content-Length', String(info.size));
             createReadStream(file).pipe(res);
           })

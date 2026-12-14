@@ -24,6 +24,134 @@ export const RUNTIME_ASSET_FILES = [
 /** میزبان‌هایی که کتابخانه از آن‌ها داراییِ اجرایی می‌گیرد */
 const RUNTIME_HOSTS = /^https?:\/\/(cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)\//i;
 
+/** برچسبِ فارسیِ هر دارایی؛ پیام‌های خطا باید بگویند کدام فایل نیامد (۲٫۱٫۳۵) */
+export const RUNTIME_ASSET_LABELS: Record<string, string> = {
+  'ort-wasm-simd.wasm': 'هستهٔ ONNX',
+  'ort-wasm-simd-threaded.wasm': 'هستهٔ ONNX (چندنخی)',
+  'piper_phonemize.wasm': 'فونمایزر',
+  'piper_phonemize.data': 'دادهٔ فونمایزر',
+};
+
+/** نشانیِ محلیِ یک دارایی در همین برنامه */
+export function runtimeAssetUrl(name: string, base = '/'): string {
+  const prefix = base.endsWith('/') ? base : `${base}/`;
+  const relative = `${prefix}model-assets/${name}`;
+  if (typeof document !== 'undefined' && document.baseURI) {
+    try {
+      return new URL(relative, document.baseURI).href;
+    } catch {
+      return relative;
+    }
+  }
+  return relative;
+}
+
+export interface AssetProgress {
+  /** نامِ فایل (همان کلیدِ `RUNTIME_ASSET_FILES`) */
+  file: string;
+  /** برچسبِ فارسی برای نمایش */
+  label: string;
+  index: number;
+  count: number;
+  /** درصدِ کلِ چهار فایل (۰ تا ۱۰۰) */
+  percent: number;
+}
+
+export interface WarmAssetOptions {
+  base?: string;
+  /** اگر این مدت هیچ بایتی نرسید، همان فایل رها و خطا می‌شود (میلی‌ثانیه) */
+  stallMs?: number;
+  onProgress?: (progress: AssetProgress) => void;
+}
+
+/**
+ * دارایی‌های اجرایی را از دامنهٔ خودِ برنامه پیش‌بارگذاری می‌کند (۲٫۱٫۳۵).
+ *
+ * گزارش کاربر: «گام ۲ · بارگذاری موتور گفتار · ۹۰٪ — در این‌جا ماند». یعنی
+ * بارگذاریِ موتور بی‌پاسخ می‌ماند و هیچ نشانه‌ای نبود که کدام تکه گیر کرده.
+ * کتابخانه فایل‌ها را خودش (از مسیرِ نگاشت‌شده) می‌گیرد ولی هر خطای آن‌جا در
+ * یک Promise بی‌پایان گم می‌شود؛ این‌جا همان چهار فایل پیش از موتور گرفته
+ * می‌شوند تا (۱) درصدِ واقعی از بایت‌ها داشته باشیم و (۲) اگر فایلی نبود یا
+ * شبکه قفل شد، پیام نامِ همان فایل و علتش را بگوید.
+ *
+ * در محیطِ بدونِ مرورگر (آزمون‌ها) بی‌اثر است.
+ */
+export async function warmRuntimeAssets(options: WarmAssetOptions = {}): Promise<void> {
+  if (typeof document === 'undefined' || typeof fetch !== 'function') return;
+  const stallMs = options.stallMs ?? 20_000;
+  const count = RUNTIME_ASSET_FILES.length;
+  for (let index = 0; index < count; index += 1) {
+    const file = RUNTIME_ASSET_FILES[index];
+    const label = RUNTIME_ASSET_LABELS[file] ?? file;
+    const url = runtimeAssetUrl(file, options.base ?? '/');
+    await fetchAsset(url, label, stallMs, (fraction) => {
+      options.onProgress?.({
+        file,
+        label,
+        index,
+        count,
+        percent: Math.min(100, Math.round(((index + fraction) / count) * 100)),
+      });
+    });
+    options.onProgress?.({ file, label, index, count, percent: Math.round(((index + 1) / count) * 100) });
+  }
+}
+
+/** گرفتنِ یک فایل با نمایشِ سهمِ همان فایل و سقفِ زمانیِ بی‌پیشرفتی */
+async function fetchAsset(
+  url: string,
+  label: string,
+  stallMs: number,
+  onFraction: (fraction: number) => void,
+): Promise<void> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const arm = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), stallMs);
+  };
+  arm();
+  try {
+    const response = await fetch(url, { signal: controller.signal, credentials: 'omit' });
+    if (!response.ok) {
+      throw new Error(
+        `فایلِ «${label}» از دامنهٔ خودِ برنامه نیامد (HTTP ${response.status}) — ${url}`,
+      );
+    }
+    const total = Number(response.headers.get('Content-Length') ?? 0) || 0;
+    if (!response.body) {
+      const blob = await response.blob();
+      onFraction(1);
+      if (blob.size === 0) throw new Error(`فایلِ «${label}» خالی آمد — ${url}`);
+      return;
+    }
+    const reader = response.body.getReader();
+    let loaded = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        loaded += value.byteLength;
+        arm();
+        onFraction(total > 0 ? Math.min(0.99, loaded / total) : 0.5);
+      }
+    }
+    if (loaded === 0) throw new Error(`فایلِ «${label}» خالی آمد — ${url}`);
+    onFraction(1);
+  } catch (error) {
+    if ((error as Error)?.name === 'AbortError') {
+      throw new Error(
+        `فایلِ «${label}» در ${Math.round(stallMs / 1000)} ثانیه پیشرفتی نداشت — ${url}`,
+      );
+    }
+    if (error instanceof Error && error.message.startsWith('فایلِ')) throw error;
+    const detail = error instanceof Error ? error.message : String(error ?? '');
+    throw new Error(`فایلِ «${label}» گرفته نشد${detail ? ` (${detail})` : ''} — ${url}`);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /**
  * نشانیِ محلی برای یک داراییِ اجرایی؛ اگر مربوط به ما نباشد `null`.
  *

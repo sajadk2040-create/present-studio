@@ -33,7 +33,12 @@ import {
   prepareVoices,
   type ServerHealth,
 } from '../lib/ttsServer';
-import { LOCAL_TTS_VOICES, localTts, type LocalTtsState } from '../lib/localTts';
+import {
+  LOAD_STAGE_LABELS,
+  LOCAL_TTS_VOICES,
+  localTts,
+  type LocalTtsState,
+} from '../lib/localTts';
 import { diagnoseVoice, type VoiceFixId } from '../lib/voiceDiagnosis';
 import { CaptionStyleEditor } from './CaptionStyleEditor';
 import { normalizeCaptionStyle, type CaptionStyle } from '../lib/caption';
@@ -344,12 +349,27 @@ export function NarrationPanel({
           {local.loading ? (
             <>
               <div className="progress-meta">
-                <span>گام ۲ · بارگذاری موتور گفتار</span>
-                <span>{toFa(Math.round(local.loadPercent))}٪</span>
+                <span>
+                  گام ۲ · بارگذاری موتور گفتار
+                  {local.loadStage ? ` — ${LOAD_STAGE_LABELS[local.loadStage]}` : ''}
+                </span>
+                <span>
+                  {toFa(Math.round(local.loadPercent))}٪
+                  {local.loadSeconds >= 3 ? ` · ${toFa(local.loadSeconds)} ثانیه` : ''}
+                </span>
               </div>
               <div className="progress-bar">
                 <span style={{ width: `${Math.max(3, local.loadPercent)}%` }} />
               </div>
+              {/**
+                * مرحلهٔ جاری (۲٫۱٫۳۵): گزارشِ کاربر «۹۰٪ — در این‌جا ماند» و
+                * معلوم نبود کدام تکه گیر کرده است.
+                */}
+              <p className="status-meta">
+                {local.loadStage === 'assets'
+                  ? 'فایل‌های موتور (هستهٔ ONNX و فونمایزر) از دامنهٔ خودِ برنامه گرفته می‌شوند.'
+                  : 'هستهٔ ONNX و فونمایزر یک‌بار بالا می‌آیند؛ اگر بیش از ۹۰ ثانیه بی‌پاسخ بماند، پیامِ علت‌دار می‌آید.'}
+              </p>
             </>
           ) : null}
         </div>

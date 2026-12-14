@@ -37,7 +37,18 @@ export const localTts = {
     return prepared;
   },
   getInfo() {
-    return { supported: true, prepared, busy: false, percent: 0, error: null };
+    /** warm از ۲٫۱٫۳۵ لازم است: نریشن فقط پس از گام ۲ ادامه می‌دهد */
+    const fail = (globalThis as any).__WARM_FAIL === true;
+    return {
+      supported: true,
+      prepared,
+      warm: prepared && !fail,
+      loading: false,
+      busy: false,
+      percent: 0,
+      error: null,
+      message: fail ? 'بارگذاری در مرحلهٔ هستهٔ ONNX بیش از ۹۰ ثانیه بی‌پاسخ ماند؛ F5.' : null,
+    };
   },
   async ensureReady() {
     calls.push('ensureReady');
@@ -164,6 +175,16 @@ check(
   calls.some((entry) => String(entry).startsWith('synthesize:')),
   'صدا با مدل ساخته شد (نه با گفتارِ مرورگر)',
 );
+
+/**
+ * گام ۲ اگر شکست بخورد، نریشن نباید جمله‌به‌جمله همان خطا را تکرار کند
+ * (۲٫۱٫۳۵): یک پیامِ علت‌دار و توقف.
+ */
+globalThis.__WARM_FAIL = true;
+const stopped = await narrator.prepare(['جمله‌ی تازه برای آزمون.'], settings, { engine: 'local' });
+const stoppedMessage = narrator.getInfo().prepareMessage ?? '';
+check(stopped.total === 0, 'پس از شکستِ گام ۲ جمله‌ای ساخته نمی‌شود');
+check(stoppedMessage.includes('بی‌پاسخ'), 'پیامِ شکستِ گام ۲ در نریشن دیده می‌شود');
 
 console.log(failed ? failed + ' بررسی شکست خورد.' : 'همه‌ی بررسی‌ها درست است.');
 process.exit(failed ? 1 : 0);

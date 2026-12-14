@@ -11,6 +11,7 @@
  * اجرا: npm run tts:assets:check
  */
 import { access, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -94,6 +95,33 @@ try {
   check(
     mod.localRuntimeAsset(cdn, '/app/') === '/app/model-assets/ort-wasm-simd.wasm',
     'مسیرِ پایهٔ برنامه رعایت می‌شود',
+  );
+
+  /** ۲-ب) پیش‌بارگذاری و برچسب‌ها (۲٫۱٫۳۵) */
+  check(
+    mod.runtimeAssetUrl('piper_phonemize.data') === '/model-assets/piper_phonemize.data',
+    'نشانیِ محلیِ دارایی بدونِ سند هم درست ساخته می‌شود',
+  );
+  check(
+    [...mod.RUNTIME_ASSET_FILES].every((name) => typeof mod.RUNTIME_ASSET_LABELS[name] === 'string'),
+    'هر چهار دارایی برچسبِ فارسی دارند (پیامِ خطا نامِ فایل را می‌گوید)',
+  );
+  let quiet = true;
+  try {
+    await mod.warmRuntimeAssets();
+  } catch {
+    quiet = false;
+  }
+  check(quiet, 'پیش‌بارگذاری در محیطِ بدونِ مرورگر بی‌خطر است');
+
+  const viteConfig = await readFile(path.join(root, 'vite.config.ts'), 'utf8');
+  check(
+    viteConfig.includes("'application/wasm'"),
+    'سرورِ توسعه فایلِ wasm را با نوعِ درست (application/wasm) سرو می‌کند',
+  );
+  check(
+    viteConfig.includes('Accept-Ranges') && viteConfig.includes('Content-Range'),
+    'سرورِ توسعه درخواستِ بازه‌ای (Range) را پاسخ می‌دهد',
   );
 
   /** ۳) رهگیرِ fetch کتابخانه از همین نگاشت استفاده می‌کند */

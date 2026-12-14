@@ -8,6 +8,7 @@ import {
   voiceInArchive,
 } from 'fa-tts';
 import type { FaTts } from 'fa-tts';
+import { warmRuntimeAssets } from './modelAssets';
 
 /**
  * پل میان کتابخانه‌ی مستقل `packages/fa-tts` و برنامه.
@@ -32,6 +33,19 @@ export const LOCAL_TTS_VOICES = [
 ] as const;
 
 export type LocalVoiceId = (typeof LOCAL_TTS_VOICES)[number]['id'];
+
+/**
+ * مرحلهٔ جاریِ گام ۲ (۲٫۱٫۳۵): «فایل‌های موتور» یا «هستهٔ ONNX و فونمایزر».
+ *
+ * گزارش کاربر: «گام ۲ · بارگذاری موتور گفتار · ۹۰٪ — در این‌جا ماند». نوار
+ * تنها نمی‌گوید کدام تکه گیر کرده؛ این برچسب همان را می‌گوید.
+ */
+export type LocalLoadStage = 'assets' | 'engine';
+
+export const LOAD_STAGE_LABELS: Record<LocalLoadStage, string> = {
+  assets: 'فایل‌های موتور گفتار',
+  engine: 'هستهٔ ONNX و فونمایزر',
+};
 
 export interface LocalTtsState {
   /** مرورگر موتور مدل را اجرا می‌کند */
@@ -74,6 +88,10 @@ export interface LocalTtsState {
    * می‌بیند کاری در جریان است، نه یک نوارِ بی‌حرکت.
    */
   loadPercent: number;
+  /** مرحلهٔ جاریِ گام ۲؛ `null` یعنی گام ۲ در جریان نیست (۲٫۱٫۳۵) */
+  loadStage: LocalLoadStage | null;
+  /** ثانیه‌های سپری‌شده از آغازِ گام ۲ — نوارِ بی‌حرکت نباید تنها نشانه باشد (۲٫۱٫۳۵) */
+  loadSeconds: number;
   /**
    * فایل‌های مدل در مرورگر هستند ولی خواندن با آن‌ها کار نکرد (۲٫۱٫۳۲).
    *
@@ -96,6 +114,15 @@ type Listener = (state: LocalTtsState) => void;
 const STORAGE_KEY = 'present-studio.local-tts';
 /** سقفِ زمانیِ آماده‌سازی؛ بعد از آن UI روی «آماده‌سازی» نمی‌ماند */
 const PREPARE_DEADLINE_MS = 5 * 60_000;
+/**
+ * سقفِ انتظار برای بالا آمدنِ هستهٔ ONNX و فونمایزر (۲٫۱٫۳۵).
+ *
+ * گزارش کاربر: «گام ۲ · ۹۰٪ — در این‌جا ماند». بارگذاریِ wasm در مرورگر چنان
+ * طول می‌کشد که تا امروز هیچ سقفی نداشت؛ اگر کتابخانه بی‌صدا شکست بخورد
+ * (Promiseِ فونمایزر هرگز settle نمی‌شود) کاربر تا ابد منتظر می‌ماند. این عدد
+ * با «ثانیه‌های سپری‌شده» در UI دیده می‌شود و در پایان پیامِ علت‌دار می‌دهد.
+ */
+const ENGINE_DEADLINE_MS = 90_000;
 const MIRROR_KEY = 'present-studio.local-tts-mirror';
 
 function readMirror(): string {
@@ -169,6 +196,15 @@ class LocalTts {
   private retrying = false;
   /** موتور در این نشست بارگذاری شده است (۲٫۱٫۳۳) */
   private warmed = false;
+  /** کارِ جاریِ گام ۲؛ callerهای دوم به همین Promise می‌رسند (۲٫۱٫۳۵) */
+  private loadTask: Promise<boolean> | null = null;
+  /**
+   * نسلِ گام ۲ (۲٫۱٫۳۵): نتیجهٔ دیررسِ بارگذاریِ قدیمی نباید وضعیتِ تازه
+   * (مثلاً پس از پاک‌کردنِ مدل یا تغییرِ صدا) را خراب کند.
+   */
+  private loadRevision = 0;
+  /** سقفِ انتظارِ گام ۲ (قابلِ تغییر برای آزمون یا شبکهٔ کند) */
+  private engineDeadlineMs = ENGINE_DEADLINE_MS;
   private state: LocalTtsState = {
     supported: typeof window !== 'undefined' && supportsInBrowserModel(),
     prepared: false,
@@ -184,6 +220,8 @@ class LocalTts {
     loading: false,
     warm: false,
     loadPercent: 0,
+    loadStage: null,
+    loadSeconds: 0,
     readFailed: false,
     queued: 0,
   };
@@ -294,7 +332,22 @@ class LocalTts {
       /* بی‌اثر */
     }
     this.warmed = false;
-    this.set({ voiceId, prepared: false, percent: 0, error: null, message: null, warm: false });
+    /** بارگذاریِ صدای قبلی رها می‌شود تا نتیجهٔ دیررس وضعیتِ صدای تازه را خراب نکند */
+    this.loadRevision += 1;
+    this.loadTask = null;
+    this.set({
+      voiceId,
+      prepared: false,
+      percent: 0,
+      error: null,
+      message: null,
+      warm: false,
+      readFailed: false,
+      loading: false,
+      loadStage: null,
+      loadSeconds: 0,
+      loadPercent: 0,
+    });
     if (this.state.supported) void this.refreshStored();
   }
 
@@ -326,6 +379,12 @@ class LocalTts {
       const stored = await this.refreshStored();
       if (stored) {
         this.set({ prepared: true, message: 'مدل گفتار از قبل در این مرورگر ذخیره است؛ دانلود لازم نیست.' });
+        /**
+         * وقتی مدل از قبل ذخیره است، گام ۲ همین‌جا و بی‌درنگ شروع می‌شود
+         * (۲٫۱٫۳۵): پیش‌تر تا اولین جمله صبر می‌کرد و چیپ هیچ نوارِ گامی
+         * نشان نمی‌داد، پس کاربر نمی‌دانست بارگذاری در جریان است.
+         */
+        await this.warmUp();
         return true;
       }
       return this.download();
@@ -336,32 +395,145 @@ class LocalTts {
   /**
    * بارگذاریِ موتور (هستهٔ ONNX + فونمایزر) یک‌بار در هر نشست (۲٫۱٫۳۳).
    *
+   * ۲٫۱٫۳۵: سه ایرادِ گزارش‌شده رفع شده است:
+   *  - «گام ۲ · ۹۰٪ — در این‌جا ماند»: بارگذاری سقفِ زمانی دارد؛ اگر بی‌پاسخ
+   *    بماند، پیامِ علت‌دار می‌آید و نوار روی ۹۰٪ یخ نمی‌زند.
+   *  - «کدام مرحله؟»: `loadStage` مرحلهٔ جاری را می‌گوید و `loadSeconds`
+   *    ثانیه‌ها را؛ درصدِ گام اول از بایت‌های واقعیِ همان چهار فایل می‌آید.
+   *  - «بی‌صدا گم می‌شود»: فایل‌های موتور پیش از خودِ موتور گرفته می‌شوند، پس
+   *    اگر فایلی ۴۰۴ بود یا شبکه قفل شد، نامِ همان فایل در پیام است.
+   *
    * یک جملهٔ کوتاه ساخته می‌شود تا موتور واقعاً بالا بیاید؛ همان مسیرِ آزمونِ
    * خواندن. اگر شکست خورد، `readFailed` روشن می‌شود و صدازدنِ بعدی دوباره
    * تلاش می‌کند.
    */
-  private async warmUp(): Promise<void> {
-    if (this.warmed || !this.state.supported) return;
-    if (this.state.loading) return;
+  private warmUp(): Promise<boolean> {
+    if (this.warmed) return Promise.resolve(true);
+    if (!this.state.supported) return Promise.resolve(false);
+    /** caller دوم (پخش/چیپ/پیش‌ساخت) به همان بارگذاریِ جاری می‌رسد */
+    if (this.loadTask) return this.loadTask;
+    const task = this.load().finally(() => {
+      if (this.loadTask === task) this.loadTask = null;
+    });
+    this.loadTask = task;
+    return task;
+  }
+
+  /** بدنهٔ گام ۲: فایل‌های موتور → هستهٔ ONNX و فونمایزر → آزمونِ کوتاه */
+  private async load(): Promise<boolean> {
+    const revision = ++this.loadRevision;
+    const startedAt = Date.now();
     this.set({
       loading: true,
-      loadPercent: 5,
-      message: 'در حال بارگذاری موتور گفتار…',
+      loadStage: 'assets',
+      loadPercent: 2,
+      loadSeconds: 0,
+      message: 'گام ۲ › فایل‌های موتور گفتار در حال آمدن است…',
     });
-    /** نوارِ آرام تا ۹۰٪؛ پایانِ کار آن را به ۱۰۰ می‌برد */
-    const timer = globalThis.setInterval(() => {
-      if (!this.state.loading) return;
-      const next = this.state.loadPercent + Math.max(1, (90 - this.state.loadPercent) / 8);
-      this.set({ loadPercent: Math.min(90, Math.round(next)) });
-    }, 220);
+    const clock = globalThis.setInterval(() => {
+      if (revision !== this.loadRevision) return;
+      this.set({ loadSeconds: Math.round((Date.now() - startedAt) / 1000) });
+    }, 500);
+    let creep: ReturnType<typeof globalThis.setInterval> | null = null;
     try {
-      await this.selfCheck();
-      this.warmed = true;
-      if (!this.state.readFailed) this.set({ message: null });
+      /**
+       * گام ۲-الف: همان چهار فایلِ محلی. درصدِ نوار از بایت‌های واقعی می‌آید
+       * (۲ تا ۴۷) و اگر فایلی نیاید، همین‌جا با نامش خطا می‌دهد.
+       */
+      await warmRuntimeAssets({
+        onProgress: (progress) => {
+          if (revision !== this.loadRevision) return;
+          this.set({ loadPercent: 2 + Math.round(progress.percent * 0.45) });
+        },
+      });
+      if (revision !== this.loadRevision) return false;
+      this.set({
+        loadStage: 'engine',
+        loadPercent: 50,
+        message: 'گام ۲ › هستهٔ ONNX و فونمایزر بالا می‌آید…',
+      });
+      /** نوارِ آرام تا ۸۸٪؛ پایانِ کار آن را به ۱۰۰ می‌برد */
+      creep = globalThis.setInterval(() => {
+        if (revision !== this.loadRevision || !this.state.loading) return;
+        const current = this.state.loadPercent;
+        if (current >= 88) return;
+        this.set({ loadPercent: Math.min(88, Math.round(current + Math.max(1, (88 - current) / 10))) });
+      }, 900);
+      const ok = await this.selfCheck(this.engineDeadlineMs);
+      if (revision !== this.loadRevision) return false;
+      this.warmed = ok;
+      if (ok && this.state.message?.startsWith('گام ۲')) this.set({ message: null });
+      return ok;
+    } catch (error) {
+      if (revision !== this.loadRevision) return false;
+      const detail = error instanceof Error ? error.message : String(error ?? '');
+      this.warmed = false;
+      /**
+       * فایل‌های مدل سالماند؛ مشکل در فایل‌های **موتور** بود. پیام نامِ فایل و
+       * علت را می‌گوید (بی‌شبکه؟ ۴۰۴؟ قفل؟) تا کاربر بداند چه کاری کند.
+       */
+      this.set({ readFailed: true, message: detail || 'بارگذاریِ موتور گفتار ناموفق بود.' });
+      return false;
     } finally {
-      globalThis.clearInterval(timer);
-      this.set({ loading: false, warm: this.warmed, loadPercent: this.warmed ? 100 : 0 });
+      globalThis.clearInterval(clock);
+      if (creep) globalThis.clearInterval(creep);
+      this.set({
+        loading: false,
+        loadStage: null,
+        loadSeconds: Math.round((Date.now() - startedAt) / 1000),
+        warm: this.warmed,
+        loadPercent: this.warmed ? 100 : 0,
+      });
     }
+  }
+
+  /**
+   * سقفِ زمانیِ یک کار (۲٫۱٫۳۵): به‌جای انتظارِ بی‌پایان، «تمام شد» یا
+   * «بی‌پاسخ ماند» برمی‌گرداند. Promiseِ بازنده هم مدیریت می‌شود تا خطای
+   * دیررسِ آن به unhandled rejection تبدیل نشود.
+   */
+  private async within<T>(
+    work: Promise<T>,
+    ms: number,
+  ): Promise<{ ok: true; value: T } | { ok: false; timeout: true }> {
+    let timer: ReturnType<typeof globalThis.setTimeout> | null = null;
+    const settled = work.then(
+      (value) => ({ status: 'value' as const, value }),
+      (error) => ({ status: 'error' as const, error }),
+    );
+    const expired = new Promise<{ status: 'timeout' }>((resolve) => {
+      timer = globalThis.setTimeout(() => resolve({ status: 'timeout' as const }), Math.max(1, ms));
+    });
+    try {
+      const result = await Promise.race([settled, expired]);
+      if (result.status === 'value') return { ok: true, value: result.value };
+      if (result.status === 'error') throw result.error;
+      return { ok: false, timeout: true };
+    } finally {
+      if (timer) globalThis.clearTimeout(timer);
+    }
+  }
+
+  /** پیامِ گام ۲ وقتی سقفِ زمانی تمام می‌شود؛ علت و اقدام را می‌گوید */
+  private loadTimeoutMessage(seconds: number): string {
+    const stage = this.state.loadStage ? LOAD_STAGE_LABELS[this.state.loadStage] : 'هستهٔ ONNX و فونمایزر';
+    return `بارگذاریِ موتور گفتار در مرحلهٔ «${stage}» بیش از ${seconds} ثانیه بی‌پاسخ ماند؛ صفحه را دوباره باز کن (F5) و اگر باز هم ماند، «پاک‌کردن مدل و آماده‌سازی از نو» را بزن.`;
+  }
+
+  /**
+   * سقفِ انتظارِ گام ۲ را عوض می‌کند (آزمون یا شبکهٔ خیلی کند).
+   * مقدارِ کوچک‌تر از ۱۰۰ میلی‌ثانیه پذیرفته نمی‌شود.
+   */
+  setEngineDeadline(ms: number): void {
+    if (Number.isFinite(ms) && ms > 0) this.engineDeadlineMs = Math.max(100, Math.round(ms));
+  }
+
+  /** تلاشِ دوبارهٔ گام ۲ بدون پاک‌کردنِ مدل (۲٫۱٫۳۵) */
+  async retryLoad(): Promise<boolean> {
+    if (this.state.loading) return false;
+    this.warmed = false;
+    this.set({ readFailed: false, message: null, loadPercent: 0, loadSeconds: 0, warm: false });
+    return this.warmUp();
   }
 
   /** ثبتِ کارِ مدل و آزادکردنِ قفل پس از پایان (موفق یا ناموفق) */
@@ -515,20 +687,33 @@ class LocalTts {
   }
 
   /**
-   * آزمونِ کوتاهِ خودکارِ مدل پس از آماده‌سازی (۲٫۱٫۳۱).
+   * آزمونِ کوتاهِ خودکارِ مدل (۲٫۱٫۳۱).
    *
-   * یک واژهٔ کوتاه می‌خوانیم تا معلوم شود مدل واقعاً کار می‌کند. اگر بارِ اول
-   * شکست خورد، یک‌بار دیگر با موتورِ تازه امتحان می‌کنیم؛ فقط اگر باز هم نشد
-   * مدل را پاک می‌کنیم و پیامِ دقیق می‌دهیم. عمداً از `instance()` مستقیم
-   * استفاده می‌شود، نه `synthesize()`؛ وگرنه پشتِ قفلِ خودمان گیر می‌کردیم.
+   * یک واژهٔ کوتاه می‌خوانیم تا معلوم شود موتور/مدل واقعاً کار می‌کند. اگر بارِ
+   * اول شکست خورد، یک‌بار دیگر با موتورِ تازه امتحان می‌کنیم؛ فقط اگر باز هم
+   * نشد پیامِ دقیق می‌دهیم. عمداً از `instance()` مستقیم استفاده می‌شود، نه
+   * `synthesize()`؛ وگرنه پشتِ قفلِ خودمان گیر می‌کردیم.
+   *
+   * ۲٫۱٫۳۵: هر تلاش زیرِ «سقفِ زمانی» انجام می‌شود. `selfCheck` داخلِ
+   * کتابخانه در یک Promiseِ بی‌پایان می‌تواند گم شود (فونمایزر اگر بی‌صدا
+   * abort شود هیچ‌وقت settle نمی‌کند) و همان چیزی بود که نوار را روی ۹۰٪
+   * میخکوب می‌کرد.
    */
-  private async selfCheck(): Promise<void> {
+  private async selfCheck(deadlineMs: number): Promise<boolean> {
     let reason = '';
+    const startedAt = Date.now();
     for (const attempt of [1, 2]) {
+      const remaining = deadlineMs - (Date.now() - startedAt);
+      if (remaining <= 0) break;
       try {
-        await this.instance().synthesize('سلام');
+        const result = await this.within(this.instance().synthesize('سلام'), remaining);
+        if (!result.ok) {
+          const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+          this.set({ readFailed: true, message: this.loadTimeoutMessage(seconds) });
+          return false;
+        }
         if (this.state.readFailed) this.set({ readFailed: false, message: null });
-        return;
+        return true;
       } catch (error) {
         reason = error instanceof Error ? error.message : String(error ?? '');
         if (attempt === 1) {
@@ -538,10 +723,13 @@ class LocalTts {
         }
       }
     }
-    this.set({
-      readFailed: true,
-      message: `فایل‌های مدل سالم‌اند ولی خواندن کار نکرد${reason ? ` (${reason})` : ''}؛ «پاک‌کردن مدل» و آماده‌سازی از نو.`,
-    });
+    if (reason) {
+      this.set({
+        readFailed: true,
+        message: `فایل‌های مدل سالم‌اند ولی خواندن کار نکرد (${reason})؛ «پاک‌کردن مدل» و آماده‌سازی از نو.`,
+      });
+    }
+    return false;
   }
 
   /**
@@ -575,7 +763,16 @@ class LocalTts {
     try {
       if (this.modelTask) await this.modelTask.catch(() => false);
       /** موتور پیش از اولین جمله باید بالا آمده باشد (۲٫۱٫۳۳) */
-      await this.warmUp();
+      const warm = await this.warmUp();
+      /**
+       * اگر گام ۲ شکست خورده باشد، این‌جا با پیامِ علت‌دار برمی‌گردیم (۲٫۱٫۳۵).
+       * پیش‌تر فقط صبر می‌کردیم و جمله پشتِ یک موتورِ مرده تا ابد می‌ماند.
+       */
+      if (!warm) {
+        throw new Error(
+          this.state.message ?? 'بارگذاریِ موتور گفتار ناموفق بود؛ «تلاش دوباره» را بزن.',
+        );
+      }
       /** نوبتِ خودمان در صفِ استنتاج */
       await previous.catch(() => undefined);
       const audio = await this.infer(sentence);
@@ -631,6 +828,8 @@ class LocalTts {
     }
     this.revision += 1;
     this.lastWarning = null;
+    this.loadRevision += 1;
+    this.loadTask = null;
     this.set({
       prepared: false,
       percent: 0,
@@ -639,6 +838,10 @@ class LocalTts {
       error: null,
       readFailed: false,
       warm: false,
+      loadStage: null,
+      loadSeconds: 0,
+      loadPercent: 0,
+      loading: false,
     });
     this.warmed = false;
   }

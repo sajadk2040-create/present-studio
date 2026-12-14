@@ -71,6 +71,10 @@ export function createFaTts(options: Opts = {}) {
       if (mode === 'readfail') {
         throw new Error('RuntimeError: failed to create session');
       }
+      /** «گام ۲ · ۹۰٪ — در این‌جا ماند» (۲٫۱٫۳۵): موتور بی‌پاسخ می‌ماند */
+      if (mode === 'hang') {
+        return new Promise<ArrayBuffer>(() => {});
+      }
       (globalThis as any).__STUB_SYNTH_BUSY = true;
       await new Promise((r) => setTimeout(r, 15));
       (globalThis as any).__STUB_SYNTH_BUSY = false;
@@ -90,7 +94,15 @@ export function storedVoices(): Promise<string[]> {
   const mode = (globalThis as any).__STUB_MODE ?? 'download';
   const after = (globalThis as any).__STUB_AFTER_PREPARE === true;
   return new Promise((resolve) =>
-    setTimeout(() => resolve(mode === 'partial' && after ? ['fa_IR-gyro-medium'] : []), 120),
+    setTimeout(
+      () =>
+        resolve(
+          (mode === 'partial' && after) || mode === 'hang' || mode === 'assetfail'
+            ? ['fa_IR-gyro-medium']
+            : [],
+        ),
+      120,
+    ),
   );
 }
 
@@ -133,10 +145,30 @@ try {
   /* در بعضی نسخه‌های node فقظ‌خواندنی است؛ بی‌اهمیت است */
 }
 (globalThis as any).__STUB_MODE = process.env.MODE ?? 'download';
+/**
+ * محیطِ مرورگرِ کوچکِ تازه برای «فایلِ موتور نیامد» (۲٫۱٫۳۵): چهار فایلِ
+ * موتور از دامنهٔ برنامه گرفته می‌شوند و فایلِ آخر ۴۰۴ می‌دهد.
+ */
+if (process.env.MODE === 'assetfail') {
+  (globalThis as any).document = { baseURI: 'https://app.test/studio/' };
+  (globalThis as any).fetch = async (url: any) => {
+    const href = String(url);
+    if (href.endsWith('piper_phonemize.data')) {
+      return new Response('missing', { status: 404 });
+    }
+    return new Response(new Uint8Array(2048), {
+      status: 200,
+      headers: { 'Content-Length': '2048' },
+    });
+  };
+}
 /** پیش‌مقدارِ حافظه: صدای قدیمیِ «امیر» باید به «گرو» منتقل شود */
 if (process.env.SEED_VOICE) memory.set(process.env.SEED_VOICE, process.env.SEED_VOICE_VALUE ?? '');
 
 const { localTts } = await import('./src/lib/localTts');
+
+/** سقفِ زمانیِ کوتاه تا آزمونِ «بی‌پاسخ ماندن» چند ثانیه طول نکشد */
+if (process.env.MODE === 'hang') localTts.setEngineDeadline(Number(process.env.DEADLINE_MS ?? 1200));
 
 const states: any[] = [];
 localTts.subscribe((s: any) => states.push({ ...s }));
@@ -205,6 +237,54 @@ if (process.env.MODE === 'download') {
     states.some((s: any) => s.loading === true && s.loadPercent > 0 && s.loadPercent < 100),
     'نوارِ بارگذاری در میانه هم حرکت می‌کند',
   );
+} else if (process.env.MODE === 'hang') {
+  /**
+   * گزارشِ کاربر: «گام ۲ · بارگذاری موتور گفتار · ۹۰٪ — در این‌جا ماند» (۲٫۱٫۳۵).
+   * موتور هیچ‌وقت پاسخ نمی‌دهد؛ بارگذاری باید با پیامِ علت‌دار بسته شود، نه
+   * اینکه تا ابد روی ۹۰٪ بماند.
+   */
+  check(
+    states.some((s: any) => s.loading === true && s.loadStage === 'engine'),
+    'مرحلهٔ «هستهٔ ONNX و فونمایزر» در وضعیت دیده می‌شود',
+  );
+  check(
+    states.some((s: any) => s.loading && s.loadPercent > 50 && s.loadPercent < 100),
+    'نوار در مرحلهٔ هسته هم بالا می‌رود',
+  );
+  check(after.loading === false, 'بارگذاری در پایان بسته می‌شود (روی ۹۰٪ نمی‌ماند)');
+  check(after.warm === false, 'موتور «آماده» اعلام نمی‌شود');
+  check(after.readFailed === true, 'شکستِ گام ۲ در وضعیت روشن است');
+  check(String(after.message ?? '').includes('بی‌پاسخ ماند'), 'پیامِ سقفِ زمانی می‌آید');
+  check(String(after.message ?? '').includes('هستهٔ ONNX'), 'نامِ مرحله در پیام است');
+  check(after.loadSeconds > 0, 'ثانیه‌های سپری‌شده در وضعیت هست');
+  const failedSpeak = await localTts.synthesize('سلام').then(
+    () => 'ok',
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+  check(failedSpeak !== 'ok', 'ساختِ صدا پس از شکست بی‌پاسخ نمی‌ماند');
+  check(String(failedSpeak).includes('بی‌پاسخ ماند'), 'خطای ساختِ صدا علت را می‌گوید');
+} else if (process.env.MODE === 'assetfail') {
+  /**
+   * فایلِ «دادهٔ فونمایزر» ۴۰۴ می‌دهد: پیام باید نامِ همان فایل و کدِ HTTP را
+   * بگوید (۲٫۱٫۳۵)، نه اینکه بارگذاری بی‌صدا بماند.
+   */
+  check(
+    states.some((s: any) => s.loading === true && s.loadStage === 'assets'),
+    'مرحلهٔ «فایل‌های موتور» در وضعیت دیده می‌شود',
+  );
+  check(
+    states.some((s: any) => s.loading && s.loadPercent > 2 && s.loadPercent < 50),
+    'نوارِ گامِ فایل‌ها از بایت‌های واقعی بالا می‌رود',
+  );
+  check(String(after.message ?? '').includes('دادهٔ فونمایزر'), 'نامِ فایلِ نیامده در پیام است');
+  check(String(after.message ?? '').includes('404'), 'کدِ HTTP در پیام است');
+  check(after.loading === false, 'حالتِ بارگذاری بسته می‌شود');
+  check(after.readFailed === true, 'شکست برای «تلاشِ دوباره» علامت می‌خورد');
+  const assetSpeak = await localTts.synthesize('سلام').then(
+    () => 'ok',
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+  check(assetSpeak !== 'ok', 'ساختِ صدا با فایلِ ناقص اجرا نمی‌شود');
 } else if (process.env.MODE === 'partial') {
   /**
    * «پس از دانلود پیامِ آماده نشد» (۲٫۱٫۳۱): بایت‌ها آمده‌اند ولی پاسخِ
@@ -253,6 +333,8 @@ try {
     { mode: 'partial', env: {} },
     { mode: 'readfail', env: {} },
     { mode: 'quota', env: {} },
+    { mode: 'hang', env: { DEADLINE_MS: '1200' } },
+    { mode: 'assetfail', env: {} },
     {
       mode: 'voice',
       env: { SEED_VOICE: 'present-studio.local-tts', SEED_VOICE_VALUE: 'fa_IR-amir-medium' },

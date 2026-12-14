@@ -130,7 +130,7 @@ import { StreetPicker, type PickedPoint } from './components/StreetPicker';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CITIES, CITY_MAP } from './data/cities';
 import { toFa } from './lib/timeline';
-import { localTts } from './lib/localTts';
+import { LOAD_STAGE_LABELS, localTts } from './lib/localTts';
 import { normalizeAudioTrack, normalizeClip, type ClipAudioTrack } from './lib/clip';
 import type { LoopRegion } from './lib/loop';
 import type { FocusScene, MapScene, MediaItem } from './types';
@@ -2891,22 +2891,43 @@ export default function App() {
               ) : localModel.loading ? (
                 <>
                   <span className="model-warm-label">
-                    گام ۲ · بارگذاری موتور گفتار · {toFa(Math.round(localModel.loadPercent))}٪
+                    گام ۲ · بارگذاری موتور گفتار
+                    {localModel.loadStage ? ` — ${LOAD_STAGE_LABELS[localModel.loadStage]}` : ''} ·{' '}
+                    {toFa(Math.round(localModel.loadPercent))}٪
+                    {localModel.loadSeconds >= 3
+                      ? ` · ${toFa(localModel.loadSeconds)} ثانیه`
+                      : ''}
                   </span>
                   <span className="model-warm-bar" aria-hidden="true">
                     <span style={{ width: `${Math.max(3, localModel.loadPercent)}%` }} />
                   </span>
                   <span className="model-warm-note">
-                    مدل ذخیره است؛ هستهٔ اجرا و فونمایزر یک‌بار بالا می‌آیند. تا پایانِ این
-                    گام، ساختِ صدا شروع نمی‌شود.
+                    {localModel.loadStage === 'assets'
+                      ? 'فایل‌های موتور (هستهٔ ONNX و فونمایزر) از دامنهٔ خودِ برنامه گرفته می‌شوند.'
+                      : 'مدل ذخیره است؛ هستهٔ ONNX و فونمایزر یک‌بار بالا می‌آیند. تا پایانِ این گام، ساختِ صدا شروع نمی‌شود.'}
                   </span>
                 </>
               ) : localModel.readFailed ? (
                 <>
-                  <span className="model-warm-label">مدل هست، ولی خواندن کار نمی‌کند</span>
+                  <span className="model-warm-label">
+                    مدل هست، ولی موتور گفتار بالا نمی‌آید
+                  </span>
                   {localModel.message ? (
                     <span className="model-warm-note">{localModel.message}</span>
                   ) : null}
+                  {/**
+                    * «تلاشِ دوباره» پیش از پاک‌کردن (۲٫۱٫۳۵): اگر فایل‌های موتور
+                    * نیامده باشند، پاک‌کردنِ مدل کاری را درست نمی‌کند.
+                    */}
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    onClick={() => {
+                      void localTts.retryLoad();
+                    }}
+                  >
+                    تلاشِ دوبارهٔ بارگذاری
+                  </button>
                   <button
                     type="button"
                     className="soft-btn"

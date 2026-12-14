@@ -33,7 +33,8 @@ const outfile = path.join(dir, 'speech-text.mjs');
 const localStubSource = `
 export const localTts = {
   get ready() { return true; },
-  getInfo() { return { supported: true, prepared: true, busy: false, percent: 100, error: null }; },
+  /** warm از ۲٫۱٫۳۵ لازم است: نریشن پس از گام ۲ ادامه می‌دهد */
+  getInfo() { return { supported: true, prepared: true, warm: true, loading: false, busy: false, percent: 100, error: null, message: null }; },
   async ensureReady() { return true; },
   async synthesize() { return new Blob([]); },
   has() { return false; },

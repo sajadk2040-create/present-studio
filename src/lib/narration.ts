@@ -1164,6 +1164,20 @@ export class Narrator {
         this.emit();
         return { done: 0, total: 0, failed: 0 };
       }
+      /**
+       * گام ۲ (بارگذاریِ موتور) اگر شکست بخورد، ۲۲ جمله را نباید پشتِ سرِ هم
+       * بفرستیم تا هر کدام یک‌بار همان خطا را بدهند (۲٫۱٫۳۵)؛ دلیلِ واقعی
+       * (نامِ فایلِ نیامده یا سقفِ زمانی) همان‌جا گفته می‌شود.
+       */
+      const warmed = localTts.getInfo();
+      if (!warmed.warm) {
+        this.preparing = false;
+        this.prepareMessage =
+          warmed.message ??
+          'بارگذاریِ موتور گفتار ناموفق بود؛ در چیپِ بالای بوم «تلاشِ دوبارهٔ بارگذاری» را بزن.';
+        this.emit();
+        return { done: 0, total: 0, failed: 0 };
+      }
     }
 
     this.prepareToken += 1;
