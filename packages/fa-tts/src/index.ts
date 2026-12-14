@@ -44,6 +44,8 @@ export {
   VOCALIZED_FORMS,
   DOUBLED_HE_STEMS,
   canonicalShadda,
+  doubledAsSukun,
+  engineForm,
   doubledHeForm,
   honorShadda,
   needsBareForm,

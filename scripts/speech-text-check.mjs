@@ -149,8 +149,8 @@ check(
   `دقیق=${pauses(precise)} روان=${pauses(smooth)}`,
 );
 
-// شکلِ کانونیکِ موتور: «م ُ ت ّ َ ص ِ ل» (تشدید پیش از حرکت می‌آید)
-const EXPECTED = '\u0645\u064f\u062a\u0651\u064e\u0635\u0650\u0644';
+// شکلِ موتور (۲٫۱٫۳۶): «م ُ ت ْ ت َ ص ِ ل» — حرف + سکون + حرف، نه تشدید پیش از حرکت
+const EXPECTED = '\u0645\u064f\u062a\u0652\u062a\u064e\u0635\u0650\u0644';
 const withWord = 'کابلِ متصل قطع شد.';
 const preciseWord = speechText(withWord, { ...base, prosody: 'precise' });
 const smoothWord = speechText(withWord, { ...base, prosody: 'smooth' });

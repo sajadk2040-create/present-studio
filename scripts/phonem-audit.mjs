@@ -12,9 +12,16 @@
  *      تازه‌ای را که در فهرست نیستند پیشنهاد می‌دهد.
  *   ۴) حرکتِ چسبیده به «ا» را در واژگان می‌گیرد (مصوت را کشیده می‌کند).
  *
+ * ۵) **موتورِ سنجش، همان موتورِ مرورگر است** (۲٫۱٫۳۶): پیش‌تر این ابزار با
+ *    `piper_phonemize` پایتون می‌سنجید که espeak-ng تازه‌تری دارد؛ آن نسخه
+ *    تشدید را می‌فهمد ولی نسخهٔ wasm که در مرورگر اجرا می‌شود نمی‌فهمد و
+ *    خودِ واژهٔ «تشدید» را می‌خوانَد. نتیجه: آزمون‌ها سبز بودند و کاربر
+ *    «متصل» را غلط می‌شنید. حالا اوّل با `piper_phonemize.wasm` (همان فایلِ
+ *    کنارِ برنامه) سنجیده می‌شود و پایتون فقط پشتیبان است.
+ * ۶) هیچ خروجی‌ای نباید فونمِ «تشدید» (`aʃdid`) داشته باشد — نگهبانِ کلیِ
+ *    همین خانواده از خطا.
+ *
  * اجرا: npm run tts:phonem
- * (به `python3` + `piper_phonemize` نیاز دارد؛ اگر نبود، پیام می‌دهد و رد
- *  می‌شود — دروازه‌های دیگر به این ابزار وابسته نیستند.)
  */
 import { spawnSync } from 'node:child_process';
 import { build } from 'esbuild';
@@ -46,8 +53,75 @@ const hasDoubled = (phon) => {
   return units.some((unit, index) => unit === units[index + 1] && !'ɑaeiouə'.includes(unit));
 };
 
-/** فونمِ چند متن با یک بار صدا زدنِ python (سریع‌تر از تک‌تک) */
-function phonemize(texts) {
+/**
+ * فونم با موتورِ **همان** مرورگر: `piper_phonemize.wasm` از `node_modules`.
+ *
+ * همهٔ متن‌ها در یک فراخوانی (`--input` به‌صورتِ آرایه) فرستاده می‌شوند؛ هر
+ * جمله یک خطِ JSON برمی‌گرداند، به همان ترتیب. اگر بستهٔ wasm در دسترس نبود،
+ * پایتون پشتیبان است.
+ */
+async function wasmPhonemize(texts) {
+  const buildDir = path.join(root, 'node_modules/@diffusionstudio/piper-wasm/build');
+  let module;
+  try {
+    module = await import(pathToFileURL(path.join(buildDir, 'piper_phonemize.js')).href);
+  } catch (error) {
+    return { error: `مودولِ wasm پیدا نشد: ${error.message}` };
+  }
+  const create = module.default;
+  if (typeof create !== 'function') return { error: 'createPiperPhonemize در دسترس نیست' };
+  const lines = [];
+  /** خروجیِ خطا به نتایج اضافه نمی‌شود؛ فقط برای گزارشِ عیب نگه داشته می‌شود */
+  const errors = [];
+  /**
+   * پیکره چند هزار واژه است و دو محدودیتِ واقعی دارد:
+   *  - همه در یک `--input` → حافظهٔ wasm پر می‌شود («memory access out of
+   *    bounds»)؛
+   *  - `callMain` چندبار روی **یک** نمونه → وضعیتِ espeak خراب می‌شود
+   *    («Can't read dictionary file»).
+   * پس هر دستهٔ ۳۰۰ تایی با یک نمونهٔ تازه سنجیده می‌شود.
+   */
+  const CHUNK = 300;
+  for (let index = 0; index < texts.length; index += CHUNK) {
+    const slice = texts.slice(index, index + CHUNK);
+    try {
+      const instance = await create({
+        print: (line) => lines.push(line),
+        printErr: (line) => errors.push(String(line)),
+        locateFile: (name) => path.join(buildDir, name),
+      });
+      instance.callMain([
+        '-l',
+        'fa',
+        '--input',
+        JSON.stringify(slice.map((text) => ({ text }))),
+        '--espeak_data',
+        '/espeak-ng-data',
+      ]);
+    } catch (error) {
+      return { error: `موتورِ wasm ناموفق بود (دستهٔ ${index}): ${error.message}` };
+    }
+  }
+  const out = [];
+  for (const line of lines) {
+    try {
+      const parsed = JSON.parse(line);
+      out.push(Array.isArray(parsed.phonemes) ? parsed.phonemes.join('') : '');
+    } catch {
+      out.push('');
+    }
+  }
+  if (out.length !== texts.length) {
+    const detail = errors.slice(0, 3).join(' | ');
+    return {
+      error: `تعدادِ پاسخِ wasm (${out.length}) با متن‌ها (${texts.length}) یکی نیست${detail ? ` — ${detail}` : ''}`,
+    };
+  }
+  return { phonemes: out };
+}
+
+/** پشتیبان: `piper_phonemize` پایتون (نسخهٔ espeak-ngِ تازه‌تر) */
+function pythonPhonemize(texts) {
   const script = `
 import json, sys
 try:
@@ -76,6 +150,15 @@ print(json.dumps({"phonemes": out}, ensure_ascii=False))
   } catch {
     return { error: 'پاسخِ python خوانده نشد' };
   }
+}
+
+async function phonemize(texts) {
+  const wasm = await wasmPhonemize(texts);
+  if (!wasm.error) return { ...wasm, engine: 'wasm' };
+  if (process.env.PHONEM_DEBUG) console.log(`[wasm] ${wasm.error}`);
+  const python = pythonPhonemize(texts);
+  if (python.error) return { error: `${wasm.error} — و پشتیبان: ${python.error}` };
+  return { ...python, engine: 'python' };
 }
 
 let tts;
@@ -138,7 +221,7 @@ const corpus = await corpusWords();
 /** شکل‌های صریحِ تأییدشده (۲٫۱٫۲۵) */
 const catalogPairs = Object.entries(tts.VOCALIZED_FORMS).map(([bare, form]) => [
   bare,
-  tts.canonicalShadda(form),
+  tts.engineForm(form),
 ]);
 
 /**
@@ -147,7 +230,7 @@ const catalogPairs = Object.entries(tts.VOCALIZED_FORMS).map(([bare, form]) => [
  */
 const doubledPairs = tts.DOUBLED_HE_STEMS.map((stem) => [
   stem + 'ه',
-  tts.canonicalShadda(stem + '\u0651\u0650' + 'ه'),
+  tts.engineForm(stem + '\u0651\u0650' + 'ه'),
 ]);
 
 /**
@@ -168,13 +251,14 @@ const texts = [
   ...shaddaPairs.flat(),
   ...corpus,
 ];
-const result = phonemize(texts);
+const result = await phonemize(texts);
 if (result.error) {
   console.log(`— بررسیِ فونم انجام نشد: ${result.error}`);
   console.log('  برای اجرا: pip install piper-phonemize (یا PYTHONPATH درست)');
   console.log('  بقیهٔ دروازه‌ها به این ابزار وابسته نیستند.');
   process.exit(0);
 }
+console.log(`— موتورِ فونم: ${result.engine === 'wasm' ? 'wasm (همان موتورِ مرورگر)' : 'python (پشتیبان)'}`);
 const phon = result.phonemes;
 if (phon.length !== texts.length) console.log(`[debug] mismatch ${phon.length} vs ${texts.length}`);
 let cursor = 0;
@@ -280,7 +364,9 @@ for (const [input, prepared] of shaddaPairs) {
   const inputPhon = flat(next());
   const preparedPhon = flat(next());
   const geminate = hasDoubled(preparedPhon);
-  if (prepared.includes('\u0651') && geminate) continue;
+  /** ۲٫۱٫۳۶: تشدید ممکن است به «حرف + سکون + حرف» تبدیل شده باشد */
+  const kept = prepared.includes('\u0651') || /\u0652/u.test(prepared);
+  if (kept && geminate) continue;
   shaddaBad += 1;
   console.log(`  ✗ ${input} → «${prepared}» | فونم: ${inputPhon} → ${preparedPhon}`);
 }
@@ -290,6 +376,61 @@ report(
     ? `تشدیدِ نوشته‌شده (${shaddaPairs.length} واژه): پاک نمی‌شود و دوتایی خوانده می‌شود`
     : `${shaddaBad} تشدیدِ نوشته‌شده بی‌اثر شد`,
 );
+
+/**
+ * ۲.۸) نگهبانِ خانوادهٔ «تشدید» (۲٫۱٫۳۶): موتورِ wasm تشدیدِ چسبیده به حرکت
+ * را نمی‌فهمد و خودِ واژهٔ «تشدید» را می‌خوانَد. هیچ شکلِ آماده‌ای نباید آن
+ * فونم را داشته باشد.
+ */
+/**
+ * شکل‌های آماده از قبل سنجیده شده‌اند؛ همان خانه‌های آرایه دوباره خوانده
+ * می‌شوند (جای هر جفت: اولی بی‌حرکت، دومی آماده — پس اندیسِ فرد).
+ */
+const bareStart = lexiconPairs.length * 2;
+const catalogStart = bareStart + barePairs.length * 2;
+const doubledStart = catalogStart + catalogPairs.length * 2;
+const shaddaStart = doubledStart + doubledPairs.length * 2;
+const preparedAt = [
+  ...catalogPairs.map(([, form], index) => [form, catalogStart + index * 2 + 1]),
+  ...doubledPairs.map(([, form], index) => [form, doubledStart + index * 2 + 1]),
+  ...shaddaPairs.map(([, prepared], index) => [prepared, shaddaStart + index * 2 + 1]),
+  ...barePairs.map(([, prepared], index) => [prepared, bareStart + index * 2 + 1]),
+];
+const preparedForms = preparedAt.map(([form]) => form);
+const readShadda = [];
+for (const [form, at] of preparedAt) {
+  const phonemes = flat(phon[at] ?? '');
+  if (!phonemes) continue;
+  if (phonemes.includes('aʃdid') || phonemes.includes('ataʃdid')) readShadda.push(form);
+}
+report(
+  readShadda.length === 0,
+  readShadda.length === 0
+    ? `هیچ‌کدام از ${preparedForms.length} شکلِ آماده واژهٔ «تشدید» را نمی‌خوانَد`
+    : `${readShadda.length} شکل، واژهٔ «تشدید» را می‌خوانَد: ${readShadda.slice(0, 6).join('، ')}`,
+);
+
+/**
+ * ۲.۹) واژه‌های گزارش‌شدهٔ کاربر: خروجیِ خطِ لوله باید همان شکلی باشد که با
+ * «حرف + سکون + حرف» نوشته می‌شود.
+ */
+const engineCases = [
+  ['متصل', 'مُتْتَصِل'],
+  ['مُتَصِل', 'مُتْتَصِل'],
+  ['جادّه', 'جادْدِه'],
+  ['بچّه', 'بچْچِه'],
+  ['همّه', 'همْمِه'],
+  ['مُشَخَّص', 'مُشَخْخَص'],
+];
+let engineBad = 0;
+for (const [input, expected] of engineCases) {
+  const actual = tts.prepareForSpeech(input);
+  if (actual !== expected) {
+    engineBad += 1;
+    console.log(`  ✗ ${input} → «${actual}» (انتظار «${expected}»)`);
+  }
+}
+report(engineBad === 0, engineBad === 0 ? `شکلِ موتور برای ${engineCases.length} واژهٔ نمونه درست است` : `${engineBad} واژه شکلِ موتورِ غلط دارد`);
 
 /** ۳) حرکتِ چسبیده به «ا» در واژگان */
 const alefMarked = lexicon.filter(([, form]) => /ا[\u064B-\u0652]/u.test(form));

@@ -113,10 +113,13 @@ const BARE_ONLY = new Set(BARE_ONLY_WORDS);
  * بازبینی: `npm run tts:phonem` (بخشِ «شکل‌های صریح»).
  */
 export const VOCALIZED_FORMS: Readonly<Record<string, string>> = {
-  'اتصال': 'اِتِّصال', 'اتفاق': 'اِتِّفاق', 'اتفاقی': 'اِتِّفاقی',
-  'ادعا': 'اِدِّعا', 'ادعایی': 'اِدِّعایی', 'اطلاعات': 'اِطِّلاعات',
-  'اطلاعاتی': 'اِطِّلاعاتی', 'اول': 'اَوَّل', 'اولی': 'اَوَّلی',
-  'اولین': 'اَوَّلین', 'تعلق': 'تَعَلُّق', 'تفکر': 'تَفَکُّر',
+  /**
+   * واژه‌های «ا»-آغاز این‌جا نیستند (۲٫۱٫۳۶): هر حرکتِ روی «ا» پیش از ارسال
+   * پاک می‌شود، پس شکلِ صریحی که فقط با آن حرکت معنا دارد خودش را از دست
+   * می‌دهد و **بدتر** از بی‌حرکت خوانده می‌شود («اَوَّل» → «اوْوَل» → ovul،
+   * در حالی که «اول» بی‌حرکت avval است). این‌ها در `BARE_ONLY_WORDS` می‌مانند.
+   */
+  'تعلق': 'تَعَلُّق', 'تفکر': 'تَفَکُّر',
   'تقلبی': 'تَقَلُّبی', 'تنوع': 'تَنَوُّع', 'جذاب': 'جَذّاب',
   'حدی': 'حَدّی', 'حساس': 'حَسّاس', 'حساسیت': 'حَسّاسیت',
   'شدت': 'شِدَّت', 'شفاف': 'شَفّاف', 'شفافیت': 'شَفّافیت',
@@ -225,6 +228,49 @@ export function honorShadda(input: string): string {
     .join('');
 }
 
+/** سکون — نصفِ دومِ «حرف + سکون + حرف» */
+const SUKUN = '\u0652';
+
+/**
+ * تشدید را به شکلِ «حرف + سکون + همان حرف» می‌نویسد (۲٫۱٫۳۶).
+ *
+ * گزارش کاربر: «متصل را باید این‌گونه بخواند: متْتَصل؛ سایرِ کلماتِ این‌چنینی
+ * را هم درست کنیم».
+ *
+ * اندازه‌گیری با **همان** موتوری که در مرورگر اجرا می‌شود
+ * (`piper_phonemize.wasm`، espeak-ng ۱٫۰٫۰) نشان داد تشدیدِ پیش از حرکت را آن
+ * موتور نمی‌فهمد و خودِ واژهٔ «تشدید» را می‌خوانَد:
+ *
+ *   مُتَّصِل   → m ˌ o t a t a ʃ d ˈ i d s e l   ❌
+ *   مُتْتَصِل  → m o t t ˈ a s e l               ✅
+ *   جادِّه     → d ʒ ˈ ɑ d e t ˌ a ʃ d i d h     ❌
+ *   جادْدِه    → d ʒ ˈ ɑ d d e h                 ✅
+ *
+ * پس آخرین مرحلهٔ آماده‌سازی، هر تشدیدِ چسبیده به حرکت را به «حرف + سکون +
+ * همان حرف» تبدیل می‌کند؛ نتیجه هم برای موتور درست است، هم چیزی است که کاربر
+ * می‌تواند در پنل ببیند و بخواند. تشدیدِ بی‌حرکت (مثلِ «متّصل») دست نمی‌خورد،
+ * چون همان‌طور هم درست خوانده می‌شود.
+ */
+export function doubledAsSukun(input: string): string {
+  if (!input) return input;
+  return input.replace(
+    /([\u0621-\u064A\u0671-\u06D3\u06FA-\u06FF])\u0651([\u064B-\u0650])/gu,
+    `$1${SUKUN}$1$2`,
+  );
+}
+
+/** شکلِ نهاییِ یک واژه برای موتور صدا: ترتیبِ کانونیک + «حرف + سکون + حرف» */
+export function engineForm(form: string): string {
+  const canonical = canonicalShadda(form);
+  /**
+   * هر شکلی که به حرکتِ «ا» تکیه دارد دور ریخته می‌شود (۲٫۱٫۳۶): آن حرکت پیش
+   * از ارسال پاک می‌شود (`stripAlefMarks`) و واژه بی‌واکه/غلط خوانده می‌شود.
+   * برگرداندنِ رشتهٔ خالی یعنی «همین واژه را بی‌حرکت بفرست».
+   */
+  if (/^ا[\u064B-\u0650]/u.test(canonical)) return '';
+  return doubledAsSukun(canonical);
+}
+
 /** جای تشدید را درست می‌کند: بلافاصله پس از حرف، پیش از حرکت */
 export function canonicalShadda(form: string): string {
   let text = form;
@@ -264,7 +310,11 @@ export function stripAlefMarks(input: string): string {
  */
 export function stripHarmfulMarks(input: string): string {
   if (!input) return input;
-  return stripAlefMarks(input)
+  /**
+   * آخرین تبدیل (۲٫۱٫۳۶): تشدیدِ چسبیده به حرکت به «حرف + سکون + حرف» می‌رود؛
+   * موتورِ فونمِ همین برنامه تشدید را در آن حالت نمی‌فهمد و «تشدید» می‌خوانَد.
+   */
+  return doubledAsSukun(stripAlefMarks(input)
     .split(/(\s+)/u)
     .map((token) => {
       /** مهرهای داخلیِ بازنویسیِ تلفظی («\u2060پُر») دست نمی‌خورند */
@@ -281,7 +331,10 @@ export function stripHarmfulMarks(input: string): string {
        *    به واژه‌نامهٔ موتور تکیه نمی‌کنیم.
        */
       const vocalized = VOCALIZED_FORMS[bare];
-      if (vocalized) return `${canonicalShadda(vocalized)}${keepEzafe}${tail}`;
+      if (vocalized) {
+        const form = engineForm(vocalized);
+        if (form) return `${form}${keepEzafe}${tail}`;
+      }
 
       /**
        * ۱.۵) «جاده/ماده»: «ه» پایانی خورده نمی‌شود و حرفِ پیش از آن تشدید
@@ -302,5 +355,5 @@ export function stripHarmfulMarks(input: string): string {
       if (!hasMark || (!needsBareForm(bare) && !alefStart)) return token;
       return `${bare}${keepEzafe}${tail}`;
     })
-    .join('');
+    .join(''));
 }
