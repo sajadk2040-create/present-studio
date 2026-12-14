@@ -264,10 +264,29 @@ async function fetchAndStore(
       percent: 100,
       file: fileName,
     });
-    await withTimeout(
-      Promise.all([storeModelFile(canonical, blob), writeModelCache(canonical, blob)]),
+    /**
+     * دو لایهٔ ذخیره‌سازی مستقل‌اند: OPFS (که کتابخانه می‌خواند) و کشِ پایدار
+     * (Cache/IndexedDB که رهگیرِ fetch از آن سرو می‌کند). اگر یکی موفق شود،
+     * مدل در دسترس است؛ فقط وقتی **هر دو** شکست بخورند خطا می‌دهیم.
+     *
+     * پیش‌تر `Promise.all` بود و شکستِ یکی (مثلاً سهمیهٔ IndexedDB) کلِّ
+     * دانلود را «ناموفق» اعلام می‌کرد، درحالی‌که فایل‌ها سرِ جایشان بودند —
+     * همان «دانلود شد ولی مدل آماده نشد» (۲٫۱٫۳۱).
+     */
+    const writes = await withTimeout(
+      Promise.allSettled([storeModelFile(canonical, blob), writeModelCache(canonical, blob)]),
       WRITE_TIMEOUT_MS,
     );
+    const kept = writes?.some((result) => result.status === 'fulfilled') ?? false;
+    if (writes && !kept) {
+      const reason = writes.find((result) => result.status === 'rejected') as
+        | PromiseRejectedResult
+        | undefined;
+      const detail = reason?.reason instanceof Error ? reason.reason.message : '';
+      throw new Error(
+        `فایل مدل در حافظهٔ مرورگر ذخیره نشد${detail ? ` (${detail})` : ''}؛ فضای ذخیره‌سازی را آزاد کن و «تلاش دوباره» را بزن.`,
+      );
+    }
   } catch (error) {
     if (stallTimer) clearTimeout(stallTimer);
     if ((error as Error)?.name === 'AbortError') {

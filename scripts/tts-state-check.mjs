@@ -37,6 +37,16 @@ export function createFaTts(options: Opts = {}) {
     async prepare() {
       (globalThis as any).__STUB_PREPARES = ((globalThis as any).__STUB_PREPARES ?? 0) + 1;
       (globalThis as any).__STUB_BUSY = true;
+      if (mode === 'partial') {
+        /** بایت‌ها آمدند ولی ذخیره‌سازی خطا داد: کتابخانه false می‌گوید */
+        options.onWarning?.('فایل مدل در حافظهٔ مرورگر ذخیره نشد (QuotaExceededError)');
+        (globalThis as any).__STUB_AFTER_PREPARE = true;
+        return false;
+      }
+      if (mode === 'quota') {
+        options.onWarning?.('فایل مدل در حافظهٔ مرورگر ذخیره نشد (QuotaExceededError)');
+        return false;
+      }
       if (mode === 'download' || mode === 'voice') {
         options.onProgress?.({ url: 'u', loaded: 31_000_000, total: 63_000_000, percent: 49 });
         await new Promise((r) => setTimeout(r, 20));
@@ -69,7 +79,16 @@ export function createFaTts(options: Opts = {}) {
 
 /** «مدل ذخیره است؟» عمداً دیر پاسخ می‌دهد تا مسابقهٔ نتیجهٔ کهنه آزموده شود */
 export function storedVoices(): Promise<string[]> {
-  return new Promise((resolve) => setTimeout(() => resolve([]), 120));
+  const mode = (globalThis as any).__STUB_MODE ?? 'download';
+  const after = (globalThis as any).__STUB_AFTER_PREPARE === true;
+  return new Promise((resolve) =>
+    setTimeout(() => resolve(mode === 'partial' && after ? ['fa_IR-gyro-medium'] : []), 120),
+  );
+}
+
+export async function voiceInArchive() {
+  const after = (globalThis as any).__STUB_AFTER_PREPARE === true;
+  return ((globalThis as any).__STUB_MODE ?? 'download') === 'partial' && after;
 }
 
 export function supportsInBrowserModel() {
@@ -158,6 +177,22 @@ if (process.env.MODE === 'download') {
   const before = (globalThis as any).__STUB_PREPARES ?? 0;
   await Promise.all([localTts.prepare(), localTts.prepare()]);
   check(((globalThis as any).__STUB_PREPARES ?? 0) - before <= 1, 'دو «آماده‌سازی» هم‌زمان = یک دانلود');
+} else if (process.env.MODE === 'partial') {
+  /**
+   * «پس از دانلود پیامِ آماده نشد» (۲٫۱٫۳۱): بایت‌ها آمده‌اند ولی پاسخِ
+   * کتابخانه منفی است. حکم باید بر پایهٔ شاهد باشد، نه آن پاسخ.
+   */
+  check(ready === true, 'دانلودِ انجام‌شده اما پاسخِ منفی = آماده');
+  check(after.prepared === true, 'prepared=true با شاهدِ فایل‌ها');
+  check(!after.error, 'بدونِ پیامِ «مدل آماده نشد»');
+  check(after.percent === 100, 'درصد روی ۱۰۰ می‌ماند');
+} else if (process.env.MODE === 'quota') {
+  check(ready === false, 'خطای واقعی = آماده‌نشدن');
+  check(
+    String(after.error ?? '').includes('Quota'),
+    'دلیلِ واقعی در پیام می‌آید (نه جملهٔ کلی)',
+  );
+  check(after.busy === false, 'busy=false در پایان');
 } else if (process.env.MODE === 'voice') {
   check(localTts.getInfo().voiceId === 'fa_IR-gyro-medium', 'صدای ذخیره‌شده از «امیر» به «گرو» منتقل شد');
   check(ready === true, 'آماده‌سازی با صدای گرو انجام شد');
@@ -187,6 +222,8 @@ try {
   const scenarios = [
     { mode: 'download', env: {} },
     { mode: 'fail', env: {} },
+    { mode: 'partial', env: {} },
+    { mode: 'quota', env: {} },
     {
       mode: 'voice',
       env: { SEED_VOICE: 'present-studio.local-tts', SEED_VOICE_VALUE: 'fa_IR-amir-medium' },

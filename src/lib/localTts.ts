@@ -5,6 +5,7 @@ import {
   splitSentences,
   storedVoices,
   supportsInBrowserModel,
+  voiceInArchive,
 } from 'fa-tts';
 import type { FaTts } from 'fa-tts';
 
@@ -133,6 +134,11 @@ class LocalTts {
    * این صف، ترتیب قطعی است و تداخلی نمی‌ماند.
    */
   private synthChain: Promise<unknown> = Promise.resolve();
+  /**
+   * آخرین هشدارِ کتابخانه (۲٫۱٫۳۱): پیامِ واقعیِ خطا را نگه می‌دارد تا چیپ به
+   * جای «مدل آماده نشد» دلیلش را بگوید (شبکه؟ سهمیه؟ فایلِ ناقص؟).
+   */
+  private lastWarning: string | null = null;
   private state: LocalTtsState = {
     supported: typeof window !== 'undefined' && supportsInBrowserModel(),
     prepared: false,
@@ -218,7 +224,10 @@ class LocalTts {
               : 'در حال اتصال به مخزن مدل…',
         });
       },
-      onWarning: (message) => this.set({ message }),
+      onWarning: (message) => {
+        this.lastWarning = message;
+        this.set({ message });
+      },
     });
     return this.engine;
   }
@@ -331,28 +340,50 @@ class LocalTts {
         }),
       ]);
       if (revision !== this.revision) return Boolean(ok);
-      if (ok === null) {
+      /**
+       * حکم بر پایهٔ **شاهد**، نه فقط پاسخِ کتابخانه (۲٫۱٫۳۱).
+       *
+       * گزارش کاربر: «پس از دانلود، پیامِ مدل گفتار آماده نشد می‌آید». یعنی
+       * بایت‌ها آمده بودند ولی یک لایهٔ ذخیره‌سازی/پاسخِ کتابخانه «ناموفق»
+       * گزارش می‌کرد. اگر فایل‌های مدل واقعاً در مرورگر باشند، مدل آماده است.
+       */
+      const present = ok === true ? true : await this.filesPresent();
+      if (present) {
+        /**
+         * آزمونِ کوتاهِ خودکار (۲٫۱٫۳۱): اگر فایل‌ها هستند ولی خواندن با آن‌ها
+         * کار نمی‌کند، همان‌جا معلوم شود، نه وسطِ پخش. یک تلاشِ دوم هم می‌کنیم
+         * (جلسهٔ تازه) و فقط اگر باز هم نشد، مدل را کنار می‌گذاریم.
+         * عمداً **داخلِ همین قفل** اجرا می‌شود تا با استنتاجِ پخش هم‌زمان نشود.
+         */
+        const healthy = await this.selfCheck();
+        if (!healthy) {
+          this.set({ busy: false, percent: 0, prepared: false });
+          return false;
+        }
         this.set({
           busy: false,
-          percent: 0,
-          error: 'آماده‌سازی مدل بیش از حد طول کشید. اتصال را بررسی کن و «تلاش دوباره» را بزن.',
+          prepared: true,
+          percent: 100,
+          error: null,
+          message: already
+            ? 'مدل گفتار در این مرورگر ذخیره است؛ دانلود دوباره لازم نیست.'
+            : 'مدل گفتار آماده است و در مرورگر ماند.',
         });
-        return false;
+        return true;
       }
+      const reason = this.lastWarning?.trim();
       this.set({
         busy: false,
-        prepared: ok,
-        percent: ok ? 100 : 0,
-        error: ok
-          ? null
-          : 'دانلود مدل ناموفق بود. اگر شبکه‌ات huggingface را باز نمی‌کند، در «آینه‌ی مدل» یک نشانی جایگزین بگذار.',
-        message: ok
-          ? already
-            ? 'مدل گفتار در این مرورگر ذخیره است؛ دانلود دوباره لازم نیست.'
-            : 'مدل گفتار آماده است و در مرورگر ماند.'
-          : null,
+        percent: 0,
+        prepared: false,
+        error:
+          ok === null
+            ? 'آماده‌سازی مدل بیش از حد طول کشید. اتصال را بررسی کن و «تلاش دوباره» را بزن.'
+            : reason ||
+              'دانلود مدل ناموفق بود. اگر شبکه‌ات huggingface را باز نمی‌کند، در «آینه‌ی مدل» یک نشانی جایگزین بگذار.',
+        message: null,
       });
-      return ok;
+      return false;
     } catch (error) {
       this.set({
         busy: false,
@@ -364,6 +395,45 @@ class LocalTts {
       /** هر مسیری که پیش بیاید، چیپ نباید روی «آماده‌سازی» بماند */
       if (this.state.busy) this.set({ busy: false });
     }
+  }
+
+  /** آیا فایل‌های وزنِ مدل واقعاً در مرورگر هستند؟ (۲٫۱٫۳۱) */
+  private async filesPresent(): Promise<boolean> {
+    try {
+      if (await voiceInArchive(this.state.voiceId)) return true;
+      return (await storedVoices()).includes(this.state.voiceId);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * آزمونِ کوتاهِ خودکارِ مدل پس از آماده‌سازی (۲٫۱٫۳۱).
+   *
+   * یک واژهٔ کوتاه می‌خوانیم تا معلوم شود مدل واقعاً کار می‌کند. اگر بارِ اول
+   * شکست خورد، یک‌بار دیگر با موتورِ تازه امتحان می‌کنیم؛ فقط اگر باز هم نشد
+   * مدل را پاک می‌کنیم و پیامِ دقیق می‌دهیم. عمداً از `instance()` مستقیم
+   * استفاده می‌شود، نه `synthesize()`؛ وگرنه پشتِ قفلِ خودمان گیر می‌کردیم.
+   */
+  private async selfCheck(): Promise<boolean> {
+    for (const attempt of [1, 2]) {
+      try {
+        await this.instance().synthesize('سلام');
+        return true;
+      } catch {
+        if (attempt === 2) break;
+        /** جلسهٔ تازه: موتور را دور می‌ریزیم و دوباره می‌سازیم */
+        this.engine = null;
+      }
+    }
+    this.repaired = true;
+    this.set({
+      prepared: false,
+      percent: 0,
+      error:
+        'فایل‌های مدل در مرورگر هستند ولی خواندن با آن‌ها کار نکرد. «تلاش دوباره» را بزن؛ اگر تکرار شد، مدل را یک‌بار پاک کن.',
+    });
+    return false;
   }
 
   /**
@@ -402,11 +472,20 @@ class LocalTts {
       if (this.state.lastSpokenWith !== 'model') this.set({ lastSpokenWith: 'model' });
       return new Blob([audio], { type: 'audio/wav' });
     } catch (error) {
-      if (!this.repaired && this.state.prepared) {
+      /**
+       * مدلِ سالم را با یک خطای موقتِ استنتاج پاک نکن (۲٫۱٫۳۱): پیش‌تر هر
+       * خطای اول، مدل را حذف می‌کرد و چیپ «آماده نشد» می‌داد، حتی وقتی
+       * فایل‌ها سالم بودند. حالا اول شاهد می‌گیریم.
+       */
+      if (!this.repaired && this.state.prepared && !(await this.filesPresent())) {
         this.repaired = true;
         await this.clearModel();
         this.set({
           error: 'مدل ذخیره‌شده سالم نبود و پاک شد؛ یک‌بار «آماده‌سازی مدل» را دوباره بزنید.',
+        });
+      } else {
+        this.set({
+          message: error instanceof Error ? error.message : 'ساخت صدا با مدل ناموفق بود.',
         });
       }
       throw error;

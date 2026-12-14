@@ -2890,6 +2890,13 @@ export default function App() {
               ) : (
                 <>
                   <span className="model-warm-label">مدل گفتار آماده نشد</span>
+                  {/**
+                    * دلیلِ واقعی (۲٫۱٫۳۱): پیش‌تر فقط «آماده نشد» دیده می‌شد و
+                    * کاربر نمی‌دانست شبکه است یا فضای ذخیره‌سازی.
+                    */}
+                  {localModel.error ? (
+                    <span className="model-warm-note">{localModel.error}</span>
+                  ) : null}
                   <button
                     type="button"
                     className="soft-btn"
