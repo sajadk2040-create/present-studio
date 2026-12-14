@@ -19,7 +19,7 @@
  */
 
 import { COMMUNITY_PRONUNCIATION, isLegacyReshaping } from './community';
-import { stripHarmfulMarks } from './harmfulMarks';
+import { honorShadda, stripHarmfulMarks } from './harmfulMarks';
 import { diacritize, hasDiacritics, stripDiacritics, trimContextMarks } from './diacritics';
 import { repairSentences } from './sentences';
 import { digitsToLatin, digitsToWords, normalizePersianText, numberToPersianWords } from './text';
@@ -1143,8 +1143,14 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   // (فقط در حالت «غیرفعال»؛ وگرنه اعراب دستی کاربر پاک می‌شد)
   if (ezafeModeResolved === 'off') text = stripEzafe(text);
 
-  // ۸) حذف اعرابی که موتور گفتار را خراب می‌کند (تشدید/تنوین)
-  text = stripUnsafeMarks(text);
+  /**
+   * ۸) تشدید: نه پاک، بلکه سرِ جایش (۲٫۱٫۲۹).
+   *
+   * پیش‌تر این‌جا همهٔ تشدیدها پاک می‌شد و تشدیدِ دستیِ کاربر بی‌اثر می‌ماند
+   * («جادّه» مثلِ «جاده» خوانده می‌شد). حالا تشدیدِ نوشته‌شده می‌ماند و فقط
+   * ترتیبش درست می‌شود؛ تنوین مثلِ پیش پاک می‌شود.
+   */
+  text = honorShadda(text);
 
   // ۸.۷) شکل‌های واژگان کاربر، حتی اگر متن اعراب گرفته باشد
   if (hasOwnForms) {

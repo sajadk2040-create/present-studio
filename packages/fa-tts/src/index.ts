@@ -45,6 +45,7 @@ export {
   DOUBLED_HE_STEMS,
   canonicalShadda,
   doubledHeForm,
+  honorShadda,
   needsBareForm,
   stripAlefMarks,
   stripHarmfulMarks,

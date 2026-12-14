@@ -260,6 +260,39 @@ for (const plain of ['ساده است', 'آماده است', 'اراده کرد'
 }
 
 /**
+ * تشدیدِ نوشته‌شده باید خوانده شود (۲٫۱٫۲۹).
+ *
+ * خواستهٔ کاربر: «حرفی را که رویش تشدید می‌گذاریم نیز همین‌گونه بخواند؛ مثلاً
+ * اگر جادّه را این‌گونه نوشتیم». پیش‌تر مرحلهٔ اعراب‌زدایی **همهٔ** تشدیدها را
+ * پاک می‌کرد و تشدیدِ دستی بی‌اثر می‌شد.
+ */
+const SH = '\u0651';
+const shaddaCases = [
+  // «ه»-پایان: با کسرهٔ کامل، همان شکلِ سنجیدهٔ «جادِّه»
+  ['جاد' + SH + 'ه', 'جاد' + SH + '\u0650' + 'ه'],
+  ['ماد' + SH + 'ه', 'ماد' + SH + '\u0650' + 'ه'],
+  ['بچ' + SH + 'ه', 'بچ' + SH + '\u0650' + 'ه'],
+  ['کوچ' + SH + 'ه', 'کوچ' + SH + '\u0650' + 'ه'],
+];
+for (const [input, expected] of shaddaCases) {
+  for (const mode of ['دقیق', 'روان']) {
+    const options = mode === 'دقیق' ? {} : { diacritize: false, sukun: false, smartPauses: false };
+    const actual = tts.prepareForSpeech(input, options);
+    report(actual === expected, actual === expected ? `تشدیدِ نوشته‌شده (${mode}): ${input} → ${actual}` : `تشدید پاک شد (${mode}): ${input} → «${actual}» (انتظار «${expected}»)`);
+  }
+}
+/** تشدیدِ غیرِ «ه»-پایان هم می‌ماند */
+for (const input of ['حد' + SH, 'مد' + SH + 'ت']) {
+  const actual = tts.prepareForSpeech(input);
+  report(actual.includes(SH), actual.includes(SH) ? `تشدید ماند: ${input} → ${actual}` : `تشدید حذف شد: ${input} → «${actual}»`);
+}
+/** بی‌تشدید دست نمی‌خورد */
+for (const input of ['همه', 'بچه', 'کوچه']) {
+  const actual = tts.prepareForSpeech(input);
+  report(!actual.includes(SH), !actual.includes(SH) ? `بی‌تشدید ماند: ${input}` : `تشدیدِ ناخواسته: ${input} → «${actual}»`);
+}
+
+/**
  * حرکت‌های پایانِ واژه در الگو نباید به متن برسند (۲٫۱٫۲۱):
  * «ترددِ» ذخیره‌شده نباید «ترددِ» خوانده شود.
  */

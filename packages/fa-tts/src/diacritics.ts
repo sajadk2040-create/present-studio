@@ -320,7 +320,12 @@ function isSilentHeFinal(word: string): boolean {
 
 /** اعرابِ دستیِ کاربر همیشه مقدس است */
     if (isSilentHeFinal(part)) {
-      words.push(stripDiacritics(part));
+      /**
+       * تشدیدِ نوشته‌شده پاک نمی‌شود (۲٫۱٫۲۹): کاربر «جادّه/بچّه» می‌نویسد و
+       * انتظار دارد همان‌گونه خوانده شود. پاک‌کردنِ اعراب این‌جا فقط برای
+       * حرکت‌های واکه‌ای است که خوانشِ «ه» را خراب می‌کنند، نه برای تشدید.
+       */
+      words.push(part.includes(SHADDA) ? part : stripDiacritics(part));
       manual.push(true);
       return;
     }

@@ -37,6 +37,15 @@ const MARKS = /[\u064B-\u0652\u0654]/gu;
 const STRESS = /[ˈˌː]/gu;
 const flat = (text) => text.replace(STRESS, '');
 
+/**
+ * آیا فونم همخوانِ دوتایی دارد؟ `tʃ`/`dʒ` یک واحدند؛ نادیده‌گرفتنشان
+ * «b atʃtʃ eh» را دوتایی نمی‌دید.
+ */
+const hasDoubled = (phon) => {
+  const units = phon.match(/tʃ|dʒ|./gu) ?? [];
+  return units.some((unit, index) => unit === units[index + 1] && !'ɑaeiouə'.includes(unit));
+};
+
 /** فونمِ چند متن با یک بار صدا زدنِ python (سریع‌تر از تک‌تک) */
 function phonemize(texts) {
   const script = `
@@ -141,6 +150,13 @@ const doubledPairs = tts.DOUBLED_HE_STEMS.map((stem) => [
   tts.canonicalShadda(stem + '\u0651\u0650' + 'ه'),
 ]);
 
+/**
+ * تشدیدِ نوشته‌شده (۲٫۱٫۲۹): کاربر «جادّه/بچّه» می‌نویسد؛ شکلِ آماده برای
+ * صدا باید تشدید را نگه دارد و فونمِ همخوانِ دوتایی بدهد.
+ */
+const shaddaInputs = ['جاد\u0651ه', 'بچ\u0651ه', 'کوچ\u0651ه', 'حد\u0651'];
+const shaddaPairs = shaddaInputs.map((input) => [input, tts.prepareForSpeech(input)]);
+
 /** متن‌ها جفت‌به‌جفت فرستاده می‌شوند تا خروجی با ورودی هم‌ترتیب بماند */
 const lexiconPairs = lexicon.map(([word, form]) => [word, form]);
 const barePairs = bareOnly.map((word) => [word, tts.prepareForSpeech(word)]);
@@ -149,6 +165,7 @@ const texts = [
   ...barePairs.flat(),
   ...catalogPairs.flat(),
   ...doubledPairs.flat(),
+  ...shaddaPairs.flat(),
   ...corpus,
 ];
 const result = phonemize(texts);
@@ -240,12 +257,8 @@ for (const [bare, form] of doubledPairs) {
   const barePhon = flat(next());
   const formPhon = flat(next());
   const wired = tts.prepareForSpeech(bare);
-  const geminate = [...formPhon].some(
-    (letter, index) => letter === formPhon[index + 1] && !'ɑaeiouə'.includes(letter),
-  );
-  const plainGeminate = [...barePhon].some(
-    (letter, index) => letter === barePhon[index + 1] && !'ɑaeiouə'.includes(letter),
-  );
+  const geminate = hasDoubled(formPhon);
+  const plainGeminate = hasDoubled(barePhon);
   if (geminate && !plainGeminate && wired.includes(form)) continue;
   doubledBad += 1;
   console.log(
@@ -257,6 +270,25 @@ report(
   doubledBad === 0
     ? `«ه» پایانی (${doubledPairs.length} واژه): تشدید خوانده می‌شود، نه «جادِ»`
     : `${doubledBad} واژهٔ «ه»-پایان درست خوانده نمی‌شود`,
+);
+
+/**
+ * ۲.۷) تشدیدِ نوشته‌شده: نباید پاک شود و باید همخوانِ دوتایی بدهد.
+ */
+let shaddaBad = 0;
+for (const [input, prepared] of shaddaPairs) {
+  const inputPhon = flat(next());
+  const preparedPhon = flat(next());
+  const geminate = hasDoubled(preparedPhon);
+  if (prepared.includes('\u0651') && geminate) continue;
+  shaddaBad += 1;
+  console.log(`  ✗ ${input} → «${prepared}» | فونم: ${inputPhon} → ${preparedPhon}`);
+}
+report(
+  shaddaBad === 0,
+  shaddaBad === 0
+    ? `تشدیدِ نوشته‌شده (${shaddaPairs.length} واژه): پاک نمی‌شود و دوتایی خوانده می‌شود`
+    : `${shaddaBad} تشدیدِ نوشته‌شده بی‌اثر شد`,
 );
 
 /** ۳) حرکتِ چسبیده به «ا» در واژگان */
@@ -275,10 +307,7 @@ for (const word of corpus) {
   /** مثلِ بقیهٔ بخش‌ها، هر واژه باید فونمش مصرف شود تا ترتیب به‌هم نخورد */
   const phonemes = flat(next());
   if (known.has(word) || word.length < 3) continue;
-  const doubled = [...phonemes].some(
-    (letter, index) =>
-      letter === phonemes[index + 1] && !'ɑaeiouə'.includes(letter),
-  );
+  const doubled = hasDoubled(phonemes);
   if (doubled) suggestions.push(word);
 }
 if (suggestions.length) {
