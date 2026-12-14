@@ -654,6 +654,12 @@ export function splitHardCompounds(input: string): string {
     .split(/(\s+)/)
     .map((token) => {
       if (!/^[\u0621-\u06FF\u200c]+$/.test(token)) return token;
+      /**
+       * واژه‌های نیم‌فاصله‌دار («بزرگ‌ترین»، «کم‌سابقه‌ترین») شکسته نمی‌شوند:
+       * موتور صدا نیم‌فاصله را درست می‌فهمد و شکستن، فاصلهٔ ساختگی و کسرهٔ
+       * اضافهٔ نادرست می‌ساخت («بزرگ‌ ترینِ کریدور» — ۲٫۱٫۱۶).
+       */
+      if (token.includes('\u200c')) return token;
       if (token.length >= 9 && token.endsWith('ترین')) {
         return `${token.slice(0, -4)} ترین`;
       }
@@ -1068,14 +1074,6 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
 
   // ۸) حذف اعرابی که موتور گفتار را خراب می‌کند (تشدید/تنوین)
   text = stripUnsafeMarks(text);
-
-  // ۸.۵) صفت عالی جدا شده («پرتردد ترین») اضافه‌اش را روی «ترین» می‌گیرد
-  if (withDiacritics && ezafe) {
-    text = text.replace(
-      /ترین(?=\s+(?!(?:و|در|به|از|با|که|را|تا|بر|این|آن|نیست|است|بود|شد|شود|کند|دارد)(?![\u0621-\u06FF]))[\u0621-\u06FF])/gu,
-      'ترینِ',
-    );
-  }
 
   // ۸.۷) شکل‌های واژگان کاربر، حتی اگر متن اعراب گرفته باشد
   if (lexicon) text = applyLexiconForms(text, lexicon);

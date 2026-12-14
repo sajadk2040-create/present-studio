@@ -49,6 +49,7 @@ export {
   prepareForSpeech,
   resolveHomographs,
   restoreHalfSpaces,
+  splitHardCompounds,
   type SpeechPrepOptions,
   type SpeechTone,
 } from './speechPrep';
