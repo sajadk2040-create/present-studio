@@ -1489,6 +1489,31 @@ function migrateBasemap(project: Project): Project {
   };
 }
 
+const NARRATION_ENGINE_MIGRATION_KEY = 'present-studio:narration-engine:v211';
+
+/**
+ * موتورِ نریشن (۲٫۱٫۱۱): پروژه‌هایی که روی «مرورگر» مانده‌اند یک‌بار به
+ * «مدل درون‌مرورگر» منتقل می‌شوند.
+ *
+ * خواستهٔ کاربر: «صدای رباتیک است؛ مدلِ پیش‌فرض را همیشه مدل درون‌مرورگر و
+ * گرو بگذار». گفتارِ مرورگر (Web Speech) همان صدای رباتیک است و پیش‌فرضِ
+ * نسخه‌های قدیمی بود، پس هر پروژهٔ ذخیره‌شده هنوز همان را داشت. انتخابِ
+ * صریحِ «سرور Chatterbox» دست‌نخورده می‌ماند.
+ */
+function migrateNarrationEngine(project: Project): Project {
+  try {
+    if (localStorage.getItem(NARRATION_ENGINE_MIGRATION_KEY)) return project;
+    localStorage.setItem(NARRATION_ENGINE_MIGRATION_KEY, '1');
+  } catch {
+    return project;
+  }
+  if (project.narration.engine === 'server') return project;
+  return {
+    ...project,
+    narration: { ...project.narration, enabled: true, engine: 'local' },
+  };
+}
+
 export function loadStoredProject(fallback: Project): { project: Project; restored: boolean } {
   /**
    * پروژهٔ نمونه هم باید از همان `normalizeProject` بگذرد (۲٫۰٫۳۶).
@@ -1502,7 +1527,10 @@ export function loadStoredProject(fallback: Project): { project: Project; restor
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { project: normalizeProject(fallback, fallback), restored: false };
     const parsed = JSON.parse(raw);
-    return { project: migrateBasemap(normalizeProject(parsed, fallback)), restored: true };
+    return {
+      project: migrateNarrationEngine(migrateBasemap(normalizeProject(parsed, fallback))),
+      restored: true,
+    };
   } catch {
     return { project: normalizeProject(fallback, fallback), restored: false };
   }

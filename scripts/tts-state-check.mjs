@@ -36,7 +36,7 @@ export function createFaTts(options: Opts = {}) {
   return {
     async prepare() {
       (globalThis as any).__STUB_PREPARES = ((globalThis as any).__STUB_PREPARES ?? 0) + 1;
-      if (mode === 'download') {
+      if (mode === 'download' || mode === 'voice') {
         options.onProgress?.({ url: 'u', loaded: 31_000_000, total: 63_000_000, percent: 49 });
         await new Promise((r) => setTimeout(r, 20));
         options.onProgress?.({ url: 'u', loaded: 63_000_000, total: 63_000_000, percent: 100 });
@@ -94,6 +94,8 @@ try {
   /* در بعضی نسخه‌های node فقظ‌خواندنی است؛ بی‌اهمیت است */
 }
 (globalThis as any).__STUB_MODE = process.env.MODE ?? 'download';
+/** پیش‌مقدارِ حافظه: صدای قدیمیِ «امیر» باید به «گرو» منتقل شود */
+if (process.env.SEED_VOICE) memory.set(process.env.SEED_VOICE, process.env.SEED_VOICE_VALUE ?? '');
 
 const { localTts } = await import('./src/lib/localTts');
 
@@ -124,6 +126,9 @@ if (process.env.MODE === 'download') {
   check(states.at(-1).busy === false, 'وضعیت روی ۱۰۰٪ گیر نمی‌کند');
   await localTts.synthesize('سلام');
   check(states.at(-1).busy === false, 'استنتاج چیپِ آماده‌سازی را باز نمی‌کند');
+} else if (process.env.MODE === 'voice') {
+  check(localTts.getInfo().voiceId === 'fa_IR-gyro-medium', 'صدای ذخیره‌شده از «امیر» به «گرو» منتقل شد');
+  check(ready === true, 'آماده‌سازی با صدای گرو انجام شد');
 } else {
   check(ready === false, 'ensureReady → false وقتی دانلود ناموفق است');
   check(after.busy === false, 'busy=false بعد از خطا');
@@ -147,11 +152,20 @@ try {
     logLevel: 'error',
   });
 
-  for (const mode of ['download', 'fail']) {
-    console.log(`— حالت «${mode}»`);
+  const scenarios = [
+    { mode: 'download', env: {} },
+    { mode: 'fail', env: {} },
+    {
+      mode: 'voice',
+      env: { SEED_VOICE: 'present-studio.local-tts', SEED_VOICE_VALUE: 'fa_IR-amir-medium' },
+    },
+  ];
+
+  for (const scenario of scenarios) {
+    console.log(`— حالت «${scenario.mode}»`);
     const code = await new Promise((resolve) => {
       const child = spawn(process.execPath, [outfile], {
-        env: { ...process.env, MODE: mode },
+        env: { ...process.env, ...scenario.env, MODE: scenario.mode },
         stdio: 'inherit',
       });
       child.on('exit', (value) => resolve(value ?? 1));

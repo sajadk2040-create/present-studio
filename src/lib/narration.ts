@@ -809,6 +809,7 @@ export class Narrator {
          */
         const localModeNeedsModel = kind === 'local' && localTts.getInfo().supported;
         if (this.synth && !localModeNeedsModel && this.canFallTo('browser')) {
+          localTts.markBrowserFallback();
           this.queue.unshift(sentence);
           this.error = null;
           this.warning =

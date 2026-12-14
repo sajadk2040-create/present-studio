@@ -216,7 +216,13 @@ export function NarrationPanel({
           {local.busy
             ? `دانلود مدل گفتار… ${toFa(Math.round(local.percent))}٪`
             : local.prepared
-              ? 'مدل گفتار آماده است؛ نریشن با همین صدا خوانده می‌شود.'
+              ? `مدل گفتار آماده است (گرو)${
+                  local.lastSpokenWith === 'model'
+                    ? ' — آخرین پخش: مدل'
+                    : local.lastSpokenWith === 'browser'
+                      ? ' — آخرین پخش: گفتار مرورگر'
+                      : ''
+                }`
               : 'مدل گفتار هنوز آماده نشده؛ با زدنِ پخش خودکار آماده می‌شود.'}
         </p>
       ) : serverMode ? null : (

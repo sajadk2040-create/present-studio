@@ -50,6 +50,11 @@ export interface LocalTtsState {
   voiceId: LocalVoiceId;
   /** ریشه‌ی جایگزین دانلود مدل (آینه)؛ خالی = مخزن رسمی */
   mirror: string;
+  /**
+   * آخرین بار صدا با چه چیزی خوانده شد (۲٫۱٫۱۱): «مدل» یا «گفتار مرورگر».
+   * بدونِ این، تشخیصِ «صدای رباتیک» از سمتِ کاربر ممکن نبود.
+   */
+  lastSpokenWith: 'model' | 'browser' | null;
 }
 
 type Listener = (state: LocalTtsState) => void;
@@ -67,9 +72,24 @@ function readMirror(): string {
   }
 }
 
+const VOICE_MIGRATION_KEY = 'present-studio.local-tts-voice:v211';
+
+/**
+ * صدای ذخیره‌شده (۲٫۱٫۱۱).
+ *
+ * پیش‌فرضِ نسخه‌های پیشین «امیر» بود و در مرورگرِ کاربر مانده است؛ خواستهٔ
+ * کاربر: «صدای پیش‌فرض همیشه گرو باشد». یک‌بار مقدارِ قدیمی به گرو منتقل
+ * می‌شود؛ اگر بعد از این خودِ کاربر «امیر» را انتخاب کند، همان می‌ماند.
+ */
 function readVoice(): LocalVoiceId {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
+    const migrated = window.localStorage.getItem(VOICE_MIGRATION_KEY);
+    if (!migrated) {
+      window.localStorage.setItem(VOICE_MIGRATION_KEY, '1');
+      window.localStorage.setItem(STORAGE_KEY, DEFAULT_LOCAL_VOICE);
+      return DEFAULT_LOCAL_VOICE;
+    }
     if (raw === 'fa_IR-gyro-medium' || raw === 'fa_IR-amir-medium') return raw;
   } catch {
     /* بی‌اثر */
@@ -102,6 +122,7 @@ class LocalTts {
     message: null,
     voiceId: readVoice(),
     mirror: readMirror(),
+    lastSpokenWith: null,
   };
 
   constructor() {
@@ -314,9 +335,15 @@ class LocalTts {
    * می‌دهد؛ در این حالت یک‌بار کش را پاک می‌کنیم و پیام روشن می‌دهیم تا کاربر
    * دوباره «آماده‌سازی مدل» را بزند — دانلود ۶۰ مگابایتی بی‌اجازه شروع نمی‌کنیم.
    */
+  /** ثبتِ اینکه صدا با گفتارِ مرورگر خوانده شد (مسیرِ پشتیبان) */
+  markBrowserFallback(): void {
+    if (this.state.lastSpokenWith !== 'browser') this.set({ lastSpokenWith: 'browser' });
+  }
+
   async synthesize(sentence: string): Promise<Blob> {
     try {
       const audio = await this.instance().synthesize(sentence);
+      if (this.state.lastSpokenWith !== 'model') this.set({ lastSpokenWith: 'model' });
       return new Blob([audio], { type: 'audio/wav' });
     } catch (error) {
       if (!this.repaired && this.state.prepared) {
