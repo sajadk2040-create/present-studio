@@ -73,6 +73,43 @@ const NUMERAL_WORDS = new Set([
   'پانزدهم', 'شانزدهم', 'هفدهم', 'هجدهم', 'نوزدهم', 'بیستم', 'سی‌ام', 'چند',
 ]);
 
+/** عددِ چندجزئی: «پنجاه‌وهشت»، «دو هزار و سیصد»، «سی‌ام» */
+const NUMERAL_BY_LENGTH = [...NUMERAL_WORDS].sort((a, b) => b.length - a.length);
+
+function isNumeralChunk(chunk: string): boolean {
+  let rest = chunk;
+  let matched = 0;
+  while (rest) {
+    if (rest.startsWith('و')) {
+      rest = rest.slice(1);
+      continue;
+    }
+    const hit = NUMERAL_BY_LENGTH.find((word) => rest.startsWith(word));
+    if (!hit) return false;
+    rest = rest.slice(hit.length);
+    matched += 1;
+  }
+  return matched > 0;
+}
+
+/** «پنجاه‌وهشت» یک عدد است، هرچند در واژه‌نامه نیست */
+function looksLikeNumberPhrase(bare: string): boolean {
+  if (!bare.includes('\u200c') && !bare.includes('و')) return false;
+  return bare
+    .split('\u200c')
+    .filter(Boolean)
+    .every((chunk) => isNumeralChunk(chunk));
+}
+
+/** اشاره‌ها: «عملکردِ این شبکه» اضافه دارد، «این کتاب» ندارد */
+const DEMONSTRATIVES = new Set(['این', 'آن', 'همین', 'همان', 'اینها', 'آنها', 'این‌ها', 'آن‌ها']);
+
+/**
+ * «بعد» و «قبل» و «پیش» و «پس» فقط پیش از «از» حرفِ اضافه‌اند؛ در
+ * «فصل بعد» صفتِ پسین‌اند و همین باعث می‌شد کسرهٔ اضافهٔ «فصلِ» نیاید.
+ */
+const AMBIGUOUS_PREPS = new Set(['بعد', 'قبل', 'پیش', 'پس']);
+
 /** فعل‌های کمکی و پرکاربرد (به‌صورتِ کامل) */
 const VERB_FORMS = new Set([
   'است', 'هست', 'نیست', 'بود', 'بودم', 'بودی', 'بودیم', 'بودید', 'بودند', 'باشد',
@@ -119,6 +156,15 @@ const COPULAS = new Set([
 
 
 const ADJECTIVES = new Set([
+  // صفت‌های پرکاربردِ گزارش/نریشن که موتور باید خبر تشخیص دهد
+  'گرم', 'سرد', 'خشک', 'خیس', 'داغ', 'سنگین', 'سبک', 'پر', 'خالی', 'آرام',
+  'شلوغ', 'خلوت', 'تاریک', 'تمیز', 'کثیف', 'گران', 'ارزان', 'ساده', 'پیچیده',
+  'مشخص', 'مناسب', 'کافی', 'ضروری', 'ممکن', 'جدی', 'عادی', 'خاص', 'ویژه',
+  'عمده', 'جزئی', 'کلی', 'دقیق', 'تقریبی', 'چشمگیر', 'محسوس', 'قابل', 'ناچیز',
+  'بهتر', 'بدتر', 'خوب', 'بد', 'زیاد', 'کم', 'سریع', 'کند', 'سخت', 'آسان',
+  'متصل', 'مجهز', 'مستقر', 'وابسته', 'مشغول', 'قادر', 'مجاز', 'ملزم', 'آماده',
+  'بلند', 'کوتاه', 'تازه', 'کهنه', 'نو', 'بزرگ', 'کوچک', 'توانمند', 'پایدار',
+  'ناپایدار', 'مطلوب', 'نامطلوب', 'موفق', 'ناموفق', 'فعال', 'غیرفعال', 'پرقدرت',
   'جدید', 'قدیم', 'مهم', 'اصلی', 'ملی', 'کلان', 'کل', 'عمومی', 'خصوصی', 'محلی',
   'منطقه‌ای', 'روزانه', 'هفتگی', 'ماهانه', 'سالانه', 'شبانه', 'روشن', 'شرقی',
   'غربی', 'شمالی', 'جنوبی', 'مرکزی', 'اقتصادی', 'اجتماعی', 'فرهنگی', 'صنعتی',
@@ -265,6 +311,9 @@ export function looksLikeVerb(bare: string): boolean {
 export function looksLikeAdjective(bare: string): boolean {
   if (ADJECTIVES.has(bare)) return true;
   if (/ترین$/.test(bare) && bare.length > 4) return true;
+  /** صفت‌سازهای مطمئن: «چشمگیر»، «توانمند»، «خطرناک»، «بهتر» */
+  if (/(گیر|مند|ناک|وار|گون|آسا)$/.test(bare) && bare.length > 4) return true;
+  if (/تر$/.test(bare) && bare.length > 3 && !/^(دختر|بستر|دفتر|دکتر|کبوتر|معتبر|اکتبر|مشتر|پرتر|دلتر)$/.test(bare)) return true;
   return false;
 }
 
@@ -272,6 +321,7 @@ function roleOf(bare: string): { role: TokenRole; why: string } {
   if (!bare) return { role: 'other', why: 'خالی' };
   if (DIGITS.test(bare)) return { role: 'num', why: 'عدد' };
   if (NUMERAL_WORDS.has(bare)) return { role: 'num', why: 'عددِ واژه‌ای' };
+  if (looksLikeNumberPhrase(bare)) return { role: 'num', why: 'عددِ چندجزئی' };
   if (CONJUNCTIONS.has(bare)) return { role: 'conj', why: 'حرفِ ربط/قیدِ پیوندی' };
   if (PREPOSITIONS.has(bare)) return { role: 'prep', why: 'حرفِ اضافه' };
   if (POSTPOSITIONS.has(bare)) return { role: 'post', why: 'نقش‌نما' };
@@ -326,17 +376,45 @@ export function analyseTokens(text: string, options: AnalyseOptions = {}): Ezafe
     afterBreak = false;
   }
 
-  /** گروهِ فعلی: واژهٔ پیش از فعل، متممِ فعلِ مرکب است */
   const wordIndexes = tokens.map((token, index) => (token.isWord ? index : -1)).filter((i) => i >= 0);
+
+  /**
+   * ۱) حرفِ اضافهٔ دو‌نقشی: «بعد/قبل/پیش/پس» تنها پیش از «از» حرفِ اضافه‌اند.
+   * در «فصل بعد» واژهٔ بعدی صفتِ پسین است، پس «فصل» باید کسرهٔ اضافه بگیرد.
+   */
+  for (let cursor = 0; cursor < wordIndexes.length; cursor += 1) {
+    const current = tokens[wordIndexes[cursor]];
+    if (current.role !== 'prep' || !AMBIGUOUS_PREPS.has(current.bare)) continue;
+    const next = tokens[wordIndexes[cursor + 1]] ?? null;
+    if (next && next.bare === 'از') continue;
+    current.role = 'adj';
+    current.why = 'صفتِ پسین (نه حرفِ اضافه)';
+  }
+
+  /**
+   * ۲) گروهِ فعلی.
+   *
+   *  - واژهٔ پیش از فعلِ مرکب (اسمِ فعلی + فعلِ سبک) متمم است: «انجام شد».
+   *  - پیش از فعلِ ربطی، اگر واژه صفت باشد خبر است و واژهٔ پیش از آن اضافه
+   *    نمی‌گیرد («هوا گرم است»، «رشد چشمگیر بود»)؛ اگر اسم باشد هستهٔ گروه
+   *    اسمی می‌ماند و زنجیرهٔ اضافه‌اش سرِ جایش است («در دستورِ کار است»).
+   */
   for (let cursor = 1; cursor < wordIndexes.length; cursor += 1) {
     const current = tokens[wordIndexes[cursor]];
     if (current.role !== 'verb') continue;
-    /** واژهٔ پیش از فعل = متممِ فعلِ مرکب («انجام شد»، «تکمیل می‌شود») */
     const previous = tokens[wordIndexes[cursor - 1]];
     if (!previous) continue;
-    if (previous.role === 'noun' || previous.role === 'adj' || previous.role === 'other') {
+    if (previous.role !== 'noun' && previous.role !== 'adj' && previous.role !== 'other') continue;
+
+    if (LIGHT_VERB_NOUNS.has(previous.bare)) {
       previous.role = 'verbHead';
       previous.why = 'متممِ فعلِ مرکب (پیش از فعل)';
+      continue;
+    }
+    if (previous.role === 'adj') {
+      /** «هوا گرم است»، «به بندرعباس متصل می‌کند»: صفت پیش از فعل خبر است */
+      previous.role = 'verbHead';
+      previous.why = 'خبرِ فعل (صفت پیش از فعل)';
     }
   }
 
@@ -411,6 +489,11 @@ export function planEzafe(text: string, options: AnalyseOptions = {}): EzafeDeci
       block('واژهٔ بعد عدد است');
       continue;
     }
+    if (next.role === 'pron' && DEMONSTRATIVES.has(next.bare)) {
+      /** «عملکردِ این شبکه»، «نکتهٔ مهمِ این فصل» اضافه دارند */
+      decisions.push({ index, bare: current, ezafe: true, reason: 'هسته پیش از اشاره (اضافهٔ اسمی)' });
+      continue;
+    }
     if (next.role === 'prep' || next.role === 'conj' || next.role === 'post' || next.role === 'pron') {
       block(`واژهٔ بعد «${next.role}» است`);
       continue;
@@ -433,6 +516,18 @@ export function planEzafe(text: string, options: AnalyseOptions = {}): EzafeDeci
     }
 
     /**
+     * «به بندرعباس متصل می‌کند»: صفتی که فعل بلافاصله بعدش آمده، خبر است و
+     * وابستهٔ واژهٔ پیشین نیست.
+     */
+    if (next.role === 'adj') {
+      const afterAdj = words[cursor + 2]?.token ?? null;
+      if (afterAdj?.role === 'verb') {
+        block('صفت پیش از فعل (خبر است، نه وابسته)');
+        continue;
+      }
+    }
+
+    /**
      * «سال گذشته رشد چشمگیر بود»: صفت + اسمی که خودش آغازِ گزارهٔ بعدی است.
      * در چنین ساختاری، صفت وابستهٔ همان اسم نیست و اضافه نمی‌گیرد.
      */
@@ -445,15 +540,6 @@ export function planEzafe(text: string, options: AnalyseOptions = {}): EzafeDeci
       }
     }
 
-    /**
-     * پس از حرفِ اضافه، فقط صفت وابسته می‌شود («در سالِ گذشته»)؛
-     * «در گزارش عملکرد» اضافه ندارد.
-     */
-    const previous = words[cursor - 1]?.token ?? null;
-    if (previous?.role === 'prep' && next.role !== 'adj') {
-      block('پس از حرفِ اضافه و پیش از اسم، اضافه گذاشته نمی‌شود');
-      continue;
-    }
 
     decisions.push({ index, bare: current, ezafe: true, reason: 'هسته + وابسته' });
   }
