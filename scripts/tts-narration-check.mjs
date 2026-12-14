@@ -105,7 +105,7 @@ try {
   /* فقط‌خواندنی */
 }
 
-const { narrator } = await import('./narration');
+const { narrator, ezafeModeFor } = await import('./narration');
 
 const settings = {
   enabled: true,
@@ -132,6 +132,10 @@ const result = await narrator.prepare(
 const message = narrator.getInfo().prepareMessage ?? '';
 const calls = globalThis.__LOCAL_CALLS ?? [];
 
+check(ezafeModeFor({ engine: 'local' }) === 'smart', 'پیش‌فرضِ کسره برای مدل درون‌مرورگر «هوشمند» است');
+check(ezafeModeFor({ engine: 'server' }) === 'smart', 'سرور هم «هوشمند» است');
+check(ezafeModeFor({ engine: 'browser' }) === 'lexicon', 'گفتارِ مرورگر «فقط واژگان» می‌ماند');
+check(ezafeModeFor({ engine: 'local', ezafeMode: 'off' }) === 'off', 'انتخابِ صریحِ کاربر («حذف همه») می‌ماند');
 check(calls.includes('ensureReady'), 'پیش از ساخت صدا، ensureReady صدا زده شد');
 check(result.done > 0, 'پیش‌ساخت جمله‌ها را ساخت (' + result.done + '/' + result.total + ')');
 check(!message.includes('آماده نیست'), 'پیام «مدل آماده نیست» برنگشت');

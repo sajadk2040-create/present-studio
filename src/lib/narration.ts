@@ -106,7 +106,13 @@ export function ezafeEnabled(settings: NarrationSettings): boolean {
 export function ezafeModeFor(settings: NarrationSettings): 'smart' | 'lexicon' | 'off' {
   if (settings.ezafeMode) return settings.ezafeMode;
   if (settings.ezafe !== undefined) return settings.ezafe ? 'smart' : 'off';
-  return settings.engine === 'server' ? 'smart' : 'lexicon';
+  /**
+   * پیش‌فرض (۲٫۱٫۱۴): برای «مدل درون‌مرورگر» و سرور، کسرهٔ اضافه **هوشمند**
+   * است؛ پیش‌تر برای همهٔ موتورهای غیرسرور «فقط واژگان» بود و همین باعث
+   * می‌شد «زمان تحویل» بی‌کسره خوانده شود. گفتارِ مرورگر (Web Speech) همان
+   * «فقط واژگان» می‌ماند چون کسره را «ه» می‌خواند.
+   */
+  return settings.engine === 'browser' ? 'lexicon' : 'smart';
 }
 
 /** حالت خواندن مؤثر + تنظیم‌های مشتق‌شده (سرعت، مکث، لحن، تأکید) */

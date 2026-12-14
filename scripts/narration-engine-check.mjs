@@ -83,7 +83,25 @@ memory.set(KEY, JSON.stringify({ ...first, narration: { ...first.narration, engi
 const second = loadStoredProject(fallback).project;
 check(second.narration.engine === 'browser', 'مهاجرت تکرار نمی‌شود (انتخابِ بعدیِ کاربر می‌ماند)');
 
-/** ۳) انتخابِ صریحِ سرور دست‌نخورده می‌ماند */
+/** ۳) کسرهٔ اضافه: پیش‌فرضِ قدیمی «فقط واژگان» به «هوشمند» منتقل می‌شود */
+memory.delete('present-studio:narration-ezafe:v214');
+memory.set(
+  KEY,
+  JSON.stringify({
+    title: 'پروژه‌ی کسره',
+    scenes: [{ id: 's1', kind: 'title', title: 'یک', narration: 'زمان تحویل', duration: 5 }],
+    narration: { enabled: true, engine: 'local', ezafeMode: 'lexicon' },
+  }),
+);
+const ezafeProject = loadStoredProject(fallback).project;
+check(ezafeProject.narration.ezafeMode === 'smart', 'کسرهٔ اضافه از «فقط واژگان» به «هوشمند» منتقل شد');
+memory.set(KEY, JSON.stringify({ ...ezafeProject, narration: { ...ezafeProject.narration, ezafeMode: 'lexicon' } }));
+check(
+  loadStoredProject(fallback).project.narration.ezafeMode === 'lexicon',
+  'مهاجرتِ کسره هم یک‌بار است (انتخابِ بعدیِ کاربر می‌ماند)',
+);
+
+/** ۴) انتخابِ صریحِ سرور دست‌نخورده می‌ماند */
 memory.delete('present-studio:narration-engine:v211');
 memory.set(KEY, JSON.stringify({ ...first, narration: { ...first.narration, engine: 'server' } }));
 const third = loadStoredProject(fallback).project;

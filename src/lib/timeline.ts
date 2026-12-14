@@ -1500,6 +1500,30 @@ const NARRATION_ENGINE_MIGRATION_KEY = 'present-studio:narration-engine:v211';
  * نسخه‌های قدیمی بود، پس هر پروژهٔ ذخیره‌شده هنوز همان را داشت. انتخابِ
  * صریحِ «سرور Chatterbox» دست‌نخورده می‌ماند.
  */
+const NARRATION_EZAFE_MIGRATION_KEY = 'present-studio:narration-ezafe:v214';
+
+/**
+ * کسرهٔ اضافهٔ هوشمند برای «مدل درون‌مرورگر» (۲٫۱٫۱۴).
+ *
+ * کاربر: «در صحنهٔ اول کسرهٔ زمان تحویل برداشته شده؛ این‌جا باید زمانِ تحویل
+ * خوانده شود». پیش‌فرضِ قبلی برای موتورهای غیرسرور «فقط واژگان» بود، یعنی
+ * هیچ کسره‌ای خودکار گذاشته نمی‌شد. یک‌بار روی «هوشمند» تنظیم می‌شود؛ بعد از
+ * این انتخابِ خود کاربر (هوشمند/فقط اعراب من/حذف همه) دست‌نخورده می‌ماند.
+ */
+function migrateNarrationEzafe(project: Project): Project {
+  try {
+    if (localStorage.getItem(NARRATION_EZAFE_MIGRATION_KEY)) return project;
+    localStorage.setItem(NARRATION_EZAFE_MIGRATION_KEY, '1');
+  } catch {
+    return project;
+  }
+  if (project.narration.engine === 'browser') return project;
+  return {
+    ...project,
+    narration: { ...project.narration, ezafe: true, ezafeMode: 'smart' },
+  };
+}
+
 function migrateNarrationEngine(project: Project): Project {
   try {
     if (localStorage.getItem(NARRATION_ENGINE_MIGRATION_KEY)) return project;
@@ -1528,7 +1552,9 @@ export function loadStoredProject(fallback: Project): { project: Project; restor
     if (!raw) return { project: normalizeProject(fallback, fallback), restored: false };
     const parsed = JSON.parse(raw);
     return {
-      project: migrateNarrationEngine(migrateBasemap(normalizeProject(parsed, fallback))),
+      project: migrateNarrationEzafe(
+        migrateNarrationEngine(migrateBasemap(normalizeProject(parsed, fallback))),
+      ),
       restored: true,
     };
   } catch {
