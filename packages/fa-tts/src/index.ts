@@ -41,6 +41,8 @@ export {
 } from './community';
 export {
   BARE_ONLY_WORDS,
+  VOCALIZED_FORMS,
+  canonicalShadda,
   needsBareForm,
   stripAlefMarks,
   stripHarmfulMarks,

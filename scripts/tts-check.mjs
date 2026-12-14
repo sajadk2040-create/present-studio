@@ -52,7 +52,10 @@ const exact = [
   ['راه‌اندازی مرکز توزیع منطقه‌ای در شیراز', 'راه‌اندازیِ مرکزِ توزیعِ منطقه‌ای در شیراز'],
   ['تیم فنی پروژه را تحویل داد', 'تیمِ فنیِ پروژه را تحویل داد'],
   ['مدیر عامل شرکت گفت', 'مدیرِ عاملِ شِرکَت گفت'],
-  ['با نزدیک‌شدن دوربین، مدرسه نمونه مشخص می‌شود', 'با نزدیک‌شدنِ دوربین، مدرسه نمونه مشخص می‌شَوَد'],
+  [
+    'با نزدیک‌شدن دوربین، مدرسه نمونه مشخص می‌شود',
+    'با نزدیک‌شدنِ دوربین، مدرسه نمونه مُشَخ' + '\u0651\u064E' + 'ص می‌شَوَد',
+  ],
   ['قبل از فصل بعد، برنامه را بنویس', 'قبلْ از فَصلِ بعد، برنامه را بنویس'],
 
   // خبر و فعلِ مرکب: اضافه نباید بیاید
@@ -173,14 +176,23 @@ for (const [input, expected] of splitCases) {
  *   محمد → mohˈammad ✅ · مُحَمَّد → mohˈamad ❌ (تشدید گم می‌شود)
  *   اگر  → ˌaɡˈar ✅     · اَگَر  → ˈaːɡar ❌ (کشیده می‌شود)
  */
+/**
+ * شکلِ کاملِ تأییدشده برای واژه‌هایی که تشدیدشان در خط دیده نمی‌شود (۲٫۱٫۲۵).
+ * واژه‌های بی‌مدخل باید بی‌حرکت بمانند.
+ */
+const vocal = (word) => {
+  const form = tts.VOCALIZED_FORMS[word];
+  return form ? tts.canonicalShadda(form) : word;
+};
 const harmfulMarkCases = [
-  ['مُتَصِل', 'متصل'],
-  ['مُتَصِلِ شبکه', 'متصلِ شبکه'],
+  ['مُتَصِل', vocal('متصل')],
+  ['مُتَصِلِ شبکه', `${vocal('متصل')}ِ شبکه`],
+  ['متصل', vocal('متصل')],
   ['مُحَمَّد', 'محمد'],
   ['مُکَمِّل', 'مکمل'],
-  ['مُتَخَصِّص', 'متخصص'],
+  ['مُتَخَصِّص', vocal('متخصص')],
   ['مُؤَثِّر', 'مؤثر'],
-  ['مُتَوَسِّط', 'متوسط'],
+  ['مُتَوَسِّط', vocal('متوسط')],
   ['اَگَر', 'اگر'],
   ['اُستان', 'استان'],
   ['اِصفَهان', 'اصفهان'],
@@ -193,13 +205,18 @@ const harmfulMarkCases = [
   ['کِشتی', 'کِشتی'],
   ['مُهِم', 'مُهِم'],
 ];
+/** شکلِ صریح باید تشدیدِ سرِ جایش داشته باشد (نه پس از حرکت) */
+report(
+  /\u0651/u.test(vocal('متصل')) && vocal('متصل').indexOf('\u0651') < vocal('متصل').indexOf('\u064E'),
+  `تشدید پیش از حرکت نشسته است: ${vocal('متصل')}`,
+);
 for (const [input, expected] of harmfulMarkCases) {
   const actual = tts.prepareForSpeech(input);
   report(actual === expected, actual === expected ? `حرکتِ زیان‌بخش: ${input} → ${actual}` : `حرکتِ زیان‌بخش نماند: ${input} → «${actual}» (انتظار «${expected}»)`.replace('نماند', 'ماند'));
 }
 
 /** همان قاعده باید در خروجیِ «اعراب‌گذاری خودکار» هم باشد (همان چیزی که در پنل می‌بینی) */
-for (const [input, expected] of [['مُتَصِل', 'متصل'], ['اَگَر', 'اگر']]) {
+for (const [input, expected] of [['مُتَصِل', vocal('متصل')], ['اَگَر', 'اگر']]) {
   const actual = tts.diacritize(input);
   report(actual === expected, actual === expected ? `اعراب‌گذاری خودکار: ${input} → ${actual}` : `اعراب‌گذاری خودکار: ${input} → «${actual}» (انتظار «${expected}»)`);
 }
@@ -268,7 +285,7 @@ for (const input of silentHeInputs) {
   report(!bad, bad ? `علامتِ «ه»: «${actual}»` : `بی‌علامت: ${input}`);
 }
 
-const total = exact.length + forbidden.length + patternCases.length + neutralForms.length + harmfulMarkCases.length + 2 + silentHeInputs.length + structuralInputs.length * 2 + foldCases.length + splitCases.length;
+const total = exact.length + forbidden.length + patternCases.length + neutralForms.length + harmfulMarkCases.length + 3 + silentHeInputs.length + structuralInputs.length * 2 + foldCases.length + splitCases.length;
 console.log('');
 console.log(failed ? `نتیجه: ${failed} انتظار برآورده نشد.` : `نتیجه: همه‌ی ${total} بررسی درست است.`);
 process.exit(failed ? 1 : 0);

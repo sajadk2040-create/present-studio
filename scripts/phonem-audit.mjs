@@ -126,12 +126,19 @@ const lexicon = Object.entries(diacritics.LEXICON).filter(([word]) => !DELIBERAT
 const bareOnly = [...tts.BARE_ONLY_WORDS];
 const corpus = await corpusWords();
 
+/** شکل‌های صریحِ تأییدشده (۲٫۱٫۲۵) */
+const catalogPairs = Object.entries(tts.VOCALIZED_FORMS).map(([bare, form]) => [
+  bare,
+  tts.canonicalShadda(form),
+]);
+
 /** متن‌ها جفت‌به‌جفت فرستاده می‌شوند تا خروجی با ورودی هم‌ترتیب بماند */
 const lexiconPairs = lexicon.map(([word, form]) => [word, form]);
 const barePairs = bareOnly.map((word) => [word, tts.prepareForSpeech(word)]);
 const texts = [
   ...lexiconPairs.flat(),
   ...barePairs.flat(),
+  ...catalogPairs.flat(),
   ...corpus,
 ];
 const result = phonemize(texts);
@@ -171,10 +178,12 @@ report(
 /** ۲) واژه‌های تشدیدی باید بی‌حرکت به موتور برسند */
 let bareBad = 0;
 let marksLeft = 0;
+const inCatalog = new Set(Object.keys(tts.VOCALIZED_FORMS));
 for (const [word, prepared] of barePairs) {
   const bare = flat(next());
   const preparedFlat = flat(next());
-  if (prepared.replace(MARKS, '') !== prepared) marksLeft += 1;
+  /** حرکت روی واژه‌های دارای شکلِ صریح، عمدی است */
+  if (!inCatalog.has(word) && prepared.replace(MARKS, '') !== prepared) marksLeft += 1;
   /** فقط مقایسهٔ فونم مهم است؛ خودِ رشته ممکن است کسرهٔ اضافه داشته باشد */
   if (preparedFlat === bare) continue;
   bareBad += 1;
@@ -188,6 +197,28 @@ report(
   bareBad === 0
     ? `واژه‌های تشدیدی (${bareOnly.length} واژه): همه بی‌حرکت و هم‌صدا با شکلِ درست`
     : `${bareBad} واژهٔ تشدیدی هنوز حرکت دارد`,
+);
+
+/**
+ * ۲.۵) شکل‌های صریح: فونمِ شکلِ کامل باید با فونمِ شکلِ درستِ بی‌حرکت یکی باشد
+ * (تفاوتِ تکیه پذیرفته است) و خودِ خطِ لوله باید همان شکل را بفرستد.
+ */
+let catalogBad = 0;
+for (const [bare, form] of catalogPairs) {
+  const barePhon = flat(next());
+  const formPhon = flat(next());
+  const wired = tts.prepareForSpeech(bare);
+  if (barePhon === formPhon && wired === form) continue;
+  catalogBad += 1;
+  console.log(
+    `  ✗ ${bare} → ${form} | بی‌حرکت: ${barePhon} | با اعراب: ${formPhon} | لوله: «${wired}»`,
+  );
+}
+report(
+  catalogBad === 0,
+  catalogBad === 0
+    ? `شکل‌های صریح (${catalogPairs.length} واژه): تشدید صریح است و صدا عوض نمی‌شود`
+    : `${catalogBad} شکلِ صریح هم‌صدا نیست`,
 );
 
 /** ۳) حرکتِ چسبیده به «ا» در واژگان */
@@ -222,6 +253,6 @@ console.log('');
 console.log(
   failed
     ? `نتیجه: ${failed} بررسی ناموفق.`
-    : `نتیجه: اعراب جایی تلفظ را خراب نمی‌کند (${lexicon.length} واژهٔ واژگانی، ${bareOnly.length} واژهٔ تشدیدی).`,
+    : `نتیجه: اعراب جایی تلفظ را خراب نمی‌کند (${lexicon.length} واژهٔ واژگانی، ${bareOnly.length} واژهٔ تشدیدی، ${Object.keys(tts.VOCALIZED_FORMS).length} شکلِ صریح).`,
 );
 process.exit(failed ? 1 : 0);
