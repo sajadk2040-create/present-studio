@@ -66,7 +66,8 @@ const exact = [
   ['او مدیر است', 'او مدیرْ است'],
 
   // عدد و درصد
-  ['سهم جاده از حمل بار پنجاه‌وهشت درصد است', 'سهمِ جاده از حَملِ بار پنجاه‌وهشت دَرصَدْ است'],
+  // «جاده» تشدید می‌گیرد (۲٫۱٫۲۸) — همان خوانشِ درستِ «جادِّه»
+  ['سهم جاده از حمل بار پنجاه‌وهشت درصد است', 'سهمِ جاد\u0651\u0650ه از حَملِ بار پنجاه‌وهشت دَرصَدْ است'],
   ['ریل بیست‌وهفت درصد و هوا نه درصد', 'ریل بیست‌وهفت دَرصَد و هوا نه دَرصَد'],
   ['رشد ۱۸ درصدی محموله‌ها', 'رُشد هجده درصدیِ محموله‌ها'],
 
@@ -112,7 +113,9 @@ const forbidden = [
 ];
 
 let failed = 0;
+let checksRun = 0;
 const report = (ok, line) => {
+  checksRun += 1;
   if (!ok) failed += 1;
   console.log(`${ok ? '✓' : '✗'} ${line}`);
 };
@@ -222,6 +225,41 @@ for (const [input, expected] of [['مُتَصِل', vocal('متصل')], ['اَگ
 }
 
 /**
+ * «جاده» باید «جادِّه» خوانده شود (۲٫۱٫۲۸).
+ *
+ * گزارش کاربر: «جاده در واقعیت جادّه خوانده می‌شود، اما جادِ خوانده شد».
+ * «ه» پایانی خورده می‌شد و حرفِ پیش از آن ساده می‌ماند؛ راه‌حل، تشدیدِ همان
+ * حرف است. این قاعده **عمومی نیست** («ساده»، «آماده»، «اراده» بی‌تشدید
+ * درست‌اند)؛ پس فهرستِ ریشه‌ها سنجیده و بسته است.
+ */
+const doubledHe = (stem) => tts.canonicalShadda(stem + '\u0651\u0650' + 'ه');
+const doubledHeCases = [
+  ['این جاده باریک است', doubledHe('جاد')],
+  ['جاده‌های شمالی', doubledHe('جاد') + '\u200cهای'],
+  ['مادهٔ اول', doubledHe('ماد')],
+  ['جاده‌ی خاکی', doubledHe('جاد')],
+];
+for (const [input, expected] of doubledHeCases) {
+  const actual = tts.prepareForSpeech(input);
+  report(
+    actual.includes(expected),
+    actual.includes(expected)
+      ? `هٔ پایانی: ${input} → ${actual}`
+      : `هٔ پایانی خوانده نشد: ${input} → «${actual}» (انتظارِ «${expected}»)`,
+  );
+}
+/** همین قاعده در حالتِ بی‌اعراب هم لازم است (خواندنِ روان) */
+report(
+  tts.prepareForSpeech('این جاده باریک است', { diacritize: false, sukun: false, smartPauses: false }).includes(doubledHe('جاد')),
+  'هٔ پایانی در حالتِ بی‌اعراب هم تشدید می‌گیرد',
+);
+/** واژه‌های هم‌شکل نباید تشدید بگیرند — وگرنه خوانش خراب می‌شود */
+for (const plain of ['ساده است', 'آماده است', 'اراده کرد', 'افتاده است', 'پیاده است']) {
+  const actual = tts.prepareForSpeech(plain);
+  report(!/\u0651/u.test(actual), /\u0651/u.test(actual) ? `تشدیدِ ناخواسته: ${plain} → «${actual}»` : `بی‌تشدید ماند: ${actual}`);
+}
+
+/**
  * حرکت‌های پایانِ واژه در الگو نباید به متن برسند (۲٫۱٫۲۱):
  * «ترددِ» ذخیره‌شده نباید «ترددِ» خوانده شود.
  */
@@ -285,7 +323,7 @@ for (const input of silentHeInputs) {
   report(!bad, bad ? `علامتِ «ه»: «${actual}»` : `بی‌علامت: ${input}`);
 }
 
-const total = exact.length + forbidden.length + patternCases.length + neutralForms.length + harmfulMarkCases.length + 3 + silentHeInputs.length + structuralInputs.length * 2 + foldCases.length + splitCases.length;
+const total = checksRun;
 console.log('');
 console.log(failed ? `نتیجه: ${failed} انتظار برآورده نشد.` : `نتیجه: همه‌ی ${total} بررسی درست است.`);
 process.exit(failed ? 1 : 0);

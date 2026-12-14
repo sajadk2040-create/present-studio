@@ -42,7 +42,9 @@ export {
 export {
   BARE_ONLY_WORDS,
   VOCALIZED_FORMS,
+  DOUBLED_HE_STEMS,
   canonicalShadda,
+  doubledHeForm,
   needsBareForm,
   stripAlefMarks,
   stripHarmfulMarks,

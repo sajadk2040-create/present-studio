@@ -138,6 +138,60 @@ export const VOCALIZED_FORMS: Readonly<Record<string, string>> = {
   'کلی': 'کُلّی',
 };
 
+/**
+ * واژه‌هایی که «ه» پایانی‌شان باید خوانده شود، نه خورده (۲٫۱٫۲۸).
+ *
+ * گزارش کاربر: «جاده در واقعیت جادّه خوانده می‌شود، اما جادِ خوانده شد».
+ * یعنی موتور، «ه» را بی‌صدا می‌گیرد و حرفِ پیش از آن را ساده می‌خوانَد
+ * (`جاده` → `dʒˈɑdeː`). شکلِ درست، تشدیدِ همان حرف است
+ * (`جادِّه` → `dʒˈɑddeh`).
+ *
+ * چرا فقط همین دو ریشه؟ چون این قاعده **عمومی نیست**: «ساده»، «آماده»،
+ * «اراده»، «افتاده»، «پیاده»، «خانه»، «داده» همه بی‌تشدید درست‌اند و
+ * تشدید گذاشتن رویشان خوانش را خراب می‌کند. پس هر ریشه با فونم سنجیده و
+ * این‌جا نوشته می‌شود؛ فهرست بسته است و با `npm run tts:phonem` بازبینی
+ * می‌شود.
+ *
+ * نکتهٔ فنی: ترتیبِ نشانه‌ها مثلِ تشدیدهای دیگر است — `حرف + ّ + ِ + ه`؛
+ * اگر کسره پیش از تشدید بیاید، eSpeak خودِ واژهٔ «تشدید» را می‌خوانَد.
+ */
+export const DOUBLED_HE_STEMS: readonly string[] = [
+  'جاد', // جاده → جادِّه
+  'ماد', // ماده → مادِّه (مادّه در معنای «جنس/مادهٔ چیزی»)
+];
+
+/** پسوندهایی که پس از «ه» می‌آیند و تشدید باید پیش از آن‌ها بنشیند */
+const DOUBLED_HE_SUFFIXES: readonly string[] = [
+  '',
+  '\u200cها',
+  '\u200cهای',
+  '\u200cهایی',
+  '\u200cای',
+  '\u200cی',
+  'ها',
+  'های',
+  'هایی',
+  'ای',
+  'ی',
+];
+
+/**
+ * شکلِ تشدیددارِ واژه‌های «ه»-پایان، اگر در فهرستِ سنجیده باشد.
+ *
+ * ورودی بی‌حرکت و بی‌علامت است (همان چیزی که به موتور می‌رود) و خروجی
+ * شکلِ کامل با تشدیدِ سرِ جای درست.
+ */
+export function doubledHeForm(bare: string): string | null {
+  if (!bare) return null;
+  for (const stem of DOUBLED_HE_STEMS) {
+    const head = stem + '\u0651\u0650' + 'ه';
+    for (const suffix of DOUBLED_HE_SUFFIXES) {
+      if (bare === stem + 'ه' + suffix) return head + suffix;
+    }
+  }
+  return null;
+}
+
 /** جای تشدید را درست می‌کند: بلافاصله پس از حرف، پیش از حرکت */
 export function canonicalShadda(form: string): string {
   let text = form;
@@ -195,6 +249,14 @@ export function stripHarmfulMarks(input: string): string {
        */
       const vocalized = VOCALIZED_FORMS[bare];
       if (vocalized) return `${canonicalShadda(vocalized)}${keepEzafe}${tail}`;
+
+      /**
+       * ۱.۵) «جاده/ماده»: «ه» پایانی خورده نمی‌شود و حرفِ پیش از آن تشدید
+       *      می‌گیرد («جادِّه»). این شکل برای هر دو حالتِ خواندن (دقیق و
+       *      روان) لازم است، چون بدونِ آن موتور «جادِ» می‌خوانَد.
+       */
+      const doubled = doubledHeForm(bare);
+      if (doubled) return `${canonicalShadda(doubled)}${keepEzafe}${tail}`;
 
       /**
        * ۲) وگرنه حرکت‌های زیان‌بخش را برمی‌داریم:

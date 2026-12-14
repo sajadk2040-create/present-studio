@@ -132,6 +132,15 @@ const catalogPairs = Object.entries(tts.VOCALIZED_FORMS).map(([bare, form]) => [
   tts.canonicalShadda(form),
 ]);
 
+/**
+ * واژه‌های «ه»-پایانِ تشدیدی (۲٫۱٫۲۸): «جاده/ماده».
+ * بی‌حرکت «eː» خوانده می‌شوند، با شکلِ کامل باید همخوانِ دوتایی داشته باشند.
+ */
+const doubledPairs = tts.DOUBLED_HE_STEMS.map((stem) => [
+  stem + 'ه',
+  tts.canonicalShadda(stem + '\u0651\u0650' + 'ه'),
+]);
+
 /** متن‌ها جفت‌به‌جفت فرستاده می‌شوند تا خروجی با ورودی هم‌ترتیب بماند */
 const lexiconPairs = lexicon.map(([word, form]) => [word, form]);
 const barePairs = bareOnly.map((word) => [word, tts.prepareForSpeech(word)]);
@@ -139,6 +148,7 @@ const texts = [
   ...lexiconPairs.flat(),
   ...barePairs.flat(),
   ...catalogPairs.flat(),
+  ...doubledPairs.flat(),
   ...corpus,
 ];
 const result = phonemize(texts);
@@ -219,6 +229,34 @@ report(
   catalogBad === 0
     ? `شکل‌های صریح (${catalogPairs.length} واژه): تشدید صریح است و صدا عوض نمی‌شود`
     : `${catalogBad} شکلِ صریح هم‌صدا نیست`,
+);
+
+/**
+ * ۲.۶) «ه» پایانی: شکلِ کامل باید همخوانِ دوتایی بدهد («جادِّه» → dʒˈɑddeh)
+ * و همان شکل باید از خطِ لوله بیرون بیاید.
+ */
+let doubledBad = 0;
+for (const [bare, form] of doubledPairs) {
+  const barePhon = flat(next());
+  const formPhon = flat(next());
+  const wired = tts.prepareForSpeech(bare);
+  const geminate = [...formPhon].some(
+    (letter, index) => letter === formPhon[index + 1] && !'ɑaeiouə'.includes(letter),
+  );
+  const plainGeminate = [...barePhon].some(
+    (letter, index) => letter === barePhon[index + 1] && !'ɑaeiouə'.includes(letter),
+  );
+  if (geminate && !plainGeminate && wired.includes(form)) continue;
+  doubledBad += 1;
+  console.log(
+    `  ✗ ${bare} → ${form} | بی‌حرکت: ${barePhon} | با اعراب: ${formPhon} | لوله: «${wired}»`,
+  );
+}
+report(
+  doubledBad === 0,
+  doubledBad === 0
+    ? `«ه» پایانی (${doubledPairs.length} واژه): تشدید خوانده می‌شود، نه «جادِ»`
+    : `${doubledBad} واژهٔ «ه»-پایان درست خوانده نمی‌شود`,
 );
 
 /** ۳) حرکتِ چسبیده به «ا» در واژگان */
