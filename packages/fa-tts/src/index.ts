@@ -32,6 +32,10 @@ export {
   type EmphasisStyle,
 } from './modes';
 export { repairSentences } from './sentences';
+export {
+  COMMUNITY_PRONUNCIATION,
+  COMMUNITY_PRONUNCIATION_VERSION,
+} from './community';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
 export {
   BUILTIN_RESPELLINGS,

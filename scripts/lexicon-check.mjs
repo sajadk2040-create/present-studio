@@ -22,11 +22,13 @@ const root = path.resolve(import.meta.dirname, '..');
 const dir = await mkdtemp(path.join(tmpdir(), 'lex-check-'));
 const outfile = path.join(dir, 'lexicon.mjs');
 const ttsOut = path.join(dir, 'fa-tts.mjs');
+const communityOut = path.join(dir, 'community.mjs');
 
 const cleanup = () => rm(dir, { recursive: true, force: true });
 
 let tts;
 let lex;
+let shared;
 try {
   await build({
     entryPoints: [path.join(root, 'packages/fa-tts/src/index.ts')],
@@ -61,6 +63,17 @@ try {
     },
   };
   lex = await import(pathToFileURL(outfile).href);
+  await build({
+    entryPoints: [path.join(root, 'src/lib/communityLexicon.ts')],
+    bundle: true,
+    format: 'esm',
+    platform: 'neutral',
+    outfile: communityOut,
+    alias: { 'fa-tts': path.join(root, 'packages/fa-tts/src/index.ts') },
+    external: ['@diffusionstudio/vits-web', 'onnxruntime-web'],
+    logLevel: 'error',
+  });
+  shared = await import(pathToFileURL(communityOut).href);
 } finally {
   await cleanup();
 }
@@ -170,7 +183,51 @@ report(
     : `یادگیری ناموفق: ${JSON.stringify(learned.lexicon)}`,
 );
 
-const total = 8;
+/** ۹) فرهنگ مشترک: قالبِ پرونده، اولویت و به‌روزرسانی */
+const parsedCommunity = shared.parseCommunity(
+  JSON.stringify({ _note: 'x', version: 'v1', entries: { کریدور: 'کُریدور' } }),
+);
+report(
+  parsedCommunity.version === 'v1' &&
+    parsedCommunity.entries['کریدور'] === 'کُریدور' &&
+    Object.keys(parsedCommunity.entries).length === 1,
+  Object.keys(parsedCommunity.entries).length === 1
+    ? 'پروندهٔ فرهنگ مشترک درست خوانده شد (کلیدهای ویژه نادیده)'
+    : `پرونده بد خوانده شد: ${JSON.stringify(parsedCommunity)}`,
+);
+
+const flat = shared.parseCommunity(JSON.stringify({ کریدور: 'کُریدور' }));
+report(
+  flat.entries['کریدور'] === 'کُریدور',
+  flat.entries['کریدور'] === 'کُریدور' ? 'قالبِ سادهٔ «واژه: شکل» هم خوانده می‌شود' : 'قالب ساده خوانده نشد',
+);
+
+/** هستهٔ همراهِ برنامه همیشه هست و پروندهٔ سایت رویش می‌نشیند */
+localStorage.setItem(
+  'present-studio:community:v1',
+  JSON.stringify({ version: 'v2', entries: { کریدور: 'کُریدور' } }),
+);
+const effective = shared.communityLexicon();
+report(
+  effective['کریدور'] === 'کُریدور' && effective['پرترددترین'] === 'پُر تَرَدُد تَرینْ',
+  effective['کریدور'] === 'کُریدور' && effective['پرترددترین']
+    ? 'پروندهٔ سایت روی هستهٔ همراهِ برنامه می‌نشیند'
+    : `ترکیبِ فرهنگ مشترک نادرست: ${JSON.stringify(effective)}`,
+);
+
+/** شکلِ فرهنگِ مشترک، «اصلاحِ کاربر» حساب نمی‌شود */
+const sharedPatterns = lex.extractPatterns('کُریدور شرق', {
+  ...options,
+  shared: effective,
+});
+report(
+  Object.keys(sharedPatterns).length === 0,
+  Object.keys(sharedPatterns).length === 0
+    ? 'شکل‌های فرهنگ مشترک الگوی شخصی نمی‌سازند'
+    : `از فرهنگ مشترک الگو ساخته شد: ${JSON.stringify(sharedPatterns)}`,
+);
+
+const total = 12;
 console.log('');
 console.log(failed ? `نتیجه: ${failed} انتظار برآورده نشد.` : `نتیجه: همه‌ی ${total} بررسی درست است.`);
 process.exit(failed ? 1 : 0);

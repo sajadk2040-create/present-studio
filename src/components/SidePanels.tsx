@@ -18,10 +18,14 @@ import {
   clearGlobalLexicon,
   lexiconToText,
   loadGlobalLexicon,
-  mergeLexicons,
-  parseLexiconText,
   saveGlobalLexicon,
 } from '../lib/lexicon';
+import {
+  cachedCommunityVersion,
+  communitySize,
+  refreshCommunity,
+  submitCommunityEntry,
+} from '../lib/communityLexicon';
 import {
   checkServer,
   DEFAULT_TTS_SERVER,
@@ -136,29 +140,35 @@ export function NarrationPanel({
   );
   /** پیام کوتاهِ کارهای الگو (برون‌بری/درون‌بری/حذف) */
   const [lexiconTip, setLexiconTip] = useState('');
-  const importRef = useRef<HTMLInputElement | null>(null);
+  const [shared, setShared] = useState(() => ({
+    count: communitySize(),
+    version: cachedCommunityVersion(),
+  }));
+  const [sharedBusy, setSharedBusy] = useState(false);
   const lexiconEntries = useMemo(
     () => Object.entries(project.narration.diacriticLexicon ?? {}).sort(([a], [b]) => a.localeCompare(b, 'fa')),
     [project.narration.diacriticLexicon],
   );
   /**
-   * برون‌بریِ الگوها (۲٫۱٫۱۸): کاربر گفت «این فرهنگ لغات … با کاربران مختلف غنی‌تر
-   * شود». فایلِ خروجی هم برای پشتیبان‌گیری است و هم برای کاربر دیگری که
-   * با «درون‌بری» روی تجربه‌ی تو سوار می‌شود.
+   * به‌روزرسانیِ فرهنگ مشترک از سایت (۲٫۱٫۱۹).
+   *
+   * به‌جای فایل‌فرستادن، پروندهٔ `pronunciation.json` کنار خودِ برنامه خوانده
+   * می‌شود؛ هر اصلاحی که مدیر سایت اضافه کند، برای همه‌ی کاربران فعال می‌شود.
    */
-  const exportLexicon = () => {
-    const data = loadGlobalLexicon();
-    const merged = { ...data, ...(project.narration.diacriticLexicon ?? {}) };
-    const blob = new Blob([JSON.stringify(merged, null, 2)], {
-      type: 'application/json;charset=utf-8',
+  const refreshShared = () => {
+    setSharedBusy(true);
+    setLexiconTip('در حال خواندن فرهنگ مشترک…');
+    void refreshCommunity().then((result) => {
+      setSharedBusy(false);
+      setShared({ count: result.total, version: result.version });
+      setLexiconTip(
+        result.ok
+          ? result.added > 0
+            ? `${toFa(result.added)} تلفظِ همگانی تازه اضافه شد (مجموع ${toFa(result.total)}).`
+            : 'فرهنگ مشترک به‌روز است.'
+          : `فرهنگ مشترک خوانده نشد (${result.error ?? 'دلیل نامعلوم'})؛ نسخهٔ ذخیره‌شده استفاده می‌شود.`,
+      );
     });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'present-studio-pronunciation.json';
-    anchor.click();
-    URL.revokeObjectURL(url);
-    setLexiconTip(`${toFa(Object.keys(merged).length)} الگو در فایل ذخیره شد.`);
   };
   const serverMode = project.narration.engine === 'server';
   const localMode = project.narration.engine === 'local';
@@ -798,22 +808,6 @@ export function NarrationPanel({
             <button
               type="button"
               className="link-btn"
-              title="الگوها را در یک فایل ذخیره کن تا برای کاربر دیگر هم قابل استفاده باشد"
-              onClick={exportLexicon}
-            >
-              برون‌بری فایل
-            </button>
-            <button
-              type="button"
-              className="link-btn"
-              title="فایل الگوهای کاربر دیگر را بارگذاری کن؛ الگوهای مشترک ادغام می‌شوند"
-              onClick={() => importRef.current?.click()}
-            >
-              درون‌بری
-            </button>
-            <button
-              type="button"
-              className="link-btn"
               onClick={() => {
                 clearGlobalLexicon();
                 onChange({ diacriticLexicon: {} });
@@ -825,33 +819,6 @@ export function NarrationPanel({
             </button>
           </div>
         </div>
-        <input
-          ref={importRef}
-          type="file"
-          accept=".json,.txt,application/json,text/plain"
-          className="hidden-input"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (!file) return;
-            void file.text().then((raw) => {
-              const incoming = parseLexiconText(raw);
-              const count = Object.keys(incoming).length;
-              if (!count) {
-                setLexiconTip('این فایل هیچ الگوی معتبری نداشت.');
-                return;
-              }
-              const { lexicon, added, changed } = mergeLexicons(
-                project.narration.diacriticLexicon ?? {},
-                incoming,
-              );
-              onChange({ diacriticLexicon: lexicon });
-              saveGlobalLexicon(lexicon);
-              setLexiconLines(lexiconToText(lexicon));
-              setLexiconTip(`${toFa(added)} الگوی تازه و ${toFa(changed)} اصلاح اضافه شد.`);
-            });
-          }}
-        />
         {lexiconEntries.length ? (
           <div className="lexicon-list" role="list">
             {lexiconEntries.map(([word, form]) => (
@@ -860,6 +827,16 @@ export function NarrationPanel({
                 <span className="lexicon-form" dir="rtl">
                   {form}
                 </span>
+                <button
+                  type="button"
+                  className="link-btn"
+                  title="این تلفظ را برای همه‌ی کاربران پیشنهاد کن (در فرهنگ مشترک بنشیند)"
+                  onClick={() => {
+                    void submitCommunityEntry(word, form).then((result) => setLexiconTip(result.message));
+                  }}
+                >
+                  همگانی
+                </button>
                 <button
                   type="button"
                   className="link-btn"
@@ -884,6 +861,22 @@ export function NarrationPanel({
           </p>
         )}
         {lexiconTip ? <p className="status-meta">{lexiconTip}</p> : null}
+      </Field>
+      <Field
+        label="فرهنگ مشترک (برای همه)"
+        hint="تلفظ‌هایی که برای همه‌ی کاربران همین سایت اعمال می‌شوند. با هر بار باز شدن برنامه، نسخهٔ تازه از کنار خودِ سایت خوانده می‌شود؛ لازم نیست فایلی رد و بدل شود."
+      >
+        <div className="lexicon-summary">
+          <span>
+            {toFa(shared.count)} تلفظِ همگانی
+            {shared.version ? ` · نسخهٔ ${shared.version}` : ''}
+          </span>
+          <div className="lexicon-actions">
+            <button type="button" className="link-btn" onClick={refreshShared} disabled={sharedBusy}>
+              {sharedBusy ? 'در حال خواندن…' : 'به‌روزرسانی'}
+            </button>
+          </div>
+        </div>
       </Field>
       <Field
         label="واژگان تلفظ"

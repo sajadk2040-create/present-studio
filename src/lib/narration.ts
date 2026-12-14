@@ -2,8 +2,29 @@ import type { NarrationSettings } from '../types';
 import { estimateSpeechSeconds, splitSentences } from './timeline';
 import { hasSpeechCache, synthesize } from './ttsServer';
 import { localTts } from './localTts';
-import { applyLexiconWords, diacritize, getReadingMode, prepareForSpeech } from 'fa-tts';
+import {
+  COMMUNITY_PRONUNCIATION,
+  applyLexiconWords,
+  diacritize,
+  getReadingMode,
+  prepareForSpeech,
+} from 'fa-tts';
 import { stripEmoji } from './caption';
+import { cachedCommunity } from './communityLexicon';
+
+/**
+ * واژگانِ مؤثرِ نریشن (۲٫۱٫۱۹): فرهنگِ مشترک را زیرِ اصلاح‌های کاربر می‌گذارد.
+ * ترتیب: اصلاحِ کاربر برنده است، بعد پروندهٔ زندهٔ سایت، بعد هستهٔ همراهِ برنامه
+ * (که خودِ موتور `fa-tts` به‌عنوان پایین‌ترین لایه اعمال می‌کند).
+ */
+export function narrationLexicon(
+  settings: NarrationSettings,
+): Record<string, string> | undefined {
+  const shared = cachedCommunity();
+  const own = settings.diacriticLexicon ?? {};
+  const merged = { ...COMMUNITY_PRONUNCIATION, ...shared, ...own };
+  return Object.keys(merged).length ? merged : undefined;
+}
 
 /** فاصله‌ی کوتاه بین جمله‌ها در پخش (برای اندازه‌گیری مدت صحنه) */
 const SENTENCE_GAP = 0.14;
@@ -165,15 +186,15 @@ export function speechText(text: string, settings: NarrationSettings): string {
       repair: plan.mode.repairSentences,
       ezafe: ezafeEnabled(settings),
       ezafeMode: ezafeModeFor(settings),
-      lexicon: settings.diacriticLexicon,
+      lexicon: narrationLexicon(settings),
       sukun: settings.sukun !== false,
     });
   }
+  const extra = narrationLexicon(settings);
   if (!autoDiacriticsEnabled(settings)) {
-    return settings.diacriticLexicon ? applyLexiconWords(text, settings.diacriticLexicon) : text;
+    return extra ? applyLexiconWords(text, extra) : text;
   }
-  const extra = settings.diacriticLexicon;
-  return diacritize(text, { extra, ezafe: ezafeEnabled(settings) });
+  return diacritize(text, { extra, ezafe: ezafeEnabled(settings), sukun: settings.sukun !== false });
 }
 
 /**

@@ -41,6 +41,7 @@ import {
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
 import { learnPatterns, migrateLexiconOnce, saveGlobalLexicon } from './lib/lexicon';
+import { communityLexicon, refreshCommunity } from './lib/communityLexicon';
 import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
 import { Timeline } from './components/Timeline';
@@ -2379,9 +2380,26 @@ export default function App() {
     () => ({
       ezafe: ezafeEnabled(project.narration),
       sukun: project.narration.sukun !== false,
+      /** شکل‌های فرهنگ مشترک هم «خودکار» حساب می‌شوند، نه اصلاحِ کاربر */
+      shared: communityLexicon(),
     }),
     [project.narration.ezafe, project.narration.ezafeMode, project.narration.engine, project.narration.sukun],
   );
+
+  /**
+   * فرهنگ مشترکِ تلفظ (۲٫۱٫۱۹): در آغاز کار پروندهٔ زندهٔ سایت خوانده می‌شود،
+   * تا اصلاح‌های همگانی بدون هیچ کاری به این مرورگر هم برسد.
+   */
+  useEffect(() => {
+    let alive = true;
+    void refreshCommunity().then((result) => {
+      if (!alive || !result.ok || result.added === 0) return;
+      showToast(`${result.added} تلفظِ همگانی تازه به فرهنگ مشترک اضافه شد.`);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [showToast]);
 
   useEffect(() => {
     /**

@@ -18,6 +18,7 @@
  * یا اضافه نمی‌شود. فقط «چگونه خوانده‌شدن» بهتر می‌شود.
  */
 
+import { COMMUNITY_PRONUNCIATION } from './community';
 import { diacritize, hasDiacritics, stripDiacritics } from './diacritics';
 import { repairSentences } from './sentences';
 import { digitsToLatin, digitsToWords, normalizePersianText, numberToPersianWords } from './text';
@@ -752,7 +753,7 @@ export function unseal(text: string): string {
 export function effectivePronunciationMap(
   map?: Record<string, string>,
 ): Record<string, string> {
-  return { ...BUILTIN_RESPELLINGS, ...(map ?? {}) };
+  return { ...BUILTIN_RESPELLINGS, ...COMMUNITY_PRONUNCIATION, ...(map ?? {}) };
 }
 
 /**

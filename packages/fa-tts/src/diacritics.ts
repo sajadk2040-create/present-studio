@@ -199,7 +199,12 @@ export interface DiacritizeOptions {
   sukun?: boolean;
 }
 
-/** صورت اعراب‌دار واژه از واژگان (یا null) */
+/**
+ * صورت اعراب‌دار واژه از واژگان (یا null).
+ *
+ * فرهنگِ مشترک عمداً این‌جا نیست: شکل‌های هجابندی‌شده («پُر تَرَدُد تَرینْ»)
+ * باید فقط در **متنِ خوانده‌شده** بنشینند، نه در متنی که کاربر ویرایش می‌کند.
+ */
 function fromLexicon(word: string, extra?: Record<string, string>): string | null {
   if (extra && extra[word]) return extra[word];
   const entry = LEXICON[word];

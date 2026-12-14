@@ -24,6 +24,11 @@ export interface PatternOptions {
   ezafe?: boolean;
   /** سکونِ پایانیِ خودکار (پیش‌فرض روشن) */
   sukun?: boolean;
+  /**
+   * فرهنگ مشترک (۲٫۱٫۱۹): شکلی که از این‌جا می‌آید هم «خودکار» حساب می‌شود و
+   * الگوی شخصی نمی‌سازد؛ وگرنه فهرستِ هر کاربر با هزار واژهٔ همگانی پر می‌شد.
+   */
+  shared?: Lexicon;
 }
 
 const STORAGE_KEY = 'present-studio:lexicon:v1';
@@ -69,6 +74,7 @@ export function extractPatterns(text: string, options: PatternOptions = {}): Lex
     // شکلِ خالی یا شکلِ خودِ موتور، «اصلاح» نیست
     if (!form || form === bare) continue;
     if (form === autoPattern(bare, options)) continue;
+    if (options.shared && options.shared[bare] === form) continue;
     out[bare] = form;
   }
   return out;
