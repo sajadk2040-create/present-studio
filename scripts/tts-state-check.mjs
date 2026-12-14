@@ -119,6 +119,8 @@ const win: any = {
   },
   setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
   clearTimeout: (id: any) => clearTimeout(id),
+  setInterval: (fn: () => void, ms?: number) => setInterval(fn, ms),
+  clearInterval: (id: any) => clearInterval(id),
 };
 (globalThis as any).window = win;
 try {
@@ -164,6 +166,7 @@ if (process.env.MODE === 'download') {
   check(after.warm === true, 'موتور پس از ensureReady بارگذاری شده است');
   check(after.loading === false, 'وضعیتِ «بارگذاری» بسته می‌شود');
   check(states.some((s: any) => s.loading === true), 'گامِ بارگذاری در وضعیت دیده می‌شود');
+  check(after.loadPercent === 100, 'نوارِ بارگذاری در پایان ۱۰۰٪ است');
   await localTts.synthesize('سلام');
   check(states.at(-1).busy === false, 'استنتاج چیپِ آماده‌سازی را باز نمی‌کند');
 
@@ -198,6 +201,10 @@ if (process.env.MODE === 'download') {
   check(after.readFailed === true, 'پرچمِ «خواندن کار نکرد» روشن است');
   check(!after.error, 'خطای «آماده نشد» ساخته نمی‌شود');
   check(String(after.message ?? '').includes('session'), 'دلیلِ واقعیِ خطا در پیام است');
+  check(
+    states.some((s: any) => s.loading === true && s.loadPercent > 0 && s.loadPercent < 100),
+    'نوارِ بارگذاری در میانه هم حرکت می‌کند',
+  );
 } else if (process.env.MODE === 'partial') {
   /**
    * «پس از دانلود پیامِ آماده نشد» (۲٫۱٫۳۱): بایت‌ها آمده‌اند ولی پاسخِ

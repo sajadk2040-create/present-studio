@@ -11133,3 +11133,20 @@ body.is-scene-dragging * {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* نوارِ پیشرفتِ گامِ «ساخت صدا» در چیپِ بالای بوم (۲٫۱٫۳۴) */
+.prep-chip-bar {
+  flex: 0 0 96px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+
+.prep-chip-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--accent);
+  transition: width 0.25s var(--ease-ui);
+}

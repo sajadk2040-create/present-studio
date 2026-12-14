@@ -67,6 +67,14 @@ export interface LocalTtsState {
   /** موتور در این نشست بارگذاری شده و آمادهٔ ساختِ صداست (۲٫۱٫۳۳) */
   warm: boolean;
   /**
+   * درصدِ گامِ «بارگذاریِ موتور» (۲٫۱٫۳۴).
+   *
+   * کتابخانه برای بالا آوردنِ هستهٔ ONNX و فونمایزر درصدی گزارش نمی‌دهد، پس
+   * نوار تا ۹۰٪ آرام و یکنوا بالا می‌رود و با پایانِ کار ۱۰۰ می‌شود؛ کاربر
+   * می‌بیند کاری در جریان است، نه یک نوارِ بی‌حرکت.
+   */
+  loadPercent: number;
+  /**
    * فایل‌های مدل در مرورگر هستند ولی خواندن با آن‌ها کار نکرد (۲٫۱٫۳۲).
    *
    * گزارش کاربر: «مدل گفتار آماده نشد — فایل‌های مدل در مرورگر هستند ولی
@@ -175,6 +183,7 @@ class LocalTts {
     lastSpokenWith: null,
     loading: false,
     warm: false,
+    loadPercent: 0,
     readFailed: false,
     queued: 0,
   };
@@ -334,13 +343,24 @@ class LocalTts {
   private async warmUp(): Promise<void> {
     if (this.warmed || !this.state.supported) return;
     if (this.state.loading) return;
-    this.set({ loading: true, message: 'در حال بارگذاری موتور گفتار…' });
+    this.set({
+      loading: true,
+      loadPercent: 5,
+      message: 'در حال بارگذاری موتور گفتار…',
+    });
+    /** نوارِ آرام تا ۹۰٪؛ پایانِ کار آن را به ۱۰۰ می‌برد */
+    const timer = globalThis.setInterval(() => {
+      if (!this.state.loading) return;
+      const next = this.state.loadPercent + Math.max(1, (90 - this.state.loadPercent) / 8);
+      this.set({ loadPercent: Math.min(90, Math.round(next)) });
+    }, 220);
     try {
       await this.selfCheck();
       this.warmed = true;
       if (!this.state.readFailed) this.set({ message: null });
     } finally {
-      this.set({ loading: false, warm: this.warmed });
+      globalThis.clearInterval(timer);
+      this.set({ loading: false, warm: this.warmed, loadPercent: this.warmed ? 100 : 0 });
     }
   }
 
@@ -514,7 +534,7 @@ class LocalTts {
         if (attempt === 1) {
           /** جلسهٔ تازه: موتور را دور می‌ریزیم و کمی بعد دوباره می‌سازیم */
           this.engine = null;
-          await new Promise((resolve) => window.setTimeout(resolve, 250));
+          await new Promise((resolve) => globalThis.setTimeout(resolve, 250));
         }
       }
     }

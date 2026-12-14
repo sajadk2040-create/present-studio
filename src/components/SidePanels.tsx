@@ -321,6 +321,41 @@ export function NarrationPanel({
       )}
 
       {/**
+        * نوارِ پیشرفتِ هر گام (۲٫۱٫۳۴).
+        *
+        * خواستهٔ کاربر: «برای هر مرحله نوار پیشرفت باشد». سه گامِ جدا:
+        *   ۱) دانلود/آماده‌سازیِ فایل‌های مدل  → درصدِ واقعی
+        *   ۲) بارگذاریِ موتور (ONNX + فونمایزر) → نوارِ یکنوا تا ۹۰٪ و ۱۰۰٪ در پایان
+        *   ۳) ساختِ صدا برای جمله‌ها → در بخشِ «پیش‌ساخت صدا» پایین‌تر
+        */}
+      {localMode && (local.busy || local.loading) ? (
+        <div className="progress-block">
+          {local.busy ? (
+            <>
+              <div className="progress-meta">
+                <span>گام ۱ · دانلود مدل گفتار</span>
+                <span>{toFa(Math.round(local.percent))}٪</span>
+              </div>
+              <div className="progress-bar">
+                <span style={{ width: `${Math.max(2, local.percent)}%` }} />
+              </div>
+            </>
+          ) : null}
+          {local.loading ? (
+            <>
+              <div className="progress-meta">
+                <span>گام ۲ · بارگذاری موتور گفتار</span>
+                <span>{toFa(Math.round(local.loadPercent))}٪</span>
+              </div>
+              <div className="progress-bar">
+                <span style={{ width: `${Math.max(3, local.loadPercent)}%` }} />
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/**
         * صفِ ساختِ صدا (۲٫۱٫۳۰): کاربر گفت «آماده‌سازی مدل با ساخت صدا هم‌زمان
         * انجام می‌شود و تداخل می‌کند». حالا ساختِ صدا صبر می‌کند و این‌جا
         * معلوم است چند جمله در صف‌اند.
@@ -448,6 +483,7 @@ export function NarrationPanel({
                 />
               </div>
               <div className="progress-meta">
+                <span>گام ۳ · ساخت صدا برای جمله‌ها</span>
                 <span>
                   {toFa(info.prepareDone)} از {toFa(info.prepareTotal)} جمله
                 </span>

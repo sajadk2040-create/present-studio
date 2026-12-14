@@ -2874,8 +2874,8 @@ export default function App() {
                 <>
                   <span className="model-warm-label">
                     {localModel.percent >= 100
-                      ? 'مدل گفتار آمد؛ در حال ثبت در مرورگر'
-                      : `آماده‌سازی مدل گفتار${localModel.percent > 0 ? ` · ${toFa(localModel.percent)}٪` : '…'}`}
+                      ? 'گام ۱ · مدل آمد؛ در حال ثبت در مرورگر'
+                      : `گام ۱ · دانلود مدل گفتار${localModel.percent > 0 ? ` · ${toFa(localModel.percent)}٪` : '…'}`}
                   </span>
                   <span className="model-warm-bar" aria-hidden="true">
                     <span style={{ width: `${Math.max(2, localModel.percent)}%` }} />
@@ -2890,7 +2890,12 @@ export default function App() {
                 </>
               ) : localModel.loading ? (
                 <>
-                  <span className="model-warm-label">در حال بارگذاری موتور گفتار…</span>
+                  <span className="model-warm-label">
+                    گام ۲ · بارگذاری موتور گفتار · {toFa(Math.round(localModel.loadPercent))}٪
+                  </span>
+                  <span className="model-warm-bar" aria-hidden="true">
+                    <span style={{ width: `${Math.max(3, localModel.loadPercent)}%` }} />
+                  </span>
                   <span className="model-warm-note">
                     مدل ذخیره است؛ هستهٔ اجرا و فونمایزر یک‌بار بالا می‌آیند. تا پایانِ این
                     گام، ساختِ صدا شروع نمی‌شود.
@@ -3311,6 +3316,18 @@ export default function App() {
                   ? ` — ${toFa(info.prepareDone)} از ${toFa(info.prepareTotal)}`
                   : ''}
               </span>
+              {/**
+                * نوارِ پیشرفتِ گامِ سوم (۲٫۱٫۳۴): کاربر برای هر مرحله نوار خواست.
+                */}
+              {info.prepareTotal > 0 ? (
+                <span className="prep-chip-bar" aria-hidden="true">
+                  <span
+                    style={{
+                      width: `${Math.max(3, Math.round((info.prepareDone * 100) / info.prepareTotal))}%`,
+                    }}
+                  />
+                </span>
+              ) : null}
               <button
                 type="button"
                 className="prep-chip-btn"
