@@ -22,6 +22,7 @@ import {
 } from '../lib/lexicon';
 import {
   cachedCommunityVersion,
+  communityLexicon,
   communitySize,
   refreshCommunity,
   submitCommunityEntry,
@@ -140,10 +141,30 @@ export function NarrationPanel({
   );
   /** پیام کوتاهِ کارهای الگو (برون‌بری/درون‌بری/حذف) */
   const [lexiconTip, setLexiconTip] = useState('');
+  /** فرهنگِ مؤثرِ مشترک — هم شمارش، هم خودِ مدخل‌ها تا کاربر شکلِ درست را ببیند */
   const [shared, setShared] = useState(() => ({
     count: communitySize(),
     version: cachedCommunityVersion(),
+    entries: communityLexicon(),
   }));
+  /**
+   * متنِ «واژگان تلفظ» با الگوهای واقعی هم‌گام بماند (۲٫۱٫۲۳).
+   *
+   * هنگامِ باز شدنِ برنامه، الگوهای کهنه از حافظه پاک می‌شوند؛ ولی این کادر وضعیتِ
+   * نخستِ خودش را نگه می‌داشت و همان شکلِ غلط را نشان می‌داد — همان چیزی که کاربر
+   * دید: «در قسمتِ نریشن، واژگانِ تلفظ شکلِ غلطِ پرترددترین را دارد». حالا اگر
+   * فهرستِ بالادست عوض شود، متن هم تازه می‌شود.
+   */
+  useEffect(() => {
+    const next = project.narration.diacriticLexicon ?? {};
+    setLexiconLines((current) => {
+      const parsed = parseLexiconLines(current);
+      const same =
+        Object.keys(parsed).length === Object.keys(next).length &&
+        Object.entries(next).every(([word, form]) => parsed[word] === form);
+      return same ? current : lexiconToText(next);
+    });
+  }, [project.narration.diacriticLexicon]);
   const [sharedBusy, setSharedBusy] = useState(false);
   const lexiconEntries = useMemo(
     () => Object.entries(project.narration.diacriticLexicon ?? {}).sort(([a], [b]) => a.localeCompare(b, 'fa')),
@@ -160,7 +181,7 @@ export function NarrationPanel({
     setLexiconTip('در حال خواندن فرهنگ مشترک…');
     void refreshCommunity().then((result) => {
       setSharedBusy(false);
-      setShared({ count: result.total, version: result.version });
+      setShared({ count: result.total, version: result.version, entries: communityLexicon() });
       setLexiconTip(
         result.ok
           ? result.added > 0
@@ -877,6 +898,22 @@ export function NarrationPanel({
             </button>
           </div>
         </div>
+        <div className="lexicon-list" role="list">
+          {Object.entries(shared.entries)
+            .sort(([a], [b]) => a.localeCompare(b, 'fa'))
+            .map(([word, form]) => (
+              <div className="lexicon-row" role="listitem" key={`shared-${word}`}>
+                <span className="lexicon-word">{word}</span>
+                <span className="lexicon-form" dir="rtl">
+                  {form}
+                </span>
+              </div>
+            ))}
+        </div>
+        <p className="narration-note">
+          شکل‌های کهنهٔ خودِ برنامه (مثلِ «پُر تَر دُد تَرینْ») هرگز اعمال نمی‌شوند؛ حتی
+          اگر در حافظهٔ مرورگر یا در نسخهٔ کهنهٔ پروندهٔ سایت مانده باشند.
+        </p>
       </Field>
       <Field
         label="واژگان تلفظ"

@@ -10,7 +10,7 @@ import {
   prepareForSpeech,
 } from 'fa-tts';
 import { stripEmoji } from './caption';
-import { cachedCommunity } from './communityLexicon';
+import { communityLexicon } from './communityLexicon';
 import { dropLegacyShared } from './lexicon';
 
 /**
@@ -21,7 +21,13 @@ import { dropLegacyShared } from './lexicon';
 export function narrationLexicon(
   settings: NarrationSettings,
 ): Record<string, string> | undefined {
-  const shared = cachedCommunity();
+  /**
+   * ۲٫۱٫۲۳: به‌جای حافظهٔ خامِ پروندهٔ سایت، «فرهنگِ مؤثر» خوانده می‌شود؛ همان
+   * تابعی که نسخهٔ کهنهٔ حافظه را کنار می‌گذارد و شکل‌های قدیمیِ خودِ برنامه را
+   * اعمال نمی‌کند. پیش‌تر نسخهٔ کهنهٔ پرونده (با شکلِ غلطِ «پرترددترین») از این
+   * مسیر روی شکلِ تازه می‌نشست.
+   */
+  const shared = communityLexicon();
   /** الگوی کهنهٔ خودِ برنامه روی شکلِ تازه سایه نیندازد (۲٫۱٫۲۲) */
   const own = dropLegacyShared(settings.diacriticLexicon ?? {}).lexicon;
   const merged = { ...COMMUNITY_PRONUNCIATION, ...shared, ...own };

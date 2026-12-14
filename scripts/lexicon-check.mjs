@@ -253,7 +253,74 @@ report(
     : `پاک‌سازیِ کهنه نادرست: ${JSON.stringify(legacyDropped)}`,
 );
 
-const total = 14;
+/** ۱۵) شکل‌های هم‌حروف هم کهنه‌اند — با تشدید یا بی‌فاصله (۲٫۱٫۲۳) */
+const variantsDropped = lex.dropLegacyShared({
+  پرترددترین: 'پُرتَرَدُدترین',
+  'پرتردد ترین': 'پُر تَرَدُّد تَرینْ',
+  پهلو: 'پَهلوی',
+});
+report(
+  variantsDropped.lexicon['پرترددترین'] === undefined &&
+    variantsDropped.lexicon['پرتردد ترین'] === undefined &&
+    variantsDropped.lexicon['پهلو'] === 'پَهلوی' &&
+    variantsDropped.removed === 2,
+  variantsDropped.removed === 2
+    ? 'شکل‌های هم‌حروف (تشدید/بی‌فاصله) هم کنار رفتند'
+    : `فیلترِ هم‌حروف ناقص است: ${JSON.stringify(variantsDropped)}`,
+);
+
+/** اصلاحِ واقعیِ کاربر (حروفِ متفاوت) هرگز قربانی نمی‌شود */
+const realFixKept = lex.dropLegacyShared({ کریدور: 'کُریدورِ شَرقی', پرترددترین: 'پُر تَرَد دُد' });
+report(
+  realFixKept.lexicon['کریدور'] === 'کُریدورِ شَرقی',
+  realFixKept.lexicon['کریدور'] === 'کُریدورِ شَرقی'
+    ? 'اصلاحِ واقعیِ کاربر ماند'
+    : `اصلاحِ کاربر پاک شد: ${JSON.stringify(realFixKept)}`,
+);
+
+/** ۱۶) حافظهٔ کهنهٔ پروندهٔ سایت روی هستهٔ تازه نمی‌نشیند (۲٫۱٫۲۳) */
+localStorage.setItem(
+  'present-studio:community:v1',
+  JSON.stringify({
+    version: '2026-12-08',
+    entries: { پرترددترین: 'پُر تَر دُد تَرینْ', کریدور: 'کُریدور' },
+  }),
+);
+const staleShared = shared.communityLexicon();
+report(
+  staleShared['پرترددترین'] === 'پُر تَرَد دُد تَرینْ',
+  staleShared['پرترددترین'] === 'پُر تَرَد دُد تَرینْ'
+    ? 'نسخهٔ کهنهٔ حافظه کنار رفت و شکلِ تازهٔ هسته ماند'
+    : `حافظهٔ کهنه برنده شد: ${staleShared['پرترددترین']}`,
+);
+
+/** شکلِ کهنه از حافظه هم اعمال نمی‌شود، هرچند نسخه‌اش تازه باشد */
+localStorage.setItem(
+  'present-studio:community:v1',
+  JSON.stringify({
+    version: '2026-12-08.2',
+    entries: { پرترددترین: 'پُر تَرَدُد تَرینْ' },
+  }),
+);
+const legacyFromCache = shared.communityLexicon();
+report(
+  legacyFromCache['پرترددترین'] === 'پُر تَرَد دُد تَرینْ',
+  legacyFromCache['پرترددترین'] === 'پُر تَرَد دُد تَرینْ'
+    ? 'شکلِ کهنهٔ حافظه هرگز اعمال نمی‌شود'
+    : `شکلِ کهنه از حافظه اعمال شد: ${legacyFromCache['پرترددترین']}`,
+);
+
+/** پروندهٔ تازه‌تر از هسته، حقِ خودش را دارد (مدیر سایت بدون انتشار نسخه) */
+localStorage.setItem(
+  'present-studio:community:v1',
+  JSON.stringify({ version: '2027-01-01', entries: { پرترددترین: 'پُر تَرَد دُد تَرینْ' } }),
+);
+report(
+  shared.communityLexicon()['پرترددترین'] === 'پُر تَرَد دُد تَرینْ',
+  'پروندهٔ تازه‌تر از هسته همان‌طور اعمال می‌شود',
+);
+
+const total = 19;
 console.log('');
 console.log(failed ? `نتیجه: ${failed} انتظار برآورده نشد.` : `نتیجه: همه‌ی ${total} بررسی درست است.`);
 process.exit(failed ? 1 : 0);

@@ -2383,6 +2383,9 @@ export default function App() {
    * تا در همه‌ی صحنه‌ها و پروژه‌های بعدی استفاده شود. دیگر لازم نیست یک واژه
    * را دوباره اعراب‌گذاری کنید.
    */
+  /** یک بار در هر نشست، پیامِ پاک‌شدنِ الگوهای کهنه نشان داده شود */
+  const legacyToastShown = useRef(false);
+
   const patternOptions = useMemo(
     () => ({
       ezafe: ezafeEnabled(project.narration),
@@ -2426,6 +2429,17 @@ export default function App() {
         ...current,
         narration: { ...current.narration, diacriticLexicon: legacy.lexicon },
       }));
+      /**
+       * ۲٫۱٫۲۳: کاربر باید بداند چرا الگو از فهرست کم شد. پیش‌تر شکلِ کهنه در
+       * فهرست می‌ماند و فقط صدا غلط بود؛ حالا هم فهرست تمیز می‌شود، هم یک بار
+       * توضیح داده می‌شود.
+       */
+      if (legacy.removed > 0 && !legacyToastShown.current) {
+        legacyToastShown.current = true;
+        showToast(
+          `${toFa(legacy.removed)} الگوی کهنهٔ برنامه کنار رفت؛ شکلِ درستِ فرهنگِ مشترک جایش را گرفت.`,
+        );
+      }
     }
     const texts = project.scenes.map((scene) => scene.narration ?? '');
     const signature = texts.join('\u0001');

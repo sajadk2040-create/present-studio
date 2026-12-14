@@ -18,7 +18,11 @@
  * ترتیبِ اولویت (بالاتر = برنده): اصلاحِ کاربر ← پروندهٔ سایت ← هستهٔ همراهِ برنامه.
  */
 
-import { COMMUNITY_PRONUNCIATION } from 'fa-tts';
+import {
+  COMMUNITY_PRONUNCIATION,
+  COMMUNITY_PRONUNCIATION_VERSION,
+  LEGACY_PRONUNCIATION_FORMS,
+} from 'fa-tts';
 
 export type Lexicon = Record<string, string>;
 
@@ -86,11 +90,64 @@ export function cachedCommunityVersion(): string {
 }
 
 /**
+ * رتبهٔ عددیِ نسخه: `2026-12-08.2` → `[2026, 12, 8, 2]`.
+ * نسخهٔ خالی، از همه کهنه‌تر حساب می‌شود.
+ */
+function versionRank(version: string): number[] {
+  return version
+    .split(/[^\d]+/u)
+    .filter(Boolean)
+    .map(Number)
+    .filter((value) => Number.isFinite(value));
+}
+
+/** آیا نسخهٔ `a` از `b` کهنه‌تر است؟ */
+export function isOlderVersion(a: string, b: string): boolean {
+  const left = versionRank(a);
+  const right = versionRank(b);
+  const size = Math.max(left.length, right.length);
+  for (let index = 0; index < size; index += 1) {
+    const x = left[index] ?? -1;
+    const y = right[index] ?? -1;
+    if (x !== y) return x < y;
+  }
+  return false;
+}
+
+/**
+ * شکل‌هایی که خودِ برنامه در نسخه‌های قدیمی می‌ساخت و هرگز نباید اعمال شوند.
+ *
+ * مقایسه **رشته‌ای** است، نه حرف‌به‌حرف: شکلِ درستِ امروز (`پُر تَرَد دُد تَرینْ`)
+ * همان حروف را دارد و نباید قربانی شود. فقط خودِ رشته‌های کهنه کنار می‌روند.
+ */
+const neverForms = (form: string) => form.replace(/[\u0650\u0652\u0654]+$/u, '').trim();
+const NEVER = new Set(LEGACY_PRONUNCIATION_FORMS.map(neverForms));
+
+/**
  * فرهنگِ مؤثرِ مشترک: هستهٔ همراهِ برنامه + پروندهٔ زندهٔ سایت.
  * (اصلاحِ کاربر جدا و بالاتر از این‌ها اعمال می‌شود.)
+ *
+ * ۲٫۱٫۲۳ — گزارش کاربر: «در هنگام لود شدن صفحه، الگوهای همگانی … «پرترددترین»
+ * را با اعراب اشتباه دارند». منبعش همین‌جا بود: پروندهٔ زندهٔ سایت در حافظهٔ
+ * مرورگر می‌ماند، و نسخهٔ کهنهٔ همان پرونده (که شکلِ قدیمی را داشت) روی هستهٔ
+ * تازه می‌نشست. حالا دو نگهبان گذاشته‌ایم:
+ *
+ *   ۱) اگر نسخهٔ حافظه از نسخهٔ هسته کهنه‌تر باشد، شکلِ هسته برنده است تا
+ *      پروندهٔ تازه خوانده شود.
+ *   ۲) شکل‌های «کهنهٔ» خودِ برنامه هرگز از حافظه اعمال نمی‌شوند.
  */
 export function communityLexicon(): Lexicon {
-  return { ...COMMUNITY_PRONUNCIATION, ...cachedCommunity() };
+  const cache = cachedCommunity();
+  const stale = isOlderVersion(cachedCommunityVersion(), COMMUNITY_PRONUNCIATION_VERSION);
+  const out: Lexicon = { ...COMMUNITY_PRONUNCIATION };
+  for (const [word, form] of Object.entries(cache)) {
+    const clean = form.trim();
+    if (!clean) continue;
+    if (NEVER.has(neverForms(clean))) continue;
+    if (word in COMMUNITY_PRONUNCIATION && stale) continue;
+    out[word] = clean;
+  }
+  return out;
 }
 
 export function communitySize(): number {

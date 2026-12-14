@@ -183,6 +183,35 @@ for (const [actual, bad] of patternCases) {
 }
 
 /**
+ * شکل‌های کهنهٔ خودِ برنامه دیگر هیچ اثری روی صدا ندارند (۲٫۱٫۲۳).
+ *
+ * گزارش کاربر: «در قسمتِ نریشن، الگوهای همگانی و واژگانِ تلفظ شکلِ غلطِ
+ * پرترددترین را دارند». شکل‌های غلط، فقط سه رشتهٔ قدیمی نبودند؛ نسخه‌های قبل با
+ * تشدید/بی‌فاصله هم ذخیره می‌کردند و مرحله‌های پایانیِ آماده‌سازی نقشهٔ خام را
+ * می‌گرفتند و همان شکل را دوباره می‌نشاندند. حالا هر شکلِ هم‌حروف با واژه، و
+ * خودِ شکلِ درست، باید **عیناً** همان صدای بی‌الگو را بدهد.
+ */
+const communitySentence = 'مسیر تهران به مشهد، پرترددترین کریدور شرق کشور است.';
+const communityBase = tts.prepareForSpeech(communitySentence);
+const neutralForms = [
+  'پُر تَر دُد تَرینْ',
+  'پُر تَرَدُد تَرینْ',
+  'پُر تَرَدُّد تَرینْ',
+  'پُرتَرَدُدترین',
+  'پرتَرَدُدترین',
+  'پُر تَرَد دُد تَرینْ',
+];
+for (const form of neutralForms) {
+  const actual = tts.prepareForSpeech(communitySentence, { lexicon: { پرترددترین: form } });
+  report(
+    actual === communityBase,
+    actual === communityBase
+      ? `الگوی کهنه بی‌اثر: ${form}`
+      : `الگوی کهنه اثر گذاشت: ${form} → «${actual}»`,
+  );
+}
+
+/**
  * «ه»ِ پایانیِ صدادار هیچ علامتی نمی‌گیرد (۲٫۱٫۱۷): نه کسره («برنامه ه»)،
  * نه «هٔ»/«ه‌ی» (که «ی» می‌سازد).
  */
@@ -198,7 +227,7 @@ for (const input of silentHeInputs) {
   report(!bad, bad ? `علامتِ «ه»: «${actual}»` : `بی‌علامت: ${input}`);
 }
 
-const total = exact.length + forbidden.length + patternCases.length + silentHeInputs.length + structuralInputs.length * 2 + foldCases.length + splitCases.length;
+const total = exact.length + forbidden.length + patternCases.length + neutralForms.length + silentHeInputs.length + structuralInputs.length * 2 + foldCases.length + splitCases.length;
 console.log('');
 console.log(failed ? `نتیجه: ${failed} انتظار برآورده نشد.` : `نتیجه: همه‌ی ${total} بررسی درست است.`);
 process.exit(failed ? 1 : 0);

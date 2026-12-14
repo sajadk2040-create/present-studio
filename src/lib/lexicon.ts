@@ -16,9 +16,9 @@
 
 import {
   COMMUNITY_PRONUNCIATION,
-  LEGACY_PRONUNCIATION_FORMS,
   diacritize,
   hasDiacritics,
+  isLegacyReshaping,
   stripDiacritics,
 } from 'fa-tts';
 
@@ -66,21 +66,23 @@ export function dropLegacyShared(
 ): { lexicon: Lexicon; removed: number } {
   const out: Lexicon = {};
   let removed = 0;
-  /** مقایسه بدونِ حرکتِ پایانِ واژه: الگوهای قدیمی گاهی سکون/کسرهٔ پایان داشتند */
-  const legacyForms = LEGACY_PRONUNCIATION_FORMS.map((form) => trimContextMarks(form));
-  /** در مهاجرتِ یک‌باره سخت‌گیرتریم: هر شکلِ هم‌حروف با شکلِ کهنه هم کهنه است */
-  const letters = (form: string) => stripDiacritics(form).replace(/\s+/gu, '');
-  const legacyLetters = LEGACY_PRONUNCIATION_FORMS.map(letters);
-  const isLegacy = (form: string) => {
-    const clean = trimContextMarks(form);
-    if (legacyForms.includes(clean) || legacyForms.includes(form)) return true;
-    return options.aggressive === true && legacyLetters.includes(letters(form));
-  };
+  /**
+   * ۲٫۱٫۲۳: مقایسه حرف‌به‌حرف شد و دیگر به `aggressive` وابسته نیست.
+   *
+   * کاربر گزارش داد که در آغازِ کار، هم در «الگوهای تلفظ» و هم در «واژگان تلفظ»
+   * شکلِ غلطِ «پرترددترین» نشسته بود. آن شکل (با تشدید یا بی‌فاصله) در فهرستِ
+   * کوتاهِ شکل‌های کهنه نبود؛ پس فیلترِ رشته‌ای ردش می‌کرد و مهاجرتِ یک‌باره هم
+   * اگر پیش‌تر اجرا شده بود دیگر برنمی‌گشت. حالا هر شکلی که حروفش با خودِ واژه
+   * یکی باشد بازنویسیِ همان واژه است و کنار می‌رود.
+   *
+   * `aggressive` برای سازگاریِ فراخوانی‌های قبلی نگه داشته شده و اثری ندارد.
+   */
+  void options;
   for (const [word, form] of Object.entries(lexicon)) {
     const shared = COMMUNITY_PRONUNCIATION[word];
     if (shared) {
       const clean = trimContextMarks(form.trim());
-      if (clean === shared || isLegacy(clean)) {
+      if (clean === shared || isLegacyReshaping(word, clean)) {
         removed += 1;
         continue;
       }

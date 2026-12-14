@@ -18,7 +18,7 @@
  * یا اضافه نمی‌شود. فقط «چگونه خوانده‌شدن» بهتر می‌شود.
  */
 
-import { COMMUNITY_PRONUNCIATION, LEGACY_PRONUNCIATION_FORMS } from './community';
+import { COMMUNITY_PRONUNCIATION, isLegacyReshaping } from './community';
 import { diacritize, hasDiacritics, stripDiacritics, trimContextMarks } from './diacritics';
 import { repairSentences } from './sentences';
 import { digitsToLatin, digitsToWords, normalizePersianText, numberToPersianWords } from './text';
@@ -745,24 +745,49 @@ export function unseal(text: string): string {
   return text.split(SEALED).join('');
 }
 
-/** نقشه‌ی مؤثر تلفظ: بازنویسی‌های آماده + واژگان کاربر (کاربر برنده است) */
-export function effectivePronunciationMap(
+/**
+ * اصلاح‌های خودِ کاربر، پس از کنار گذاشتنِ شکل‌های کهنهٔ خودِ برنامه (۲٫۱٫۲۳).
+ *
+ * این همان فهرستی است که باید در همهٔ مرحله‌های آماده‌سازی به‌کار برود؛ اگر
+ * جایی نقشهٔ خام به کار برود، شکلِ کهنه از همان‌جا دوباره به متن می‌رسد.
+ */
+export function filteredPronunciationMap(
   map?: Record<string, string>,
 ): Record<string, string> {
   /** کسره/سکونِ پایانِ شکل هم مالِ جمله است، نه مالِ الگو (۲٫۱٫۲۱) */
   const own: Record<string, string> = {};
   for (const [word, form] of Object.entries(map ?? {})) {
     const clean = trimContextMarks(form);
+    if (!clean) continue;
     /**
-     * شکلِ کهنهٔ خودِ برنامه را دوباره اعمال نمی‌کنیم (۲٫۱٫۲۲): واژه‌هایی که در
-     * فرهنگ مشترک تعریف شده‌اند، اگر در حافظهٔ کاربر هم نسخهٔ قدیمی داشته باشند،
-     * شکلِ تازهٔ فرهنگ مشترک برنده است.
+     * شکلِ کهنهٔ خودِ برنامه را دوباره اعمال نمی‌کنیم (۲٫۱٫۲۲ و ۲٫۱٫۲۳): واژه‌هایی
+     * که در فرهنگ مشترک تعریف شده‌اند، اگر در حافظهٔ کاربر هم نسخهٔ قدیمی داشته
+     * باشند، شکلِ تازهٔ فرهنگ مشترک برنده است.
+     *
+     * مقایسه حرف‌به‌حرف است، نه رشته‌به‌رشته: کاربر گزارش داد در آغازِ کار هم در
+     * الگوها و هم در «واژگان تلفظ» شکلِ غلطِ «پرترددترین» نشسته بود — با تشدید یا
+     * بی‌فاصله — که در فهرستِ کوتاهِ شکل‌های کهنه نبود و از فیلتر رد می‌شد.
      */
-    const legacy = LEGACY_PRONUNCIATION_FORMS.map(trimContextMarks);
-    if (COMMUNITY_PRONUNCIATION[word] && legacy.includes(clean)) continue;
+    const shared = COMMUNITY_PRONUNCIATION[word];
+    if (shared) {
+      if (isLegacyReshaping(word, clean)) continue;
+      /** همان شکلِ فرهنگِ مشترک است؛ نگه‌داشتنش فقط سکونِ پایانش را کم می‌کرد */
+      if (trimContextMarks(shared) === clean) continue;
+    }
     own[word] = clean;
   }
-  return { ...BUILTIN_RESPELLINGS, ...COMMUNITY_PRONUNCIATION, ...own };
+  return own;
+}
+
+/** نقشه‌ی مؤثر تلفظ: بازنویسی‌های آماده + واژگان کاربر (کاربر برنده است) */
+export function effectivePronunciationMap(
+  map?: Record<string, string>,
+): Record<string, string> {
+  return {
+    ...BUILTIN_RESPELLINGS,
+    ...COMMUNITY_PRONUNCIATION,
+    ...filteredPronunciationMap(map),
+  };
 }
 
 /**
@@ -1074,6 +1099,15 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   // «فقط واژگان» = اعراب دستی کاربر دست‌نخورده می‌ماند؛ فقط خودکار اضافه نمی‌کنیم.
   if (ezafeModeResolved === 'off') text = stripEzafe(text);
 
+  /**
+   * اصلاح‌های کاربر، یک‌بار و برای همهٔ مرحله‌ها (۲٫۱٫۲۳): پیش از این، مرحله‌های
+   * پایانی (`applyLexiconWords`/`applyLexiconForms`/`diacritize`) نقشهٔ **خام** را
+   * می‌گرفتند؛ پس شکلِ کهنه‌ای که در آغاز کنار گذاشته می‌شد، در پایان دوباره روی
+   * متن می‌نشست — همان «باز پر ترددِ ترین می‌خواند».
+   */
+  const ownForms = filteredPronunciationMap(lexicon);
+  const hasOwnForms = Object.keys(ownForms).length > 0;
+
   // ۰.۵) نقشه‌ی تلفظ: شکل آوایی واژه‌های سخت (پیش از همه‌چیز)
   text = applyPronunciationMap(text, effectivePronunciationMap(lexicon));
 
@@ -1100,9 +1134,9 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
    * واکه‌آغاز، سکون می‌گیرد تا موتور «تحویلِ است» نگوید. در نمایشِ پنل
    * (diacritize بدونِ این گزینه) علامت اضافه نمی‌شود.
    */
-  if (withDiacritics) text = diacritize(text, { extra: lexicon, ezafe: ezafeOn, sukun: options.sukun !== false });
+  if (withDiacritics) text = diacritize(text, { extra: ownForms, ezafe: ezafeOn, sukun: options.sukun !== false });
   // اگر اعراب خودکار خاموش است، اصلاح‌های کاربر (واژگان) باز هم اعمال شوند
-  else if (lexicon) text = applyLexiconWords(text, lexicon);
+  else if (hasOwnForms) text = applyLexiconWords(text, ownForms);
 
   // ۷.۹) بار دیگر: اعراب‌گذاری ممکن است کسره‌ی اضافه گذاشته باشد
   // (فقط در حالت «غیرفعال»؛ وگرنه اعراب دستی کاربر پاک می‌شد)
@@ -1112,8 +1146,8 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   text = stripUnsafeMarks(text);
 
   // ۸.۷) شکل‌های واژگان کاربر، حتی اگر متن اعراب گرفته باشد
-  if (lexicon) {
-    text = applyLexiconForms(text, lexicon, { ezafe: ezafeOn, sukun: options.sukun !== false });
+  if (hasOwnForms) {
+    text = applyLexiconForms(text, ownForms, { ezafe: ezafeOn, sukun: options.sukun !== false });
   }
 
   // ۹) مکث‌گذاری گفتاری (شدت مکث با حالت خواندن تعیین می‌شود)

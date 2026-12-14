@@ -36,11 +36,14 @@ export {
   COMMUNITY_PRONUNCIATION,
   COMMUNITY_PRONUNCIATION_VERSION,
   LEGACY_PRONUNCIATION_FORMS,
+  bareLetters,
+  isLegacyReshaping,
 } from './community';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
 export {
   BUILTIN_RESPELLINGS,
   effectivePronunciationMap,
+  filteredPronunciationMap,
   addPauseMarks,
   explainHomographs,
   applyLexiconWords,

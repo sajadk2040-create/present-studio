@@ -76,6 +76,16 @@ export const COMMUNITY_PRONUNCIATION: Record<string, string> = {
   'پرترددترین': 'پُر تَرَد دُد تَرینْ',
 };
 export const LEGACY_PRONUNCIATION_FORMS: string[] = ['پُر تَر دُد تَرینْ'];
+export const COMMUNITY_PRONUNCIATION_VERSION = '2026-12-08.2';
+export function bareLetters(text: string) {
+  return text.replace(/[\u0640\u064B-\u065F\u0670\u200c\u200d\u2060]/gu, '').replace(/\s+/gu, '');
+}
+export function isLegacyReshaping(word: string, form: string) {
+  const letters = bareLetters(form);
+  if (!letters) return true;
+  if (letters === bareLetters(word)) return true;
+  return LEGACY_PRONUNCIATION_FORMS.some((legacy: string) => bareLetters(legacy) === letters);
+}
 export function hasDiacritics(text: string) {
   return /[\u064B-\u0652]/.test(text);
 }
