@@ -52,6 +52,7 @@ export {
   honorShadda,
   needsBareForm,
   stripAlefMarks,
+  stripWawMarks,
   stripHarmfulMarks,
 } from './harmfulMarks';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';

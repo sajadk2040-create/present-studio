@@ -468,6 +468,69 @@ if (variantPhon.error) {
   report(variantBad === 0, variantBad === 0 ? 'همهٔ شکل‌های نوشتاری یک خوانش می‌دهند' : `${variantBad} واژه با شکل‌های مختلف خوانده می‌شود`);
 }
 
+/**
+ * ۲.۱۱) خانوادهٔ «و»: حرکت خوانش را عوض نکند (۲٫۱٫۳۹).
+ *
+ * گزارش کاربر: «توزیع را باید تُوزیع بخواند؛ سایرِ کلماتِ این‌شکلی را بررسی
+ * کن». قاعده این است که هر واژهٔ «و»-دار بی‌حرکت به موتور برسد؛ پس فونمِ
+ * «شکلِ نوشته‌شده» باید **دقیقاً** همان فونمِ «شکلِ بی‌حرکت» باشد.
+ */
+const wawWords = [
+  'توزیع', 'توضیح', 'توسعه', 'تولید', 'توده', 'تومان', 'توقف', 'توصیه', 'توصیف',
+  'توجه', 'تولد', 'توافق', 'توان', 'تنوع', 'توقع', 'تشویق', 'تصویب', 'دولت',
+  'دوران', 'موقع', 'خواب', 'خواهر', 'خود', 'بود', 'شود', 'کشور', 'کوچ', 'موسسه',
+  'مسئول', 'قوّت', 'نو', 'جو', 'دور', 'دوست', 'روز', 'بورس', 'سوخت', 'تور',
+  'جوان', 'روان', 'وزیر', 'وجدان', 'داوطلب', 'اولویت', 'ورزش',
+];
+
+/** ضمه روی حرفِ پیش از «و» و سکون روی خودِ «و» — همان شکلی که کاربر می‌نویسد */
+function wawMarkedForm(word) {
+  const chars = [...word];
+  const at = chars.indexOf('و');
+  if (at <= 0) return word;
+  chars.splice(at, 0, '\u064F');
+  chars.splice(at + 2, 0, '\u0652');
+  return chars.join('');
+}
+
+const wawMarkedForms = wawWords.map(wawMarkedForm);
+const wawPrepared = wawWords.map((word) => tts.prepareForSpeech(word));
+const wawPreparedMarked = wawMarkedForms.map((word) => tts.prepareForSpeech(word));
+const wawBarePhon = await phonemize([...wawWords, ...wawMarkedForms]);
+const wawPreparedPhon = await phonemize([...wawPrepared, ...wawPreparedMarked]);
+if (wawBarePhon.error || wawPreparedPhon.error) {
+  report(false, `سنجشِ خانوادهٔ «و» انجام نشد: ${wawBarePhon.error ?? wawPreparedPhon.error}`);
+} else {
+  const count = wawWords.length;
+  let wawBad = 0;
+  wawWords.forEach((word, index) => {
+    const bare = flat(wawBarePhon.phonemes[index]);
+    const prepared = flat(wawPreparedPhon.phonemes[index]);
+    const markedPrepared = flat(wawPreparedPhon.phonemes[count + index]);
+    if (bare === prepared && bare === markedPrepared) return;
+    wawBad += 1;
+    console.log(
+      `  ✗ ${word} → «${wawPrepared[index]}» | بی‌حرکت: ${bare} | آماده: ${prepared} | حرکت‌دار: «${wawPreparedMarked[index]}» → ${markedPrepared}`,
+    );
+  });
+  report(
+    wawBad === 0,
+    wawBad === 0
+      ? `خانوادهٔ «و» (${count} واژه): هر شکلِ نوشتاری همان خوانشِ بی‌حرکت را می‌دهد`
+      : `${wawBad} واژهٔ «و»-دار با شکل‌های مختلف جورِ دیگری خوانده می‌شود`,
+  );
+  /**
+   * شاهدِ همان ایراد (بی‌واسطه، بدونِ خط لوله): حرکت، «و» را به `v` می‌انداخت.
+   * اگر روزی این تفاوت از بین برود، قاعده هم لازم نیست — ولی امروز هست.
+   */
+  const sample = 'تُوْزیع';
+  const [rawMarked, rawBare] = [
+    flat(wawBarePhon.phonemes[count + wawWords.indexOf('توزیع')] ?? ''),
+    flat(wawBarePhon.phonemes[wawWords.indexOf('توزیع')] ?? ''),
+  ];
+  console.log(`  · شاهد: «${sample}» → ${rawMarked} · بی‌حرکت «توزیع» → ${rawBare}`);
+}
+
 /** ۳) حرکتِ چسبیده به «ا» در واژگان */
 const alefMarked = lexicon.filter(([, form]) => /ا[\u064B-\u0652]/u.test(form));
 report(
