@@ -63,6 +63,7 @@ export {
   diacritize,
   hasDiacritics,
   stripDiacritics,
+  trimContextMarks,
 } from './diacritics';
 export {
   analyseTokens,

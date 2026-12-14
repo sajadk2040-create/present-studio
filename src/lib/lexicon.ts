@@ -32,11 +32,33 @@ export interface PatternOptions {
 }
 
 const STORAGE_KEY = 'present-studio:lexicon:v1';
-const MIGRATION_FLAG = 'present-studio:lexicon:migrated:v3';
+const MIGRATION_FLAG = 'present-studio:lexicon:migrated:v4';
 
 /** حرکت‌های وابسته به جمله در پایانِ واژه (کسرهٔ اضافه، سکون، همزهٔ اضافه) */
 function trimContextMarks(form: string): string {
   return form.replace(/[\u0650\u0652\u0654]+$/u, '');
+}
+
+/**
+ * پاک‌سازیِ الگوها از حرکت‌های وابسته به جمله (۲٫۱٫۲۱).
+ *
+ * کاربر: «با الگوی پیش‌فرض خودِ برنامه، تردد را ترددِ می‌خواند». الگوهای قدیمی
+ * با کسرهٔ اضافهٔ پایانِ واژه ذخیره شده بودند؛ همان کسره در متن می‌نشست و
+ * موتور آن را «…ِ» می‌خواند. کسره/سکون را همیشه جمله تعیین می‌کند.
+ */
+export function sanitizeLexicon(lexicon: Lexicon): { lexicon: Lexicon; changed: number } {
+  const out: Lexicon = {};
+  let changed = 0;
+  for (const [word, form] of Object.entries(lexicon)) {
+    const clean = trimContextMarks(form.trim());
+    if (!clean || clean === word) {
+      changed += 1;
+      continue;
+    }
+    if (clean !== form) changed += 1;
+    out[word] = clean;
+  }
+  return { lexicon: out, changed };
 }
 
 /**
@@ -89,7 +111,9 @@ export function loadGlobalLexicon(): Lexicon {
     if (!parsed || typeof parsed !== 'object') return {};
     const out: Lexicon = {};
     for (const [word, form] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof form === 'string' && word.trim() && form.trim()) out[word] = form;
+      if (typeof form === 'string' && word.trim() && form.trim()) {
+        out[word] = trimContextMarks(form);
+      }
     }
     return out;
   } catch {
@@ -146,9 +170,10 @@ export function migrateLexiconOnce(options: PatternOptions = {}): { removed: num
   try {
     if (localStorage.getItem(MIGRATION_FLAG)) return { removed: 0 };
     const { lexicon, removed } = pruneAutoPatterns(loadGlobalLexicon(), options);
-    saveGlobalLexicon(lexicon);
+    const clean = sanitizeLexicon(lexicon);
+    saveGlobalLexicon(clean.lexicon);
     localStorage.setItem(MIGRATION_FLAG, '1');
-    return { removed };
+    return { removed: removed + clean.changed };
   } catch {
     return { removed: 0 };
   }

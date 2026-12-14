@@ -40,7 +40,13 @@ import {
 } from './lib/narration';
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
-import { learnPatterns, migrateLexiconOnce, saveGlobalLexicon } from './lib/lexicon';
+import {
+  learnPatterns,
+  loadGlobalLexicon,
+  migrateLexiconOnce,
+  sanitizeLexicon,
+  saveGlobalLexicon,
+} from './lib/lexicon';
 import { communityLexicon, refreshCommunity } from './lib/communityLexicon';
 import { Stage } from './components/Stage';
 import { Transport } from './components/Transport';
@@ -2407,6 +2413,18 @@ export default function App() {
      * اعراب‌گذاری خودکار را هم الگو می‌کردند و همان اشتباه را تثبیت می‌کردند.
      */
     migrateLexiconOnce(patternOptions);
+    /**
+     * الگوهای ذخیره‌شده نباید کسره/سکونِ پایانِ واژه داشته باشند؛ همان باعث
+     * می‌شد «تردد» به‌شکل «ترددِ» خوانده شود (۲٫۱٫۲۱).
+     */
+    const cleaned = sanitizeLexicon(project.narration.diacriticLexicon ?? {});
+    if (cleaned.changed > 0) {
+      saveGlobalLexicon({ ...loadGlobalLexicon(), ...cleaned.lexicon });
+      setProject((current) => ({
+        ...current,
+        narration: { ...current.narration, diacriticLexicon: cleaned.lexicon },
+      }));
+    }
     const texts = project.scenes.map((scene) => scene.narration ?? '');
     const signature = texts.join('\u0001');
     if (signature === learnSigRef.current) return;

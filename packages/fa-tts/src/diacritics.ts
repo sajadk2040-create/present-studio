@@ -173,10 +173,22 @@ export interface DiacritizeOptions {
  * باید فقط در **متنِ خوانده‌شده** بنشینند، نه در متنی که کاربر ویرایش می‌کند.
  */
 function fromLexicon(word: string, extra?: Record<string, string>): string | null {
-  if (extra && extra[word]) return extra[word];
+  if (extra && extra[word]) return trimContextMarks(extra[word]);
   const entry = LEXICON[word];
   if (!entry) return null;
   return entry;
+}
+
+/**
+ * حرکت‌های وابسته به جمله در پایانِ واژه (کسرهٔ اضافه، سکون، همزه) را برمی‌دارد.
+ *
+ * چرا مهم است (۲٫۱٫۲۱): الگوهای ذخیره‌شده در نسخه‌های قدیمی گاهی با کسرهٔ اضافهٔ
+ * پایانِ واژه ذخیره می‌شدند. همان کسره در متن می‌نشست و موتور «ترددِ» می‌خواند
+ * (`tˌaraddˈode`) حتی جایی که اضافه لازم نبود. این حرکت‌ها را فقط خودِ جمله
+ * تعیین می‌کند، نه الگو.
+ */
+export function trimContextMarks(form: string): string {
+  return (form ?? '').replace(/[\u0650\u0652\u0654]+$/u, '');
 }
 
 /**

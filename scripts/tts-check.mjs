@@ -164,6 +164,22 @@ for (const [input, expected] of splitCases) {
 }
 
 /**
+ * حرکت‌های پایانِ واژه در الگو نباید به متن برسند (۲٫۱٫۲۱):
+ * «ترددِ» ذخیره‌شده نباید «ترددِ» خوانده شود.
+ */
+const patternCases = [
+  [tts.prepareForSpeech('تردد است', { lexicon: { تردد: 'ترددِ' } }), 'ترددِ'],
+  [tts.prepareForSpeech('تردد است', { lexicon: { تردد: 'ترددْ' } }), 'ترددْ'],
+  [
+    tts.prepareForSpeech('پرترددترین کریدور', { lexicon: { پرترددترین: 'پُر تَرَد دُدِ' } }),
+    'دُدِ',
+  ],
+];
+for (const [actual, bad] of patternCases) {
+  report(!actual.includes(bad), actual.includes(bad) ? `علامتِ الگو به متن رسید: «${actual}»` : `الگوی پاک: ${actual}`);
+}
+
+/**
  * «ه»ِ پایانیِ صدادار هیچ علامتی نمی‌گیرد (۲٫۱٫۱۷): نه کسره («برنامه ه»)،
  * نه «هٔ»/«ه‌ی» (که «ی» می‌سازد).
  */
@@ -179,7 +195,7 @@ for (const input of silentHeInputs) {
   report(!bad, bad ? `علامتِ «ه»: «${actual}»` : `بی‌علامت: ${input}`);
 }
 
-const total = exact.length + forbidden.length + silentHeInputs.length + structuralInputs.length * 2 + foldCases.length + splitCases.length;
+const total = exact.length + forbidden.length + patternCases.length + silentHeInputs.length + structuralInputs.length * 2 + foldCases.length + splitCases.length;
 console.log('');
 console.log(failed ? `نتیجه: ${failed} انتظار برآورده نشد.` : `نتیجه: همه‌ی ${total} بررسی درست است.`);
 process.exit(failed ? 1 : 0);

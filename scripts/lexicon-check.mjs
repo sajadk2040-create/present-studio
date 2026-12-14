@@ -227,7 +227,19 @@ report(
     : `از فرهنگ مشترک الگو ساخته شد: ${JSON.stringify(sharedPatterns)}`,
 );
 
-const total = 12;
+/** ۱۳) پاک‌سازیِ الگوها از حرکت‌های پایانِ واژه (۲٫۱٫۲۱) */
+const sanitized = lex.sanitizeLexicon({ تردد: 'تَرَدُدِ', مسیر: 'مَسیرْ', پهلوی: 'پَهلوی' });
+report(
+  sanitized.lexicon['تردد'] === 'تَرَدُد' &&
+    sanitized.lexicon['مسیر'] === 'مَسیر' &&
+    sanitized.lexicon['پهلوی'] === 'پَهلوی' &&
+    sanitized.changed === 2,
+  sanitized.changed === 2
+    ? 'کسره/سکونِ پایانِ الگو پاک شد و اصلاحِ واقعی ماند'
+    : `پاک‌سازی نادرست: ${JSON.stringify(sanitized)}`,
+);
+
+const total = 13;
 console.log('');
 console.log(failed ? `نتیجه: ${failed} انتظار برآورده نشد.` : `نتیجه: همه‌ی ${total} بررسی درست است.`);
 process.exit(failed ? 1 : 0);

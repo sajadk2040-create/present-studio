@@ -19,7 +19,7 @@
  */
 
 import { COMMUNITY_PRONUNCIATION } from './community';
-import { diacritize, hasDiacritics, stripDiacritics } from './diacritics';
+import { diacritize, hasDiacritics, stripDiacritics, trimContextMarks } from './diacritics';
 import { repairSentences } from './sentences';
 import { digitsToLatin, digitsToWords, normalizePersianText, numberToPersianWords } from './text';
 
@@ -673,10 +673,6 @@ export function splitHardCompounds(input: string): string {
  * ۹) نقشه‌ی تلفظ (بازنویسی آوایی واژه‌های سخت)
  * ------------------------------------------------------------------ */
 
-/** حرکت‌های وابسته به جمله در پایانِ واژه (کسرهٔ اضافه، سکون، همزهٔ اضافه) */
-function trimContextMarks(form: string): string {
-  return form.replace(/[\u0650\u0652\u0654]+$/u, '');
-}
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -753,7 +749,12 @@ export function unseal(text: string): string {
 export function effectivePronunciationMap(
   map?: Record<string, string>,
 ): Record<string, string> {
-  return { ...BUILTIN_RESPELLINGS, ...COMMUNITY_PRONUNCIATION, ...(map ?? {}) };
+  /** کسره/سکونِ پایانِ شکل هم مالِ جمله است، نه مالِ الگو (۲٫۱٫۲۱) */
+  const own: Record<string, string> = {};
+  for (const [word, form] of Object.entries(map ?? {})) {
+    own[word] = trimContextMarks(form);
+  }
+  return { ...BUILTIN_RESPELLINGS, ...COMMUNITY_PRONUNCIATION, ...own };
 }
 
 /**
@@ -771,7 +772,8 @@ export function applyLexiconForms(
   let text = input;
   for (const [word, form] of Object.entries(map)) {
     const key = stripDiacritics(word).trim();
-    const value = form.trim();
+    /** کسره/سکونِ پایانِ واژه مالِ جمله است، نه مالِ الگو (۲٫۱٫۲۱) */
+    const value = trimContextMarks(form.trim());
     if (!key || !value) continue;
     if (!/[\u0621-\u06FF]/.test(key)) continue;
     // واژه‌های چندبخشی (هجابندی) جداگانه و ساده جایگزین می‌شوند
