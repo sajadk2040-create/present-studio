@@ -14,6 +14,14 @@
  * برای موارد خاص، اعراب دستی از رابط کاربری هم پشتیبانی می‌شود.
  */
 
+import {
+  planEzafe,
+  splitSpeechParts,
+  stripKasraAfterSukun,
+  type TokenRole,
+} from './ezafeEngine';
+import { SEALED } from './speechPrep';
+
 export const FATHA = '\u064E'; // َ
 export const KASRA = '\u0650'; // ِ
 export const DAMMA = '\u064F'; // ُ
@@ -171,68 +179,6 @@ const LEXICON: Record<string, string> = {
   'بی‌نظیر': 'بی‌نَظیر',
 };
 
-/** واژه‌های دستوری‌ای که بعدشان کسره‌ی اضافه نمی‌آید */
-const FUNCTION_WORDS = new Set([
-  'و', 'یا', 'اما', 'ولی', 'که', 'تا', 'را', 'در', 'به', 'از', 'با', 'بر', 'برای', 'بی',
-  'چون', 'اگر', 'پس', 'نیز', 'هم', 'است', 'بود', 'شد', 'شدند', 'کند', 'کرد', 'هست',
-  'نیست', 'دارد', 'دارند', 'شود', 'می‌شود', 'می‌کند', 'های', 'ای', 'آن',
-  'این', 'هر', 'همه', 'هیچ', 'چند', 'یک', 'دو', 'سه',
-  // حروف اضافه/قیدهای مکانی: بعدشان کسره‌ی اضافه نمی‌آید
-  'روی', 'زیر', 'بین', 'میان', 'داخل', 'خارج', 'کنار', 'بالای', 'پایین', 'نزد', 'نزدیک',
-  'طی', 'پس', 'پیش', 'بعد', 'قبل', 'هنگام', 'ضمن', 'مثل', 'مانند', 'نسبت', 'مطابق',
-]);
-
-/** حروف اضافه‌ای که واژه‌ی بعدشان کسره‌ی اضافه نمی‌گیرد */
-const PREPOSITIONS = new Set([
-  'در', 'به', 'از', 'با', 'بر', 'برای', 'تا', 'بی', 'بدون', 'روی', 'زیر', 'بین', 'میان',
-  'داخل', 'خارج', 'کنار', 'نزد', 'طی', 'پس', 'پیش', 'بعد', 'قبل', 'هنگام', 'ضمن',
-  'مثل', 'مانند', 'نسبت', 'مطابق', 'علیه', 'برای', 'جز', 'غیر',
-]);
-
-/** صورت‌های فعلی: بعدشان کسره‌ی اضافه نمی‌آید */
-const VERBS = new Set([
-  'است', 'بود', 'بودند', 'شد', 'شدند', 'شود', 'شوند', 'کند', 'کنند', 'کرد', 'کردند',
-  'کرده', 'دارد', 'دارند', 'داشت', 'داشتند', 'هست', 'هستند', 'نیست', 'نیستند', 'باشد',
-  'باشند', 'یافت', 'یافتند', 'گرفت', 'گرفتند', 'داد', 'دادند', 'رسید', 'رسیدند', 'ماند',
-  'رفت', 'رفتند', 'آمد', 'آمدند', 'نمود', 'نمودند', 'خواهد', 'خواهند', 'توانست', 'بوده',
-  'شده', 'کرده‌اند', 'می‌شود', 'می‌شوند', 'می‌کند', 'می‌کنند', 'می‌یابد', 'می‌گیرد',
-  'می‌دهد', 'می‌رسد', 'نمی‌شود', 'نمی‌کند', 'داریم', 'دارید', 'هستیم', 'بودیم',
-  'گفت', 'گفتند', 'افزود', 'افزودند', 'اعلام', 'اشاره', 'تصریح', 'تأکید', 'بیان',
-  'شامل', 'برخوردار', 'موجب', 'منجر', 'باعث', 'نیازمند', 'وابسته',
-  'گردد', 'گردید', 'گردند', 'گردیم', 'برآورد', 'حاصل', 'انتظار', 'تلقی', 'محسوب',
-  'می‌رود', 'می‌آید', 'می‌ماند', 'می‌رسد', 'می‌یابد', 'می‌دهد', 'می‌گیرد', 'می‌کند',
-  'یافته', 'داده', 'گرفته', 'آمده', 'رفته', 'مانده', 'بوده', 'خواهد', 'باید', 'نمی‌شود',
-  'برگزار', 'برپا', 'برقرار', 'رسیده', 'برده', 'شده', 'کرده', 'یافته', 'داده', 'آمده',
-  'رفته', 'مانده', 'گشته', 'نموده', 'داشته',
-  'داشت', 'دارد', 'دارند', 'داریم', 'دارید',
-]);
-
-/** صفت‌ها: بعد از حرف اضافه هم می‌توانند کسره‌ی اضافه بگیرند («سالِ گذشته») */
-const ADJECTIVES = new Set([
-  'گذشته', 'آینده', 'جدید', 'قدیم', 'مهم', 'اصلی', 'ملی', 'قبلی', 'بعدی', 'اخیر',
-  'بیشتر', 'کمتر', 'بزرگ', 'کوچک', 'اولین', 'دومین', 'سومین', 'کل', 'کلان', 'عمومی',
-  'خصوصی', 'محلی', 'منطقه‌ای', 'روزانه', 'هفتگی', 'ماهانه', 'سالانه', 'شبانه', 'روشن',
-  'شرقی', 'غربی', 'شمالی', 'جنوبی', 'مرکزی', 'اقتصادی', 'اجتماعی', 'فرهنگی', 'صنعتی',
-  'کشاورزی', 'تجاری', 'عمرانی', 'ریلی', 'جاده‌ای', 'هوایی', 'دریایی', 'شهری', 'روستایی',
-  'بین‌المللی', 'سراسری', 'استانی', 'کشوری', 'روزمره', 'پیوسته', 'مستمر',
-]);
-
-/** واژه‌های عددی: کسره‌ی اضافه نمی‌گیرند («سی و هفت درصد») */
-const NUMERALS = new Set([
-  'صفر','یک','دو','سه','چهار','پنج','شش','هفت','هشت','نه','ده','یازده','دوازده','سیزده',
-  'چهارده','پانزده','شانزده','هفده','هجده','نوزده','بیست','سی','چهل','پنجاه','شصت',
-  'هفتاد','هشتاد','نود','صد','دویست','سیصد','چهارصد','پانصد','ششصد','هفتصد','هشتصد',
-  'نهصد','هزار','میلیون','میلیارد','نیم',
-]);
-
-/** پیشوندهای صفت‌ساز: خودشان اضافه نمی‌گیرند («پرترددِ» غلط است) */
-const PREFIXES = new Set([
-  'پر', 'کم', 'بی', 'هم', 'نیم', 'تک', 'چند', 'دیر', 'زود', 'خوش', 'بد', 'تازه', 'نو',
-]);
-
-/** واژه‌هایی که معمولاً با کسره‌ی اضافه به واژه‌ی بعد می‌چسبند */
-const EZAFE_HOSTS = /(?:^|[\u0600-\u06FF])$/;
-
 const PERSIAN_WORD = /^[\u0621-\u06CC\u200c]+$/;
 
 export interface DiacritizeOptions {
@@ -242,6 +188,10 @@ export interface DiacritizeOptions {
   force?: boolean;
   /** واژگان اضافی کاربر (کلید بی‌اعراب → صورت اعراب‌دار) */
   extra?: Record<string, string>;
+  /** نقشِ دستیِ واژه‌ها (اسم/صفت/فعل…) برای متن‌های خاص */
+  roles?: Record<string, TokenRole>;
+  /** واژه‌هایی که هرگز کسره‌ی اضافه نمی‌گیرند */
+  noEzafe?: Set<string>;
 }
 
 /** صورت اعراب‌دار واژه از واژگان (یا null) */
@@ -286,22 +236,48 @@ export function attachEzafe(word: string): string {
  *   → 'گُزارِشِ عَمَلکَردِ شَبَکِه در سالِ گُذَشتِه'
  */
 export function diacritize(text: string, options: DiacritizeOptions = {}): string {
-  const { ezafe = true, force = false, extra } = options;
+  const { ezafe = true, force = false, extra, roles, noEzafe } = options;
   const source = force ? stripDiacritics(text ?? '') : (text ?? '');
   if (!source.trim()) return source;
 
-  // توکن‌ها: واژه‌ها و جداکننده‌ها (فاصله، نیم‌فاصله، نقطه‌گذاری)
-  const parts = source.split(/(\s+|[.,!?؟؛:«»()\-–—…]+)/u);
-  const words = parts.map((part) => (PERSIAN_WORD.test(part) ? part : null));
+  /**
+   * توکن‌ها با همان تقسیم‌بندیِ موتورِ نقش‌ها ساخته می‌شوند تا اندیسِ تصمیم‌ها
+   * یکی باشد: واژه، فاصله و نشانه همه سرِ جایشان می‌مانند.
+   */
+  const parts = splitSpeechParts(source);
+  const words: string[] = [];
+  const manual: boolean[] = [];
 
-  const output = parts.map((part, index) => {
-    if (!PERSIAN_WORD.test(part)) return part;
-    // اعراب دستی کاربر همیشه مقدم است
-    if (!force && hasDiacritics(part)) return part;
-
-    let base = part;
-    // «می‌» و «نمی‌» جدا اعراب‌گذاری می‌شوند
+  parts.forEach((part) => {
+    /**
+     * تکه‌های بازنویسیِ تلفظی («راه اندازی») مهرِ نامرئی دارند؛ اعراب‌گذاری
+     * به آن‌ها دست نمی‌زند، وگرنه «راهِ اندازیِ» ساخته می‌شد (۲٫۱٫۸).
+     */
+    if (part.includes(SEALED)) {
+      words.push(part.split(SEALED).join(''));
+      manual.push(true);
+      return;
+    }
+    if (!PERSIAN_WORD.test(part)) {
+      words.push(part);
+      manual.push(false);
+      return;
+    }
+    /** اعرابِ دستیِ کاربر همیشه مقدس است */
+    if (!force && hasDiacritics(part)) {
+      words.push(part);
+      manual.push(true);
+      return;
+    }
+    const direct = fromLexicon(part, extra);
+    if (direct) {
+      words.push(direct);
+      manual.push(false);
+      return;
+    }
+    /** «می‌» و «نمی‌» جدا اعراب‌گذاری می‌شوند */
     let prefix = '';
+    let base = part;
     for (const candidate of ['نمی‌', 'می‌']) {
       if (base.startsWith(candidate) && base.length > candidate.length) {
         prefix = candidate === 'می‌' ? 'می‌' : 'نِمی‌';
@@ -309,67 +285,27 @@ export function diacritize(text: string, options: DiacritizeOptions = {}): strin
         break;
       }
     }
-
     const vocalized = fromLexicon(base, extra);
-    let word = prefix + (vocalized ?? base);
-
-    // اگر واژه از قبل کسره/همزه‌ی اضافه دارد، دوباره اضافه نمی‌کنیم
-    const alreadyEzafe = hasDiacritics(word.slice(-1));
-    if (ezafe && !alreadyEzafe && word.length > 1) {
-      // واژه‌ی بعدی: اولین واژه‌ی معنی‌دار بعد از این توکن
-      let next: string | null = null;
-      for (let cursor = index + 1; cursor < parts.length; cursor += 1) {
-        const candidate = parts[cursor];
-        if (!candidate.trim()) continue;
-        if (words[cursor]) {
-          next = candidate;
-          break;
-        }
-        // اگر نقطه‌گذاری بین دو واژه بود (ویرگول/نقطه)، اضافه نمی‌گذاریم
-        if (/[.,!?؟؛:]/.test(candidate)) break;
-      }
-      // واژه‌ی معنی‌دار قبلی (اگر حرف اضافه بود، این واژه اضافه نمی‌گیرد)
-      let previous: string | null = null;
-      for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-        const candidate = parts[cursor];
-        if (!candidate.trim()) continue;
-        if (words[cursor]) {
-          previous = candidate;
-          break;
-        }
-        if (/[.,!?؟؛:]/.test(candidate)) break;
-      }
-
-      const bare = stripDiacritics(part);
-      const nextBare = next ? stripDiacritics(next) : null;
-      const nextIsNumeral =
-        nextBare !== null && (NUMERALS.has(nextBare) || /^[\u06F0-\u06F9\d]+$/.test(nextBare));
-      const currentIsHost =
-        EZAFE_HOSTS.test(word) &&
-        !FUNCTION_WORDS.has(bare) &&
-        !VERBS.has(bare) &&
-        !NUMERALS.has(bare) &&
-        !PREFIXES.has(bare) &&
-        !bare.endsWith('ترین') &&
-        nextBare !== 'ترین' &&
-        !FUNCTION_WORDS.has(part);
-      const afterPreposition = previous !== null && PREPOSITIONS.has(stripDiacritics(previous));
-      // هر واژه‌ای که با پیشوند «می/نمی» شروع شود فعل است
-      const nextIsVerb =
-        nextBare !== null && (VERBS.has(nextBare) || /^(?:نمی|می)[\u200c]?/.test(nextBare));
-      const nextIsContent =
-        nextBare !== null && !FUNCTION_WORDS.has(nextBare) && PERSIAN_WORD.test(next!);
-      // بعد از حرف اضافه فقط وقتی اضافه می‌گذاریم که واژه‌ی بعد صفت باشد
-      const prepositionBlocks = afterPreposition && !(nextBare && ADJECTIVES.has(nextBare));
-      if (currentIsHost && nextIsContent && !nextIsVerb && !nextIsNumeral && !prepositionBlocks) {
-        word = attachEzafe(word);
-      }
-    }
-
-    return word;
+    words.push(prefix + (vocalized ?? base));
+    manual.push(false);
   });
 
-  return output.join('');
+  if (!ezafe) return words.join('');
+
+  /** نقشهٔ متن برای تحلیل: واژه‌های دستی همان‌طور که هستند، بقیه بی‌اعراب */
+  const planText = parts
+    .map((part, index) => (manual[index] ? part : stripDiacritics(part)))
+    .join('');
+  const decisions = planEzafe(planText, { roles, noEzafe });
+  decisions.forEach((decision) => {
+    if (!decision.ezafe) return;
+    const current = words[decision.index];
+    if (!current) return;
+    words[decision.index] = attachEzafe(current);
+  });
+
+  /** سکون هرگز کسره نمی‌گیرد؛ اگر جایی چنین شد، پاک می‌شود */
+  return stripKasraAfterSukun(words.join(''));
 }
 
 /** فهرست علامت‌ها برای صفحه‌کلید اعراب در رابط کاربری */

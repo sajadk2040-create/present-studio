@@ -223,6 +223,9 @@ export default function App() {
   const [mapError, setMapError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [info, setInfo] = useState<NarratorInfo>(narrator.getInfo());
+  /** وضعیتِ مدلِ گفتارِ درون‌مرورگر (۲٫۱٫۸): آماده‌سازی خودکار از همان آغاز */
+  const [localModel, setLocalModel] = useState(() => localTts.getInfo());
+  const modelWarmRef = useRef(false);
   const [picking, setPicking] = useState<null | { mode: 'map' | 'focus'; sceneId: string }>(null);
   /**
    * دستگیره‌های چیدمان روی پیش‌نمایش همیشه حاضرند (۲٫۰٫۵۶)؛ این فقط برای
@@ -308,6 +311,24 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
+
+  /** عضویت در وضعیتِ مدلِ گفتار تا نوارِ پیشرفت روی بوم دیده شود */
+  useEffect(() => localTts.subscribe(setLocalModel), []);
+
+  /**
+   * آماده‌سازیِ مدل گفتار در همان آغازِ کار (۲٫۱٫۸).
+   *
+   * خواستهٔ کاربر: «تا وارد تب نریشن نشویم و دکمهٔ آماده‌سازی را نزنیم کار
+   * نمی‌کند؛ این فرایند را در ابتدا انجام بده». اگر مدل قبلاً دانلود شده
+   * باشد، فقط از مرورگر خوانده می‌شود و هیچ بایتی از شبکه نمی‌آید.
+   */
+  useEffect(() => {
+    if (modelWarmRef.current) return;
+    if (project.narration.engine !== 'local') return;
+    if (!localModel.supported) return;
+    modelWarmRef.current = true;
+    void localTts.ensureReady();
+  }, [project.narration.engine, localModel.supported]);
 
   /**
    * متن‌های همان بخشی که دوبار کلیک شده است (۲٫۱٫۷). اگر صحنه عوض شود،
@@ -2742,6 +2763,44 @@ export default function App() {
               onAlign={alignItems}
               onDistribute={distributeItems}
             />
+          ) : null}
+          {/*
+            آماده‌سازیِ خودکارِ مدل گفتار (۲٫۱٫۸): کاربر باید ببیند مدل در حال
+            آمدن است، نه اینکه فکر کند برنامه گیر کرده؛ و اگر خطا بود، راهِ
+            تلاشِ دوباره دمِ دست باشد.
+          */}
+          {!present && (localModel.busy || localModel.error) ? (
+            <div className={`model-warm-chip${localModel.error ? ' is-error' : ''}`} role="status">
+              {localModel.busy ? (
+                <>
+                  <span className="model-warm-label">
+                    آماده‌سازی مدل گفتار
+                    {localModel.percent > 0 ? ` · ${toFa(localModel.percent)}٪` : '…'}
+                  </span>
+                  <span className="model-warm-bar" aria-hidden="true">
+                    <span style={{ width: `${Math.max(2, localModel.percent)}%` }} />
+                  </span>
+                  <span className="model-warm-note">
+                    {localModel.totalBytes > 0
+                      ? `${toFa((localModel.loadedBytes / 1048576).toFixed(1))} از ${toFa(
+                          Math.round(localModel.totalBytes / 1048576),
+                        )} مگابایت — یک‌بار دانلود می‌شود و در مرورگر می‌ماند`
+                      : 'در حال اتصال به مخزن مدل…'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="model-warm-label">مدل گفتار آماده نشد</span>
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    onClick={() => void localTts.prepare()}
+                  >
+                    تلاش دوباره
+                  </button>
+                </>
+              )}
+            </div>
           ) : null}
           <Stage
             canvasRef={canvasRef}

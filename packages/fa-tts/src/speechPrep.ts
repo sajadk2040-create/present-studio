@@ -562,8 +562,9 @@ const ZWNJ = '\u200c';
 export function restoreHalfSpaces(input: string): string {
   let text = input;
   // «می کند/می کنیم/می توان» → «می‌کند/می‌کنیم/می‌توان»
+  // مرزِ واژه پیش از «می» لازم است، وگرنه «گامی که» → «گامی‌که» می‌شد.
   text = text.replace(
-    /(نمی|می)\s+([\u0621-\u06FF][\u0621-\u06FF\u200c]*)(?![\u0621-\u06FF])/g,
+    /(?<![\u0621-\u06FF])(نمی|می)\s+([\u0621-\u06FF][\u0621-\u06FF\u200c]*)(?![\u0621-\u06FF])/g,
     (match, prefix: string, word: string) =>
       // فقط وقتی واژه‌ی بعد شکل فعلی دارد (پایان با م/ی/د/ن/ه)
       /[می\u06CCدن\u0647]$/.test(word) ? `${prefix}${ZWNJ}${word}` : match,
@@ -687,6 +688,30 @@ export const BUILTIN_RESPELLINGS: Record<string, string> = {
   'پرتردد': 'پُر تَر دُد',
 };
 
+/**
+ * نشانگرِ واژه‌های «هجابندی‌شده» (۲٫۱٫۸).
+ *
+ * بازنویسیِ تلفظی مثلِ «راه‌اندازی → راه اندازی» عمداً واژه را به چند تکه
+ * می‌شکند تا موتور صدا درست بخواند. ولی اعراب‌گذاری نباید این تکه‌ها را
+ * واژه‌های مستقل ببیند و بینشان کسرهٔ اضافه بگذارد («راهِ اندازیِ» غلط است).
+ * پس هر تکه با یک نشانگرِ نامرئی مهر می‌شود و اعراب‌گذار از آن‌ها می‌گذرد.
+ */
+export const SEALED = '\u2060';
+
+/** مهر زدن روی تکه‌های یک بازنویسیِ چندواژه‌ای */
+export function sealRespellings(form: string): string {
+  return form
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((piece) => `${SEALED}${piece}`)
+    .join(' ');
+}
+
+/** برداشتنِ مهرها پیش از فرستادنِ متن به موتور صدا */
+export function unseal(text: string): string {
+  return text.split(SEALED).join('');
+}
+
 /** نقشه‌ی مؤثر تلفظ: بازنویسی‌های آماده + واژگان کاربر (کاربر برنده است) */
 export function effectivePronunciationMap(
   map?: Record<string, string>,
@@ -750,7 +775,7 @@ export function applyPronunciationMap(
       `(?<![\\u0621-\\u06FF\\u200c])${escapeRegExp(key)}(?![\\u0621-\\u06FF\\u200c])`,
       'gu',
     );
-    text = text.replace(pattern, value);
+    text = text.replace(pattern, /\s/.test(value) ? sealRespellings(value) : value);
   }
   return text;
 }
@@ -1023,5 +1048,6 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   else if (pauseScale === 0) text = addPauseMarks(text, { smart: false });
   else text = addPauseMarks(text, { smart: true, scale: pauseScale ?? 1 });
 
-  return text;
+  /** مهرهای داخلی هرگز به موتور صدا نمی‌رسند (۲٫۱٫۸) */
+  return unseal(text);
 }

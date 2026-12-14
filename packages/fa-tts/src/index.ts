@@ -5,9 +5,11 @@ import {
   storedVoices,
   supportsInBrowserModel,
   synthesizeWithModel,
+  voiceInArchive,
   type DownloadProgress,
   type PiperVoiceId,
 } from './piper';
+import { installModelFetchCache, requestPersistentStorage } from './modelCache';
 import { normalizePersianText, splitSentences } from './text';
 import { diacritize } from './diacritics';
 import { prepareForSpeech, type SpeechPrepOptions } from './speechPrep';
@@ -57,12 +59,33 @@ export {
   stripDiacritics,
 } from './diacritics';
 export {
+  analyseTokens,
+  looksLikeAdjective,
+  looksLikeVerb,
+  planEzafe,
+  stripKasraAfterSukun,
+  type EzafeDecision,
+  type EzafeToken,
+  type TokenRole,
+} from './ezafeEngine';
+export {
   MODEL_BASE,
   MODEL_SIZE_HINT,
   modelFileUrl,
   storedVoices,
   supportsInBrowserModel,
+  voiceInArchive,
 } from './piper';
+export {
+  MODEL_CACHE_NAME,
+  cachedVoices,
+  hasModelFile,
+  installModelFetchCache,
+  isModelUrl,
+  readModelCache,
+  requestPersistentStorage,
+  writeModelCache,
+} from './modelCache';
 export type { DownloadProgress, PiperVoiceId };
 
 export type FaTtsEngine = 'piper' | 'webspeech' | 'none';
@@ -130,6 +153,8 @@ const DEFAULT_VOICE: PiperVoiceId = 'fa_IR-gyro-medium';
  */
 export function createFaTts(options: FaTtsOptions = {}): FaTts {
   const voiceId = options.voiceId ?? DEFAULT_VOICE;
+  /** کشِ پایدار: هر فایلِ مدلی که یک‌بار بیاید، دفعهٔ بعد از مرورگر خوانده می‌شود */
+  installModelFetchCache();
   let engine: FaTtsEngine = 'none';
   let stopped = false;
   const cache = new Map<string, ArrayBuffer>();
@@ -155,7 +180,8 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
   const isModelStored = async (): Promise<boolean> => {
     if (!supportsInBrowserModel()) return false;
     const stored = await storedVoices();
-    return stored.includes(voiceId);
+    if (stored.includes(voiceId)) return true;
+    return voiceInArchive(voiceId);
   };
 
   const prepare = async (): Promise<boolean> => {
@@ -164,6 +190,11 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
       return false;
     }
     if (await isModelStored()) return true;
+    /**
+     * اگر فایل‌ها در کشِ پایدار باشند ولی OPFS خالی/ناقص باشد، `downloadVoice`
+     * از رهگیرِ fetch می‌خواند و هیچ بایتی از شبکه نمی‌گیرد — فقط نسخهٔ OPFS را
+     * می‌سازد. پس «آماده‌سازی» دوباره یعنی «بررسی و تکمیلِ کش»، نه دانلود.
+     */
     if (options.allowDownload === false) {
       warn('دانلود مدل غیرفعال است؛ ابتدا مدل را آماده کنید.');
       return false;
@@ -173,6 +204,8 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
         baseUrl: options.modelBaseUrl,
         stallTimeoutMs: options.stallTimeoutMs,
       });
+      /** حافظه را ماندگار می‌خواهیم تا مرورگر مدل را دور نریزد */
+      void requestPersistentStorage();
       return true;
     } catch (error) {
       warn(

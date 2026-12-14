@@ -16,9 +16,18 @@ import type { FaTts } from 'fa-tts';
  * می‌دارد تا دانلود مدل و کش صداها بین پنل‌ها و صحنه یکی باشد.
  */
 
+/**
+ * صدای پیش‌فرضِ نریشن «گرو» است (۲٫۱٫۸).
+ *
+ * خواستهٔ کاربر: «مدل پیش‌فرضِ نریشن را گفتم به حالت پیش‌فرض تغییر کند». پیش
+ * از این، رابط «گرو» را پیش‌فرض می‌خواند ولی همین فایل پیش‌فرض را روی «امیر»
+ * می‌گذاشت؛ یعنی صدای مدل و برچسبِ رابط یکی نبود. حالا هر دو یکی است.
+ */
+export const DEFAULT_LOCAL_VOICE = 'fa_IR-gyro-medium' as const;
+
 export const LOCAL_TTS_VOICES = [
+  { id: 'fa_IR-gyro-medium', label: 'گرو (پیش‌فرض)' },
   { id: 'fa_IR-amir-medium', label: 'صدای مرد (امیر)' },
-  { id: 'fa_IR-gyro-medium', label: 'گرو (پیش‌فرض از ۱٫۹۲٫۰)' },
 ] as const;
 
 export type LocalVoiceId = (typeof LOCAL_TTS_VOICES)[number]['id'];
@@ -63,7 +72,7 @@ function readVoice(): LocalVoiceId {
   } catch {
     /* بی‌اثر */
   }
-  return 'fa_IR-amir-medium';
+  return DEFAULT_LOCAL_VOICE;
 }
 
 class LocalTts {
@@ -182,6 +191,24 @@ class LocalTts {
     if (this.state.supported) void this.refreshStored();
   }
 
+  /**
+   * آماده‌سازیِ خودکار در آغازِ کار برنامه (۲٫۱٫۸).
+   *
+   * خواستهٔ کاربر: «تا وارد تب نریشن نشویم و دکمه آماده‌سازی مدل را نزنیم کار
+   * نمی‌کند؛ این فرایند را در ابتدا انجام بده». اگر مدل در مرورگر باشد هیچ
+   * بایتی دانلود نمی‌شود؛ فقط وضعیت بررسی و اعلام می‌شود.
+   */
+  async ensureReady(): Promise<boolean> {
+    if (!this.state.supported) return false;
+    if (this.state.busy) return this.state.prepared;
+    const stored = await this.refreshStored();
+    if (stored) {
+      this.set({ prepared: true, message: 'مدل گفتار از قبل در این مرورگر ذخیره است؛ دانلود لازم نیست.' });
+      return true;
+    }
+    return this.prepare();
+  }
+
   /** دانلود پیش‌دستانه‌ی مدل با گزارش درصد */
   async prepare(): Promise<boolean> {
     if (!this.state.supported) {
@@ -198,6 +225,7 @@ class LocalTts {
     });
     try {
       this.repaired = false;
+      const already = this.state.prepared;
       const ok = await this.instance().prepare();
       this.set({
         busy: false,
@@ -206,7 +234,11 @@ class LocalTts {
         error: ok
           ? null
           : 'دانلود مدل ناموفق بود. اگر شبکه‌ات huggingface را باز نمی‌کند، در «آینه‌ی مدل» یک نشانی جایگزین بگذار.',
-        message: ok ? 'مدل گفتار آماده است.' : null,
+        message: ok
+          ? already
+            ? 'مدل گفتار در این مرورگر ذخیره است؛ دانلود دوباره لازم نیست.'
+            : 'مدل گفتار آماده است و در مرورگر ماند.'
+          : null,
       });
       return ok;
     } catch (error) {

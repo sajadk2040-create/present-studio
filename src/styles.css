@@ -11033,3 +11033,58 @@ body.is-scene-dragging * {
   font-style: normal;
   color: var(--muted);
 }
+
+/* ====================================================================
+ * نوارِ آماده‌سازیِ خودکارِ مدل گفتار (۲٫۱٫۸)
+ *
+ * کاربر باید ببیند مدل در حال آمدن است؛ پیش‌تر تا ورود به تب نریشن و زدنِ
+ * دکمه، هیچ نشانه‌ای نبود و به نظر می‌رسید برنامه کار نمی‌کند.
+ * ==================================================================== */
+.model-warm-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+  max-width: min(620px, 100%);
+  padding: 6px 12px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.model-warm-chip.is-error {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: color-mix(in srgb, var(--danger) 10%, var(--panel));
+}
+
+.model-warm-label {
+  white-space: nowrap;
+}
+
+.model-warm-bar {
+  flex: 1;
+  min-width: 90px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+
+.model-warm-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--accent);
+  transition: width 0.2s var(--ease-ui);
+}
+
+.model-warm-note {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

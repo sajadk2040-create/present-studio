@@ -12,6 +12,13 @@
  *  - بتوانیم از آینه‌ی جایگزین (وقتی huggingface در دسترس نیست) بگیریم.
  */
 
+import {
+  cachedVoices,
+  forgetModel,
+  installModelFetchCache,
+  writeModelCache,
+} from './modelCache';
+
 export const PIPER_VOICES = ['fa_IR-amir-medium', 'fa_IR-gyro-medium'] as const;
 export type PiperVoiceId = (typeof PIPER_VOICES)[number];
 
@@ -68,6 +75,8 @@ export async function loadVits(): Promise<VitsModule> {
   if (cached) return cached;
   const module = (await import('@diffusionstudio/vits-web')) as unknown as VitsModule;
   cached = module;
+  /** هر درخواستِ فایلِ مدل اول از کشِ پایدار پاسخ می‌گیرد (۲٫۱٫۸) */
+  installModelFetchCache();
   await patchThreads();
   return module;
 }
@@ -121,15 +130,23 @@ export async function storeModelFile(url: string, blob: Blob): Promise<void> {
 /** فهرست صداهایی که مدلشان قبلاً در همین مرورگر ذخیره شده است. */
 export async function storedVoices(): Promise<string[]> {
   if (!supportsInBrowserModel()) return [];
+  /**
+   * دو منبع: OPFS (که خودِ کتابخانه می‌بیند) و کشِ پایدارِ ما (Cache Storage و
+   * IndexedDB). اگر یکی از آن‌ها مدل را داشته باشد، دانلود لازم نیست.
+   */
+  const fromArchive = await cachedVoices();
   try {
     const vits = await loadVits();
-    return await vits.stored();
+    const fromOpfs = await vits.stored();
+    return [...new Set([...fromOpfs, ...fromArchive])];
   } catch {
-    return [];
+    return fromArchive;
   }
 }
 
 export async function removeVoice(voiceId: PiperVoiceId): Promise<void> {
+  /** همهٔ لایه‌ها پاک می‌شوند تا دانلودِ بعدی از صفر نباشد/نمانَد */
+  await forgetModel([modelFileUrl(voiceId, ''), modelFileUrl(voiceId, '.json')]);
   const vits = await loadVits();
   await vits.remove(voiceId);
 }
@@ -217,6 +234,8 @@ async function fetchAndStore(
       throw new Error('فایل مدل ناقص دانلود شد؛ دوباره تلاش کنید.');
     }
     await storeModelFile(canonical, blob);
+    /** همان فایل در کشِ پایدار هم می‌نشیند تا دفعهٔ بعد OPFS هم لازم نباشد */
+    await writeModelCache(canonical, blob);
     options.onProgress?.({
       url: remote,
       loaded: blob.size,
@@ -249,6 +268,11 @@ export async function downloadVoice(
 }
 
 /** یک جمله را به WAV تبدیل می‌کند. */
+/** آیا فایل‌های این صدا از قبل در کشِ پایدار هستند؟ */
+export async function voiceInArchive(voiceId: PiperVoiceId): Promise<boolean> {
+  return (await cachedVoices()).includes(voiceId);
+}
+
 export async function synthesizeWithModel(
   text: string,
   voiceId: PiperVoiceId,
