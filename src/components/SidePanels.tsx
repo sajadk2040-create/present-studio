@@ -34,6 +34,7 @@ import {
   type ServerHealth,
 } from '../lib/ttsServer';
 import { LOCAL_TTS_VOICES, localTts, type LocalTtsState } from '../lib/localTts';
+import { diagnoseVoice, type VoiceFixId } from '../lib/voiceDiagnosis';
 import { CaptionStyleEditor } from './CaptionStyleEditor';
 import { normalizeCaptionStyle, type CaptionStyle } from '../lib/caption';
 import {
@@ -193,6 +194,19 @@ export function NarrationPanel({
   };
   const serverMode = project.narration.engine === 'server';
   const localMode = project.narration.engine === 'local';
+  /** تشخیصِ مسیرِ صدا: رباتیک/متوسط/طبیعی (۲٫۱٫۲۶) */
+  const quality = diagnoseVoice({
+    engine: (project.narration.engine ?? 'local') as 'browser' | 'local' | 'server',
+    localSupported: local.supported,
+    localPrepared: local.prepared,
+    localBusy: local.busy,
+    localError: local.error,
+    lastSpokenWith: local.lastSpokenWith,
+    voiceLabel:
+      LOCAL_TTS_VOICES.find((voice) => voice.id === local.voiceId)?.label ?? local.voiceId,
+    serverUrl: project.narration.serverUrl,
+    serverKind: health?.kind ?? null,
+  });
 
   useEffect(() => localTts.subscribe(setLocal), []);
 
@@ -294,6 +308,43 @@ export function NarrationPanel({
           صدای مرورگر (رباتیک) انتخاب شده است؛ برای صدای طبیعی «مدل در مرورگر» را بزن.
         </p>
       )}
+
+      {/**
+        * «کیفیت صدا» (۲٫۱٫۲۶): کاربر گفت «همچنان با صدای رباتیک است».
+        * صدای رباتیک از اعراب نمی‌آید، از مسیرِ صدا می‌آید؛ این‌جا همان مسیر
+        * صریح گفته می‌شود و کارِ بعدی، با دکمه، جلوی چشم است.
+        */}
+      <Field
+        label="کیفیت صدا"
+        hint="رباتیک‌بودن از موتورِ صدا می‌آید، نه از اعراب؛ این‌جا معلوم است الان چه صدایی می‌شنوی"
+      >
+        <div className={`status-card${quality.level === 'natural' ? ' is-ok' : ' is-warn'}`}>
+          <div className="status-head">
+            {quality.level === 'natural' ? <CheckIcon size={16} /> : <WarningIcon size={16} />}
+            <span>{quality.title}</span>
+          </div>
+          <p className="status-meta">{quality.detail}</p>
+          {quality.fixes.length ? (
+            <div className="server-url-row">
+              {quality.fixes.map((fix) => (
+                <button
+                  key={fix.id}
+                  type="button"
+                  className="soft-btn"
+                  onClick={() => {
+                    if (fix.id === 'use-local') onChange({ engine: 'local' });
+                    else if (fix.id === 'use-server') onChange({ engine: 'server' });
+                    else if (fix.id === 'prepare-model') void localTts.ensureReady();
+                    else if (fix.id === 'retry-play') void localTts.ensureReady();
+                  }}
+                >
+                  {fix.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </Field>
 
       {(localMode || serverMode) ? (
         <Toggle
