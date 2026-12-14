@@ -36,16 +36,26 @@ export function createFaTts(options: Opts = {}) {
   return {
     async prepare() {
       (globalThis as any).__STUB_PREPARES = ((globalThis as any).__STUB_PREPARES ?? 0) + 1;
+      (globalThis as any).__STUB_BUSY = true;
       if (mode === 'download' || mode === 'voice') {
         options.onProgress?.({ url: 'u', loaded: 31_000_000, total: 63_000_000, percent: 49 });
         await new Promise((r) => setTimeout(r, 20));
         options.onProgress?.({ url: 'u', loaded: 63_000_000, total: 63_000_000, percent: 100 });
         await new Promise((r) => setTimeout(r, 20));
+        (globalThis as any).__STUB_BUSY = false;
         return true;
       }
+      (globalThis as any).__STUB_BUSY = false;
       return false;
     },
     async synthesize() {
+      /** اگر هنوز دانلود تمام نشده، یعنی دو کار هم‌زمان شده — همان «تداخل» */
+      if ((globalThis as any).__STUB_BUSY) (globalThis as any).__STUB_OVERLAP = true;
+      /** دو استنتاجِ هم‌زمان هم نباید رخ دهد (یک جلسه/یک موتور) */
+      if ((globalThis as any).__STUB_SYNTH_BUSY) (globalThis as any).__STUB_SYNTH_OVERLAP = true;
+      (globalThis as any).__STUB_SYNTH_BUSY = true;
+      await new Promise((r) => setTimeout(r, 15));
+      (globalThis as any).__STUB_SYNTH_BUSY = false;
       /* کتابخانه در استنتاج هم پیشرفت گزارش می‌کرد */
       options.onProgress?.({ url: 'u', loaded: 63_000_000, total: 63_000_000, percent: 100 });
       return new ArrayBuffer(8);
@@ -126,6 +136,28 @@ if (process.env.MODE === 'download') {
   check(states.at(-1).busy === false, 'وضعیت روی ۱۰۰٪ گیر نمی‌کند');
   await localTts.synthesize('سلام');
   check(states.at(-1).busy === false, 'استنتاج چیپِ آماده‌سازی را باز نمی‌کند');
+
+  /**
+   * تداخلِ گزارش‌شده: دکمهٔ «آماده‌سازی» (دانلود) و پخش (استنتاج) هم‌زمان.
+   * استنتاج باید تا پایانِ دانلود صبر کند و در پنل شمرده شود.
+   */
+  (globalThis as any).__STUB_OVERLAP = false;
+  const download = localTts.prepare();
+  const speak = localTts.synthesize('جمله‌ی آزمایشی');
+  await Promise.all([download, speak]);
+  check((globalThis as any).__STUB_OVERLAP !== true, 'ساخت صدا با آماده‌سازی هم‌زمان نشد');
+  check(states.some((s: any) => s.queued > 0), 'صفِ انتظار در وضعیت دیده می‌شود');
+  check(localTts.getInfo().queued === 0, 'صف پس از پایان خالی می‌شود');
+  /** دو استنتاجِ هم‌زمان (پخش + پیش‌ساخت) پشتِ صف می‌روند */
+  (globalThis as any).__STUB_SYNTH_OVERLAP = false;
+  await Promise.all([localTts.synthesize('یک'), localTts.synthesize('دو'), localTts.synthesize('سه')]);
+  check((globalThis as any).__STUB_SYNTH_OVERLAP !== true, 'دو ساختِ صدا هم‌زمان روی موتور اجرا نمی‌شوند');
+  check(localTts.getInfo().queued === 0, 'صفِ استنتاج پس از پایان خالی می‌شود');
+
+  /** دو دکمهٔ آماده‌سازی با هم = یک دانلود */
+  const before = (globalThis as any).__STUB_PREPARES ?? 0;
+  await Promise.all([localTts.prepare(), localTts.prepare()]);
+  check(((globalThis as any).__STUB_PREPARES ?? 0) - before <= 1, 'دو «آماده‌سازی» هم‌زمان = یک دانلود');
 } else if (process.env.MODE === 'voice') {
   check(localTts.getInfo().voiceId === 'fa_IR-gyro-medium', 'صدای ذخیره‌شده از «امیر» به «گرو» منتقل شد');
   check(ready === true, 'آماده‌سازی با صدای گرو انجام شد');

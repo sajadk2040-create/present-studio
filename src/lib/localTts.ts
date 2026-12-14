@@ -55,6 +55,13 @@ export interface LocalTtsState {
    * بدونِ این، تشخیصِ «صدای رباتیک» از سمتِ کاربر ممکن نبود.
    */
   lastSpokenWith: 'model' | 'browser' | null;
+  /**
+   * تعدادِ جمله‌هایی که منتظرِ پایانِ آماده‌سازی‌اند (۲٫۱٫۳۰).
+   *
+   * کاربر: «آماده‌سازی مدل با ساخت صدا هم‌زمان انجام می‌شود و تداخل می‌کند».
+   * حالا ساختِ صدا تا پایانِ دانلود صبر می‌کند و این عدد، صف را نشان می‌دهد.
+   */
+  queued: number;
 }
 
 type Listener = (state: LocalTtsState) => void;
@@ -109,8 +116,23 @@ class LocalTts {
    * `prepared` را دوباره false می‌کرد و چیپ روی «۱۰۰٪» می‌ماند.
    */
   private revision = 0;
-  /** آماده‌سازیِ در جریان؛ تا همه‌ی callerها یک نتیجه بگیرند */
-  private warming: Promise<boolean> | null = null;
+  /**
+   * کارِ جاریِ مدل (دانلود/آماده‌سازی) — **یک قفل برای همه** (۲٫۱٫۳۰).
+   *
+   * پیش‌تر دکمهٔ «آماده‌سازی» مستقیم `prepare()` را صدا می‌زد و قفلِ
+   * `ensureReady` را دور می‌زد؛ نتیجه دو دانلودِ هم‌زمان روی همان فایل و
+   * استنتاجی که وسطِ دانلود شروع می‌شد — همان «تداخل». حالا هر مسیری که به
+   * مدل دست می‌زند پشتِ همین Promise می‌ایستد.
+   */
+  private modelTask: Promise<boolean> | null = null;
+  /**
+   * صفِ استنتاج (۲٫۱٫۳۰): دو ساختِ صدا هرگز هم‌زمان روی یک موتور اجرا نمی‌شوند.
+   *
+   * کتابخانه برای هر درخواست جلسه‌ی تازه می‌سازد و اگر فایلِ مدل در OPFS نباشد
+   * خودش دانلود می‌کند؛ دو درخواستِ هم‌زمان یعنی دو دانلود روی همان فایل. با
+   * این صف، ترتیب قطعی است و تداخلی نمی‌ماند.
+   */
+  private synthChain: Promise<unknown> = Promise.resolve();
   private state: LocalTtsState = {
     supported: typeof window !== 'undefined' && supportsInBrowserModel(),
     prepared: false,
@@ -123,6 +145,7 @@ class LocalTts {
     voiceId: readVoice(),
     mirror: readMirror(),
     lastSpokenWith: null,
+    queued: 0,
   };
 
   constructor() {
@@ -246,29 +269,44 @@ class LocalTts {
      * همان Promise می‌رسند؛ قبلاً caller دوم فوراً false می‌گرفت و پخش با
      * همین false متوقف می‌شد (۲٫۱٫۱۱).
      */
-    if (this.warming) return this.warming;
-    const warming = (async () => {
+    if (this.modelTask) return this.modelTask;
+    const task = (async () => {
       const stored = await this.refreshStored();
       if (stored) {
         this.set({ prepared: true, message: 'مدل گفتار از قبل در این مرورگر ذخیره است؛ دانلود لازم نیست.' });
         return true;
       }
-      return this.prepare();
+      return this.download();
     })();
-    this.warming = warming;
-    try {
-      return await warming;
-    } finally {
-      if (this.warming === warming) this.warming = null;
-    }
+    return this.track(task);
   }
 
-  /** دانلود پیش‌دستانه‌ی مدل با گزارش درصد */
+  /** ثبتِ کارِ مدل و آزادکردنِ قفل پس از پایان (موفق یا ناموفق) */
+  private track(task: Promise<boolean>): Promise<boolean> {
+    const wrapped = task.finally(() => {
+      if (this.modelTask === wrapped) this.modelTask = null;
+    });
+    this.modelTask = wrapped;
+    return wrapped;
+  }
+
+  /**
+   * دانلود/آماده‌سازیِ مدل (۲٫۱٫۳۰).
+   *
+   * دکمهٔ «آماده‌سازی» هم از همین راه می‌آید؛ اگر کاری در جریان باشد همان را
+   * برمی‌گرداند تا دانلود دوم روی همان فایل شروع نشود.
+   */
   async prepare(): Promise<boolean> {
     if (!this.state.supported) {
       this.set({ error: 'این مرورگر موتور مدل عصبی را اجرا نمی‌کند.' });
       return false;
     }
+    if (this.modelTask) return this.modelTask;
+    return this.track(this.download());
+  }
+
+  /** بدنهٔ واقعیِ دانلود؛ فقط از پشتِ قفل صدا زده می‌شود */
+  private async download(): Promise<boolean> {
     this.revision += 1;
     const revision = this.revision;
     this.set({
@@ -341,7 +379,25 @@ class LocalTts {
   }
 
   async synthesize(sentence: string): Promise<Blob> {
+    /**
+     * ساختِ صدا هرگز با آماده‌سازی هم‌زمان نمی‌شود (۲٫۱٫۳۰).
+     *
+     * گزارش کاربر: «آماده‌سازی مدل با ساخت صدا هم‌زمان انجام می‌شود و تداخل
+     * می‌کند». اگر دانلود/آماده‌سازی در جریان باشد، این‌جا صبر می‌کنیم؛
+     * `queued` هم تعدادِ منتظرها را برای پنل نگه می‌دارد. کتابخانه هنگامِ
+     * استنتاج هم اگر فایل را نیابد خودش دانلود می‌کند، پس بدونِ این صبر، دو
+     * دانلود روی همان فایل می‌افتاد.
+     */
+    this.set({ queued: this.state.queued + 1 });
+    const previous = this.synthChain;
+    let release: () => void = () => {};
+    this.synthChain = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     try {
+      if (this.modelTask) await this.modelTask.catch(() => false);
+      /** نوبتِ خودمان در صفِ استنتاج */
+      await previous.catch(() => undefined);
       const audio = await this.instance().synthesize(sentence);
       if (this.state.lastSpokenWith !== 'model') this.set({ lastSpokenWith: 'model' });
       return new Blob([audio], { type: 'audio/wav' });
@@ -354,6 +410,9 @@ class LocalTts {
         });
       }
       throw error;
+    } finally {
+      release();
+      this.set({ queued: Math.max(0, this.state.queued - 1) });
     }
   }
 
