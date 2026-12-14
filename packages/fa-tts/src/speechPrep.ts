@@ -943,6 +943,11 @@ export interface SpeechPrepOptions {
   pauseScale?: number;
   /** اعراب‌گذاری خودکار پیش از خواندن (پیش‌فرض روشن) */
   diacritize?: boolean;
+  /**
+   * سکونِ صریح روی واژه‌های بی‌اضافه پیش از فعلِ ربطی/واژهٔ واکه‌آغاز
+   * (پیش‌فرض روشن؛ ۲٫۱٫۱۳). اگر صدای تولیدشده خشک شد، خاموشش کنید.
+   */
+  sukun?: boolean;
   /** لحن خواندن */
   tone?: SpeechTone;
   /** تبدیل رقم‌ها به واژه (پیش‌فرض روشن) */
@@ -1021,7 +1026,12 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   if (homographs) text = resolveHomographs(text);
 
   // ۷) اعراب‌گذاری هدفمند (اعراب دستی کاربر حفظ می‌شود)
-  if (withDiacritics) text = diacritize(text, { extra: lexicon, ezafe: ezafeOn });
+  /**
+   * سکونِ صریح (۲٫۱٫۱۳): واژهٔ بی‌اضافه پیش از فعلِ ربطی یا پیش از واژهٔ
+   * واکه‌آغاز، سکون می‌گیرد تا موتور «تحویلِ است» نگوید. در نمایشِ پنل
+   * (diacritize بدونِ این گزینه) علامت اضافه نمی‌شود.
+   */
+  if (withDiacritics) text = diacritize(text, { extra: lexicon, ezafe: ezafeOn, sukun: options.sukun !== false });
   // اگر اعراب خودکار خاموش است، اصلاح‌های کاربر (واژگان) باز هم اعمال شوند
   else if (lexicon) text = applyLexiconWords(text, lexicon);
 

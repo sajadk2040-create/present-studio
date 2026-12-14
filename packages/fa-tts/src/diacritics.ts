@@ -192,6 +192,11 @@ export interface DiacritizeOptions {
   roles?: Record<string, TokenRole>;
   /** واژه‌هایی که هرگز کسره‌ی اضافه نمی‌گیرند */
   noEzafe?: Set<string>;
+  /**
+   * سکونِ صریح روی واژه‌های بی‌اضافه، وقتی واژهٔ بعد فعلِ ربطی یا واکه‌آغاز
+   * است (۲٫۱٫۱۳)؛ جلوی واکهٔ میانجیِ موتورِ گفتار را می‌گیرد.
+   */
+  sukun?: boolean;
 }
 
 /** صورت اعراب‌دار واژه از واژگان (یا null) */
@@ -217,15 +222,57 @@ export function attachEzafe(word: string): string {
   if (word.endsWith('ه\u200cی') || word.endsWith('ه‌ی')) return word;
   const last = word.slice(-1);
   if (last === 'ه' || last === 'ة') {
-    // «ماه»، «راه»، «کوه»، «شاه» → «ماهِ» (نه «ماهٔ»)
-    const before = word.slice(-2, -1);
-    if (before && /[اآوهی]/.test(before)) return `${word}${KASRA}`;
-    return `${word}${EZAFE}`;
+    /**
+     * «شبکه» → «شبکهِ» و «ماه» → «ماهِ» (۲٫۱٫۱۳).
+     *
+     * پیش‌تر «هٔ» می‌گذاشتیم و موتورِ گفتار آن را «ی» می‌خواند («شبکه‌یِ») —
+     * کاربر گفت «در برخی کلمات حرف ی را اضافه می‌کند». کسره، همان صدای
+     * اضافه است و «ی» اضافه نمی‌سازد.
+     */
+    return `${word}${KASRA}`;
   }
   if (last === 'ا' || last === 'آ' || last === 'و') return `${word}ی${KASRA}`;
   if (last === 'ی') return `${word}${KASRA}`;
   if (/[\u0600-\u06FF]/.test(last)) return `${word}${KASRA}`;
   return word;
+}
+
+/** فعل‌های ربطی که پیش از آن‌ها سکونِ واژهٔ قبل لازم است */
+const COPULA_BARES = new Set(['است', 'بود', 'هست', 'نیست', 'شد', 'شود', 'باشد', 'بوده', 'شده']);
+
+/** واژهٔ بعدی (بی‌اعراب) پس از توکنِ داده‌شده */
+function nextWordAfter(parts: string[], index: number): string | null {
+  for (let cursor = index + 1; cursor < parts.length; cursor += 1) {
+    const token = parts[cursor];
+    if (!token) continue;
+    /** نشانه‌گذاری (ویرگول/نقطه/…) مرزِ بند است؛ سکون از آن نمی‌گذرد */
+    if (!/[\u0621-\u06FF]/.test(token) && token.trim()) return null;
+    if (!/[\u0621-\u06FF]/.test(token)) continue;
+    return stripDiacritics(token);
+  }
+  return null;
+}
+
+/** آیا واژه با واکه شروع می‌شود (ا/آ/ع…)؟ */
+function startsWithVowel(word: string): boolean {
+  return /^[اآعإأ]/.test(word);
+}
+
+/** نویسه‌هایی که سکون می‌پذیرند (همهٔ حروفِ بی‌واکهٔ فارسی) */
+const SUKUN_LETTERS = /[\u0628-\u063A\u0641-\u0647\u067E\u0686\u0698\u06A9\u06AF\u06CC]/;
+
+/**
+ * سکون روی حرفِ آخر — فقط اگر واژه با یک حرفِ صامت تمام شود و اعرابی ندارد.
+ * «تحویل» → «تحویلْ» · «شبکه» دست‌نخورده می‌ماند (ه در پایان صدادار است).
+ */
+function attachSukun(word: string): string {
+  if (!word) return word;
+  if (hasDiacritics(word.slice(-1))) return word;
+  const last = word.slice(-1);
+  if (!SUKUN_LETTERS.test(last)) return word;
+  /** «ه» در پایانِ واژهٔ فارسی صدادار است؛ سکون نمی‌گیرد */
+  if (last === 'ه') return word;
+  return `${word}${SUKUN}`;
 }
 
 /**
@@ -236,7 +283,7 @@ export function attachEzafe(word: string): string {
  *   → 'گُزارِشِ عَمَلکَردِ شَبَکِه در سالِ گُذَشتِه'
  */
 export function diacritize(text: string, options: DiacritizeOptions = {}): string {
-  const { ezafe = true, force = false, extra, roles, noEzafe } = options;
+  const { ezafe = true, force = false, extra, roles, noEzafe, sukun = false } = options;
   const source = force ? stripDiacritics(text ?? '') : (text ?? '');
   if (!source.trim()) return source;
 
@@ -303,6 +350,28 @@ export function diacritize(text: string, options: DiacritizeOptions = {}): strin
     if (!current) return;
     words[decision.index] = attachEzafe(current);
   });
+
+  /**
+   * سکونِ صریح (۲٫۱٫۱۳).
+   *
+   * کاربر: «در جملهٔ زمان تحویل است، به تحویل کسرفه اضافه کرده که این‌جا سکون
+   * دارد». موتور گفتار واژهٔ بی‌حرکت را در برابر واژهٔ بعدی با یک واکه‌ی
+   * میانجی می‌خواند («تحویلِ است»)؛ سکون همان «بی‌واکه» است و جلوی آن را
+   * می‌گیرد. فقط جایی گذاشته می‌شود که واقعاً خطرِ واکهٔ ناخواسته هست:
+   *   - واژهٔ بعد فعلِ ربطی است («تحویل است»، «پایان بود»)
+   *   - واژهٔ بعد با واکه شروع می‌شود («تحویل امروز»)
+   */
+  if (sukun) {
+    decisions.forEach((decision) => {
+      if (decision.ezafe) return;
+      const current = words[decision.index];
+      if (!current) return;
+      const next = nextWordAfter(parts, decision.index);
+      if (!next) return;
+      if (!(COPULA_BARES.has(next) || startsWithVowel(next))) return;
+      words[decision.index] = attachSukun(current);
+    });
+  }
 
   /** سکون هرگز کسره نمی‌گیرد؛ اگر جایی چنین شد، پاک می‌شود */
   return stripKasraAfterSukun(words.join(''));

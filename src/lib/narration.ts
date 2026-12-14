@@ -160,6 +160,7 @@ export function speechText(text: string, settings: NarrationSettings): string {
       ezafe: ezafeEnabled(settings),
       ezafeMode: ezafeModeFor(settings),
       lexicon: settings.diacriticLexicon,
+      sukun: settings.sukun !== false,
     });
   }
   if (!autoDiacriticsEnabled(settings)) {

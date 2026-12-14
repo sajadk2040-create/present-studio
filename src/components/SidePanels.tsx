@@ -749,6 +749,12 @@ export function NarrationPanel({
         onChange={(smartPauses) => onChange({ smartPauses })}
         hint="جمله‌های بلند در محل نفس‌گیری مکث می‌گیرند"
       />
+      <Toggle
+        label="سکونِ پایانی"
+        checked={project.narration.sukun !== false}
+        onChange={(sukun) => onChange({ sukun })}
+        hint="واژه‌ای که اضافه ندارد و پیش از «است/بود» یا واژهٔ واکه‌آغاز است، سکون می‌گیرد تا موتور «تحویلِ است» نگوید"
+      />
       <Field
         label="الگوهای تلفظ"
         hint="هر اصلاح دستی یا اعراب‌گذاری خودکار، خودکار ذخیره می‌شود و در همه‌ی صحنه‌ها و پروژه‌های بعدی به‌کار می‌رود"
