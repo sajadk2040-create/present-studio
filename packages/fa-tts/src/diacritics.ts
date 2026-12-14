@@ -223,13 +223,21 @@ export function attachEzafe(word: string): string {
   const last = word.slice(-1);
   if (last === 'ه' || last === 'ة') {
     /**
-     * «شبکه» → «شبکهِ» و «ماه» → «ماهِ» (۲٫۱٫۱۳).
+     * «ه»ِ پایانیِ صدادار («شبکه»، «برنامه»، «نکته») هیچ علامتی نمی‌گیرد (۲٫۱٫۱۷).
      *
-     * پیش‌تر «هٔ» می‌گذاشتیم و موتورِ گفتار آن را «ی» می‌خواند («شبکه‌یِ») —
-     * کاربر گفت «در برخی کلمات حرف ی را اضافه می‌کند». کسره، همان صدای
-     * اضافه است و «ی» اضافه نمی‌سازد.
+     * تاریخچهٔ این خط، مهم است:
+     *  ۱) اول «هٔ» می‌گذاشتیم ← موتور «ی» می‌خواند («شبکه‌یِ»).
+     *  ۲) بعد کسرهٔ ساده گذاشتیم ← موتور «ه» را صامت می‌دید و «برنامه ه»
+     *     می‌خواند؛ کاربر گفت: «کلمهٔ برنامه‌ی را برنامه ه خواند».
+     *  ۳) حالا بی‌علامت می‌ماند: قاعدهٔ خودِ موتور، «ه»ِ پایانی را «ـه» (واکه)
+     *     می‌خواند و کسرهٔ اضافه هم لازم نیست — شنیدنِ «برنامه فصل بعد» طبیعی است.
+     *
+     * استثنا: «ه»ِ صامت پس از «ا/آ» («ماه»، «راه»، «گیاه») کسرهٔ اضافه می‌گیرد،
+     * چون آن‌جا «ه» واقعاً «h» است («ماهِ» = māhe).
      */
-    return `${word}${KASRA}`;
+    const before = stripDiacritics(word).slice(-2, -1);
+    if (before === 'ا' || before === 'آ') return `${word}${KASRA}`;
+    return word;
   }
   if (last === 'ا' || last === 'آ' || last === 'و') return `${word}ی${KASRA}`;
   if (last === 'ی') return `${word}${KASRA}`;
@@ -310,7 +318,27 @@ export function diacritize(text: string, options: DiacritizeOptions = {}): strin
       manual.push(false);
       return;
     }
-    /** اعرابِ دستیِ کاربر همیشه مقدس است */
+    /**
+ * «ه»ِ پایانیِ صدادار: «شبکه»، «برنامه»، «نکته»، «سه».
+ *
+ * این واژه‌ها اعراب نمی‌گیرند. تجربهٔ فونمی: «شَبَکِه» → `ʃabˈakeh` (با «ه»)
+ * و «شَبَکِهِ» → `ʃˌabakˈehe`؛ ولی خودِ «شبکه» → `ʃabˈakeː` — دقیقاً همان چیزی
+ * که باید شنیده شود.
+ */
+function isSilentHeFinal(word: string): boolean {
+  const bare = stripDiacritics(word);
+  if (!bare.endsWith('ه') && !bare.endsWith('ة')) return false;
+  const before = bare.slice(-2, -1);
+  /** «ماه»، «راه»، «کوه»: «ه» صامت است، نه واکهٔ پایان */
+  return before !== 'ا' && before !== 'آ' && before !== 'و';
+}
+
+/** اعرابِ دستیِ کاربر همیشه مقدس است */
+    if (isSilentHeFinal(part)) {
+      words.push(stripDiacritics(part));
+      manual.push(true);
+      return;
+    }
     if (!force && hasDiacritics(part)) {
       words.push(part);
       manual.push(true);
