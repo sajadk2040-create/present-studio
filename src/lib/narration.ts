@@ -635,9 +635,22 @@ export class Narrator {
       settings,
       token,
       'local',
-      (sentence) => {
+      async (sentence) => {
+        /**
+         * اگر مدل هنوز آماده نشده، پخش را با صدای رباتیکِ مرورگر ادامه نمی‌دهیم
+         * (۲٫۱٫۱۱): منتظرِ همان آماده‌سازیِ خودکار می‌مانیم و بعد می‌خوانیم.
+         */
         if (!localTts.ready) {
-          return Promise.reject(new Error('مدل گفتار در مرورگر آماده نیست.'));
+          this.warning = 'مدل گفتار در حال آماده‌سازی است؛ پخش پس از پایانِ دانلود شروع می‌شود.';
+          this.emit();
+          const ok = await localTts.ensureReady();
+          if (!ok) {
+            throw new Error(
+              'مدل گفتار در مرورگر آماده نشد؛ در چیپِ بالای بوم «تلاش دوباره» را بزن.',
+            );
+          }
+          this.warning = null;
+          this.emit();
         }
         return localTts.synthesize(this.rawSpeech ? sentence : speechText(sentence, settings));
       },
@@ -789,14 +802,28 @@ export class Narrator {
           return;
         }
 
-        // ۲) سرور هم نبود → گفتار خود مرورگر (با بودجه، تا حلقه نشود)
-        if (this.synth && this.canFallTo('browser')) {
+        /**
+         * ۲) سرور هم نبود → گفتار خود مرورگر (با بودجه، تا حلقه نشود).
+         * در حالتِ «مدل درون‌مرورگر» اگر مرورگر پشتیبانی می‌کند، عمداً به
+         * صدای رباتیکِ مرورگر نمی‌افتیم؛ کاربر صدا را انتخاب کرده است.
+         */
+        const localModeNeedsModel = kind === 'local' && localTts.getInfo().supported;
+        if (this.synth && !localModeNeedsModel && this.canFallTo('browser')) {
           this.queue.unshift(sentence);
           this.error = null;
           this.warning =
             'سرور گفتار در دسترس نیست؛ متن با صدای مرورگر خوانده می‌شود. برای صدای طبیعی، مدل را در مرورگر آماده کنید یا سرور Chatterbox را اجرا کنید.';
           this.emit();
           this.speakNext({ ...settings, engine: 'browser' }, token);
+          return;
+        }
+
+        /** مدل درون‌مرورگر: بی‌صدا/با صدای رباتیک ادامه نده؛ پیام روشن بده */
+        if (kind === 'local' && localTts.getInfo().supported) {
+          this.speaking = false;
+          this.error =
+            'مدل گفتار در مرورگر آماده نشد. در چیپِ بالای بوم «تلاش دوباره» را بزن و بعد پخش کن.';
+          this.emit();
           return;
         }
 
@@ -1055,14 +1082,21 @@ export class Narrator {
     }
     if (!sentences.length) return { done: 0, total: 0, failed: 0 };
 
-    // مدل درون‌مرورگر فقط با «آماده‌سازی مدل» (با اجازه‌ی کاربر) دانلود
-    // می‌شود؛ پیش‌پردازش خودکار نباید ۶۳ مگابایت را بی‌صدا بگیرد.
+    /**
+     * مدل درون‌مرورگر از ۲٫۱٫۸ در آغازِ کار خودکار آماده می‌شود؛ این‌جا فقط
+     * مطمئن می‌شویم که تمام شده باشد، بعد صدا ساخته می‌شود.
+     */
     if (engine === 'local' && !localTts.getInfo().prepared) {
-      this.preparing = false;
-      this.prepareMessage =
-        'مدل گفتار درون‌مرورگر آماده نیست؛ در پنل نریشن «آماده‌سازی مدل» را بزن.';
+      this.prepareMessage = 'مدل گفتار در حال آماده‌سازی است…';
       this.emit();
-      return { done: 0, total: 0, failed: 0 };
+      const ok = await localTts.ensureReady();
+      if (!ok) {
+        this.preparing = false;
+        this.prepareMessage =
+          'مدل گفتار آماده نشد؛ در چیپِ بالای بوم «تلاش دوباره» را بزن.';
+        this.emit();
+        return { done: 0, total: 0, failed: 0 };
+      }
     }
 
     this.prepareToken += 1;

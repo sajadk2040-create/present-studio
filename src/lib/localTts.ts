@@ -89,6 +89,8 @@ class LocalTts {
    * `prepared` را دوباره false می‌کرد و چیپ روی «۱۰۰٪» می‌ماند.
    */
   private revision = 0;
+  /** آماده‌سازیِ در جریان؛ تا همه‌ی callerها یک نتیجه بگیرند */
+  private warming: Promise<boolean> | null = null;
   private state: LocalTtsState = {
     supported: typeof window !== 'undefined' && supportsInBrowserModel(),
     prepared: false,
@@ -217,13 +219,27 @@ class LocalTts {
    */
   async ensureReady(): Promise<boolean> {
     if (!this.state.supported) return false;
-    if (this.state.busy) return this.state.prepared;
-    const stored = await this.refreshStored();
-    if (stored) {
-      this.set({ prepared: true, message: 'مدل گفتار از قبل در این مرورگر ذخیره است؛ دانلود لازم نیست.' });
-      return true;
+    if (this.state.prepared && !this.state.busy) return true;
+    /**
+     * اگر آماده‌سازی در جریان است، همه‌ی callerها (پخش، پیش‌ساخت، چیپ) به
+     * همان Promise می‌رسند؛ قبلاً caller دوم فوراً false می‌گرفت و پخش با
+     * همین false متوقف می‌شد (۲٫۱٫۱۱).
+     */
+    if (this.warming) return this.warming;
+    const warming = (async () => {
+      const stored = await this.refreshStored();
+      if (stored) {
+        this.set({ prepared: true, message: 'مدل گفتار از قبل در این مرورگر ذخیره است؛ دانلود لازم نیست.' });
+        return true;
+      }
+      return this.prepare();
+    })();
+    this.warming = warming;
+    try {
+      return await warming;
+    } finally {
+      if (this.warming === warming) this.warming = null;
     }
-    return this.prepare();
   }
 
   /** دانلود پیش‌دستانه‌ی مدل با گزارش درصد */

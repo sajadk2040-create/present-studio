@@ -20,7 +20,8 @@
     "ui:audit": "node scripts/ui-audit.mjs",
     "tour:check": "node scripts/tour-check.mjs",
     "tts:check": "node scripts/tts-check.mjs",
-    "tts:state": "node scripts/tts-state-check.mjs"
+    "tts:state": "node scripts/tts-state-check.mjs",
+    "tts:narration": "node scripts/tts-narration-check.mjs"
   },
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",

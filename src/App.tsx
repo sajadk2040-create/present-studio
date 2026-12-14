@@ -226,6 +226,8 @@ export default function App() {
   /** وضعیتِ مدلِ گفتارِ درون‌مرورگر (۲٫۱٫۸): آماده‌سازی خودکار از همان آغاز */
   const [localModel, setLocalModel] = useState(() => localTts.getInfo());
   const modelWarmRef = useRef(false);
+  /** یک‌بار در هر نشست توضیح می‌دهیم که چرا صدا رباتیک است (۲٫۱٫۱۱) */
+  const robotHintRef = useRef(false);
   const [picking, setPicking] = useState<null | { mode: 'map' | 'focus'; sceneId: string }>(null);
   /**
    * دستگیره‌های چیدمان روی پیش‌نمایش همیشه حاضرند (۲٫۰٫۵۶)؛ این فقط برای
@@ -2214,14 +2216,22 @@ export default function App() {
         const texts = narrationPieces(project);
         const info = narrator.getInfo();
         if (!info.preparing && !narrator.isPrepared(texts, project.narration)) {
+          /**
+           * مدل درون‌مرورگر (۲٫۱٫۱۱): پیش از پخش منتظرش می‌مانیم و درصدش هم
+           * در چیپِ بالای بوم دیده می‌شود؛ قبلاً پخش بی‌درنگ شروع می‌شد و
+           * صدا با موتورِ رباتیکِ مرورگر خوانده می‌شد.
+           */
           if (needsLocalModel(project)) {
-            showToast(
-              'مدل گفتار درون‌مرورگر آماده نیست؛ در تب «نریشن» دکمه‌ی «آماده‌سازی مدل» را بزن.',
-            );
-          } else {
-            await narrator.prepare(texts, project.narration);
+            showToast('مدل گفتار در حال آماده‌سازی است؛ پخش بعد از دانلود شروع می‌شود.');
+            const ready = await localTts.ensureReady();
             if (!stillWanted()) return;
+            if (!ready) {
+              showToast('مدل گفتار آماده نشد؛ «تلاش دوباره» را در چیپِ بالای بوم بزن.');
+              return;
+            }
           }
+          await narrator.prepare(texts, project.narration);
+          if (!stillWanted()) return;
         }
       }
       if (narrator.getInfo().voiceCount === 0) {
@@ -2233,6 +2243,20 @@ export default function App() {
           }
         }, 1200);
       }
+      /**
+       * شفافیتِ موتور صدا (۲٫۱٫۱۱): اگر موتورِ نریشن «مرورگر» است، صدا
+       * رباتیک است؛ یک‌بار توضیح می‌دهیم تا کاربر بداند مدل درون‌مرورگر
+       * انتخاب نشده است.
+       */
+      if (
+        project.narration.enabled &&
+        project.narration.engine === 'browser' &&
+        !robotHintRef.current
+      ) {
+        robotHintRef.current = true;
+        showToast('صدا با موتور مرورگر خوانده می‌شود؛ در تب «نریشن» موتور «مدل درون‌مرورگر» را انتخاب کن.');
+      }
+
       /**
        * اگر نشانگر داخلِ یک توقف باشد (وسطِ ایست)، پخش از **ابتدای همان ایست**
        * شروع می‌شود (۲٫۰٫۲۶).
@@ -2253,8 +2277,8 @@ export default function App() {
   const narrationNeedsPrep = useCallback(
     (target: Project) =>
       target.narration.enabled &&
-      (target.narration.engine === 'server' ||
-        (target.narration.engine === 'local' && localTts.getInfo().prepared)) &&
+      /** «local» همیشه: اول مدل، بعد پیش‌ساخت — پخش بی‌صدا/رباتیک نمی‌خواهیم */
+      (target.narration.engine === 'server' || target.narration.engine === 'local') &&
       narrationPieces(target).length > 0,
     [],
   );

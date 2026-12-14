@@ -35,6 +35,7 @@ export function createFaTts(options: Opts = {}) {
   const mode = (globalThis as any).__STUB_MODE ?? 'download';
   return {
     async prepare() {
+      (globalThis as any).__STUB_PREPARES = ((globalThis as any).__STUB_PREPARES ?? 0) + 1;
       if (mode === 'download') {
         options.onProgress?.({ url: 'u', loaded: 31_000_000, total: 63_000_000, percent: 49 });
         await new Promise((r) => setTimeout(r, 20));
@@ -104,8 +105,15 @@ const check = (ok: boolean, label: string) => {
   console.log(\`\${ok ? '✓' : '✗'} \${label}\`);
 };
 
-const ready = await localTts.ensureReady();
+/**
+ * دو caller هم‌زمان (چیپ و دکمهٔ پخش) باید یک نتیجه بگیرند و دانلود فقط
+ * یک‌بار شروع شود؛ همین‌جا مسابقهٔ قبلی هم آزموده می‌شود.
+ */
+const [ready, readyAgain] = await Promise.all([localTts.ensureReady(), localTts.ensureReady()]);
+const prepares = (globalThis as any).__STUB_PREPARES ?? 0;
 const after = states.at(-1);
+check(ready === readyAgain, 'دو caller هم‌زمان یک نتیجه می‌گیرند');
+check(prepares <= 1, \`دانلود فقط یک‌بار شروع شد (\${prepares})\`);
 
 if (process.env.MODE === 'download') {
   check(ready === true, 'ensureReady → true');
