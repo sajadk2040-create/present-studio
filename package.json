@@ -26,7 +26,8 @@
     "lex:check": "node scripts/lexicon-check.mjs",
     "tts:phonem": "node scripts/phonem-audit.mjs",
     "tts:quality": "node scripts/voice-quality-check.mjs",
-    "tts:text": "node scripts/speech-text-check.mjs"
+    "tts:text": "node scripts/speech-text-check.mjs",
+    "tts:assets": "node scripts/model-asset-check.mjs"
   },
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",
@@ -37,6 +38,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@diffusionstudio/piper-wasm": "^1.0.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^5.0.0",

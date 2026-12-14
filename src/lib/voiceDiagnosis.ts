@@ -30,6 +30,8 @@ export interface VoiceDiagnosisInput {
   lastSpokenWith?: 'model' | 'browser' | null;
   /** برچسبِ صدای مدل («گرو» یا «امیر») */
   voiceLabel?: string;
+  /** فایل‌های مدل هستند ولی خواندن با آن‌ها کار نکرد (۲٫۱٫۳۲) */
+  readFailed?: boolean;
   /** روانیِ متنِ ارسالی به موتور (`smooth` = بی‌اعراب و بی‌سکون) */
   prosody?: 'precise' | 'smooth';
   /** سرورِ گفتار، اگر تنظیم شده باشد */
@@ -44,7 +46,8 @@ export type VoiceFixId =
   | 'retry-play'
   | 'use-server'
   | 'open-mirror'
-  | 'smooth-voice';
+  | 'smooth-voice'
+  | 'reset-model';
 
 export interface VoiceFix {
   id: VoiceFixId;
@@ -95,6 +98,20 @@ export function diagnoseVoice(input: VoiceDiagnosisInput): VoiceDiagnosis {
   }
 
   /** engine === 'local' */
+  if (input.readFailed) {
+    return {
+      level: 'robotic',
+      title: 'مدل هست، ولی خواندن کار نمی‌کند',
+      detail:
+        'فایل‌های مدل در مرورگر سالم‌اند؛ خطا از ساختنِ صدا با آن‌ها می‌آید (معمولاً جلسهٔ خراب یا حافظهٔ کم). ' +
+        '«پاک‌کردن مدل» و آماده‌سازی از نو را بزن؛ اگر باز هم شد، سرورِ Chatterbox را بالا بیاور.',
+      fixes: [
+        { id: 'reset-model', label: 'پاک‌کردن مدل و آماده‌سازی از نو' },
+        { id: 'use-server', label: 'سرور (طبیعی‌ترین)' },
+      ],
+    };
+  }
+
   if (!input.localSupported) {
     return {
       level: 'robotic',

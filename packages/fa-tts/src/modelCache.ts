@@ -19,6 +19,29 @@
  * شبکه گرفته و برای همیشه ذخیره می‌شود. نتیجه: دانلود فقط یک‌بار.
  */
 
+/**
+ * نگاشتِ نشانیِ دارایی‌های اجرایی (هستهٔ ONNX و فونمایزر) به نسخهٔ محلی
+ * (۲٫۱٫۳۲). کتابخانه این‌ها را از CDN می‌گیرد؛ اگر شبکه ببندد، مدل دانلود
+ * می‌شود ولی هیچ جمله‌ای ساخته نمی‌شود. برنامه با این قلاب همان نشانی‌ها را
+ * به فایل‌های کنارِ خودش می‌فرستد.
+ */
+let assetResolver: ((url: string) => string | null) | null = null;
+
+/** تعیینِ نگاشت‌کنندهٔ دارایی‌های اجرایی (یک‌بار، در آغازِ برنامه) */
+export function setAssetResolver(resolver: (url: string) => string | null): void {
+  assetResolver = resolver;
+}
+
+/** نشانیِ مؤثر برای یک درخواست؛ اگر نگاشت نبود، همان نشانیِ اصلی */
+export function resolveAssetUrl(url: string): string {
+  if (!assetResolver || !url) return url;
+  try {
+    return assetResolver(url) ?? url;
+  } catch {
+    return url;
+  }
+}
+
 /** نام کش مرورگر؛ با تغییرِ نگارش می‌شود کش‌های قدیمی را رها کرد */
 export const MODEL_CACHE_NAME = 'fa-tts-models-v2';
 const DB_NAME = 'fa-tts-models';
@@ -257,6 +280,12 @@ export function installModelFetchCache(): void {
           : typeof input === 'object' && input && 'url' in input
             ? String((input as Request).url)
             : '';
+    /**
+     * اول دارایی‌های اجرایی: `ort-wasm*.wasm` و `piper_phonemize.*` از CDN
+     * می‌آمدند و اگر شبکه بسته باشد اجرا شکست می‌خورد (۲٫۱٫۳۲).
+     */
+    const localAsset = resolveAssetUrl(url);
+    if (localAsset !== url) return original(localAsset, init);
     if (!url || !isModelUrl(url)) return original(input as RequestInfo, init);
     const cached = await readModelCache(url);
     if (cached) {
@@ -284,6 +313,34 @@ export function installModelFetchCache(): void {
     }
     return response;
   };
+
+  /**
+   * فایل‌های `.data`/`.wasm` فونمایزر گاهی با XMLHttpRequest گرفته می‌شوند
+   * (emscripten بسته به بیلد). این‌جا هم همان نگاشت اعمال می‌شود (۲٫۱٫۳۲).
+   */
+  const xhr = (window as unknown as { XMLHttpRequest?: typeof XMLHttpRequest }).XMLHttpRequest;
+  const proto = xhr?.prototype as
+    | (XMLHttpRequest & { __faTtsPatched?: boolean })
+    | undefined;
+  if (proto && !proto.__faTtsPatched) {
+    proto.__faTtsPatched = true;
+    const originalOpen = proto.open;
+    proto.open = function patchedOpen(
+      this: XMLHttpRequest,
+      method: string,
+      url: string | URL,
+      ...rest: unknown[]
+    ) {
+      const raw = typeof url === 'string' ? url : url.href;
+      const local = resolveAssetUrl(raw);
+      return (originalOpen as unknown as (...args: unknown[]) => void).call(
+        this,
+        method,
+        local,
+        ...rest,
+      );
+    } as typeof proto.open;
+  }
 }
 
 /** درخواستِ ماندگاریِ حافظه؛ یک‌بار و بی‌صدا */

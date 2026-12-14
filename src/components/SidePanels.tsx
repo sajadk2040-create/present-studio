@@ -212,6 +212,7 @@ export function NarrationPanel({
     voiceLabel:
       LOCAL_TTS_VOICES.find((voice) => voice.id === local.voiceId)?.label ?? local.voiceId,
     prosody: narrationProsody,
+    readFailed: local.readFailed,
     serverUrl: project.narration.serverUrl,
     serverKind: health?.kind ?? null,
   });
@@ -357,6 +358,8 @@ export function NarrationPanel({
                     else if (fix.id === 'prepare-model') void localTts.ensureReady();
                     else if (fix.id === 'retry-play') void localTts.ensureReady();
                     else if (fix.id === 'smooth-voice') onChange({ prosody: 'smooth' });
+                    else if (fix.id === 'reset-model')
+                      void localTts.clearModel().then(() => localTts.prepare());
                   }}
                 >
                   {fix.label}

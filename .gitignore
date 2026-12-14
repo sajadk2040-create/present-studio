@@ -17,3 +17,7 @@ packages/*/dist
 
 # فریم‌های اثبات رندر (بازبینی چشمی)
 proof/
+
+# دارایی‌های اجراییِ مدل گفتار (ORT و فونمایزر) — از node_modules کپی می‌شوند
+# با `npm run tts:assets` و پیش از dev/build خودکار ساخته می‌شوند.
+public/model-assets/

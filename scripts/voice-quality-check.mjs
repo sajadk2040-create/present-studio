@@ -92,6 +92,12 @@ const cases = [
     fix: 'smooth-voice',
   },
   {
+    name: 'فایل‌ها هستند ولی خواندن کار نمی‌کند = پاک‌کردن و آماده‌سازی از نو',
+    input: { ...base, readFailed: true },
+    level: 'robotic',
+    fix: 'reset-model',
+  },
+  {
     name: 'مرورگر بدونِ پشتیبانی = سرور',
     input: { ...base, localSupported: false },
     level: 'robotic',

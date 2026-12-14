@@ -1,6 +1,60 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { createReadStream } from 'node:fs';
+import { copyFile, mkdir, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+
+/**
+ * دارایی‌های اجراییِ مدل گفتار، از دامنهٔ خودِ برنامه (۲٫۱٫۳۲).
+ *
+ * کتابخانهٔ `@diffusionstudio/vits-web` هستهٔ ONNX را از
+ * `cdnjs.cloudflare.com` و فونمایزرِ `piper_phonemize` را از
+ * `cdn.jsdelivr.net` می‌گیرد. اگر شبکه یکی را ببندد، مدل دانلود می‌شود ولی
+ * هیچ جمله‌ای ساخته نمی‌شود («فایل‌ها هستند ولی خواندن کار نمی‌کند»).
+ *
+ * این افزونه همان فایل‌ها را از `node_modules` سرو می‌کند: در حالتِ توسعه با
+ * میان‌افزارِ سرور و در بیلد با کپی به `dist/model-assets`. برنامه هم همان
+ * نشانی‌ها را به `/model-assets/…` نگاشت می‌کند (`src/lib/modelAssets.ts`).
+ */
+const MODEL_ASSET_SOURCES: Record<string, string> = {
+  'ort-wasm-simd.wasm': 'node_modules/onnxruntime-web/dist/ort-wasm-simd.wasm',
+  'ort-wasm-simd-threaded.wasm': 'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
+  'piper_phonemize.wasm': 'node_modules/@diffusionstudio/piper-wasm/build/piper_phonemize.wasm',
+  'piper_phonemize.data': 'node_modules/@diffusionstudio/piper-wasm/build/piper_phonemize.data',
+};
+
+function modelAssets(): Plugin {
+  const rootDir = fileURLToPath(new URL('.', import.meta.url));
+  return {
+    name: 'fa-tts-model-assets',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const match = /^\/model-assets\/([^?#]+)/.exec(req.url ?? '');
+        const source = match ? MODEL_ASSET_SOURCES[decodeURIComponent(match[1])] : undefined;
+        if (!source) {
+          next();
+          return;
+        }
+        const file = path.join(rootDir, source);
+        stat(file)
+          .then((info) => {
+            res.setHeader('Content-Type', 'application/octet-stream');
+            res.setHeader('Content-Length', String(info.size));
+            createReadStream(file).pipe(res);
+          })
+          .catch(() => next());
+      });
+    },
+    async closeBundle() {
+      const target = path.join(rootDir, 'dist', 'model-assets');
+      await mkdir(target, { recursive: true });
+      for (const [name, source] of Object.entries(MODEL_ASSET_SOURCES)) {
+        await copyFile(path.join(rootDir, source), path.join(target, name)).catch(() => undefined);
+      }
+    },
+  };
+}
 
 /**
  * سرور گفتار محلی (`tools/chatterbox/server.py`، پورت ۸۷۶۵) از داخل پیش‌نمایش
@@ -18,7 +72,7 @@ const ttsProxy = {
 
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), modelAssets()],
   resolve: {
     alias: {
       // کتابخانه‌ی مستقل گفتار فارسی (packages/fa-tts) بدون انتشار در npm

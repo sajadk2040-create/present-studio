@@ -106,6 +106,8 @@ export {
   isModelUrl,
   readModelCache,
   requestPersistentStorage,
+  resolveAssetUrl,
+  setAssetResolver,
   writeModelCache,
 } from './modelCache';
 export type { DownloadProgress, PiperVoiceId };

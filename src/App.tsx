@@ -2867,7 +2867,7 @@ export default function App() {
             آمدن است، نه اینکه فکر کند برنامه گیر کرده؛ و اگر خطا بود، راهِ
             تلاشِ دوباره دمِ دست باشد.
           */}
-          {!present && (localModel.busy || localModel.error) ? (
+          {!present && (localModel.busy || localModel.error || localModel.readFailed) ? (
             <div className={`model-warm-chip${localModel.error ? ' is-error' : ''}`} role="status">
               {localModel.busy ? (
                 <>
@@ -2886,6 +2886,22 @@ export default function App() {
                         )} مگابایت — یک‌بار دانلود می‌شود و در مرورگر می‌ماند`
                       : 'در حال اتصال به مخزن مدل…'}
                   </span>
+                </>
+              ) : localModel.readFailed ? (
+                <>
+                  <span className="model-warm-label">مدل هست، ولی خواندن کار نمی‌کند</span>
+                  {localModel.message ? (
+                    <span className="model-warm-note">{localModel.message}</span>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="soft-btn"
+                    onClick={() => {
+                      void localTts.clearModel().then(() => localTts.prepare());
+                    }}
+                  >
+                    پاک‌کردن مدل و آماده‌سازی از نو
+                  </button>
                 </>
               ) : (
                 <>

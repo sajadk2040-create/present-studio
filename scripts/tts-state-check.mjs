@@ -37,6 +37,11 @@ export function createFaTts(options: Opts = {}) {
     async prepare() {
       (globalThis as any).__STUB_PREPARES = ((globalThis as any).__STUB_PREPARES ?? 0) + 1;
       (globalThis as any).__STUB_BUSY = true;
+      if (mode === 'readfail') {
+        /** دانلود درست است؛ استنتاج همیشه خطا می‌دهد */
+        (globalThis as any).__STUB_BUSY = false;
+        return true;
+      }
       if (mode === 'partial') {
         /** بایت‌ها آمدند ولی ذخیره‌سازی خطا داد: کتابخانه false می‌گوید */
         options.onWarning?.('فایل مدل در حافظهٔ مرورگر ذخیره نشد (QuotaExceededError)');
@@ -63,6 +68,9 @@ export function createFaTts(options: Opts = {}) {
       if ((globalThis as any).__STUB_BUSY) (globalThis as any).__STUB_OVERLAP = true;
       /** دو استنتاجِ هم‌زمان هم نباید رخ دهد (یک جلسه/یک موتور) */
       if ((globalThis as any).__STUB_SYNTH_BUSY) (globalThis as any).__STUB_SYNTH_OVERLAP = true;
+      if (mode === 'readfail') {
+        throw new Error('RuntimeError: failed to create session');
+      }
       (globalThis as any).__STUB_SYNTH_BUSY = true;
       await new Promise((r) => setTimeout(r, 15));
       (globalThis as any).__STUB_SYNTH_BUSY = false;
@@ -177,6 +185,16 @@ if (process.env.MODE === 'download') {
   const before = (globalThis as any).__STUB_PREPARES ?? 0;
   await Promise.all([localTts.prepare(), localTts.prepare()]);
   check(((globalThis as any).__STUB_PREPARES ?? 0) - before <= 1, 'دو «آماده‌سازی» هم‌زمان = یک دانلود');
+} else if (process.env.MODE === 'readfail') {
+  /**
+   * «مدل هست ولی خواندن کار نکرد» (۲٫۱٫۳۲): این‌جا مدل نباید «آماده‌نشده»
+   * اعلام شود و نباید پاک شود؛ فقط پرچمِ خواندن و دلیلش می‌آید.
+   */
+  check(ready === true, 'آماده‌سازی موفق است (فایل‌ها سالم‌اند)');
+  check(after.prepared === true, 'prepared=true می‌ماند');
+  check(after.readFailed === true, 'پرچمِ «خواندن کار نکرد» روشن است');
+  check(!after.error, 'خطای «آماده نشد» ساخته نمی‌شود');
+  check(String(after.message ?? '').includes('session'), 'دلیلِ واقعیِ خطا در پیام است');
 } else if (process.env.MODE === 'partial') {
   /**
    * «پس از دانلود پیامِ آماده نشد» (۲٫۱٫۳۱): بایت‌ها آمده‌اند ولی پاسخِ
@@ -223,6 +241,7 @@ try {
     { mode: 'download', env: {} },
     { mode: 'fail', env: {} },
     { mode: 'partial', env: {} },
+    { mode: 'readfail', env: {} },
     { mode: 'quota', env: {} },
     {
       mode: 'voice',
