@@ -432,6 +432,42 @@ for (const [input, expected] of engineCases) {
 }
 report(engineBad === 0, engineBad === 0 ? `شکلِ موتور برای ${engineCases.length} واژهٔ نمونه درست است` : `${engineBad} واژه شکلِ موتورِ غلط دارد`);
 
+/**
+ * ۲.۱۰) هر شکلِ نوشتاری، یک خوانش (۲٫۱٫۳۶).
+ *
+ * گزارش کاربر: «مُتْتَصِل را به صورتِ مُتْتِصِل می‌خوانَد». این‌جا چند واژه با
+ * همهٔ شکل‌های ممکن (بی‌حرکت، حرکتِ کامل، تشدید، «حرف + سکون + حرف»، و حتی
+ * حرفِ دوتاشدهٔ ساده) از خط لوله می‌گذرند و باید فونمِ **یکسان** بدهند.
+ */
+const spellingGroups = [
+  ['متصل', ['متصل', 'مُتَصِل', 'مُتَّصِل', 'مُتِّصِل', 'مُتْتِصِل', 'مُتْتَصِل', 'متتصل']],
+  ['مشخص', ['مشخص', 'مُشَخَّص', 'مُشَخِّص', 'مُشَخْخَص']],
+  ['جاده', ['جاده', 'جادّه', 'جادِّه', 'جادْدِه']],
+  ['همه', ['همّه', 'همْمِه']],
+];
+const variantInputs = spellingGroups.flatMap(([, list]) => list.map((word) => tts.prepareForSpeech(word)));
+const variantPhon = await phonemize(variantInputs);
+let variantBad = 0;
+if (variantPhon.error) {
+  report(false, `سنجشِ شکل‌های نوشتاری انجام نشد: ${variantPhon.error}`);
+} else {
+  let at = 0;
+  for (const [name, list] of spellingGroups) {
+    const sounds = list.map(() => flat(variantPhon.phonemes[at++] ?? ''));
+    const reference = sounds[0];
+    const off = sounds.findIndex((phoneme) => phoneme !== reference || phoneme.includes('aʃdid'));
+    if (off < 0) {
+      console.log(`  ✓ ${name}: هر ${list.length} شکل → ${reference}`);
+      continue;
+    }
+    variantBad += 1;
+    console.log(
+      `  ✗ ${name}: «${list[off]}» → «${variantInputs[at - list.length + off]}» → ${sounds[off]} (انتظار ${reference})`,
+    );
+  }
+  report(variantBad === 0, variantBad === 0 ? 'همهٔ شکل‌های نوشتاری یک خوانش می‌دهند' : `${variantBad} واژه با شکل‌های مختلف خوانده می‌شود`);
+}
+
 /** ۳) حرکتِ چسبیده به «ا» در واژگان */
 const alefMarked = lexicon.filter(([, form]) => /ا[\u064B-\u0652]/u.test(form));
 report(

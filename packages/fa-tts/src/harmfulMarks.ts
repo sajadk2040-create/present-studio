@@ -259,6 +259,37 @@ export function doubledAsSukun(input: string): string {
   );
 }
 
+/**
+ * «حرف + سکون + همان حرف» را به یک حرف برمی‌گرداند (۲٫۱٫۳۶).
+ *
+ * چرا لازم است: پس از تبدیلِ تشدید به «تْت»، واژه دیگر با کلیدِ فهرست‌ها
+ * («متصل») یکی نیست و از فهرست بیرون می‌افتد. آن‌وقت اگر حرکتِ دیگری روی آن
+ * نوشته شده باشد — «مُتْتِصِل» — بی‌تغییر به موتور می‌رود و موتور آن را
+ * «mott-esel» می‌خوانَد؛ یعنی همان گزارشِ کاربر: «مُتْتَصِل را به صورتِ
+ * مُتْتِصِل می‌خوانَد».
+ *
+ * با این تاشدگی، هر شکلِ نوشتاری («مُتَصِل»، «مُتْتِصِل»، «مُتِّصِل»،
+ * «مُتْتَصِل») به یک کلیدِ واحد می‌رسد و شکلِ **سنجیده‌شده** از فهرست می‌آید.
+ */
+export function collapseDoubled(input: string): string {
+  if (!input) return input;
+  let text = input;
+  let previous = '';
+  while (previous !== text) {
+    previous = text;
+    text = text.replace(/([\u0621-\u064A\u0671-\u06D3\u06FA-\u06FF])\u0652\1/gu, '$1');
+  }
+  return text;
+}
+
+/** «حرف + سکون + همان حرف» — نشانهٔ شکلِ موتور (تشدیدِ نوشته‌شده) */
+const DOUBLED_PAIR = /([\u0621-\u064A\u0671-\u06D3\u06FA-\u06FF])\u0652\1/u;
+
+/** آیا این متن از قبل شکلِ موتور است (تشدید با «حرف + سکون + حرف»)؟ */
+export function hasEngineDoubling(text: string): boolean {
+  return Boolean(text) && DOUBLED_PAIR.test(text);
+}
+
 /** شکلِ نهاییِ یک واژه برای موتور صدا: ترتیبِ کانونیک + «حرف + سکون + حرف» */
 export function engineForm(form: string): string {
   const canonical = canonicalShadda(form);
@@ -303,6 +334,22 @@ export function stripAlefMarks(input: string): string {
 }
 
 /**
+ * کلیدِ جست‌وجو برای فهرست‌ها (۲٫۱٫۳۶).
+ *
+ *  - «تْت» به «ت» تا می‌شود («مُتْتِصِل» → «متصل»).
+ *  - اگر باز هم مدخلی نبود، حرفِ دوتاشدهٔ ساده هم تا می‌شود («متتصل» →
+ *    «متصل»)؛ این کار فقط برای واژه‌های فهرست اثر دارد، پس واژه‌های دیگر
+ *    دست‌نخورده می‌مانند.
+ */
+function lookupKey(word: string): string {
+  const collapsed = collapseDoubled(word).replace(ALL_MARKS, '');
+  if (VOCALIZED_FORMS[collapsed] || BARE_ONLY.has(collapsed)) return collapsed;
+  const folded = collapsed.replace(/([\u0621-\u064A\u0671-\u06D3\u06FA-\u06FF])\1/gu, '$1');
+  if (folded !== collapsed && (VOCALIZED_FORMS[folded] || BARE_ONLY.has(folded))) return folded;
+  return collapsed;
+}
+
+/**
  * حرکت‌های زیان‌بخش را از متنِ آماده‌شده برای صدا برمی‌دارد.
  *
  * فقط واژه‌های فهرستِ `BARE_ONLY_WORDS` بی‌حرکت می‌شوند و کسرهٔ اضافهٔ پایانشان
@@ -324,13 +371,18 @@ export function stripHarmfulMarks(input: string): string {
       const [, word, tail] = match;
       const bare = word.replace(ALL_MARKS, '');
       if (!bare) return token;
+      /**
+       * کلیدِ جست‌وجو (۲٫۱٫۳۶): «تْت» به «ت» تا شده تا شکلِ موتور هم با همان
+       * مدخلِ سنجیده‌شده یکی شود («مُتْتِصِل» و «مُتْتَصِل» → «مُتْتَصِل»).
+       */
+      const key = lookupKey(word);
       const keepEzafe = TRAILING_KASRA.test(word) ? word.slice(-1) : '';
 
       /**
        * ۱) اگر شکلِ کاملِ تأییدشده داریم، همان را می‌فرستیم: تشدید صریح است و
        *    به واژه‌نامهٔ موتور تکیه نمی‌کنیم.
        */
-      const vocalized = VOCALIZED_FORMS[bare];
+      const vocalized = VOCALIZED_FORMS[key];
       if (vocalized) {
         const form = engineForm(vocalized);
         if (form) return `${form}${keepEzafe}${tail}`;
@@ -341,7 +393,7 @@ export function stripHarmfulMarks(input: string): string {
        *      می‌گیرد («جادِّه»). این شکل برای هر دو حالتِ خواندن (دقیق و
        *      روان) لازم است، چون بدونِ آن موتور «جادِ» می‌خوانَد.
        */
-      const doubled = doubledHeForm(bare);
+      const doubled = doubledHeForm(key);
       if (doubled) return `${canonicalShadda(doubled)}${keepEzafe}${tail}`;
 
       /**
@@ -351,9 +403,14 @@ export function stripHarmfulMarks(input: string): string {
        *       واژه‌ها به «آ»ی کشیده تبدیل می‌کند («اَصفَهان» → «آصفهان»).
        */
       const hasMark = word !== bare;
-      const alefStart = bare.startsWith('ا');
-      if (!hasMark || (!needsBareForm(bare) && !alefStart)) return token;
-      return `${bare}${keepEzafe}${tail}`;
+      const alefStart = key.startsWith('ا');
+      /**
+       * واژه‌های فهرست حتی وقتی «تْت» نوشته شده‌اند بی‌حرکت می‌شوند؛ برای
+       * بقیه، شکلِ نوشته‌شده دست‌نخورده می‌ماند.
+       */
+      const listed = needsBareForm(key);
+      if (!hasMark || (!listed && !alefStart)) return token;
+      return `${key}${keepEzafe}${tail}`;
     })
     .join(''));
 }

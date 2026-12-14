@@ -230,6 +230,39 @@ for (const [input, expected] of harmfulMarkCases) {
   report(actual === expected, actual === expected ? `حرکتِ زیان‌بخش: ${input} → ${actual}` : `حرکتِ زیان‌بخش نماند: ${input} → «${actual}» (انتظار «${expected}»)`.replace('نماند', 'ماند'));
 }
 
+/**
+ * هر شکلِ نوشتاری باید به **یک** خوانش برسد (۲٫۱٫۳۶).
+ *
+ * گزارش کاربر: «مُتْتَصِل را به صورتِ مُتْتِصِل می‌خوانَد». یعنی وقتی شکلِ
+ * «حرف + سکون + حرف» دوباره به خط لوله برمی‌گشت، با کلیدِ فهرست یکی نبود و
+ * حرکتِ غلط دست‌نخورده به موتور می‌رفت. حالا «تْت» برای جست‌وجو به «ت» تا
+ * می‌شود و شکلِ سنجیده از فهرست می‌آید.
+ */
+const variantCases = [
+  ['مُتْتِصِل', 'مُتْتَصِل'],
+  ['مُتِّصِل', 'مُتْتَصِل'],
+  ['مُتَّصِل', 'مُتْتَصِل'],
+  ['متتصل', 'مُتْتَصِل'],
+  ['مُتَصِل', 'مُتْتَصِل'],
+  ['جادْدِه', 'جادْدِه'],
+  ['همْمِه', 'همْمِه'],
+];
+for (const [input, expected] of variantCases) {
+  const actual = tts.prepareForSpeech(input);
+  report(
+    actual === expected,
+    actual === expected
+      ? `شکل‌های نوشتاری یکی شدند: ${input} → ${actual}`
+      : `شکلِ نوشتاری خوانشِ دیگر می‌دهد: ${input} → «${actual}» (انتظار «${expected}»)`,
+  );
+}
+/** خروجی باید پایدار باشد: دوباره از خط لوله گذشتن نباید چیزی را عوض کند */
+for (const word of ['متصل', 'مشخص', 'جاده', 'همّه', 'بچّه', 'محمد']) {
+  const once = tts.prepareForSpeech(word);
+  const twice = tts.prepareForSpeech(once);
+  report(twice === once, twice === once ? `پایدار: ${word} → ${once}` : `ناپایدار: ${word} → «${once}» → «${twice}»`);
+}
+
 /** همان قاعده باید در خروجیِ «اعراب‌گذاری خودکار» هم باشد (همان چیزی که در پنل می‌بینی) */
 for (const [input, expected] of [['مُتَصِل', vocal('متصل')], ['اَگَر', 'اگر']]) {
   const actual = tts.diacritize(input);

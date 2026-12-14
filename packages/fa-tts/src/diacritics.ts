@@ -21,7 +21,7 @@ import {
   type TokenRole,
 } from './ezafeEngine';
 import { SEALED } from './speechPrep';
-import { stripHarmfulMarks } from './harmfulMarks';
+import { hasEngineDoubling, stripHarmfulMarks } from './harmfulMarks';
 
 export const FATHA = '\u064E'; // َ
 export const KASRA = '\u0650'; // ِ
@@ -325,7 +325,11 @@ function isSilentHeFinal(word: string): boolean {
        * انتظار دارد همان‌گونه خوانده شود. پاک‌کردنِ اعراب این‌جا فقط برای
        * حرکت‌های واکه‌ای است که خوانشِ «ه» را خراب می‌کنند، نه برای تشدید.
        */
-      words.push(part.includes(SHADDA) ? part : stripDiacritics(part));
+      /**
+       * شکلِ موتور («جادْدِه») هم مثلِ تشدیدِ نوشته‌شده حفظ می‌شود (۲٫۱٫۳۶)؛
+       * وگرنه مرحلهٔ بعد حرکت‌ها را پاک می‌کرد و «جاده» با خوانشِ غلط می‌رفت.
+       */
+      words.push(part.includes(SHADDA) || hasEngineDoubling(part) ? part : stripDiacritics(part));
       manual.push(true);
       return;
     }
