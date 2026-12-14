@@ -14,7 +14,13 @@
  * به‌کار می‌رود.
  */
 
-import { diacritize, hasDiacritics, stripDiacritics } from 'fa-tts';
+import {
+  COMMUNITY_PRONUNCIATION,
+  LEGACY_PRONUNCIATION_FORMS,
+  diacritize,
+  hasDiacritics,
+  stripDiacritics,
+} from 'fa-tts';
 
 export type Lexicon = Record<string, string>;
 
@@ -32,7 +38,7 @@ export interface PatternOptions {
 }
 
 const STORAGE_KEY = 'present-studio:lexicon:v1';
-const MIGRATION_FLAG = 'present-studio:lexicon:migrated:v4';
+const MIGRATION_FLAG = 'present-studio:lexicon:migrated:v5';
 
 /** حرکت‌های وابسته به جمله در پایانِ واژه (کسرهٔ اضافه، سکون، همزهٔ اضافه) */
 function trimContextMarks(form: string): string {
@@ -46,6 +52,44 @@ function trimContextMarks(form: string): string {
  * با کسرهٔ اضافهٔ پایانِ واژه ذخیره شده بودند؛ همان کسره در متن می‌نشست و
  * موتور آن را «…ِ» می‌خواند. کسره/سکون را همیشه جمله تعیین می‌کند.
  */
+/**
+ * الگوهای کهنه‌ای که واژه‌شان در فرهنگ مشترک تعریف شده و شکلشان یکی از
+ * شکل‌های قدیمیِ خودِ برنامه است، کنار می‌روند (۲٫۱٫۲۲).
+ *
+ * گزارش کاربر: «باز پر ترددِ ترین می‌خواند». منبعش همین سایه‌انداختن بود: الگوی
+ * ذخیره‌شده در حافظه، شکلِ دیس‌سکورد‌شدهٔ قدیمی را روی شکلِ تازه اعمال می‌کرد.
+ * شکلِ دلخواهِ واقعیِ کاربر (که در این فهرست نیست) دست‌نخورده می‌ماند.
+ */
+export function dropLegacyShared(
+  lexicon: Lexicon,
+  options: { aggressive?: boolean } = {},
+): { lexicon: Lexicon; removed: number } {
+  const out: Lexicon = {};
+  let removed = 0;
+  /** مقایسه بدونِ حرکتِ پایانِ واژه: الگوهای قدیمی گاهی سکون/کسرهٔ پایان داشتند */
+  const legacyForms = LEGACY_PRONUNCIATION_FORMS.map((form) => trimContextMarks(form));
+  /** در مهاجرتِ یک‌باره سخت‌گیرتریم: هر شکلِ هم‌حروف با شکلِ کهنه هم کهنه است */
+  const letters = (form: string) => stripDiacritics(form).replace(/\s+/gu, '');
+  const legacyLetters = LEGACY_PRONUNCIATION_FORMS.map(letters);
+  const isLegacy = (form: string) => {
+    const clean = trimContextMarks(form);
+    if (legacyForms.includes(clean) || legacyForms.includes(form)) return true;
+    return options.aggressive === true && legacyLetters.includes(letters(form));
+  };
+  for (const [word, form] of Object.entries(lexicon)) {
+    const shared = COMMUNITY_PRONUNCIATION[word];
+    if (shared) {
+      const clean = trimContextMarks(form.trim());
+      if (clean === shared || isLegacy(clean)) {
+        removed += 1;
+        continue;
+      }
+    }
+    out[word] = form;
+  }
+  return { lexicon: out, removed };
+}
+
 export function sanitizeLexicon(lexicon: Lexicon): { lexicon: Lexicon; changed: number } {
   const out: Lexicon = {};
   let changed = 0;
@@ -171,9 +215,10 @@ export function migrateLexiconOnce(options: PatternOptions = {}): { removed: num
     if (localStorage.getItem(MIGRATION_FLAG)) return { removed: 0 };
     const { lexicon, removed } = pruneAutoPatterns(loadGlobalLexicon(), options);
     const clean = sanitizeLexicon(lexicon);
-    saveGlobalLexicon(clean.lexicon);
+    const legacy = dropLegacyShared(clean.lexicon, { aggressive: true });
+    saveGlobalLexicon(legacy.lexicon);
     localStorage.setItem(MIGRATION_FLAG, '1');
-    return { removed: removed + clean.changed };
+    return { removed: removed + clean.changed + legacy.removed };
   } catch {
     return { removed: 0 };
   }
@@ -192,7 +237,7 @@ export function learnPatterns(
   current: Lexicon = {},
   options: { persist?: boolean } & PatternOptions = {},
 ): { lexicon: Lexicon; added: number } {
-  const merged: Lexicon = { ...loadGlobalLexicon(), ...current };
+  const merged: Lexicon = dropLegacyShared({ ...loadGlobalLexicon(), ...current }).lexicon;
   let added = 0;
   for (const text of texts) {
     const patterns = extractPatterns(text, options);

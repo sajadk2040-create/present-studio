@@ -174,6 +174,9 @@ const patternCases = [
     tts.prepareForSpeech('پرترددترین کریدور', { lexicon: { پرترددترین: 'پُر تَرَد دُدِ' } }),
     'دُدِ',
   ],
+  /** الگوی کهنهٔ خودِ برنامه نباید دوباره اعمال شود (۲٫۱٫۲۲) */
+  [tts.prepareForSpeech('پرترددترین کریدور', { lexicon: { پرترددترین: 'پُر تَر دُد تَرینْ' } }), 'تَر دُد'],
+  [tts.prepareForSpeech('پرترددترین کریدور', { lexicon: { پرترددترین: 'پُر تَرَدُد تَرینْ' } }), 'تَرَدُد'],
 ];
 for (const [actual, bad] of patternCases) {
   report(!actual.includes(bad), actual.includes(bad) ? `علامتِ الگو به متن رسید: «${actual}»` : `الگوی پاک: ${actual}`);

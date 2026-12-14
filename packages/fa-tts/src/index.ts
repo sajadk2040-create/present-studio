@@ -35,6 +35,7 @@ export { repairSentences } from './sentences';
 export {
   COMMUNITY_PRONUNCIATION,
   COMMUNITY_PRONUNCIATION_VERSION,
+  LEGACY_PRONUNCIATION_FORMS,
 } from './community';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
 export {

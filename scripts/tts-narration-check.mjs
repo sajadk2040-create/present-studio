@@ -75,6 +75,13 @@ const ttsStubSource = `
 export const COMMUNITY_PRONUNCIATION: Record<string, string> = {
   'پرترددترین': 'پُر تَرَد دُد تَرینْ',
 };
+export const LEGACY_PRONUNCIATION_FORMS: string[] = ['پُر تَر دُد تَرینْ'];
+export function hasDiacritics(text: string) {
+  return /[\u064B-\u0652]/.test(text);
+}
+export function stripDiacritics(text: string) {
+  return text.replace(/[\u064B-\u0652]/gu, '');
+}
 export function applyLexiconWords(text: string) {
   return text;
 }

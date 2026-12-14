@@ -18,7 +18,7 @@
  * یا اضافه نمی‌شود. فقط «چگونه خوانده‌شدن» بهتر می‌شود.
  */
 
-import { COMMUNITY_PRONUNCIATION } from './community';
+import { COMMUNITY_PRONUNCIATION, LEGACY_PRONUNCIATION_FORMS } from './community';
 import { diacritize, hasDiacritics, stripDiacritics, trimContextMarks } from './diacritics';
 import { repairSentences } from './sentences';
 import { digitsToLatin, digitsToWords, normalizePersianText, numberToPersianWords } from './text';
@@ -752,7 +752,15 @@ export function effectivePronunciationMap(
   /** کسره/سکونِ پایانِ شکل هم مالِ جمله است، نه مالِ الگو (۲٫۱٫۲۱) */
   const own: Record<string, string> = {};
   for (const [word, form] of Object.entries(map ?? {})) {
-    own[word] = trimContextMarks(form);
+    const clean = trimContextMarks(form);
+    /**
+     * شکلِ کهنهٔ خودِ برنامه را دوباره اعمال نمی‌کنیم (۲٫۱٫۲۲): واژه‌هایی که در
+     * فرهنگ مشترک تعریف شده‌اند، اگر در حافظهٔ کاربر هم نسخهٔ قدیمی داشته باشند،
+     * شکلِ تازهٔ فرهنگ مشترک برنده است.
+     */
+    const legacy = LEGACY_PRONUNCIATION_FORMS.map(trimContextMarks);
+    if (COMMUNITY_PRONUNCIATION[word] && legacy.includes(clean)) continue;
+    own[word] = clean;
   }
   return { ...BUILTIN_RESPELLINGS, ...COMMUNITY_PRONUNCIATION, ...own };
 }

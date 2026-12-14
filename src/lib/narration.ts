@@ -11,6 +11,7 @@ import {
 } from 'fa-tts';
 import { stripEmoji } from './caption';
 import { cachedCommunity } from './communityLexicon';
+import { dropLegacyShared } from './lexicon';
 
 /**
  * واژگانِ مؤثرِ نریشن (۲٫۱٫۱۹): فرهنگِ مشترک را زیرِ اصلاح‌های کاربر می‌گذارد.
@@ -21,7 +22,8 @@ export function narrationLexicon(
   settings: NarrationSettings,
 ): Record<string, string> | undefined {
   const shared = cachedCommunity();
-  const own = settings.diacriticLexicon ?? {};
+  /** الگوی کهنهٔ خودِ برنامه روی شکلِ تازه سایه نیندازد (۲٫۱٫۲۲) */
+  const own = dropLegacyShared(settings.diacriticLexicon ?? {}).lexicon;
   const merged = { ...COMMUNITY_PRONUNCIATION, ...shared, ...own };
   return Object.keys(merged).length ? merged : undefined;
 }

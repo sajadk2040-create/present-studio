@@ -239,7 +239,21 @@ report(
     : `پاک‌سازی نادرست: ${JSON.stringify(sanitized)}`,
 );
 
-const total = 13;
+/** ۱۴) الگوی کهنهٔ خودِ برنامه در مهاجرت کنار می‌رود (۲٫۱٫۲۲) */
+const legacyDropped = lex.dropLegacyShared(
+  { پرترددترین: 'پُر تَر دُدِ تَرینْ', پهلو: 'پَهلوی' },
+  { aggressive: true },
+);
+report(
+  legacyDropped.lexicon['پرترددترین'] === undefined &&
+    legacyDropped.lexicon['پهلو'] === 'پَهلوی' &&
+    legacyDropped.removed === 1,
+  legacyDropped.removed === 1
+    ? 'الگوی کهنهٔ «پرترددترین» کنار رفت و الگوی واقعی ماند'
+    : `پاک‌سازیِ کهنه نادرست: ${JSON.stringify(legacyDropped)}`,
+);
+
+const total = 14;
 console.log('');
 console.log(failed ? `نتیجه: ${failed} انتظار برآورده نشد.` : `نتیجه: همه‌ی ${total} بررسی درست است.`);
 process.exit(failed ? 1 : 0);

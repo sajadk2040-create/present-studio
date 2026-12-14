@@ -41,6 +41,7 @@ import {
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
 import {
+  dropLegacyShared,
   learnPatterns,
   loadGlobalLexicon,
   migrateLexiconOnce,
@@ -2418,11 +2419,12 @@ export default function App() {
      * می‌شد «تردد» به‌شکل «ترددِ» خوانده شود (۲٫۱٫۲۱).
      */
     const cleaned = sanitizeLexicon(project.narration.diacriticLexicon ?? {});
-    if (cleaned.changed > 0) {
-      saveGlobalLexicon({ ...loadGlobalLexicon(), ...cleaned.lexicon });
+    const legacy = dropLegacyShared(cleaned.lexicon);
+    if (cleaned.changed > 0 || legacy.removed > 0) {
+      saveGlobalLexicon({ ...loadGlobalLexicon(), ...legacy.lexicon });
       setProject((current) => ({
         ...current,
-        narration: { ...current.narration, diacriticLexicon: cleaned.lexicon },
+        narration: { ...current.narration, diacriticLexicon: legacy.lexicon },
       }));
     }
     const texts = project.scenes.map((scene) => scene.narration ?? '');
