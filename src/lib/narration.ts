@@ -186,16 +186,32 @@ export function speechText(text: string, settings: NarrationSettings): string {
   // آماده‌سازی کامل: تاریخ/عدد/واحد، لحن، رفع ابهام، اعراب و مکث
   if (settings.speechPrep !== false) {
     const plan = readingPlan(settings);
+    /**
+     * روانیِ صدا (۲٫۱٫۲۷): مدلِ کوچکِ درون‌مرورگر با اعرابِ کامل و مکث‌های
+     * پیاپی هجاشده و رباتیک شنیده می‌شود. در حالتِ «روان» اعرابِ خودکار،
+     * سکون و مکثِ اضافه کنار می‌روند؛ اصلاح‌های تأییدشدهٔ واژگان (فرهنگ
+     * مشترک، الگوهای کاربر، شکل‌های صریح) سرِ جایشان می‌مانند.
+     */
+    /**
+     * پیش‌فرض بر اساسِ موتور: مدلِ درون‌مرورگر (Piper) با متنِ بی‌حرکت
+     * آموزش دیده و با اعرابِ کامل هجاشده می‌خواند؛ پس برای آن «روان»
+     * پیش‌فرض است. مسیرِ سرور/eSpeak همان «دقیق» می‌ماند، چون اعراب و
+     * سکون آن‌جا خوانشِ واژه‌های سخت را درست می‌کند.
+     */
+    const smooth =
+      settings.prosody === undefined
+        ? (settings.engine ?? 'local') === 'local'
+        : settings.prosody === 'smooth';
     return prepareForSpeech(text, {
-      diacritize: autoDiacriticsEnabled(settings),
+      diacritize: smooth ? false : autoDiacriticsEnabled(settings),
       tone: plan.tone,
-      smartPauses: settings.smartPauses !== false,
-      pauseScale: plan.pauseScale,
+      smartPauses: smooth ? false : settings.smartPauses !== false,
+      pauseScale: smooth ? 0.25 : plan.pauseScale,
       repair: plan.mode.repairSentences,
       ezafe: ezafeEnabled(settings),
       ezafeMode: ezafeModeFor(settings),
       lexicon: narrationLexicon(settings),
-      sukun: settings.sukun !== false,
+      sukun: smooth ? false : settings.sukun !== false,
     });
   }
   const extra = narrationLexicon(settings);

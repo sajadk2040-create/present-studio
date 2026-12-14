@@ -194,6 +194,13 @@ export function NarrationPanel({
   };
   const serverMode = project.narration.engine === 'server';
   const localMode = project.narration.engine === 'local';
+  /**
+   * روانیِ خواندن (۲٫۱٫۲۷): پیش‌فرض با موتور تعیین می‌شود — مدلِ درون‌مرورگر
+   * «روان» و سرور/مرورگر «دقیق» — ولی انتخابِ صریحِ کاربر همیشه برنده است.
+   */
+  const narrationProsody: 'precise' | 'smooth' =
+    project.narration.prosody ??
+    ((project.narration.engine ?? 'local') === 'local' ? 'smooth' : 'precise');
   /** تشخیصِ مسیرِ صدا: رباتیک/متوسط/طبیعی (۲٫۱٫۲۶) */
   const quality = diagnoseVoice({
     engine: (project.narration.engine ?? 'local') as 'browser' | 'local' | 'server',
@@ -204,6 +211,7 @@ export function NarrationPanel({
     lastSpokenWith: local.lastSpokenWith,
     voiceLabel:
       LOCAL_TTS_VOICES.find((voice) => voice.id === local.voiceId)?.label ?? local.voiceId,
+    prosody: narrationProsody,
     serverUrl: project.narration.serverUrl,
     serverKind: health?.kind ?? null,
   });
@@ -336,6 +344,7 @@ export function NarrationPanel({
                     else if (fix.id === 'use-server') onChange({ engine: 'server' });
                     else if (fix.id === 'prepare-model') void localTts.ensureReady();
                     else if (fix.id === 'retry-play') void localTts.ensureReady();
+                    else if (fix.id === 'smooth-voice') onChange({ prosody: 'smooth' });
                   }}
                 >
                   {fix.label}
@@ -344,6 +353,24 @@ export function NarrationPanel({
             </div>
           ) : null}
         </div>
+      </Field>
+
+      {/**
+        * روانیِ خواندن (۲٫۱٫۲۷): کاربر گفت با مدلِ آماده هم صدا رباتیک است.
+        * اعرابِ کامل + سکون + مکثِ پیاپی، مدلِ کوچک را هجاشده می‌خواند.
+        */}
+      <Field
+        label="روانیِ خواندن"
+        hint="«روان» اعراب و سکونِ خودکار را کنار می‌گذارد (مناسبِ مدلِ درون‌مرورگر)؛ «دقیق» اعرابِ کامل می‌فرستد (مناسبِ eSpeak و سرور)"
+      >
+        <Segmented
+          options={[
+            { value: 'smooth', label: 'روان' },
+            { value: 'precise', label: 'دقیق (اعراب کامل)' },
+          ]}
+          value={narrationProsody}
+          onChange={(prosody) => onChange({ prosody: prosody as NarrationSettings['prosody'] })}
+        />
       </Field>
 
       {(localMode || serverMode) ? (

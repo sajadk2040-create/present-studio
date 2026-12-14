@@ -30,6 +30,8 @@ export interface VoiceDiagnosisInput {
   lastSpokenWith?: 'model' | 'browser' | null;
   /** برچسبِ صدای مدل («گرو» یا «امیر») */
   voiceLabel?: string;
+  /** روانیِ متنِ ارسالی به موتور (`smooth` = بی‌اعراب و بی‌سکون) */
+  prosody?: 'precise' | 'smooth';
   /** سرورِ گفتار، اگر تنظیم شده باشد */
   serverUrl?: string;
   /** موتورِ سرور بر اساس پاسخِ سلامت (`espeak` = رباتیک) */
@@ -41,7 +43,8 @@ export type VoiceFixId =
   | 'use-local'
   | 'retry-play'
   | 'use-server'
-  | 'open-mirror';
+  | 'open-mirror'
+  | 'smooth-voice';
 
 export interface VoiceFix {
   id: VoiceFixId;
@@ -138,12 +141,31 @@ export function diagnoseVoice(input: VoiceDiagnosisInput): VoiceDiagnosis {
     };
   }
 
+  /**
+   * ۲٫۱٫۲۷: کاربر با مدلِ آماده هم صدا را «رباتیک» شنید. پس این‌جا دیگر
+   * پیامِ آرامش‌بخش نمی‌دهیم؛ اگر متنِ ارسالی هنوز اعراب‌دار/سکون‌دار است،
+   * کارِ بعدی روشن است: خواندنِ روان.
+   */
+  if (input.prosody !== 'smooth') {
+    return {
+      level: 'medium',
+      title: `مدل درون‌مرورگر${voice} — کمی رباتیک`,
+      detail:
+        'مدل آماده است و صدا از خودِ مدل می‌آید، ولی متنِ اعراب‌دار و مکث‌های پیاپی، خواندن را هجاشده و ' +
+        'رباتیک می‌کند. مدلِ درون‌مرورگر با متنِ ساده آموزش دیده؛ «خواندنِ روان» را روشن کن.',
+      fixes: [
+        { id: 'smooth-voice', label: 'خواندنِ روان' },
+        { id: 'use-server', label: 'سرور (طبیعی‌ترین)' },
+      ],
+    };
+  }
+
   return {
-    level: 'medium',
-    title: `مدل درون‌مرورگر${voice} — طبیعی`,
+    level: 'natural',
+    title: `مدل درون‌مرورگر${voice} — روان`,
     detail:
-      'صدا با مدلِ عصبیِ فارسی داخلِ همین مرورگر ساخته می‌شود. برای طبیعی‌تر شدن، صدای دیگری را امتحان کن ' +
-      'یا سرورِ Chatterbox را بالا بیاور (طبیعی‌ترین حالت).',
+      'متنِ بی‌اعراب و بدونِ مکثِ اضافه به مدل می‌رود؛ جمله طبیعی جریان پیدا می‌کند. ' +
+      'اگر باز هم رباتیک شنیدی، صدا‌ی «امیر» را امتحان کن یا سرورِ Chatterbox را بالا بیاور.',
     fixes: [{ id: 'use-server', label: 'سرور (طبیعی‌ترین)' }],
   };
 }

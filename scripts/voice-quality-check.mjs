@@ -74,10 +74,22 @@ const cases = [
     fix: null,
   },
   {
-    name: 'مدل آماده = طبیعی',
+    name: 'مدل آماده + متنِ روان = طبیعی',
+    input: { ...base, prosody: 'smooth' },
+    level: 'natural',
+    fix: 'use-server',
+  },
+  {
+    name: 'مدل آماده ولی متنِ اعراب‌دار = کمی رباتیک',
+    input: { ...base, prosody: 'precise' },
+    level: 'medium',
+    fix: 'smooth-voice',
+  },
+  {
+    name: 'مدل آماده بدونِ انتخابِ صریح = کارِ بعدی «خوانشِ روان»',
     input: base,
     level: 'medium',
-    fix: 'use-server',
+    fix: 'smooth-voice',
   },
   {
     name: 'مرورگر بدونِ پشتیبانی = سرور',

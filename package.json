@@ -25,7 +25,8 @@
     "tts:engine": "node scripts/narration-engine-check.mjs",
     "lex:check": "node scripts/lexicon-check.mjs",
     "tts:phonem": "node scripts/phonem-audit.mjs",
-    "tts:quality": "node scripts/voice-quality-check.mjs"
+    "tts:quality": "node scripts/voice-quality-check.mjs",
+    "tts:text": "node scripts/speech-text-check.mjs"
   },
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",
