@@ -2867,7 +2867,8 @@ export default function App() {
             آمدن است، نه اینکه فکر کند برنامه گیر کرده؛ و اگر خطا بود، راهِ
             تلاشِ دوباره دمِ دست باشد.
           */}
-          {!present && (localModel.busy || localModel.error || localModel.readFailed) ? (
+          {!present &&
+          (localModel.busy || localModel.loading || localModel.error || localModel.readFailed) ? (
             <div className={`model-warm-chip${localModel.error ? ' is-error' : ''}`} role="status">
               {localModel.busy ? (
                 <>
@@ -2885,6 +2886,14 @@ export default function App() {
                           Math.round(localModel.totalBytes / 1048576),
                         )} مگابایت — یک‌بار دانلود می‌شود و در مرورگر می‌ماند`
                       : 'در حال اتصال به مخزن مدل…'}
+                  </span>
+                </>
+              ) : localModel.loading ? (
+                <>
+                  <span className="model-warm-label">در حال بارگذاری موتور گفتار…</span>
+                  <span className="model-warm-note">
+                    مدل ذخیره است؛ هستهٔ اجرا و فونمایزر یک‌بار بالا می‌آیند. تا پایانِ این
+                    گام، ساختِ صدا شروع نمی‌شود.
                   </span>
                 </>
               ) : localModel.readFailed ? (

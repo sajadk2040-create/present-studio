@@ -302,7 +302,9 @@ export function NarrationPanel({
         <p className="status-meta">
           {local.busy
             ? `دانلود مدل گفتار… ${toFa(Math.round(local.percent))}٪`
-            : local.prepared
+            : local.loading
+              ? 'در حال بارگذاری موتور گفتار… (یک‌بار در هر نشست)'
+              : local.prepared
               ? `مدل گفتار آماده است (گرو)${
                   local.lastSpokenWith === 'model'
                     ? ' — آخرین پخش: مدل'

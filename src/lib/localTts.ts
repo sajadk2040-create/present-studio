@@ -57,6 +57,16 @@ export interface LocalTtsState {
    */
   lastSpokenWith: 'model' | 'browser' | null;
   /**
+   * موتور گفتار در حال بارگذاری است (۲٫۱٫۳۳).
+   *
+   * گزارش کاربر: «در حال ساخت صدا با مدل مرورگر… — ۰ از ۲۲، در حالی که مدل
+   * هنوز لود نشده». یعنی شمارنده پیش از آماده‌شدنِ موتور شروع می‌شد و کاربر
+   * فکر می‌کرد برنامه گیر کرده.
+   */
+  loading: boolean;
+  /** موتور در این نشست بارگذاری شده و آمادهٔ ساختِ صداست (۲٫۱٫۳۳) */
+  warm: boolean;
+  /**
    * فایل‌های مدل در مرورگر هستند ولی خواندن با آن‌ها کار نکرد (۲٫۱٫۳۲).
    *
    * گزارش کاربر: «مدل گفتار آماده نشد — فایل‌های مدل در مرورگر هستند ولی
@@ -149,6 +159,8 @@ class LocalTts {
   private lastWarning: string | null = null;
   /** یک تلاشِ دومِ استنتاج در جریان است (۲٫۱٫۳۲) */
   private retrying = false;
+  /** موتور در این نشست بارگذاری شده است (۲٫۱٫۳۳) */
+  private warmed = false;
   private state: LocalTtsState = {
     supported: typeof window !== 'undefined' && supportsInBrowserModel(),
     prepared: false,
@@ -161,6 +173,8 @@ class LocalTts {
     voiceId: readVoice(),
     mirror: readMirror(),
     lastSpokenWith: null,
+    loading: false,
+    warm: false,
     readFailed: false,
     queued: 0,
   };
@@ -270,7 +284,8 @@ class LocalTts {
     } catch {
       /* بی‌اثر */
     }
-    this.set({ voiceId, prepared: false, percent: 0, error: null, message: null });
+    this.warmed = false;
+    this.set({ voiceId, prepared: false, percent: 0, error: null, message: null, warm: false });
     if (this.state.supported) void this.refreshStored();
   }
 
@@ -283,7 +298,15 @@ class LocalTts {
    */
   async ensureReady(): Promise<boolean> {
     if (!this.state.supported) return false;
-    if (this.state.prepared && !this.state.busy) return true;
+    if (this.state.prepared && !this.state.busy) {
+      /**
+       * «فایل‌ها موجود» با «موتور بارگذاری‌شده» یکی نیست (۲٫۱٫۳۳): بارگذاریِ
+       * هستهٔ ONNX و فونمایزر اولین‌بار چند ثانیه طول می‌کشد و اگر پخش پیش از
+       * آن شروع شود، شمارنده روی «۰ از ۲۲» می‌ماند.
+       */
+      await this.warmUp();
+      return true;
+    }
     /**
      * اگر آماده‌سازی در جریان است، همه‌ی callerها (پخش، پیش‌ساخت، چیپ) به
      * همان Promise می‌رسند؛ قبلاً caller دوم فوراً false می‌گرفت و پخش با
@@ -299,6 +322,26 @@ class LocalTts {
       return this.download();
     })();
     return this.track(task);
+  }
+
+  /**
+   * بارگذاریِ موتور (هستهٔ ONNX + فونمایزر) یک‌بار در هر نشست (۲٫۱٫۳۳).
+   *
+   * یک جملهٔ کوتاه ساخته می‌شود تا موتور واقعاً بالا بیاید؛ همان مسیرِ آزمونِ
+   * خواندن. اگر شکست خورد، `readFailed` روشن می‌شود و صدازدنِ بعدی دوباره
+   * تلاش می‌کند.
+   */
+  private async warmUp(): Promise<void> {
+    if (this.warmed || !this.state.supported) return;
+    if (this.state.loading) return;
+    this.set({ loading: true, message: 'در حال بارگذاری موتور گفتار…' });
+    try {
+      await this.selfCheck();
+      this.warmed = true;
+      if (!this.state.readFailed) this.set({ message: null });
+    } finally {
+      this.set({ loading: false, warm: this.warmed });
+    }
   }
 
   /** ثبتِ کارِ مدل و آزادکردنِ قفل پس از پایان (موفق یا ناموفق) */
@@ -374,8 +417,11 @@ class LocalTts {
          * استنتاج موقتی‌اند (جلسهٔ کهنه، حافظهٔ کم). حالا پرچمِ `readFailed`
          * روشن می‌شود، دلیلش در پیام می‌آید و پخش باز هم تلاش می‌کند.
          */
-        await this.selfCheck();
+        /** بارگذاریِ موتور هم داخلِ همان قفل انجام می‌شود (۲٫۱٫۳۳) */
+        await this.warmUp();
         this.set({
+          warm: this.warmed,
+          loading: false,
           busy: false,
           prepared: true,
           percent: 100,
@@ -508,6 +554,8 @@ class LocalTts {
     });
     try {
       if (this.modelTask) await this.modelTask.catch(() => false);
+      /** موتور پیش از اولین جمله باید بالا آمده باشد (۲٫۱٫۳۳) */
+      await this.warmUp();
       /** نوبتِ خودمان در صفِ استنتاج */
       await previous.catch(() => undefined);
       const audio = await this.infer(sentence);
@@ -570,7 +618,9 @@ class LocalTts {
       message: null,
       error: null,
       readFailed: false,
+      warm: false,
     });
+    this.warmed = false;
   }
 
   /** آیا مدل آماده است (بدون صدا زدن دانلود) */

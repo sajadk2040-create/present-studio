@@ -161,6 +161,9 @@ if (process.env.MODE === 'download') {
   check(after.percent === 100, 'percent=100');
   await new Promise((r) => setTimeout(r, 600));
   check(states.at(-1).busy === false, 'وضعیت روی ۱۰۰٪ گیر نمی‌کند');
+  check(after.warm === true, 'موتور پس از ensureReady بارگذاری شده است');
+  check(after.loading === false, 'وضعیتِ «بارگذاری» بسته می‌شود');
+  check(states.some((s: any) => s.loading === true), 'گامِ بارگذاری در وضعیت دیده می‌شود');
   await localTts.synthesize('سلام');
   check(states.at(-1).busy === false, 'استنتاج چیپِ آماده‌سازی را باز نمی‌کند');
 
