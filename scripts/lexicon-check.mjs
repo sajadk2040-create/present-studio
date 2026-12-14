@@ -209,7 +209,7 @@ localStorage.setItem(
 );
 const effective = shared.communityLexicon();
 report(
-  effective['کریدور'] === 'کُریدور' && effective['پرترددترین'] === 'پُر تَرَدُد تَرینْ',
+  effective['کریدور'] === 'کُریدور' && effective['پرترددترین'] === 'پُر تَرَد دُد تَرینْ',
   effective['کریدور'] === 'کُریدور' && effective['پرترددترین']
     ? 'پروندهٔ سایت روی هستهٔ همراهِ برنامه می‌نشیند'
     : `ترکیبِ فرهنگ مشترک نادرست: ${JSON.stringify(effective)}`,

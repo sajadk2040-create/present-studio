@@ -73,7 +73,7 @@ export function hasSpeechCache() {
 
 const ttsStubSource = `
 export const COMMUNITY_PRONUNCIATION: Record<string, string> = {
-  'پرترددترین': 'پُر تَرَدُد تَرینْ',
+  'پرترددترین': 'پُر تَرَد دُد تَرینْ',
 };
 export function applyLexiconWords(text: string) {
   return text;

@@ -1882,7 +1882,7 @@ export function Inspector({
                     value={fixForm}
                     dir="rtl"
                     onChange={(event) => setFixForm(event.target.value)}
-                    placeholder="مثال: پُر تَر دُد"
+                    placeholder="مثال: پُر تَرَد دُد"
                   />
                   <button
                     type="button"
