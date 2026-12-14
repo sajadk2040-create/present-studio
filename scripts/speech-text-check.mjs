@@ -108,6 +108,11 @@ function pathToUrl(p) {
 }
 
 const HARAKAT = /[\u064B-\u0650\u0652\u0670]/g;
+/**
+ * ۲٫۱٫۴۰: در حالتِ «روان» فقط کسرهٔ اضافه می‌ماند. «فصل بعد» بدونِ آن به
+ * `fˈasl bˈaʔd` می‌رسد (مثلِ «فصلْ بعد») — گزارشِ کاربر.
+ */
+const HARAKAT_NO_EZAFE = /[\u064B\u064C\u064D\u064E\u064F\u0651\u0652\u0670]/g;
 const SUKUN = /\u0652/;
 
 const results = [];
@@ -136,11 +141,17 @@ check(
 );
 HARAKAT.lastIndex = 0;
 check(
-  'حالتِ روان هیچ حرکتِ خودکار و سکونی ندارد',
-  !HARAKAT.test(smooth) && !SUKUN.test(smooth),
+  'حالتِ روان هیچ حرکتِ خودکاری جز کسرهٔ اضافه ندارد',
+  !HARAKAT_NO_EZAFE.test(smooth) && !SUKUN.test(smooth),
   smooth,
 );
 HARAKAT.lastIndex = 0;
+HARAKAT_NO_EZAFE.lastIndex = 0;
+check(
+  'حالتِ روان کسرهٔ اضافه را نگه می‌دارد («فصل بعد» ≠ «فصلْ بعد»)',
+  speechText('فصل بعد', { ...base, prosody: 'smooth', engine: 'local' }).includes('فصل\u0650'),
+  speechText('فصل بعد', { ...base, prosody: 'smooth', engine: 'local' }),
+);
 
 const pauses = (t) => (t.match(/،/g) ?? []).length;
 check(
@@ -183,10 +194,11 @@ const autoLocal = speechText(sentence, { ...base, engine: 'local' });
 const autoServer = speechText(sentence, { ...base, engine: 'server' });
 check(
   'پیش‌فرضِ مدلِ درون‌مرورگر «روان» است',
-  !HARAKAT.test(autoLocal) && !SUKUN.test(autoLocal),
+  !HARAKAT_NO_EZAFE.test(autoLocal) && !SUKUN.test(autoLocal),
   autoLocal,
 );
 HARAKAT.lastIndex = 0;
+HARAKAT_NO_EZAFE.lastIndex = 0;
 check(
   'پیش‌فرضِ سرور «دقیق» می‌ماند (اعراب برای eSpeak لازم است)',
   HARAKAT.test(autoServer) || SUKUN.test(autoServer),

@@ -1037,6 +1037,14 @@ export interface SpeechPrepOptions {
   /** اعراب‌گذاری خودکار پیش از خواندن (پیش‌فرض روشن) */
   diacritize?: boolean;
   /**
+   * فقط کسرهٔ اضافه، بی هیچ اعرابِ خودکارِ دیگر (۲٫۱٫۴۰).
+   *
+   * حالتِ «روان» مدلِ درون‌مرورگر همین را می‌خواهد: فتحه/ضمه/سکونِ انبوه
+   * خواندن را هجاشده می‌کند، ولی **بدونِ کسرهٔ اضافه** جمله غلط خوانده
+   * می‌شود («فصل بعد» → `fˈasl bˈaʔd`، مثلِ «فصلْ بعد»).
+   */
+  ezafeOnly?: boolean;
+  /**
    * سکونِ صریح روی واژه‌های بی‌اضافه پیش از فعلِ ربطی/واژهٔ واکه‌آغاز
    * (پیش‌فرض روشن؛ ۲٫۱٫۱۳). اگر صدای تولیدشده خشک شد، خاموشش کنید.
    */
@@ -1136,6 +1144,14 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
    * (diacritize بدونِ این گزینه) علامت اضافه نمی‌شود.
    */
   if (withDiacritics) text = diacritize(text, { extra: ownForms, ezafe: ezafeOn, sukun: options.sukun !== false });
+  /**
+   * «روان» + کسرهٔ اضافه (۲٫۱٫۴۰): نه اعرابِ انبوه، نه سکون — فقط رابطهٔ
+   * اضافه. پیش‌تر در این حالت هیچ کسرهٔ اضافه‌ای نمی‌نشست و «فصل بعد» بی‌واکه
+   * خوانده می‌شد.
+   */
+  else if (options.ezafeOnly) {
+    text = diacritize(text, { ezafeOnly: true, extra: ownForms, ezafe: ezafeOn });
+  }
   // اگر اعراب خودکار خاموش است، اصلاح‌های کاربر (واژگان) باز هم اعمال شوند
   else if (hasOwnForms) text = applyLexiconWords(text, ownForms);
 

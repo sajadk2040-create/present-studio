@@ -165,6 +165,16 @@ export interface DiacritizeOptions {
    * است (۲٫۱٫۱۳)؛ جلوی واکهٔ میانجیِ موتورِ گفتار را می‌گیرد.
    */
   sukun?: boolean;
+  /**
+   * فقط کسرهٔ اضافه (۲٫۱٫۴۰).
+   *
+   * گزارشِ کاربر: «توزیع درست شد اما فصلِ بعد را فصلْ بعد خواند». در حالتِ
+   * «روان» اعرابِ خودکار کنار می‌رفت — و کسرهٔ اضافه هم با آن‌ها می‌رفت؛ پس
+   * «فصل بعد» به `fˈasl bˈaʔd` می‌رسید (بی‌واکه، مثلِ «فصلْ بعد»). حالا در
+   * «روان» فقط همین یک حرکت می‌ماند: نه فتحه/ضمهٔ واژه‌ها، نه سکون، فقط
+   * رابطهٔ اضافه که بدونِ آن جمله غلط خوانده می‌شود.
+   */
+  ezafeOnly?: boolean;
 }
 
 /**
@@ -276,7 +286,15 @@ function attachSukun(word: string): string {
  *   → 'گُزارِشِ عَمَلکَردِ شَبَکِه در سالِ گُذَشتِه'
  */
 export function diacritize(text: string, options: DiacritizeOptions = {}): string {
-  const { ezafe = true, force = false, extra, roles, noEzafe, sukun = false } = options;
+  const {
+    ezafe = true,
+    force = false,
+    extra,
+    roles,
+    noEzafe,
+    sukun = false,
+    ezafeOnly = false,
+  } = options;
   const source = force ? stripDiacritics(text ?? '') : (text ?? '');
   if (!source.trim()) return source;
 
@@ -338,6 +356,17 @@ function isSilentHeFinal(word: string): boolean {
       manual.push(true);
       return;
     }
+    /**
+     * «فقط کسرهٔ اضافه» (۲٫۱٫۴۰): واژه بی‌حرکت می‌ماند؛ فقط شکلِ صریحِ
+     * واژگان (اصلاحِ خودِ کاربر) روی آن می‌نشیند.
+     */
+    if (ezafeOnly && !force) {
+      /** فقط شکلِ صریحِ **خودِ کاربر**؛ واژگانِ همراهِ هسته در این حالت نمی‌نشیند */
+      const explicit = extra?.[part] ? trimContextMarks(extra[part]) : null;
+      words.push(explicit ?? part);
+      manual.push(false);
+      return;
+    }
     const direct = fromLexicon(part, extra);
     if (direct) {
       words.push(direct);
@@ -383,7 +412,7 @@ function isSilentHeFinal(word: string): boolean {
    *   - واژهٔ بعد فعلِ ربطی است («تحویل است»، «پایان بود»)
    *   - واژهٔ بعد با واکه شروع می‌شود («تحویل امروز»)
    */
-  if (sukun) {
+  if (sukun && !ezafeOnly) {
     decisions.forEach((decision) => {
       if (decision.ezafe) return;
       const current = words[decision.index];

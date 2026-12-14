@@ -204,6 +204,12 @@ export function speechText(text: string, settings: NarrationSettings): string {
         : settings.prosody === 'smooth';
     return prepareForSpeech(text, {
       diacritize: smooth ? false : autoDiacriticsEnabled(settings),
+      /**
+       * ۲٫۱٫۴۰: در «روان» کسرهٔ اضافه می‌ماند. گزارشِ کاربر: «توزیع درست شد
+       * اما فصلِ بعد را فصلْ بعد خواند» — بدونِ کسرهٔ اضافه، «فصل بعد» به
+       * `fˈasl bˈaʔd` می‌رسید. این یک حرکت است، نه اعرابِ انبوه.
+       */
+      ezafeOnly: smooth,
       tone: plan.tone,
       smartPauses: smooth ? false : settings.smartPauses !== false,
       pauseScale: smooth ? 0.25 : plan.pauseScale,

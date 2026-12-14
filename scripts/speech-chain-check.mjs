@@ -168,10 +168,22 @@ const tourScene = {
 const panelText = speechText(tourScene.narration, smooth);
 const modelText = modelSpeechText(tourScene, smooth);
 check('متنِ مدل همان متنِ پنل است', modelText === panelText, `پنل: ${panelText}\n    مدل: ${modelText}`);
+/**
+ * ۲٫۱٫۴۰: در «روان» کسرهٔ اضافه می‌ماند (کاربر: «فصلِ بعد را فصلْ بعد خواند»)،
+ * ولی هیچ حرکتِ دیگری نه.
+ */
 check(
-  'در حالتِ روان، کسرهٔ اضافه به «کریدور» نمی‌چسبد',
-  !/کریدور[\u064B-\u0652]/u.test(modelText),
+  'در حالتِ روان، «کریدور» کسرهٔ اضافه می‌گیرد و حرکتِ دیگری ندارد',
+  /کریدور\u0650/u.test(modelText) && !/[\u064B\u064C\u064D\u064E\u064F\u0652]/u.test(modelText),
   modelText,
+);
+
+const ezafeCase = modelSpeechText({ narration: 'قبل از فصل بعد، برنامه را بنویس' }, smooth);
+const [ezafePhon] = await phonemize([ezafeCase]);
+check(
+  '«فصل بعد» با کسرهٔ اضافه خوانده می‌شود',
+  ezafePhon.includes('fˈasle bˈaʔd') && !ezafePhon.includes('fˈasl bˈaʔd'),
+  `${ezafeCase} → ${ezafePhon}`,
 );
 
 const overrideText = modelSpeechText({ narration: 'متنِ اصلی', speechOverride: 'متنِ دستیِ قفل‌شده' }, smooth);
@@ -184,9 +196,9 @@ check('صحنهٔ بی‌صدا متنی به مدل نمی‌دهد', offText =
  * ۳) فونمِ همان متنی که واقعاً به مدل می‌رسد
  * ------------------------------------------------------------------ */
 const cases = [
-  { text: 'کریدور شرق، تهران را به مشهد وصل می‌کند.', expect: 'korˈidor ʃˈarq', forbid: 'kˌoridˈore' },
-  { text: 'کریدور ریلی', expect: 'korˈidor', forbid: 'kˌoridˈore' },
-  { text: 'دستگاه‌ها مُتْتَصِل هستند', expect: 'mottˈasel', forbid: 'hɑjˈee' },
+  { text: 'کریدور شرق، تهران را به مشهد وصل می‌کند.', expect: 'kˌoridˈore ʃˈarq', forbid: 'ʃˈarqe' },
+  { text: 'کریدور ریلی', expect: 'kˌoridˈore', forbid: 'kˌoridˈoree' },
+  { text: 'دستگاه‌ها مُتْتَصِل هستند', expect: 'mottˈasel', forbid: 'mˌotataʃdˈidsel' },
   { text: 'مُتْتَصِل', expect: 'mottˈasel', forbid: 'mˌotataʃdˈidsel' },
 ];
 const modelTexts = cases.map((item) =>
@@ -234,10 +246,15 @@ check(
   !corpusPhonemes.some((phon) => phon.includes('aʃdid')),
   corpusPhonemes.filter((phon) => phon.includes('aʃdid')).slice(0, 2).join(' | '),
 );
+/**
+ * ۲٫۱٫۴۰: در «روان» تنها حرکتی که می‌ماند کسرهٔ اضافه است — نه فتحه/ضمه/
+ * سکونِ خودکار. این را روی خودِ متنِ مدل می‌سنجیم (فونم فقط پیامد را نشان
+ * می‌دهد و «هایِ» مشروع هم `jˈee` می‌دهد).
+ */
 check(
-  'حالتِ روان هیچ کسرهٔ اضافه‌ای نمی‌سازد («ـهِ» در پایانِ واژه)',
-  !corpusPhonemes.some((phon) => /hˈade\b|ˈee\b/.test(phon)),
-  corpusPhonemes.filter((phon) => /hˈade\b|ˈee\b/.test(phon)).slice(0, 2).join(' | '),
+  'متنِ مدل در حالتِ روان فقط کسرهٔ اضافه دارد (نه سکون، نه فتحهٔ خودکار)',
+  corpusTexts.every((text) => !/[\u064B\u064C\u064D\u064E\u064F\u0652]/u.test(text)),
+  corpusTexts.filter((text) => /[\u064B\u064C\u064D\u064E\u064F\u0652]/u.test(text)).slice(0, 2).join(' | '),
 );
 
 const failed = results.filter((r) => !r.ok);
