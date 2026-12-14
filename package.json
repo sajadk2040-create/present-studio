@@ -23,7 +23,8 @@
     "tts:state": "node scripts/tts-state-check.mjs",
     "tts:narration": "node scripts/tts-narration-check.mjs",
     "tts:engine": "node scripts/narration-engine-check.mjs",
-    "lex:check": "node scripts/lexicon-check.mjs"
+    "lex:check": "node scripts/lexicon-check.mjs",
+    "tts:phonem": "node scripts/phonem-audit.mjs"
   },
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",

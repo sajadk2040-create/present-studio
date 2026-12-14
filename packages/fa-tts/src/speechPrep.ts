@@ -19,6 +19,7 @@
  */
 
 import { COMMUNITY_PRONUNCIATION, isLegacyReshaping } from './community';
+import { stripHarmfulMarks } from './harmfulMarks';
 import { diacritize, hasDiacritics, stripDiacritics, trimContextMarks } from './diacritics';
 import { repairSentences } from './sentences';
 import { digitsToLatin, digitsToWords, normalizePersianText, numberToPersianWords } from './text';
@@ -1149,6 +1150,13 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   if (hasOwnForms) {
     text = applyLexiconForms(text, ownForms, { ezafe: ezafeOn, sukun: options.sukun !== false });
   }
+
+  /**
+   * ۸.۸) حرکت‌هایی که تلفظ را خراب می‌کنند (۲٫۱٫۲۴): حرکتِ روی «ا» مصوت را
+   * کشیده می‌کند و حرکت روی واژه‌های تشدیدی، تشدید را گم می‌کند
+   * («مُتَصِل» → «مُتِصل»). آخرین مرحله است تا هیچ مرحله‌ای دوباره ننشانَد.
+   */
+  text = stripHarmfulMarks(text);
 
   // ۹) مکث‌گذاری گفتاری (شدت مکث با حالت خواندن تعیین می‌شود)
   if (!smartPauses) text = addPauseMarks(text, { smart: false });

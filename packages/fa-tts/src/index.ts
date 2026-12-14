@@ -39,6 +39,12 @@ export {
   bareLetters,
   isLegacyReshaping,
 } from './community';
+export {
+  BARE_ONLY_WORDS,
+  needsBareForm,
+  stripAlefMarks,
+  stripHarmfulMarks,
+} from './harmfulMarks';
 export { normalizePersianText, splitSentences, numberToPersianWords } from './text';
 export {
   BUILTIN_RESPELLINGS,
