@@ -611,6 +611,31 @@ export function stripEzafe(input: string): string {
  * «تشدید» را می‌خوانند: «مُحَمَّد» → «مُحَمَد‑تشدید». تنوین هم در فارسی
  * گفتاری کاربردی ندارد. فتحه/کسره/ضمه/سکون می‌مانند چون تلفظ را دقیق می‌کنند.
  */
+/**
+ * «یِ» نوشتاریِ اضافه را برمی‌دارد (۲٫۱٫۱۵).
+ *
+ * در فارسی خیلی‌ها اضافه‌ی واژه‌های پایانیافته با «ه» را با نیم‌فاصله و «ی»
+ * می‌نویسند: «شبکه‌ی لجستیک»، «برنامه‌ی فصل بعد». این «ی» فقط نشانه‌ی
+ * نوشتاری است و در گفتار شنیده نمی‌شود؛ موتور صدا آن را «ی» تلفظ می‌کند
+ * («شبکه‌یی») — همان چیزی که کاربر گفت: «حرف ی را اضافه می‌کند».
+ *
+ * پس پیش از اعراب‌گذاری، «ه‌ی» پایانی به «ه» ساده برمی‌گردد تا موتور اعراب
+ * خودش جای کسره‌ی اضافه را تشخیص بدهد («شَبَکِهِ لجستیک»).
+ */
+export function foldEzafeHeYe(input: string): string {
+  if (!input) return input;
+  return input
+    .split(/(\s+)/)
+    .map((token) => {
+      if (!/[\u0621-\u06FF]/.test(token)) return token;
+      /** نشانه‌گذاریِ چسبیده به واژه جدا می‌شود و سرِ جایش برمی‌گردد */
+      const match = /^([\u0621-\u06FF\u200c]+ه)\u200cی([،؛:,.!؟?»)\]]*)$/u.exec(token);
+      if (!match) return token;
+      return `${match[1]}${match[2]}`;
+    })
+    .join('');
+}
+
 export function stripUnsafeMarks(input: string): string {
   return input.replace(/[\u0651\u064B\u064C\u064D]+/gu, '');
 }
@@ -994,6 +1019,8 @@ export function prepareForSpeech(input: string, options: SpeechPrepOptions = {})
   // ۱) نویسه‌های عربی/فارسی یکدست (رقم‌ها فعلاً دست‌نخورده می‌مانند)
   let text = normalizePersianText(input, { numbersToWords: false });
   text = restoreHalfSpaces(text);
+  /** «شبکه‌ی» → «شبکه» تا موتور صدا «ی» اضافه تلفظ نکند (۲٫۱٫۱۵) */
+  text = foldEzafeHeYe(text);
 
   // ۰) اصلاح ساختار جمله (فقط نقطه‌گذاری؛ واژه‌ای تغییر نمی‌کند)
   if (repair) text = repairSentences(text);
