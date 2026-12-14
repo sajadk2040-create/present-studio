@@ -146,6 +146,38 @@ export interface FaTtsOptions {
 export interface SpeakRequest extends SpeakOptions {
   /** جمله را با مدل عصبی بخوان؛ اگر ممکن نشد، گفتار مرورگر */
   preferModel?: boolean;
+  /** متن از قبل آماده شده است؛ دوباره آماده‌سازی نکن (۲٫۱٫۳۸) */
+  prepared?: boolean;
+}
+
+/** درخواستِ ساختِ صدا */
+export interface SynthesizeRequest {
+  /**
+   * متن **از قبل** با `prepareForSpeech` آماده شده است (۲٫۱٫۳۸).
+   *
+   * پیش‌تر این موتور هر متنی را — حتی متنِ آماده‌شدهٔ برنامه — یک‌بار دیگر با
+   * پیش‌فرض‌های خودش آماده می‌کرد؛ نتیجه این بود که پنل «کریدور شرق» نشان
+   * می‌داد ولی مدل «کریدورِ شَرق» می‌شنید (`kˌoridˈore` به‌جای `korˈidor`) و
+   * «دستگاه‌ها» به «دستگاه‌هایِ» (`hɑjˈee`) تبدیل می‌شد. حالا آماده‌سازی فقط
+   * یک‌بار — در برنامه — انجام می‌شود و «روانیِ خواندن» واقعاً به مدل می‌رسد.
+   */
+  prepared?: boolean;
+}
+
+/**
+ * متنی که واقعاً به موتورِ صدا می‌رسد (۲٫۱٫۳۸).
+ *
+ * خالص و آزمون‌پذیر: اگر متن از قبل آماده شده باشد، دست‌نخورده (فقط پیراسته)
+ * برمی‌گردد و هرگز تابعِ آماده‌سازی صدا زده نمی‌شود. اگر آماده نشده باشد،
+ * همان تابع آماده‌سازی اجرا می‌شود — یعنی رفتارِ قبلی برای متنِ خام.
+ */
+export function sentenceForModel(
+  text: string,
+  prepared: boolean,
+  prepare: (text: string) => string,
+): string {
+  if (prepared) return text.trim();
+  return prepare(text);
 }
 
 export interface FaTts {
@@ -156,10 +188,14 @@ export interface FaTts {
   isModelStored(): Promise<boolean>;
   /** دانلود پیش‌دستانه‌ی مدل با گزارش درصدی */
   prepare(): Promise<boolean>;
-  /** یک جمله را به WAV (ArrayBuffer) تبدیل می‌کند */
-  synthesize(text: string): Promise<ArrayBuffer>;
+  /**
+   * یک جمله را به WAV (ArrayBuffer) تبدیل می‌کند.
+   *
+   * با `request.prepared` متن بدونِ آماده‌سازیِ دوباره به مدل می‌رود (۲٫۱٫۳۸).
+   */
+  synthesize(text: string, request?: SynthesizeRequest): Promise<ArrayBuffer>;
   /** آیا این متن از قبل ساخته و کش شده است؟ */
-  has(text: string): boolean;
+  has(text: string, request?: SynthesizeRequest): boolean;
   /** متن را جمله‌به‌جمله می‌خواند و پس از پایان resolve می‌شود */
   speak(text: string, request?: SpeakRequest): Promise<void>;
   /** خواندن در جریان را متوقف می‌کند */
@@ -243,8 +279,11 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
     }
   };
 
-  const synthesize = async (text: string): Promise<ArrayBuffer> => {
-    const sentence = prepareText(text);
+  const synthesize = async (
+    text: string,
+    request: SynthesizeRequest = {},
+  ): Promise<ArrayBuffer> => {
+    const sentence = sentenceForModel(text, request.prepared === true, prepareText);
     if (!sentence) throw new Error('متنی برای خواندن نیست.');
     const cachedAudio = cache.get(sentence);
     if (cachedAudio) return cachedAudio.slice(0);
@@ -265,7 +304,8 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
   const speak = async (text: string, request: SpeakRequest = {}): Promise<void> => {
     stopped = false;
     const preferModel = request.preferModel ?? true;
-    const sentences = splitSentences(prepareText(text), options.maxSentenceLength ?? 220);
+    const spoken = sentenceForModel(text, request.prepared === true, prepareText);
+    const sentences = splitSentences(spoken, options.maxSentenceLength ?? 220);
     if (!sentences.length) return;
 
     if (preferModel && supportsInBrowserModel()) {
@@ -285,7 +325,7 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
 
         for (const chunk of chunks) {
           if (stopped) return;
-          const audio = await synthesize(chunk);
+          const audio = await synthesize(chunk, { prepared: true });
           if (stopped) return;
           await playAudio(audio, request, () => stopped);
         }
@@ -326,7 +366,8 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
     },
     voiceId,
     isModelStored,
-    has: (text: string) => cache.has(prepareText(text)),
+    has: (text: string, request: SynthesizeRequest = {}) =>
+      cache.has(sentenceForModel(text, request.prepared === true, prepareText)),
     prepare,
     synthesize,
     speak,

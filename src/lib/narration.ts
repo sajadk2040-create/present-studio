@@ -245,6 +245,25 @@ export function hasSpeechOverride(scene: { speechOverride?: string | null }): bo
   return Boolean((scene.speechOverride ?? '').trim());
 }
 
+/**
+ * متنی که واقعاً به موتورِ صدا می‌رسد (۲٫۱٫۳۸).
+ *
+ * پیش از این، پخش و خروجیِ ویدیو هر یک متنی جدا به موتور می‌دادند: پخش متنِ
+ * آماده‌شده و خروجی متنِ خام؛ و موتور هم دوباره آماده‌سازی می‌کرد. نتیجه این
+ * بود که پنل «کریدور شرق» نشان می‌داد ولی مدل «کریدورِ شَرق» می‌شنید. حالا
+ * هر دو مسیر از همین یک تابع می‌گذرند: متنِ دستیِ کاربر دست‌نخورده می‌ماند،
+ * بقیه دقیقاً همان چیزی است که پنل نشان می‌دهد.
+ */
+export function modelSpeechText(
+  scene: { narration?: string; speechOverride?: string | null; narrationOff?: boolean },
+  settings: NarrationSettings,
+): string {
+  const text = sceneSpeechText(scene, settings);
+  if (!text) return '';
+  if (hasSpeechOverride(scene)) return text.trim();
+  return speechText(text, settings);
+}
+
 /** یک قطعه‌ی نریشن: متن و این‌که از پیش آماده است یا باید پیش‌پردازش شود */
 export type SpeechPiece = string | { text: string; raw?: boolean };
 

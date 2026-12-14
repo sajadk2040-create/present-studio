@@ -6,7 +6,7 @@ import { drawCover } from './coverRenderer';
 import { clampCoverTime, coverFrameProject, type CoverStyle } from './cover';
 import { spanIndexAt, splitSentences } from './timeline';
 import { synthesize } from './ttsServer';
-import { sceneSpeechText } from './narration';
+import { modelSpeechText } from './narration';
 import { localTts } from './localTts';
 import { audioWindow, normalizeAudioTrack } from './clip';
 import { applyStemToBuffer } from './stem';
@@ -147,8 +147,12 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
         await audioCtx.resume();
         audioGain = Math.min(1, Math.max(0, project.narration.volume));
         const buildBuffer = async (span: SceneSpan): Promise<AudioBuffer | null> => {
-          // متن دستیِ صدا (قفل‌شده) هم دقیقاً همان‌طور که هست خوانده می‌شود
-          const text = sceneSpeechText(span.scene, project.narration).trim();
+          /**
+           * همان متنی که پخش به موتور می‌دهد (۲٫۱٫۳۸): متنِ دستی دست‌نخورده،
+           * بقیه با همان آماده‌سازیِ پنل — پس خروجیِ ویدیو هم مثلِ پخش خوانده
+           * می‌شود («کریدور شرق»، نه «کریدورِ شَرق»).
+           */
+          const text = modelSpeechText(span.scene, project.narration).trim();
           if (!text) return null;
           try {
             const blob =

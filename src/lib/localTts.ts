@@ -662,14 +662,14 @@ class LocalTts {
    */
   private async infer(sentence: string): Promise<ArrayBuffer> {
     try {
-      return await this.instance().synthesize(sentence);
+      return await this.instance().synthesize(sentence, { prepared: true });
     } catch (error) {
       if (this.retrying) throw error;
       this.retrying = true;
       try {
         this.engine = null;
         this.engine = this.instance();
-        return await this.engine.synthesize(sentence);
+        return await this.engine.synthesize(sentence, { prepared: true });
       } finally {
         this.retrying = false;
       }
@@ -744,6 +744,13 @@ class LocalTts {
     if (this.state.lastSpokenWith !== 'browser') this.set({ lastSpokenWith: 'browser' });
   }
 
+  /**
+   * یک جمله را به WAV تبدیل می‌کند.
+   *
+   * `sentence` باید **متنِ آماده‌شدهٔ** برنامه باشد (`speechText`)؛ از ۲٫۱٫۳۸
+   * موتور آن را دوباره اعراب‌گذاری/مکث‌گذاری نمی‌کند، وگرنه پنل «کریدور شرق»
+   * نشان می‌داد و مدل «کریدورِ شَرق» می‌شنید.
+   */
   async synthesize(sentence: string): Promise<Blob> {
     /**
      * ساختِ صدا هرگز با آماده‌سازی هم‌زمان نمی‌شود (۲٫۱٫۳۰).
@@ -805,15 +812,21 @@ class LocalTts {
   /** آیا این جمله از قبل ساخته و کش شده است؟ */
   has(sentence: string): boolean {
     try {
-      return this.instance().has(sentence);
+      /** متنِ ورودی از قبل آماده شده (۲٫۱٫۳۸) */
+      return this.instance().has(sentence, { prepared: true });
     } catch {
       return false;
     }
   }
 
-  /** خواندن مستقیم یک متن (بدون صف نریشن برنامه) */
+  /**
+   * خواندن مستقیم یک متنِ **خام** (بدون صف نریشن برنامه).
+   *
+   * تنها مسیری است که آماده‌سازی به موتور سپرده می‌شود؛ مسیرِ نریشن/خروجی متن
+   * را خودش آماده می‌کند و با `prepared` می‌فرستد.
+   */
   async speak(text: string, options: { rate?: number; volume?: number } = {}): Promise<void> {
-    await this.instance().speak(text, options);
+    await this.instance().speak(text, { ...options, prepared: false });
   }
 
   stop(): void {
