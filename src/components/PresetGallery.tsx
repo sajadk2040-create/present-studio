@@ -10,7 +10,11 @@ import {
   type PresetCategory,
 } from '../lib/presets';
 import { toFa } from '../lib/timeline';
+import { ASPECTS } from '../lib/aspect';
 import type { Scene } from '../types';
+
+/** برچسبِ نسبتِ تصویرِ پیشنهادیِ نمونه (۲٫۲٫۰) */
+const aspectLabel = (id?: string) => ASPECTS.find((item) => item.id === id)?.label ?? '';
 
 /**
  * گالری قالب‌های آماده: جست‌وجو و دسته‌بندی، بعد درج با یک کلیک.
@@ -66,7 +70,9 @@ export function PresetGallery({
             <h2>قالب‌های آماده</h2>
             <p>
               صحنه‌های قالب بعد از صحنه‌ی انتخاب‌شده درج می‌شوند و پروژه‌ی فعلی دست نمی‌خورد؛
-              فقط «تور ۱۷ صحنه‌ای» کل پروژه را جایگزین می‌کند.
+              فقط «تور ۱۷ صحنه‌ای» کل پروژه را جایگزین می‌کند. دسته‌ی «موشن‌گرافیک» شانزده
+              نمونه‌ی Pinterest است: هر کارت «ظاهر»، «کاربرد» و «امکانات ساخت» را نشان می‌دهد
+              و نسبتِ تصویر را هم خودش روی مقصدِ همان نمونه می‌گذارد.
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="بستن">
@@ -133,28 +139,69 @@ export function PresetGallery({
 
           {list.length ? (
             <div className="preset-grid">
-              {list.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className="preset-card"
-                  onClick={() => onApply(preset.build(), preset)}
-                >
-                  <span className={`preset-icon kind-${preset.kind}`}>
-                    {preset.count > 1 ? <SparkIcon size={18} /> : <KindIcon kind={preset.kind} size={18} />}
-                  </span>
-                  <span className="preset-text">
-                    <span className="preset-name">{preset.name}</span>
-                    <span className="preset-desc">{preset.description}</span>
-                    <span className="preset-meta">
-                      <span>{KIND_LABEL[preset.kind]}</span>
-                      {preset.count > 1 ? (
-                        <span className="preset-count">{toFa(preset.count)} صحنه</span>
-                      ) : null}
+              {list.map((preset) => {
+                const isMotion = Boolean(preset.capabilities?.length);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`preset-card${isMotion ? ' preset-card-motion' : ''}`}
+                    onClick={() => onApply(preset.build(), preset)}
+                    disabled={preset.unavailable}
+                    title={
+                      preset.unavailable
+                        ? 'این لینک به صفحه‌ی ایده‌ها می‌رسد و محتوایی ندارد؛ لینکِ درست را بفرست.'
+                        : preset.source
+                          ? `${preset.sourceTitle ?? ''}\n${preset.source}`
+                          : undefined
+                    }
+                  >
+                    <span className={`preset-icon kind-${preset.kind}`}>
+                      {preset.count > 1 ? <SparkIcon size={18} /> : <KindIcon kind={preset.kind} size={18} />}
                     </span>
-                  </span>
-                </button>
-              ))}
+                    <span className="preset-text">
+                      <span className="preset-name">
+                        {preset.name}
+                        {preset.aspect && isMotion ? (
+                          <span className="preset-badge preset-badge-soft">{aspectLabel(preset.aspect)}</span>
+                        ) : null}
+                        {preset.unavailable ? <span className="preset-badge">باز نشد</span> : null}
+                      </span>
+                      {isMotion ? (
+                        <>
+                          <span className="preset-desc">
+                            <b className="preset-tag">ظاهر</b> {preset.look ?? preset.description}
+                          </span>
+                          <span className="preset-desc">
+                            <b className="preset-tag">کاربرد</b> {preset.usage}
+                          </span>
+                          <span className="preset-chips">
+                            {preset.capabilities?.map((item) => (
+                              <span key={item} className="preset-chip">
+                                {item}
+                              </span>
+                            ))}
+                          </span>
+                          {preset.needs?.length ? (
+                            <span className="preset-desc preset-needs">
+                              <b className="preset-tag">لازم است</b> {preset.needs.join(' · ')}
+                            </span>
+                          ) : null}
+                        </>
+                      ) : (
+                        <span className="preset-desc">{preset.description}</span>
+                      )}
+                      <span className="preset-meta">
+                        <span>{KIND_LABEL[preset.kind]}</span>
+                        {preset.count > 1 ? (
+                          <span className="preset-count">{toFa(preset.count)} صحنه</span>
+                        ) : null}
+                        {isMotion ? <span>موشن‌گرافیک</span> : null}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           ) : (
             <p className="field-hint">قالبی با این عبارت پیدا نشد؛ دسته یا عبارت جست‌وجو را عوض کنید.</p>

@@ -8,6 +8,8 @@
  */
 
 import { DEFAULT_SCENE_TEMPLATES, newId } from './timeline';
+import { MOTION_EXAMPLES, type MotionShape } from './motionLibrary';
+import type { AspectId } from './aspect';
 import { dayToJdate, jdateToDay, todayJalali } from './report';
 import { defaultNewspaper } from './newspaper';
 import { DEFAULT_SPATIAL, normalizeSpatial } from './spatial';
@@ -32,11 +34,12 @@ import type {
   WidgetKind,
 } from '../types';
 
-export type PresetCategory = 'report' | 'route' | 'product' | 'training' | 'social';
+export type PresetCategory = 'report' | 'route' | 'product' | 'training' | 'social' | 'motion';
 
-export const PRESET_CATEGORIES: PresetCategory[] = ['report', 'route', 'product', 'training', 'social'];
+export const PRESET_CATEGORIES: PresetCategory[] = ['motion', 'report', 'route', 'product', 'training', 'social'];
 
 export const PRESET_CATEGORY_LABELS: Record<PresetCategory, string> = {
+  motion: 'موشن‌گرافیک',
   report: 'گزارش عملکرد',
   route: 'مسیر و سفر',
   product: 'محصول و فروش',
@@ -54,6 +57,23 @@ export interface Preset {
   /** چند صحنه می‌سازد */
   count: number;
   build: () => Scene[];
+  /**
+   * نمونه‌های موشن‌گرافیک (۲٫۲٫۰): سه چیزِ خواسته‌شده‌ی کاربر کنارِ هم —
+   * «ظاهر»، «کاربرد» و «امکانات ساخت» — به‌علاوه‌ی مقصدِ پخش پیشنهادی.
+   * قالب‌های قدیمی این فیلدها را ندارند و کارتشان مثل قبل می‌ماند.
+   */
+  aspect?: AspectId;
+  look?: string;
+  usage?: string;
+  capabilities?: string[];
+  needs?: string[];
+  /** حسِ حرکتِ پیشنهادیِ نمونه (روی `project.motion.easing` می‌نشیند) */
+  easing?: 'smooth' | 'gentle' | 'snappy' | 'dramatic' | 'linear';
+  /** لینکِ مرجع (پینِ Pinterest) */
+  source?: string;
+  sourceTitle?: string;
+  /** منبع باز نشد؛ دکمه‌ی درجِ کارت خاموش است */
+  unavailable?: boolean;
 }
 
 const today = () => todayJalali();
@@ -544,6 +564,41 @@ const dashboardBoard = (): Scene[] => {
   ];
 };
 
+/* ---------------- موشن‌گرافیک (۲٫۲٫۰) ---------------- */
+
+/**
+ * هر نمونه‌ی Pinterest یک قالب است. «امکانات ساخت» چیزی است که خودِ صحنه
+ * استفاده می‌کند، پس کاربر می‌تواند همان را در پنل عوض کند؛ نسبتِ تصویر هم
+ * خودکار روی مقصدِ همان نمونه می‌نشیند (عمودی/مربع).
+ */
+const SHAPE_ASPECT: Record<MotionShape, AspectId> = {
+  vert: 'vertical',
+  square: 'square',
+  wide: 'wide',
+};
+
+const motionPresets: Preset[] = MOTION_EXAMPLES.map((example) => {
+  const scenes = example.make();
+  return {
+    id: `motion-${example.id}`,
+    name: example.name,
+    description: example.look,
+    category: 'motion' as PresetCategory,
+    kind: scenes[0]?.kind ?? 'title',
+    count: scenes.length,
+    build: example.make,
+    aspect: SHAPE_ASPECT[example.shape],
+    look: example.look,
+    usage: example.usage,
+    capabilities: example.capabilities,
+    needs: example.needs,
+    easing: example.easing,
+    source: example.pin,
+    sourceTitle: example.pinTitle,
+    unavailable: example.status === 'unreachable',
+  };
+});
+
 export const PRESETS: Preset[] = [
   {
     id: 'dashboard-board',
@@ -707,6 +762,7 @@ export const PRESETS: Preset[] = [
     count: 1,
     build: railRoute,
   },
+  ...motionPresets,
   {
     id: 'instagram-post',
     name: 'پست اینستاگرام',
@@ -726,6 +782,10 @@ export function searchPresets(presets: Preset[], query: string): Preset[] {
     (preset) =>
       preset.name.toLowerCase().includes(needle) ||
       preset.description.toLowerCase().includes(needle) ||
-      PRESET_CATEGORY_LABELS[preset.category].includes(needle),
+      PRESET_CATEGORY_LABELS[preset.category].includes(needle) ||
+      /** ۲٫۲٫۰: جست‌وجو در «کاربرد» و «امکانات ساخت» هم می‌گردد */
+      (preset.usage ?? '').toLowerCase().includes(needle) ||
+      (preset.capabilities ?? []).some((item) => item.toLowerCase().includes(needle)) ||
+      (preset.needs ?? []).some((item) => item.toLowerCase().includes(needle)),
   );
 }

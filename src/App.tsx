@@ -125,6 +125,7 @@ import {
 } from './lib/beats';
 import { HelpModal } from './components/HelpModal';
 import { PresetGallery } from './components/PresetGallery';
+import { normalizeMotion } from './lib/motion';
 import { ImportTextModal } from './components/ImportTextModal';
 import { StreetPicker, type PickedPoint } from './components/StreetPicker';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -3900,9 +3901,32 @@ export default function App() {
         onClose={() => setPresetsOpen(false)}
         onApply={(scenes, preset) => {
           importScenes(scenes);
+          /**
+           * نمونه‌های موشن‌گرافیک (۲٫۲٫۰) مقصدِ پخششان را با خودشان می‌آورند:
+           * ریلز/استوری ۹:۱۶، پست مربع و تیم‌ریویل افقی. نسبتِ تصویر و حسِ
+           * حرکت همان‌جا ست می‌شود تا کاربر لازم نباشد دو جای دیگر را بگردد.
+           */
+          if (preset.aspect || preset.easing) {
+            setProject((prev) => ({
+              ...prev,
+              ...(preset.aspect ? { aspect: preset.aspect } : {}),
+              ...(preset.easing
+                ? { motion: { ...normalizeMotion(prev.motion ?? null), easing: preset.easing } }
+                : {}),
+            }));
+          }
           if (scenes.length === 1) setTab('scene');
           setPresetsOpen(false);
-          showToast(`قالب «${preset.name}» درج شد.`);
+          const notes: string[] = [];
+          if (preset.aspect) {
+            notes.push(`نسبتِ تصویر روی ${preset.aspect === 'vertical' ? '۹:۱۶' : preset.aspect === 'square' ? '۱:۱' : '۱۶:۹'} رفت`);
+          }
+          if (preset.easing) notes.push('حسِ حرکت ست شد');
+          showToast(
+            notes.length
+              ? `قالب «${preset.name}» درج شد و ${notes.join(' و ')}.`
+              : `قالب «${preset.name}» درج شد.`,
+          );
         }}
         onLoadTour={loadTour}
         tourLoading={tourLoading}

@@ -11150,3 +11150,59 @@ body.is-scene-dragging * {
   background: var(--accent);
   transition: width 0.25s var(--ease-ui);
 }
+
+/* ---------- نمونه‌های موشن‌گرافیک در گالری قالب‌ها (۲٫۲٫۰) ---------- */
+
+.preset-card-motion {
+  border-color: color-mix(in srgb, #b78bff 32%, var(--border));
+  background: color-mix(in srgb, #b78bff 5%, var(--panel));
+}
+
+.preset-card-motion:hover {
+  border-color: color-mix(in srgb, #b78bff 60%, var(--border));
+  background: color-mix(in srgb, #b78bff 10%, var(--panel));
+}
+
+.preset-card[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.preset-card[disabled]:hover {
+  transform: none;
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.preset-badge-soft {
+  background: color-mix(in srgb, #b78bff 22%, transparent);
+  color: #cbb2ff;
+  border: 1px solid color-mix(in srgb, #b78bff 40%, transparent);
+}
+
+.preset-tag {
+  margin-inline-end: 4px;
+  color: color-mix(in srgb, #b78bff 70%, var(--text));
+  font-weight: 600;
+}
+
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 3px 0 1px;
+}
+
+.preset-chip {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.preset-needs {
+  color: var(--faint);
+}
