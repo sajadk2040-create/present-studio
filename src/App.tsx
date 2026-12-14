@@ -2774,8 +2774,9 @@ export default function App() {
               {localModel.busy ? (
                 <>
                   <span className="model-warm-label">
-                    آماده‌سازی مدل گفتار
-                    {localModel.percent > 0 ? ` · ${toFa(localModel.percent)}٪` : '…'}
+                    {localModel.percent >= 100
+                      ? 'مدل گفتار آمد؛ در حال ثبت در مرورگر'
+                      : `آماده‌سازی مدل گفتار${localModel.percent > 0 ? ` · ${toFa(localModel.percent)}٪` : '…'}`}
                   </span>
                   <span className="model-warm-bar" aria-hidden="true">
                     <span style={{ width: `${Math.max(2, localModel.percent)}%` }} />

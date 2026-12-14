@@ -19,7 +19,8 @@
     "build:fa-tts": "vite build --config packages/fa-tts/vite.config.ts && tsc -p packages/fa-tts/tsconfig.build.json",
     "ui:audit": "node scripts/ui-audit.mjs",
     "tour:check": "node scripts/tour-check.mjs",
-    "tts:check": "node scripts/tts-check.mjs"
+    "tts:check": "node scripts/tts-check.mjs",
+    "tts:state": "node scripts/tts-state-check.mjs"
   },
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",

@@ -55,6 +55,8 @@ export interface LocalTtsState {
 type Listener = (state: LocalTtsState) => void;
 
 const STORAGE_KEY = 'present-studio.local-tts';
+/** سقفِ زمانیِ آماده‌سازی؛ بعد از آن UI روی «آماده‌سازی» نمی‌ماند */
+const PREPARE_DEADLINE_MS = 5 * 60_000;
 const MIRROR_KEY = 'present-studio.local-tts-mirror';
 
 function readMirror(): string {
@@ -81,6 +83,12 @@ class LocalTts {
   private repaired = false;
   private listeners = new Set<Listener>();
   private voicesChecked = false;
+  /**
+   * شمارندهٔ نسلِ وضعیت (۲٫۱٫۱۰): بررسیِ «مدل ذخیره است؟» در سازنده شروع
+   * می‌شود و ممکن است دیرتر از دانلود تمام شود. بی این نگهبان، نتیجهٔ کهنه
+   * `prepared` را دوباره false می‌کرد و چیپ روی «۱۰۰٪» می‌ماند.
+   */
+  private revision = 0;
   private state: LocalTtsState = {
     supported: typeof window !== 'undefined' && supportsInBrowserModel(),
     prepared: false,
@@ -125,10 +133,13 @@ class LocalTts {
       this.voicesChecked = true;
       return false;
     }
+    const revision = this.revision;
     try {
       const stored = await storedVoices();
       const prepared = stored.includes(this.state.voiceId);
       this.voicesChecked = true;
+      /** نتیجهٔ دیررس نباید وضعیتِ تازه‌تر (مثلاً دانلودِ تمام‌شده) را خراب کند */
+      if (revision !== this.revision) return this.state.prepared;
       this.set({ prepared });
       return prepared;
     } catch {
@@ -144,6 +155,11 @@ class LocalTts {
       voiceId: this.state.voiceId,
       modelBaseUrl: this.state.mirror.trim() || undefined,
       onProgress: (progress) => {
+        /**
+         * پیشرفت فقط از دانلود می‌آید (استنتاج دیگر گزارش نمی‌دهد). اگر مدل
+         * از قبل آماده است، هیچ رویدادی نباید چیپِ «آماده‌سازی» را باز کند.
+         */
+        if (this.state.prepared) return;
         const total = progress.total || MODEL_SIZE_HINT[this.state.voiceId];
         this.set({
           busy: true,
@@ -181,6 +197,7 @@ class LocalTts {
 
   setVoice(voiceId: LocalVoiceId): void {
     if (voiceId === this.state.voiceId) return;
+    this.revision += 1;
     this.engine = null;
     try {
       window.localStorage.setItem(STORAGE_KEY, voiceId);
@@ -215,6 +232,8 @@ class LocalTts {
       this.set({ error: 'این مرورگر موتور مدل عصبی را اجرا نمی‌کند.' });
       return false;
     }
+    this.revision += 1;
+    const revision = this.revision;
     this.set({
       busy: true,
       percent: 0,
@@ -226,7 +245,25 @@ class LocalTts {
     try {
       this.repaired = false;
       const already = this.state.prepared;
-      const ok = await this.instance().prepare();
+      /**
+       * سقفِ زمانی: اگر دانلود/ذخیره‌سازی به هر دلیلی معلق بماند، چیپ نباید
+       * تا ابد روی «آماده‌سازی» بماند؛ پیامِ روشن با «تلاش دوباره» می‌دهیم.
+       */
+      const ok = await Promise.race([
+        this.instance().prepare(),
+        new Promise<null>((resolve) => {
+          window.setTimeout(() => resolve(null), PREPARE_DEADLINE_MS);
+        }),
+      ]);
+      if (revision !== this.revision) return Boolean(ok);
+      if (ok === null) {
+        this.set({
+          busy: false,
+          percent: 0,
+          error: 'آماده‌سازی مدل بیش از حد طول کشید. اتصال را بررسی کن و «تلاش دوباره» را بزن.',
+        });
+        return false;
+      }
       this.set({
         busy: false,
         prepared: ok,
@@ -244,9 +281,13 @@ class LocalTts {
     } catch (error) {
       this.set({
         busy: false,
+        percent: 0,
         error: error instanceof Error ? error.message : 'آماده‌سازی مدل ناموفق بود.',
       });
       return false;
+    } finally {
+      /** هر مسیری که پیش بیاید، چیپ نباید روی «آماده‌سازی» بماند */
+      if (this.state.busy) this.set({ busy: false });
     }
   }
 
@@ -297,6 +338,7 @@ class LocalTts {
     } catch {
       /* بی‌اثر */
     }
+    this.revision += 1;
     this.set({ prepared: false, percent: 0, loadedBytes: 0, message: null, error: null });
   }
 

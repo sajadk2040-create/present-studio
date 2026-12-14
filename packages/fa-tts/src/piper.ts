@@ -169,6 +169,24 @@ export function modelFileUrl(voiceId: PiperVoiceId, extension: '' | '.json' = ''
  * سپس `predict` بدون شبکه از همان‌جا می‌خواند. اگر `baseUrl` داده شود
  * (آینه)، دانلود از آن انجام می‌شود ولی کلید کش همان نشانی رسمی می‌ماند.
  */
+/** سقفِ زمانیِ نوشتنِ فایلِ مدل در لایه‌های ذخیره‌سازی */
+const WRITE_TIMEOUT_MS = 15_000;
+
+/** انتظارِ محدود؛ اگر تمام شد، خطا را از ادامهٔ کار جدا می‌کند */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise.catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function fetchAndStore(
   voiceId: PiperVoiceId,
   extension: '' | '.json',
@@ -233,9 +251,12 @@ async function fetchAndStore(
     if (blob.size < minimum) {
       throw new Error('فایل مدل ناقص دانلود شد؛ دوباره تلاش کنید.');
     }
-    await storeModelFile(canonical, blob);
-    /** همان فایل در کشِ پایدار هم می‌نشیند تا دفعهٔ بعد OPFS هم لازم نباشد */
-    await writeModelCache(canonical, blob);
+    /**
+     * اول «۱۰۰٪» اعلام می‌شود، بعد ذخیره‌سازی. نوشتنِ ۶۰ مگابایتی در
+     * OPFS/Cache/IndexedDB می‌تواند کند یا معلق بماند؛ اگر پیش از اعلامِ
+     * پایان منتظرش بمانیم، نوارِ «آماده‌سازی مدل» روی ۱۰۰٪ گیر می‌کند.
+     * سقفِ زمانی هم دارد تا هرگز بی‌پایان نشود.
+     */
     options.onProgress?.({
       url: remote,
       loaded: blob.size,
@@ -243,6 +264,10 @@ async function fetchAndStore(
       percent: 100,
       file: fileName,
     });
+    await withTimeout(
+      Promise.all([storeModelFile(canonical, blob), writeModelCache(canonical, blob)]),
+      WRITE_TIMEOUT_MS,
+    );
   } catch (error) {
     if (stallTimer) clearTimeout(stallTimer);
     if ((error as Error)?.name === 'AbortError') {

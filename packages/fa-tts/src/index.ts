@@ -220,7 +220,12 @@ export function createFaTts(options: FaTtsOptions = {}): FaTts {
     if (!sentence) throw new Error('متنی برای خواندن نیست.');
     const cachedAudio = cache.get(sentence);
     if (cachedAudio) return cachedAudio.slice(0);
-    const audio = await synthesizeWithModel(sentence, voiceId, options.onProgress);
+    /**
+     * عمداً بدونِ `onProgress`: کتابخانه هنگامِ استنتاج هم اگر فایل در OPFS
+     * نباشد «دانلود» می‌کند و پیشرفت گزارش می‌دهد؛ همان گزارش‌ها باعث می‌شد
+     * نوارِ «آماده‌سازی مدل» روی ۱۰۰٪ گیر کند. پیشرفت فقط مخصوصِ دانلود است.
+     */
+    const audio = await synthesizeWithModel(sentence, voiceId);
     if (cache.size >= CACHE_LIMIT) {
       const oldest = cache.keys().next().value;
       if (oldest !== undefined) cache.delete(oldest);
