@@ -160,9 +160,11 @@ if ($useLocal) {
     }
     $originalBranch = & git -C $work rev-parse --abbrev-ref HEAD 2>$null
     if (-not $CopyOnly) {
-        $dirty = & git -C $work status --porcelain 2>$null
+        # فقط تغییرِ فایل‌های ردیابی‌شده مهم است؛ فایلِ نو و کامیت‌نشده (مثلِ همین
+        # اسکریپت یا پوشه‌های شخصی) جلوی کار را نمی‌گیرد و گم هم نمی‌شود.
+        $dirty = & git -C $work status --porcelain --untracked-files=no 2>$null
         if ($dirty) {
-            Write-Warn 'در این کلون تغییرِ کامیت‌نشده هست:'
+            Write-Warn 'در این کلون تغییرِ کامیت‌نشده (روی فایل‌های ردیابی‌شده) هست:'
             foreach ($line in ($dirty | Select-Object -First 8)) { Write-Warn "   $line" }
             Fail ("برای اینکه چیزی از کارِ خودت گم نشود، اول تغییراتت را کامیت کن یا stash بزن (git stash)، بعد باز اجرا کن.`n" +
                   '    اگر فقط می‌خواهی فایل‌ها کپی شوند: -CopyOnly را اضافه کن.')
