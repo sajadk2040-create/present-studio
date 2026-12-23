@@ -47,6 +47,7 @@ export function SelectionInspector({
   onPreviewFx,
   onScrubFx,
   keyframes = {},
+  keyframeBaseline = {},
   onCaptureFrames,
 }: {
   scene: Scene;
@@ -64,7 +65,9 @@ export function SelectionInspector({
   onScrubFx?: (target: string, seconds: number) => void;
   /** فریم‌های کلیدیِ هر هدف (۲٫۲۳٫۰) */
   keyframes?: Record<string, Keyframe[]>;
-  onCaptureFrames?: (target: string) => void;
+  /** فریم‌های «قبل» برای مقایسه (۲٫۲۴٫۰) */
+  keyframeBaseline?: Record<string, Keyframe[]>;
+  onCaptureFrames?: (target: string, slot?: 'before' | 'after') => void;
 }) {
   const groups = context.groups;
   const [group, setGroup] = useState<SelectionGroup>(groups[0]);
@@ -304,6 +307,7 @@ export function SelectionInspector({
               onPreview={onPreviewFx}
               onScrub={onScrubFx}
               frames={keyframes[fxTarget] ?? []}
+              baselineFrames={keyframeBaseline[fxTarget] ?? []}
               onCaptureFrames={onCaptureFrames}
             />
           ) : (

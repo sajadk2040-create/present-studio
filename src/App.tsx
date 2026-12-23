@@ -1388,8 +1388,10 @@ export default function App() {
    * لحظهٔ فعلی برمی‌گردد تا کاربر چیزی از دست ندهد.
    */
   const [keyframes, setKeyframes] = useState<Record<string, Keyframe[]>>({});
+  /** «قبل» برای مقایسه (۲٫۲۴٫۰) */
+  const [keyframeBaseline, setKeyframeBaseline] = useState<Record<string, Keyframe[]>>({});
   const captureKeyframes = useCallback(
-    (target: string) => {
+    (target: string, slot: 'before' | 'after' = 'after') => {
       const renderer = rendererRef.current;
       if (!renderer || !selectedScene) return;
       const span = fxTrackSpan(fxLayersFor(selectedScene, target), selectedScene.duration);
@@ -1404,8 +1406,15 @@ export default function App() {
         showToast('عکسِ فریم گرفته نشد؛ دوباره امتحان کن.');
         return;
       }
-      setKeyframes((current) => ({ ...current, [target]: frames }));
-      showToast(`${toFa(frames.length)} فریمِ کلیدی ساخته شد.`);
+      if (slot === 'before') {
+        setKeyframeBaseline((current) => ({ ...current, [target]: frames }));
+        showToast(
+          `${toFa(frames.length)} فریمِ «قبل» ثبت شد — حالا یک چیز را عوض کن و «بعد» را بگیر.`,
+        );
+      } else {
+        setKeyframes((current) => ({ ...current, [target]: frames }));
+        showToast(`${toFa(frames.length)} فریمِ کلیدی ساخته شد.`);
+      }
     },
     [selectedScene, spans, selectedIndex, project, showToast],
   );
@@ -3882,6 +3891,7 @@ export default function App() {
                     onPreviewFx={(layers, target) => previewFx(target, layers)}
                     onScrubFx={(target, seconds) => scrubFx(target, seconds)}
                     keyframes={keyframes}
+                    keyframeBaseline={keyframeBaseline}
                     onCaptureFrames={captureKeyframes}
                   />
                 )

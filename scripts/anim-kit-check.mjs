@@ -963,6 +963,45 @@ add(
   kit.describeKeyframe(1.2),
 );
 
+/* ---------- ۲۴. مقایسهٔ قبل/بعد (۲٫۲۴٫۰) ---------- */
+const beforeFrames = [
+  { time: 0, image: 'a0' },
+  { time: 3, image: 'a3' },
+];
+const afterFrames = [
+  { time: 0, image: 'b0' },
+  { time: 3, image: 'b3' },
+  { time: 6, image: 'b6' },
+];
+const pairs = kit.pairKeyframes(beforeFrames, afterFrames);
+add(
+  'لحظه‌های دو مجموعه در یک فهرستِ مرتب و بی‌تکرار جمع می‌شوند',
+  pairs.length === 3 && pairs.map((pair) => pair.time).join(' · ') === '0 · 3 · 6',
+  pairs.map((pair) => pair.time).join(' · '),
+);
+
+add(
+  'هر لحظه عکسِ «قبل» و «بعد» خودش را دارد (نه جابه‌جا)',
+  pairs[0].before === 'a0' &&
+    pairs[0].after === 'b0' &&
+    pairs[2].before === undefined &&
+    pairs[2].after === 'b6',
+  '0 → a0/b0 · 6 → —/b6',
+);
+
+add(
+  'خلاصهٔ مقایسه می‌گوید چند لحظه دوطرفه و چند تا یک‌طرفه است',
+  kit.pairCompleteness(pairs).both === 2 && kit.pairCompleteness(pairs).oneSided === 1,
+  '۲ دوطرفه · ۱ یک‌طرفه',
+);
+
+add(
+  'مقایسهٔ خالی/یک‌طرفه هم بی‌خطا جمع می‌شود',
+  kit.pairKeyframes([], []).length === 0 &&
+    kit.pairKeyframes([], afterFrames).every((pair) => pair.before === undefined),
+  'تهی → ۰ ردیف',
+);
+
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) {
   console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);

@@ -61,7 +61,12 @@ import { sceneHasImage } from '../lib/mediaStyle';
 import { FxLayerTrack } from './FxLayerTrack';
 import { FxStackTimeline } from './FxStackTimeline';
 import { fxTrackSpan } from '../lib/fxTrack';
-import { describeKeyframe, type Keyframe } from '../lib/keyframes';
+import {
+  describeKeyframe,
+  pairCompleteness,
+  pairKeyframes,
+  type Keyframe,
+} from '../lib/keyframes';
 import { KIT_DIRS, KIT_DIR_LABELS } from '../lib/animKit';
 import { OVERLAY_LABEL } from '../lib/overlays';
 import { toFa } from '../lib/timeline';
@@ -75,6 +80,7 @@ export function FxStackEditor({
   onPreview,
   onScrub,
   frames = [],
+  baselineFrames = [],
   onCaptureFrames,
   lockTarget = false,
 }: {
@@ -94,7 +100,9 @@ export function FxStackEditor({
   onScrub?: (target: string, seconds: number) => void;
   /** فریم‌های کلیدیِ همین هدف (۲٫۲۳٫۰) */
   frames?: Keyframe[];
-  onCaptureFrames?: (target: string) => void;
+  /** فریم‌های «قبل» برای مقایسهٔ کنارِ هم (۲٫۲۴٫۰) */
+  baselineFrames?: Keyframe[];
+  onCaptureFrames?: (target: string, slot?: 'before' | 'after') => void;
   /** در پنلِ انتخاب، فقط همین مورد هدف است؛ فهرستِ بلندِ هدف‌ها پنهان می‌شود */
   lockTarget?: boolean;
 }) {
@@ -128,6 +136,10 @@ export function FxStackEditor({
     () => itemTargets.filter((item) => item !== target),
     [itemTargets, target],
   );
+
+  /** مقایسهٔ «قبل/بعد» (۲٫۲۴٫۰) */
+  const pairs = pairKeyframes(baselineFrames, frames);
+  const completeness = pairCompleteness(pairs);
 
   const seconds = (value: number) => `${toFa(value.toFixed(2)).replace('.', '٫')} ثانیه`;
 
@@ -193,14 +205,24 @@ export function FxStackEditor({
           </button>
         ) : null}
         {onCaptureFrames ? (
-          <button
-            type="button"
-            className="sel-insp-chip"
-            onClick={() => onCaptureFrames(target)}
-            title="سه لحظهٔ محور (شروع/میانه/انتها) به‌صورت تصویرِ همان فریم"
-          >
-            ◻ فریم‌های کلیدی
-          </button>
+          <>
+            <button
+              type="button"
+              className={`sel-insp-chip${baselineFrames.length ? ' is-active' : ''}`}
+              onClick={() => onCaptureFrames(target, 'before')}
+              title="وضعیتِ فعلی را به‌عنوان «قبل» ثبت کن، بعد تغییر بده و «بعد» را بگیر"
+            >
+              ◻ ثبتِ قبل
+            </button>
+            <button
+              type="button"
+              className="sel-insp-chip"
+              onClick={() => onCaptureFrames(target, 'after')}
+              title="سه لحظهٔ محور (شروع/میانه/انتها) به‌صورت تصویرِ همان فریم"
+            >
+              ◻ گرفتنِ بعد
+            </button>
+          </>
         ) : null}
         <button
           type="button"
@@ -214,7 +236,40 @@ export function FxStackEditor({
         </button>
       </div>
 
-      {frames.length ? (
+      {baselineFrames.length && frames.length ? (
+        <div className="fx-compare" aria-label="مقایسهٔ قبل و بعد">
+          <div className="card-look-head">
+            <span className="field-label">قبل / بعد</span>
+            <span className="field-hint">
+              {completeness.both
+                ? `${toFa(completeness.both)} لحظه در هر دو طرف`
+                : `${toFa(completeness.oneSided)} لحظه فقط در یک طرف`}
+            </span>
+          </div>
+          <div className="fx-compare-rows">
+            {pairs.map((pair) => (
+              <div key={pair.time} className="fx-compare-row">
+                <div className="fx-compare-side">
+                  <img
+                    className="fx-frame-img"
+                    src={pair.before ?? ''}
+                    alt={pair.before ? `قبل، ${describeKeyframe(pair.time)}` : 'قبل ندارد'}
+                  />
+                  <span className="fx-frame-time">قبل · {describeKeyframe(pair.time)}</span>
+                </div>
+                <div className="fx-compare-side">
+                  <img
+                    className="fx-frame-img"
+                    src={pair.after ?? ''}
+                    alt={pair.after ? `بعد، ${describeKeyframe(pair.time)}` : 'بعد ندارد'}
+                  />
+                  <span className="fx-frame-time">بعد · {describeKeyframe(pair.time)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : frames.length ? (
         <div className="fx-frame-grid" aria-label="فریم‌های کلیدی">
           {frames.map((frame) => (
             <figure key={frame.time} className="fx-frame">

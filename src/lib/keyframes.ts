@@ -50,3 +50,41 @@ export function keyframeTimesForLayers(layers: readonly Pick<FxLayer, 'start' | 
 export function describeKeyframe(time: number): string {
   return `${faSeconds(time)} ثانیه`;
 }
+
+/**
+ * «قبل/بعد» (۲٫۲۴٫۰): دو مجموعهٔ فریم کنارِ هم.
+ *
+ * لحظه‌ها از اجتماعِ دو مجموعه گرفته می‌شوند (مرتب و بی‌تکرار)؛ اگر بعد از تغییر،
+ * محور بلندتر/کوتاه‌تر شده باشد، فریمِ یک طرف خالی می‌ماند و همان‌جا نوشته
+ * می‌شود «در دسترس نیست» — به‌جای اینکه مقایسه به‌هم بریزد.
+ */
+export interface KeyframePair {
+  time: number;
+  before?: string;
+  after?: string;
+}
+
+export function pairKeyframes(
+  before: readonly Keyframe[],
+  after: readonly Keyframe[],
+): KeyframePair[] {
+  const times = [...new Set([...before, ...after].map((frame) => snapFx(frame.time)))].sort(
+    (a, b) => a - b,
+  );
+  const find = (frames: readonly Keyframe[], time: number) =>
+    frames.find((frame) => Math.abs(snapFx(frame.time) - time) < 0.001);
+  return times.map((time) => ({
+    time,
+    before: find(before, time)?.image,
+    after: find(after, time)?.image,
+  }));
+}
+
+/** چند لحظه در هر دو طرف عکس دارند (برای خلاصهٔ مقایسه) */
+export function pairCompleteness(pairs: readonly KeyframePair[]): {
+  both: number;
+  oneSided: number;
+} {
+  const both = pairs.filter((pair) => pair.before && pair.after).length;
+  return { both, oneSided: pairs.length - both };
+}

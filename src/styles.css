@@ -11993,6 +11993,31 @@ body.is-scene-dragging * {
   background: rgba(0, 0, 0, 0.14);
 }
 
+.fx-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0;
+}
+
+.fx-compare-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fx-compare-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.fx-compare-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .fx-frame-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
