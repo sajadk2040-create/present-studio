@@ -208,6 +208,24 @@ export function FxStackEditor({
         </p>
       )}
 
+      {/*
+        یک گام دقیق‌تر (۲٫۱۲٫۰): همان کارتی که روی بوم انتخاب شده، «متنش» هم هدف
+        شود — تا هایلایت پشتِ حروف بنشیند، نه پشتِ کلِ کادر.
+      */}
+      {pickedTarget && /^item:\d+$/.test(pickedTarget) && titleTextTargets ? (
+        <button
+          type="button"
+          className="fx-pick"
+          disabled={target === itemTitleKey(Number(pickedTarget.slice(5)))}
+          onClick={() => setTarget(itemTitleKey(Number(pickedTarget.slice(5))))}
+          title="همین کارت، ولی فقط متنِ عنوانش — هایلایت دقیقاً پشتِ حروف می‌نشیند"
+        >
+          {target === itemTitleKey(Number(pickedTarget.slice(5)))
+            ? `هدفِ فعلی: متنِ ${fxTargetLabel(pickedTarget)}`
+            : `همین کارت، ولی متنش را هدف کن (${fxTargetLabel(itemTitleKey(Number(pickedTarget.slice(5))))})`}
+        </button>
+      ) : null}
+
       {/* ---------- کتابخانهٔ کیت‌ها (۲٫۱۰٫۰) ---------- */}
       <div className="fx-kit-head">
         <span className="field-label">کیت‌ها</span>

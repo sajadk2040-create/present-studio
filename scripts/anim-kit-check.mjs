@@ -379,8 +379,25 @@ add(
   'متن‌های داخلِ آیتم فقط در صحنه‌هایی که واقعاً چنین متنی دارند پیشنهاد می‌شوند',
   kit.supportsItemTitleText('bullets') &&
     kit.supportsItemTitleText('stats') &&
-    !kit.supportsItemTitleText('table'),
-  'bullets ✓ · stats ✓ · table ✗',
+    kit.supportsItemTitleText('table') &&
+    !kit.supportsItemTitleText('chart'),
+  'bullets ✓ · stats ✓ · table ✓ · chart ✗',
+);
+
+/* ---------- ۱۲. ردیفِ جدول (۲٫۱۲٫۰) ---------- */
+const tableScene = {
+  fx: {
+    'item:2': [hl],
+    'item:2:title': [hl],
+  },
+};
+add(
+  'ردیفِ جدول هم نوارِ کادری دارد هم نوارِ متنِ خانهٔ اول، و بقیهٔ ردیف‌ها خالی‌اند',
+  fx.fxPoseFor(tableScene, 'item:2', 1).band !== null &&
+    fx.fxPoseFor(tableScene, 'item:2:title', 1).band !== null &&
+    fx.fxPoseFor(tableScene, 'item:3', 1).band === null &&
+    kit.fxTargetLabel('item:2:title') === 'عنوانِ کارتِ 3',
+  'item:2 ✓ · item:2:title ✓ · item:3 خالی',
 );
 
 const failed = checks.filter((check) => !check.ok);

@@ -10663,8 +10663,31 @@ export class StageRenderer {
       const baseline = y + rowH / 2 + 8 + (1 - appear) * 10;
       ctx.save();
       ctx.globalAlpha = ctx.globalAlpha * appear;
+      /**
+       * نوارهای هایلایتِ ردیفِ جدول (۲٫۱۲٫۰): یکی پشتِ کلِ ردیف و یکی دقیقاً
+       * پشتِ خانهٔ اول (متنِ عنوانِ همان ردیف) — همان دو کلیدی که پنل نشان می‌دهد.
+       */
+      const rowBoxBand = fxPoseFor(scene, `item:${rowIndex}`, local).band;
+      if (rowBoxBand) {
+        this.drawFxBand(rowBoxBand, { x: cardX + 2, y: y + 2, w: cardW - 4, h: rowH - 4 }, accent);
+      }
+      const rowTitleBand = fxPoseFor(scene, itemTitleKey(rowIndex), local).band;
       row.forEach((cell, colIndex) => {
         if (!cell) return;
+        if (colIndex === 0 && rowTitleBand) {
+          this.drawTextBand(
+            rowTitleBand,
+            {
+              value: cell,
+              x: columnX[0] - 6,
+              y: baseline,
+              size: 23,
+              weight: hovered ? 700 : 600,
+              maxWidth: widths[0] - 16,
+            },
+            accent,
+          );
+        }
         drawText(ctx, cell, columnX[colIndex] - 6, baseline, {
           size: colIndex === 0 ? 23 : 22,
           weight: hovered ? (colIndex === 0 ? 700 : 600) : colIndex === 0 ? 600 : 500,
