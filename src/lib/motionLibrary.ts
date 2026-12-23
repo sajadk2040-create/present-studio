@@ -20,6 +20,7 @@
  */
 
 import { DEFAULT_SCENE_TEMPLATES } from './timeline';
+import { defaultNewspaper } from './newspaper';
 import type { SceneAnim, ChoreoOrder } from './anim';
 import type {
   BulletsScene,
@@ -27,6 +28,7 @@ import type {
   OrgScene,
   QuoteScene,
   ReportScene,
+  NewspaperScene,
   Scene,
   SceneKind,
   SocialScene,
@@ -53,6 +55,12 @@ export interface MotionExample {
   pin: string | null;
   /** عنوانِ خوانده‌شده از پین (اگر pin پر است) */
   pinTitle?: string;
+  /**
+   * قطعیتِ نگاشتِ ویدیو به پین (۲٫۳٫۱):
+   * `confirmed` = خودِ محتوای ویدیو گواه است (متن/لوگو/عدد)،
+   * `likely` = از موضوع و سبک، حدسِ قوی؛ باید کاربر تأیید کند.
+   */
+  match?: 'confirmed' | 'likely';
   /** ظاهر: چیزی که در فریم‌های ویدیو دیده شد */
   look: string;
   /** کاربرد */
@@ -501,20 +509,20 @@ const trendMontage = (): Scene[] => [
 ];
 
 /* ------------------------------------------------------------------ */
-/* ۱۳ — صرفه‌جوییِ زمان با AI                                          */
+/* ۱۳ — تمرینِ مصاحبه (چت)                                              */
 /* ------------------------------------------------------------------ */
 
-const aiTimeSaver = (): Scene[] => [
+const interviewChat = (): Scene[] => [
   motion(
     make<StatsScene>('stats', {
-      title: 'گزارشِ کمپین، با AI',
-      subtitle: 'تا ۸۰٪ زمانِ کمتر',
-      narration: 'گزارشِ دستی می‌رفت؛ حالا تا هشتاد درصد زمان کم شده.',
-      duration: 7,
+      title: 'ده هزار نفر تمرین کردند',
+      subtitle: 'مصاحبه، بدونِ استرس',
+      narration: 'بیش از ده هزار نفر این تمرین را رفته‌اند؛ نوبتِ توست.',
+      duration: 6,
       stats: [
-        counting({ label: 'زمانِ صرفه‌جویی', value: '۸۰', hint: 'درصد', icon: 'bolt', trend: 'up', delta: '۸۰٪' }),
-        counting({ label: 'گزارش در هفته', value: '۵', hint: 'به‌جای ۲', icon: 'chart', trend: 'up', delta: '۱۵۰٪' }),
-        counting({ label: 'خطای دستی', value: '۰', hint: 'در گزارش', icon: 'check', trend: 'down', delta: '۱۰۰٪' }),
+        counting({ label: 'تمرین‌کننده', value: '۱۰٬۰۰۰', hint: 'نفر', icon: 'users', trend: 'up', delta: '۲۰٪' }),
+        counting({ label: 'مصاحبهٔ آزاد', value: '۳', hint: 'در هفته', icon: 'bolt', trend: 'flat', delta: '۰' }),
+        counting({ label: 'بازخورد', value: '۲', hint: 'دقیقه‌ای', icon: 'check', trend: 'up', delta: '۱۰۰٪' }),
       ],
     }),
     'up',
@@ -522,11 +530,11 @@ const aiTimeSaver = (): Scene[] => [
   ),
   motion(
     make<BulletsScene>('bullets', {
-      title: 'چطور؟',
-      subtitle: 'سه قدم',
-      narration: 'داده را وصل کن، پرسش را بپرس، گزارش را بگیر.',
+      title: 'سه قدمِ تمرین',
+      subtitle: 'همان چیزی که در صفحه می‌بینی',
+      narration: 'یک سؤال، یک جواب، یک بازخورد.',
       duration: 7,
-      bullets: ['داده‌ی کمپین را وصل کن', 'سؤال را به زبانِ خودت بپرس', 'گزارشِ آماده را بردار'],
+      bullets: ['سؤال می‌آید: «از خودت بگو»', 'جوابت را می‌گویی', 'بازخورد و نوبتِ بعدی'],
     }),
     'up',
     0.3,
@@ -534,29 +542,84 @@ const aiTimeSaver = (): Scene[] => [
 ];
 
 /* ------------------------------------------------------------------ */
-/* ۱۴ — تایپوگرافیِ تکرارشونده                                           */
+/* ۱۴ — دورهٔ شش‌ماهه (CTA)                                             */
 /* ------------------------------------------------------------------ */
 
-const kineticLoop = (): Scene[] => [
+const courseCta = (): Scene[] => [
+  motion(
+    make<OrgScene>('org', {
+      title: 'چهار دلیل برای این دوره',
+      subtitle: 'دورهٔ شش‌ماههٔ داده',
+      narration: 'چهار دلیل روی چهار برگه: شغل، آینده، بازارِ جهانی و حقوق.',
+      duration: 9,
+      org: {
+        nodes: [
+          { id: 'c1', title: 'شغلِ پرتقاضا', detail: 'بازارِ کار', mediaId: null, parentId: null },
+          { id: 'c2', title: 'آینده با AI', detail: 'مهارتِ روز', mediaId: null, parentId: 'c1' },
+          { id: 'c3', title: 'فرصتِ جهانی', detail: 'دورکاری', mediaId: null, parentId: 'c1' },
+          { id: 'c4', title: 'حقوقِ جذاب', detail: 'بازگشتِ سرمایه', mediaId: null, parentId: 'c1' },
+        ],
+        direction: 'vertical',
+        links: true,
+        beat: 0.5,
+        boxW: 0.5,
+        boxH: 0.12,
+        manual: false,
+        exit: true,
+      },
+    }),
+    'up',
+    0.3,
+  ),
   motion(
     make<TitleScene>('title', {
-      title: 'بگذار تکرار کنند',
-      subtitle: 'یک جمله، ده بار، با وزنِ متفاوت',
-      kicker: 'لوپ',
-      narration: 'یک جمله که ده بار تکرار می‌شود و هر بار درشت‌تر.',
-      duration: 6,
+      title: 'همین حالا تماس بگیر',
+      subtitle: 'ظرفیتِ هر دوره محدود است',
+      kicker: 'قدمِ بعدی',
+      narration: 'قابِ آخر: یک دعوتِ روشن، بدونِ حاشیه.',
+      duration: 4,
     }),
     'punch',
     0.26,
   ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۱۵ — نمونه‌کارِ فول‌استک                                              */
+/* ------------------------------------------------------------------ */
+
+const portfolioChips = (): Scene[] => [
   motion(
-    make<QuoteScene>('quote', {
-      title: 'جملهٔ لوپ',
-      subtitle: 'برای حفظ‌شدن',
-      narration: 'جمله‌ای کوتاه که تکرارش خسته‌کننده نشود.',
-      duration: 5,
-      quote: 'بگذار خودشان تکرار کنند.',
-      author: 'قاعدهٔ لوپ',
+    make<BulletsScene>('bullets', {
+      title: 'از فول‌استک تا ایجنت',
+      subtitle: 'چهار نوع محصول',
+      narration: 'چهار چیزی که می‌سازیم: پلتفرم، اپ، افزونه و ایجنت.',
+      duration: 8,
+      bullets: ['پلتفرمِ B2B SaaS', 'اپ موبایل', 'افزونهٔ کروم', 'ایجنتِ هوشِ مصنوعی'],
+    }),
+    'up',
+    0.32,
+  ),
+  motion(
+    make<SocialScene>('social', {
+      title: 'قابِ نمونه‌کار',
+      subtitle: 'کارتِ امنیت + داشبورد',
+      narration: 'نمونه‌کار، بعد لوگو.',
+      duration: 6,
+      social: {
+        layout: 'card',
+        platform: 'linkedin',
+        author: 'Somion Studio',
+        handle: 'somion.studio',
+        avatarId: null,
+        imageId: null,
+        caption: 'چهار محصول، یک تیم.',
+        hashtags: ['saas', 'fullstack'],
+        likes: '۰',
+        comments: '۰',
+        shares: '۰',
+        verified: false,
+      },
     }),
     'fade',
     0.3,
@@ -564,49 +627,43 @@ const kineticLoop = (): Scene[] => [
 ];
 
 /* ------------------------------------------------------------------ */
-/* ۱۵ — جست‌وجوی صوتی                                                    */
+/* ۱۶ — تایپوگرافیِ روزنامه‌ای                                            */
 /* ------------------------------------------------------------------ */
 
-const voiceSearch = (): Scene[] => [
+const newspaperKinetic = (): Scene[] => [
   motion(
-    make<BulletsScene>('bullets', {
-      title: 'جست‌وجو، حالا با حرف زدن',
-      subtitle: 'سه چیزی که عوض می‌شود',
-      narration: 'کوتاه بپرس، دقیق جواب بگیر، سریع برو.',
+    make<NewspaperScene>('newspaper', {
+      title: 'دانش، پایهٔ آینده',
+      subtitle: 'تیترِ روزنامه‌ای با هایلایت',
+      narration: 'تیترِ روزنامه‌ای، کلماتِ هایلایت‌شده و یک نتیجهٔ روشن.',
       duration: 8,
-      bullets: ['پرسشِ کوتاه، نه کلیدواژه', 'پاسخِ یک‌خطی، نه فهرستِ لینک', 'یک لمس تا انجامِ کار'],
+      newspaper: {
+        ...defaultNewspaper(),
+        kicker: 'تیترِ اول',
+        dateline: 'پرونده‌ی آموزش · آذر ۱۴۰۴',
+        lead:
+          'در بازارِ سختِ امروز، شرکت‌های بزرگ راه‌های تازه‌ای برای ماندن پیدا کرده‌اند؛ ' +
+          'ولی درسِ مشترکِ همه یک چیز است: تمرینِ منظم، پایهٔ دانش را می‌سازد.',
+        caption: 'کلاسِ تمرین؛ عکسِ آرشیو.',
+      },
+    }),
+    'fade',
+    0.3,
+  ),
+  motion(
+    make<StatsScene>('stats', {
+      title: 'نتیجه، در سه عدد',
+      subtitle: 'همان پیام، این بار با داده',
+      narration: 'سه عدد که پیام را می‌بندد.',
+      duration: 6,
+      stats: [
+        counting({ label: 'دانش‌آموز', value: '۲۴۰۰', hint: 'نفر', icon: 'users', trend: 'up', delta: '۱۵٪' }),
+        counting({ label: 'قبولی', value: '۹۲', hint: 'درصد', icon: 'check', trend: 'up', delta: '۶٪' }),
+        counting({ label: 'رشدِ بازار', value: '۴٫۸', hint: 'درصد', icon: 'chart', trend: 'up', delta: '۱٪' }),
+      ],
     }),
     'up',
-    0.32,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۱۶ — اسلایدهای شماره‌دار                                              */
-/* ------------------------------------------------------------------ */
-
-const sectionSlides = (): Scene[] => [
-  motion(
-    make<TitleScene>('title', {
-      title: 'بخشِ اول',
-      subtitle: 'زمینه و مسئله',
-      kicker: '۰۱',
-      narration: 'شروعِ بخشِ اول.',
-      duration: 4,
-    }),
-    'fade',
-    0.24,
-  ),
-  motion(
-    make<BulletsScene>('bullets', {
-      title: 'بخشِ دوم',
-      subtitle: 'آنچه ساختیم',
-      narration: 'سه چیزی که ساختیم.',
-      duration: 6,
-      bullets: ['یک تصمیمِ روشن', 'یک تیمِ کوچک', 'یک خروجیِ قابلِ نمایش'],
-    }),
-    'fade',
-    0.26,
+    0.3,
   ),
 ];
 
@@ -631,6 +688,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['نامِ محصول', 'چهار تا شش مرحله با وضعیت'],
     shape: 'vert',
     easing: 'gentle',
+    match: 'confirmed',
     make: crmSixWeeks,
   },
   {
@@ -651,6 +709,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['پنج مرحله', 'یک خط توضیح برای هر مرحله'],
     shape: 'vert',
     easing: 'smooth',
+    match: 'confirmed',
     make: seoIntentFunnel,
   },
   {
@@ -671,6 +730,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['سه عدد با واحد', 'چهار نسبتِ منطقه‌ای'],
     shape: 'vert',
     easing: 'smooth',
+    match: 'confirmed',
     make: worldMoneyMap,
   },
   {
@@ -691,6 +751,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['یک تیترِ دو-سه کلمه‌ای', 'یک شیء یا عکسِ شاخص (اختیاری)'],
     shape: 'vert',
     easing: 'dramatic',
+    match: 'confirmed',
     make: typoPoster,
   },
   {
@@ -711,6 +772,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['دو «نه» و یک «بله»', 'جملهٔ وعده'],
     shape: 'vert',
     easing: 'gentle',
+    match: 'confirmed',
     make: nobodyWants,
   },
   {
@@ -750,6 +812,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['سه خدمت', 'نام و لوگوی برند'],
     shape: 'vert',
     easing: 'snappy',
+    match: 'confirmed',
     make: digitalAgency,
   },
   {
@@ -770,6 +833,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['سه عدد با واحد', 'یک نسبتِ کلیدی'],
     shape: 'vert',
     easing: 'snappy',
+    match: 'confirmed',
     make: counterWave,
   },
   {
@@ -790,6 +854,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['سه شاخص با واحد', 'یکی-دو عددِ روند'],
     shape: 'vert',
     easing: 'smooth',
+    match: 'confirmed',
     make: liveDashboard,
   },
   {
@@ -810,6 +875,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['سه هزینه/فایده', 'یک کلمه‌ی کلیدیِ پایانی'],
     shape: 'square',
     easing: 'gentle',
+    match: 'confirmed',
     make: hexInfographic,
   },
   {
@@ -830,6 +896,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['بازه‌ی زمانی', 'دو-سه قابلیتِ کوتاه'],
     shape: 'wide',
     easing: 'gentle',
+    match: 'confirmed',
     make: minimalCalendar,
   },
   {
@@ -850,83 +917,92 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     needs: ['یک تیترِ سه‌کلمه‌ای', 'سه ترند'],
     shape: 'vert',
     easing: 'snappy',
+    match: 'confirmed',
     make: trendMontage,
   },
   {
-    id: 'mg-ai-time-saver',
-    name: 'صرفه‌جوییِ زمان با AI',
-    video: '35_VID_20261215_001903_649.mp4',
-    pin: null,
+    id: 'mg-interview-chat',
+    name: 'تمرینِ مصاحبه با چت',
+    video: '39_VID_20261215_005846_420.mp4',
+    pin: 'https://pin.it/2prUQRV8O',
+    pinTitle: 'Turn clicks into conversations that matter.',
+    match: 'likely',
     look:
-      'سفیدِ روشن با خطِ نقطه‌چین؛ تصویرهای ایزومتریکِ سه‌بعدی (میز، گوشی، نمودار) که روی صفحه شناورند؛ تیترِ سیاه با یک عبارتِ **هایلایتِ زردِ ماژیکی** («تا ۸۰٪ زمان کمتر») و پنلِ کوچکِ داده با دکمه‌های Contact/Message/Email. حسِ «مدرکِ داخلی».',
-    usage: 'کیس‌استادیِ AI، ویدیوی بهره‌وری، اسلایدِ نتایجِ پروژه.',
+      'گرادیانِ روشنِ سفید تا آبی-سبزِ محو؛ حباب‌های چتِ گرد که یکی‌یکی می‌آیند («از خودت بگو»، «من اپ‌های فول‌استک با جاوا می‌سازم»)، قرص‌های رنگیِ وضعیت (سبزِ «انجام شد»، بنفشِ «رایگان»)، نقطه‌های رنگیِ محو در پس‌زمینه و عددِ درشتِ «۱۰٬۰۰۰+» با جملهٔ «نوبتِ توست».',
+    usage: 'تبلیغِ اپِ آموزشی، ویدیوی «چطور کار می‌کند»، محتوای جذب برای مصاحبهٔ شغلی.',
     capabilities: [
-      'صحنه‌ی «شاخص‌ها» با شمارشِ درصد',
-      'صحنه‌ی «بولت‌ها» برای سه قدم',
-      'ورودِ «از پایین» با ریتمِ ۰٫۳',
-      'مدتِ ۱۴ ثانیه در دو پرده',
+      'صحنه‌ی «شاخص‌ها» با شمارشِ صعودیِ عددِ کاربران',
+      'صحنه‌ی «بولت‌ها» برای سه قدمِ گفت‌وگو',
+      'ورودِ پله‌ای ۰٫۳ ثانیه',
+      'مدتِ کوتاهِ ۶ + ۷ ثانیه برای دو پرده',
     ],
-    needs: ['یک عددِ نتیجه', 'سه قدمِ روش'],
+    needs: ['عددِ کاربران', 'سه قدمِ گفت‌وگو'],
     shape: 'vert',
     easing: 'smooth',
-    make: aiTimeSaver,
+    make: interviewChat,
   },
   {
-    id: 'mg-kinetic-loop',
-    name: 'تایپوگرافیِ لوپ',
-    video: '32_VID_20261215_001220_906.mp4',
-    pin: null,
+    id: 'mg-course-cta',
+    name: 'دوره، چهار دلیل و یک CTA',
+    video: '24_VID_20261215_000603_977.mp4',
+    pin: 'https://pin.it/4Ug9Y56AZ',
+    pinTitle: 'Let’s Connect.',
+    match: 'likely',
     look:
-      'رابطِ روشنِ گوشی (یادداشت با تیترِ «ایده»)، بعد جمله‌ی «بگذار تکرار کنند» که چند بار و هر بار درشت‌تر و پررنگ‌تر تکرار می‌شود؛ برشِ خیلی سریع بین قاب‌ها، تایپِ سیاهِ سنگین روی سفید.',
-    usage: 'قلابِ کوتاه، ویدیوی برند، محتوای «یک جمله» در ریلز.',
+      'آبی-سفیدِ شیشه‌ای با کارت‌های نیمه‌شفاف؛ «با یک دورهٔ شش‌ماهه در داده»، بعد «صنایعی که استخدام می‌کنند» با یک خطِ بنفشِ عمودی، چهار برگهٔ یادداشتِ رنگی با شماره‌های ۰۱ تا ۰۴ و در آخر «همین حالا تماس بگیر» با تایپِ بنفشِ درشت.',
+    usage: 'تبلیغِ دوره و بوت‌کمپ، صفحه‌ی ثبت‌نام، ویدیوی پایانِ وبینار.',
     capabilities: [
-      'صحنه‌ی «عنوان» با تیترِ کوتاه و kicker',
-      'صحنه‌ی «نقل‌قول» برای جملهٔ لوپ',
-      'حرکتِ «کوبش» برای تکرار',
-      'مدتِ کوتاهِ ۵–۶ ثانیه در هر پرده',
+      'صحنه‌ی «سازمانی» با چهار گرهِ شماره‌دار',
+      'صحنه‌ی «عنوان» برای قابِ CTA',
+      'ورودِ «از پایین» و «کوبش»',
+      'گامِ ۰٫۵ بین برگه‌ها',
     ],
-    needs: ['یک جملهٔ کوتاهِ تکراری', 'یک تصویرِ رابط (اختیاری)'],
+    needs: ['نامِ دوره', 'چهار دلیلِ کوتاه', 'جملهٔ دعوت'],
+    shape: 'vert',
+    easing: 'smooth',
+    make: courseCta,
+  },
+  {
+    id: 'mg-portfolio-chips',
+    name: 'نمونه‌کارِ فول‌استک',
+    video: '37_VID_20261215_005835_240.mp4',
+    pin: 'https://pin.it/1qkyGlP5K',
+    pinTitle: 'SaaS Product digital marketing agency in Hyderabad | iBrandLabs',
+    match: 'likely',
+    look:
+      'سفیدِ تمیز با کارتِ امنیتِ سرخ و کپشنِ ریز، بعد چیپ‌های رنگی با کادرِ نازک («پلتفرم‌های B2B SaaS»، «اپ موبایل»، «افزونهٔ کروم»، «ایجنت‌های AI») و سطرِ «از فول‌استک»؛ بعد داشبوردِ تیره روی گرادیانِ رنگی و شبکه‌ی نمونه‌کار با لوگوی «Somion».',
+    usage: 'معرفیِ استودیو یا آژانس، ویدیوی نمونه‌کار، پستِ لینکدین.',
+    capabilities: [
+      'صحنه‌ی «بولت‌ها» با چهار چیپِ کوتاه',
+      'صحنه‌ی «شبکه‌ی اجتماعی» به‌عنوان قابِ نمونه‌کار',
+      'ورودِ پله‌ای و محوِ نرم',
+      'کپشن و هشتگ روی قابِ آخر',
+    ],
+    needs: ['چهار نوع محصول', 'نامِ استودیو'],
+    shape: 'wide',
+    easing: 'smooth',
+    make: portfolioChips,
+  },
+  {
+    id: 'mg-newspaper-kinetic',
+    name: 'تیترِ روزنامه‌ای',
+    video: '16_VID_20261205_024845_274.mp4',
+    pin: 'https://pin.it/6hPVapTLm',
+    pinTitle: "Marketing isn't about selling. It's about solving",
+    match: 'likely',
+    look:
+      'کاغذِ کرمِ روزنامه‌ای با تیترِ سریف و ستون‌های متن؛ کلمه‌های کلیدی داخلِ کادرِ مشکیِ برجسته می‌نشینند و متن صفحه‌به‌صفحه عوض می‌شود؛ بعد تصویرِ داده‌ایِ آبی با سکه‌های طلایی و در آخر جملهٔ درشتِ «تمرینِ منظم، پایهٔ دانش را می‌سازد».',
+    usage: 'محتوای فکریِ برند، ویدیوی آموزشی، اسلایدِ «چرا این کار».',
+    capabilities: [
+      'صحنه‌ی «روزنامه» با تیتر و ستون‌های متن',
+      'صحنه‌ی «شاخص‌ها» برای بستنِ پیام با داده',
+      'حرکتِ محوِ سینمایی روی صفحه‌ی روزنامه',
+      'شمارشِ صعودی روی سه عددِ پایانی',
+    ],
+    needs: ['یک تیترِ خبری', 'سه عددِ نتیجه'],
     shape: 'vert',
     easing: 'dramatic',
-    make: kineticLoop,
-  },
-  {
-    id: 'mg-voice-search',
-    name: 'جست‌وجوی صوتی',
-    video: '10_VID_20261205_023727_896.mp4',
-    pin: null,
-    look:
-      'پس‌زمینه‌ی تیره با رابطِ جست‌وجو؛ قرص‌های سفیدِ کوتاه («جست‌وجو» و پیشنهادها) که یکی‌یکی می‌آیند، حلقه/نوارِ صدا و آیکونِ میکروفن؛ تایپِ سفید روی تیره و تأکیدِ روشن.',
-    usage: 'معرفیِ دستیارِ صوتی، ویدیوی قابلیتِ اپ، تبلیغِ جست‌وجو.',
-    capabilities: [
-      'صحنه‌ی «بولت‌ها» با سه خطِ کوتاه',
-      'ورودِ «از پایین» با ریتمِ ۰٫۳۲',
-      'مدتِ ۸ ثانیه',
-      'تیترِ دو‌بخشی',
-    ],
-    needs: ['سه قابلیتِ کوتاه', 'یک جملهٔ تیتر'],
-    shape: 'vert',
-    easing: 'smooth',
-    make: voiceSearch,
-  },
-  {
-    id: 'mg-section-slides',
-    name: 'اسلایدهای شماره‌دار',
-    video: '08_VID_20261205_023215_188.mp4',
-    pin: null,
-    look:
-      'آبیِ یکدستِ روشن با شماره‌ی درشتِ سفید وسطِ قاب (۰۱، ۰۲، ۰۳، ۰۴) و یک خطِ نازک؛ هر اسلاید یک شماره، بدونِ تصویر. ساده‌ترین شکلِ جداکننده‌ی بخش‌ها.',
-    usage: 'جداکننده‌ی بخش در ارائه، اسلایدِ «فصلِ بعد»، ویدیوی آموزشیِ بلند.',
-    capabilities: [
-      'صحنه‌ی «عنوان» با kickerِ شماره',
-      'حرکتِ محوِ آرام',
-      'مدتِ کوتاهِ ۴ ثانیه برای هر بخش',
-      'ترکیبِ دو صحنه: جداکننده + محتوا',
-    ],
-    needs: ['شماره و نامِ بخش', 'دو-سه خطِ محتوا'],
-    shape: 'wide',
-    easing: 'gentle',
-    make: sectionSlides,
+    make: newspaperKinetic,
   },
 ];
 

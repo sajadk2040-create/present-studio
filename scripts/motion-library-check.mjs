@@ -52,6 +52,8 @@ const REF_SHEETS = [
   'docs/refs/group-b-25-26-29-37.jpg',
   'docs/refs/group-c-09-31-02-12.jpg',
   'docs/refs/group-d-32-35-30-08.jpg',
+  'docs/refs/group-e-03-10-16-37.jpg',
+  'docs/refs/group-f-19-24-39-13.jpg',
 ];
 
 /**
@@ -190,25 +192,39 @@ add(
   `${countingPresets.length}/${claimsCount.length}`,
 );
 
-/* ---------- ۵. پین‌های تأییدشده ---------- */
-const confirmed = MOTION_EXAMPLES.filter((example) => example.pin);
-const strayPins = confirmed.filter((example) => !GIVEN_PINS.includes(example.pin));
-const dupPins = confirmed.filter(
-  (example, index) => confirmed.findIndex((other) => other.pin === example.pin) !== index,
-);
+/* ---------- ۵. پین‌ها و قطعیتِ نگاشت ---------- */
+const withPin = MOTION_EXAMPLES.filter((example) => example.pin);
+const confirmed = withPin.filter((example) => example.match === 'confirmed');
+const likely = withPin.filter((example) => example.match === 'likely');
+const strayPins = withPin.filter((example) => !GIVEN_PINS.includes(example.pin));
+const dupPins = withPin.filter((example, index) => withPin.findIndex((other) => other.pin === example.pin) !== index);
+
 add(
-  'پین‌های تأییدشده فقط از میانِ همان ۱۶ لینک‌اند و تکراری نیستند',
+  'پین‌ها فقط از میانِ همان ۱۶ لینک‌اند و تکراری نیستند',
   strayPins.length === 0 && dupPins.length === 0,
   [
     strayPins.length ? `ناشناخته: ${strayPins.map((e) => e.pin).join(', ')}` : '',
     dupPins.length ? `تکراری: ${dupPins.map((e) => e.pin).join(', ')}` : '',
   ]
     .filter(Boolean)
-    .join(' · ') || `${confirmed.length} پین تأییدشده، ${MOTION_EXAMPLES.length - confirmed.length} بی‌پین`,
+    .join(' · ') || `${withPin.length} پین، ${MOTION_EXAMPLES.length - withPin.length} بی‌پین`,
 );
 
-const noPinTitle = confirmed.filter((example) => !example.pinTitle?.trim());
-add('هر پینِ تأییدشده عنوانِ خوانده‌شده هم دارد', noPinTitle.length === 0, noPinTitle.map((e) => e.id).join(' · ') || 'کامل');
+add(
+  'هر پین یا «قطعی» است یا «احتمالی» — نه بی‌برچسب',
+  withPin.every((example) => example.match === 'confirmed' || example.match === 'likely'),
+  `${confirmed.length} قطعی، ${likely.length} احتمالی`,
+);
+
+const noPinTitle = withPin.filter((example) => !example.pinTitle?.trim());
+add('هر پین عنوانِ خوانده‌شده هم دارد', noPinTitle.length === 0, noPinTitle.map((e) => e.id).join(' · ') || 'کامل');
+
+const unrepresented = GIVEN_PINS.filter((pin) => !withPin.some((example) => example.pin === pin));
+add(
+  'تنها پینِ بی‌نمونه، همان لینکِ بازنشده است',
+  unrepresented.length === 1 && unrepresented[0] === 'https://pin.it/5smASg7xD',
+  unrepresented.join(', ') || 'هیچ',
+);
 
 /* ---------- ۶. برگه‌های مرجع ---------- */
 const missingSheets = REF_SHEETS.filter((file) => !existsSync(file));
@@ -217,8 +233,8 @@ add('برگه‌های مرجعِ فریم‌ها در docs/refs هست', missin
 /* ---------- ۷. جست‌وجو ---------- */
 const byCapability = searchPresets(motionPresets, 'شمارش');
 add('جست‌وجو در «امکانات ساخت» هم می‌گردد', byCapability.length > 0, `${byCapability.length} نتیجه برای «شمارش»`);
-const byUsage = searchPresets(motionPresets, 'ریلز');
-add('جست‌وجو در «کاربرد» هم می‌گردد', byUsage.length > 0, `${byUsage.length} نتیجه برای «ریلز»`);
+const byUsage = searchPresets(motionPresets, 'کیس‌استادی');
+add('جست‌وجو در «کاربرد» هم می‌گردد', byUsage.length > 0, `${byUsage.length} نتیجه برای «کیس‌استادی»`);
 
 /* ---------- گزارش ---------- */
 const failed = checks.filter((check) => !check.ok);
@@ -227,6 +243,6 @@ for (const check of checks) {
 }
 console.log(
   `\n${checks.length - failed.length}/${checks.length} بررسیِ کتابخانهٔ موشن‌گرافیک سبز — ` +
-    `${motionPresets.length} نمونه، ${sceneTotal} صحنه، ${confirmed.length} پینِ تأییدشده`,
+    `${motionPresets.length} نمونه، ${sceneTotal} صحنه، ${withPin.length} پین (${confirmed.length} قطعی، ${likely.length} احتمالی)`,
 );
 if (failed.length) process.exitCode = 1;

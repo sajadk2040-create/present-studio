@@ -166,6 +166,11 @@ export function PresetGallery({
                           <span className="preset-badge preset-badge-soft">{aspectLabel(preset.aspect)}</span>
                         ) : null}
                         {preset.unavailable ? <span className="preset-badge">باز نشد</span> : null}
+                        {preset.match === 'likely' ? (
+                          <span className="preset-badge preset-badge-soft" title="از موضوعِ ویدیو حدس زده شده؛ با تأییدِ تو قطعی می‌شود">
+                            پین: احتمالی
+                          </span>
+                        ) : null}
                       </span>
                       {isMotion ? (
                         <>

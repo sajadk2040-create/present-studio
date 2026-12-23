@@ -74,6 +74,8 @@ export interface Preset {
   sourceTitle?: string;
   /** نامِ فایلِ ویدیوی مرجع در برنچِ refs-videos (۲٫۳٫۰) */
   video?: string;
+  /** قطعیتِ نگاشتِ ویدیو به پین (۲٫۳٫۱) */
+  match?: 'confirmed' | 'likely';
   /** منبع باز نشد؛ دکمه‌ی درجِ کارت خاموش است */
   unavailable?: boolean;
 }
@@ -598,6 +600,7 @@ const motionPresets: Preset[] = MOTION_EXAMPLES.map((example) => {
     source: example.pin ?? undefined,
     sourceTitle: example.pinTitle,
     video: example.video,
+    match: example.match,
   };
 });
 
