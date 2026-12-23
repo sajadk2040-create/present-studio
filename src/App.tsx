@@ -135,6 +135,16 @@ import { CITIES, CITY_MAP } from './data/cities';
 import { toFa } from './lib/timeline';
 import { selectionContext } from './lib/selectionContext';
 import { revealForLayer } from './lib/layerTargets';
+import {
+  applyLook,
+  captureLook,
+  lookIsEmpty,
+  readLookClip,
+  writeLookClip,
+  type LookPasteMode,
+  type LookSnapshot,
+} from './lib/lookClip';
+import { textKeyFor } from './lib/selectionContext';
 import { LOAD_STAGE_LABELS, localTts } from './lib/localTts';
 import { normalizeAudioTrack, normalizeClip, type ClipAudioTrack } from './lib/clip';
 import type { LoopRegion } from './lib/loop';
@@ -1283,6 +1293,63 @@ export default function App() {
   const selectionCtx = useMemo(
     () => (selectedScene ? selectionContext(selectedScene, selectedLayers) : null),
     [selectedScene, selectedLayers],
+  );
+
+  /**
+   * «کپی/چسباندنِ ظاهر» (۲٫۱۸٫۰): یک بار کپی، هر تعداد چسباندن. در
+   * `localStorage` هم می‌ماند تا با بازکردنِ دوبارهٔ برنامه از دست نرود.
+   */
+  const [lookClip, setLookClip] = useState<LookSnapshot | null>(() => readLookClip());
+  const storeLook = useCallback((look: LookSnapshot | null) => {
+    setLookClip(look);
+    writeLookClip(look);
+  }, []);
+
+  const copySelectionLook = useCallback(() => {
+    if (!selectedScene || !selectionCtx || selectionCtx.kind === 'multi') return;
+    const styleKey = textKeyFor(selectionCtx, selectedScene);
+    const look = captureLook(
+      selectedScene,
+      selectionCtx.key,
+      selectionCtx.kind === 'text' ? selectionCtx.key : styleKey,
+      selectionCtx.label,
+    );
+    if (lookIsEmpty(look)) {
+      showToast('این مورد ظاهرِ جدا ندارد (همان پیش‌فرض است)؛ چیزی برای کپی نیست.');
+      return;
+    }
+    storeLook(look);
+    showToast(`ظاهرِ «${selectionCtx.label}» کپی شد — هر جا خواستی بچسبانش.`);
+  }, [selectedScene, selectionCtx, storeLook, showToast]);
+
+  const pasteSelectionLook = useCallback(
+    (mode: LookPasteMode) => {
+      if (!selectedScene || !selectionCtx || !lookClip) return;
+      const keys =
+        selectionCtx.kind === 'multi' ? selectionCtx.keys ?? [] : [selectionCtx.key];
+      if (!keys.length) return;
+      const styleKeys =
+        selectionCtx.kind === 'multi'
+          ? selectionCtx.styleKeys ?? []
+          : (() => {
+              const key = textKeyFor(selectionCtx, selectedScene);
+              return key ? [key] : [];
+            })();
+      updateScene(
+        applyLook(
+          selectedScene,
+          { keys, styleKeys, media: keys.includes('media') },
+          lookClip,
+          mode,
+        ),
+      );
+      showToast(
+        mode === 'replace'
+          ? `ظاهرِ «${lookClip.sourceLabel}» روی ${toFa(keys.length)} مورد نشست.`
+          : `ظاهرِ «${lookClip.sourceLabel}» به افکت‌های ${toFa(keys.length)} مورد اضافه شد.`,
+      );
+    },
+    [selectedScene, selectionCtx, lookClip, updateScene, showToast],
   );
 
   /**
@@ -3702,6 +3769,9 @@ export default function App() {
                     context={selectionCtx}
                     onChange={updateScene}
                     onShowAll={() => setSelectedLayers([])}
+                    look={lookClip}
+                    onCopyLook={copySelectionLook}
+                    onPasteLook={pasteSelectionLook}
                   />
                 ) : (
                   <SelectionInspector
@@ -3709,6 +3779,9 @@ export default function App() {
                     context={selectionCtx}
                     onChange={updateScene}
                     onShowAll={() => setSelectedLayers([])}
+                    look={lookClip}
+                    onCopyLook={copySelectionLook}
+                    onPasteLook={pasteSelectionLook}
                   />
                 )
               ) : (

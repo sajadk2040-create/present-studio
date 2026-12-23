@@ -28,6 +28,8 @@ import {
 } from '../lib/fxKits';
 import { fxLayersFor } from '../lib/fxStack';
 import { toFa } from '../lib/timeline';
+import { LookClipBar } from './LookClipBar';
+import type { LookPasteMode, LookSnapshot } from '../lib/lookClip';
 import type { Scene } from '../types';
 
 export function MultiSelectionInspector({
@@ -35,12 +37,19 @@ export function MultiSelectionInspector({
   context,
   onChange,
   onShowAll,
+  look = null,
+  onCopyLook,
+  onPasteLook,
 }: {
   scene: Scene;
   context: SelectionContext;
   onChange: (scene: Scene) => void;
   /** برگشت به پنلِ کاملِ صحنه */
   onShowAll: () => void;
+  /** کلیپ‌بوردِ «ظاهر» (۲٫۱۸٫۰) */
+  look?: LookSnapshot | null;
+  onCopyLook?: () => void;
+  onPasteLook?: (mode: LookPasteMode) => void;
 }) {
   const keys = context.keys ?? [];
   const groups = context.groups;
@@ -80,6 +89,15 @@ export function MultiSelectionInspector({
           همهٔ تنظیماتِ صحنه
         </button>
       </div>
+
+      {onPasteLook ? (
+        <LookClipBar
+          look={look}
+          canCopy={false}
+          onCopy={() => onCopyLook?.()}
+          onPaste={onPasteLook}
+        />
+      ) : null}
 
       <div className="sel-insp-split" aria-label="موردهای انتخاب‌شده">
         {(context.labels ?? []).map((label, index) => (

@@ -28,6 +28,8 @@ import {
   withPartStyle,
 } from '../lib/partStyle';
 import { MEDIA_STYLE_LIMITS, mediaFrameStyle, withMediaStyle } from '../lib/mediaStyle';
+import { LookClipBar } from './LookClipBar';
+import type { LookPasteMode, LookSnapshot } from '../lib/lookClip';
 import { toFa } from '../lib/timeline';
 import type { Scene } from '../types';
 
@@ -36,12 +38,19 @@ export function SelectionInspector({
   context,
   onChange,
   onShowAll,
+  look = null,
+  onCopyLook,
+  onPasteLook,
 }: {
   scene: Scene;
   context: SelectionContext;
   onChange: (scene: Scene) => void;
   /** برگشت به پنلِ کاملِ صحنه */
   onShowAll: () => void;
+  /** کلیپ‌بوردِ «ظاهر» (۲٫۱۸٫۰) */
+  look?: LookSnapshot | null;
+  onCopyLook?: () => void;
+  onPasteLook?: (mode: LookPasteMode) => void;
 }) {
   const groups = context.groups;
   const [group, setGroup] = useState<SelectionGroup>(groups[0]);
@@ -134,6 +143,15 @@ export function SelectionInspector({
           همهٔ تنظیماتِ صحنه
         </button>
       </div>
+
+      {onPasteLook ? (
+        <LookClipBar
+          look={look}
+          canCopy
+          onCopy={() => onCopyLook?.()}
+          onPaste={onPasteLook}
+        />
+      ) : null}
 
       <div className="sel-insp-tabs" role="tablist" aria-label="دستهٔ تنظیماتِ انتخاب">
         {groups.map((item) => (

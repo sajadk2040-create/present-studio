@@ -11993,6 +11993,18 @@ body.is-scene-dragging * {
   background: rgba(0, 0, 0, 0.14);
 }
 
+.sel-insp-look {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.sel-insp-look-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .sel-insp-style-head {
   display: flex;
   align-items: center;

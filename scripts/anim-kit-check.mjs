@@ -29,6 +29,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/layerTargets.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/layers.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/mediaStyle.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/lookClip.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -697,6 +698,80 @@ add(
     );
   })(),
   '۳ کلید · تک‌تایی = text',
+);
+
+/* ---------- ۱۸. کپی/چسباندنِ ظاهر (۲٫۱۸٫۰) ---------- */
+const lookSource = kit.withPartStyle(
+  kit.applyKitToTargets(narrated, ['item:0'], kit.BUILTIN_FX_KITS[0], 'append'),
+  'item:0:title',
+  { scale: 1.25, color: '#ffd166', weight: 800 },
+);
+const look = kit.captureLook(lookSource, 'item:0', 'item:0:title', 'کارتِ ۱');
+add(
+  'کپیِ ظاهر، استایل و افکت‌ها را با هم برمی‌دارد',
+  look &&
+    look.partStyle.scale === 1.25 &&
+    look.partStyle.color === '#ffd166' &&
+    look.fx.length === kit.fxLayersFor(lookSource, 'item:0').length,
+  kit.describeLook(look),
+);
+
+const pasted = kit.applyLook(narrated, { keys: ['item:1'], styleKeys: ['item:1:title'] }, look, 'replace');
+add(
+  'ظاهرِ کپی‌شده روی موردِ دیگر می‌نشیند (نه روی منبع)',
+  kit.partStyleOf(pasted.partStyle, 'item:1:title').scale === 1.25 &&
+    kit.fxLayersFor(pasted, 'item:1').length === look.fx.length &&
+    kit.partStyleOf(pasted.partStyle, 'item:0:title').scale === undefined,
+  'item:1:title ← ۱٫۲۵',
+);
+
+const many = kit.applyLook(
+  kit.applyKitToTargets(narrated, ['item:2'], kit.BUILTIN_FX_KITS[0], 'append'),
+  { keys: ['item:0', 'item:1', 'item:2'], styleKeys: ['item:0:title', 'item:1:title'] },
+  look,
+  'replace',
+);
+add(
+  'چسباندن روی چند مورد: افکت‌ها جایگزین و استایل روی هر دو متن',
+  kit.fxLayersFor(many, 'item:2').length === look.fx.length &&
+    kit.fxLayersFor(many, 'item:0').length === look.fx.length &&
+    kit.partStyleOf(many.partStyle, 'item:0:title').weight === 800 &&
+    kit.partStyleOf(many.partStyle, 'item:1:title').weight === 800,
+  '۳ مورد · جایگزینی',
+);
+
+const appendedLook = kit.applyLook(
+  kit.applyKitToTargets(narrated, ['item:0'], kit.BUILTIN_FX_KITS[0], 'append'),
+  { keys: ['item:0'] },
+  look,
+  'append',
+);
+add(
+  '«افزودن» روی افکت‌های قبلی اضافه می‌کند و «همان ظاهر» جایگزین',
+  kit.fxLayersFor(appendedLook, 'item:0').length > look.fx.length,
+  `${kit.fxLayersFor(appendedLook, 'item:0').length} لایه پس از افزودن`,
+);
+
+const mediaLook = kit.captureLook(
+  { ...narrated, mediaStyle: { radius: 4, blur: 3, dim: 0.3 } },
+  'media',
+  null,
+  'تصویر',
+);
+const mediaPasted = kit.applyLook(narrated, { keys: ['media'], media: true }, mediaLook, 'replace');
+add(
+  'قابِ تصویر هم کپی می‌شود، ولی فقط روی هدفِ تصویر',
+  mediaPasted.mediaStyle.radius === 4 &&
+    kit.applyLook(narrated, { keys: ['item:0'] }, mediaLook, 'replace').mediaStyle == null,
+  'گردی ۴ · blur ۳',
+);
+
+add(
+  'کلیپ‌بوردِ خالی/خراب پنل را نمی‌شکند',
+  kit.lookIsEmpty(kit.normalizeLookClip(null)) &&
+    kit.normalizeLookClip({ v: 2, fx: [] }) === null &&
+    kit.describeLook(null) === 'چیزی کپی نشده',
+  'null · نسخهٔ ناشناس → null',
 );
 
 const failed = checks.filter((check) => !check.ok);
