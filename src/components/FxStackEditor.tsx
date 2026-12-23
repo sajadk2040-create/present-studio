@@ -29,6 +29,7 @@ import {
   withFxLayer,
 } from '../lib/fxStack';
 import { KIT_DIRS, KIT_DIR_LABELS } from '../lib/animKit';
+import { OVERLAY_LABEL } from '../lib/overlays';
 import { toFa } from '../lib/timeline';
 import type { FxKind, Scene } from '../types';
 
@@ -59,6 +60,12 @@ const FX_PRESETS: Array<{ id: string; label: string; note: string; layers: Array
     label: 'زومِ آرام (کن‌برنز)',
     note: 'در کلِ مدت، بی‌صدا بزرگ می‌شود',
     layers: [{ kind: 'kenburns', mode: 'in', start: 0, duration: 4, amount: 0.8 }],
+  },
+  {
+    id: 'highlight',
+    label: 'هایلایتِ ماژیکی',
+    note: 'نوارِ رنگی پشتِ عنوان، با جهت و رنگ',
+    layers: [{ kind: 'highlight', mode: 'in', start: 0.25, duration: 0.7, amount: 0.8, dir: 'end', radius: 12 }],
   },
   {
     id: 'punch',
@@ -115,13 +122,19 @@ export function FxStackEditor({
         <span className="field-hint">{fxSummary(layers)}</span>
       </div>
 
-      <Field label="روی کدام قسمت؟" hint="کلِ صحنه یا هر آیتمِ آن؛ المان‌های رویدادی در گامِ بعد">
+      <Field label="روی کدام قسمت؟" hint="کلِ صحنه، هر آیتم، یا هر المانِ رویدادی (کالاوت، حلقه، چت…)">
         <Select value={target} onChange={(event) => setTarget(event.target.value)}>
           <option value="scene">کلِ صحنه</option>
           {items.map((item, index) => (
             <option key={item.id} value={`item:${index}`}>
               {item.label}
               {fxLayersFor(scene, `item:${index}`).length ? ' • افکت دارد' : ''}
+            </option>
+          ))}
+          {(scene.overlays ?? []).map((overlay) => (
+            <option key={overlay.id} value={`overlay:${overlay.id}`}>
+              المان: {overlay.title || OVERLAY_LABEL[overlay.kind]}
+              {fxLayersFor(scene, `overlay:${overlay.id}`).length ? ' • افکت دارد' : ''}
             </option>
           ))}
         </Select>
@@ -223,7 +236,36 @@ export function FxStackEditor({
                       ))}
                     </Select>
                   </Field>
-                  {layer.kind === 'slide' || layer.kind === 'rotate' ? (
+                  {layer.kind === 'highlight' ? (
+                    <>
+                      <Field label="رنگِ نوار" hint="خالی = لهجهٔ صحنه">
+                        <input
+                          className="input"
+                          type="color"
+                          value={layer.color || scene.accent || '#38e8c8'}
+                          onChange={(event) =>
+                            onPatch({
+                              fx: updateFxLayer(scene, target, layer.id, { color: event.target.value }).fx,
+                            })
+                          }
+                        />
+                      </Field>
+                      <Slider
+                        label="گردیِ نوار"
+                        value={Math.round(layer.radius ?? 12)}
+                        min={6}
+                        max={30}
+                        step={1}
+                        format={(value) => `${toFa(Math.round(value))} پیکسل`}
+                        onChange={(value) =>
+                          onPatch({
+                            fx: updateFxLayer(scene, target, layer.id, { radius: Math.round(value) }).fx,
+                          })
+                        }
+                      />
+                    </>
+                  ) : null}
+                  {layer.kind === 'slide' || layer.kind === 'rotate' || layer.kind === 'highlight' ? (
                     <Field label="سمت">
                       <Select
                         value={layer.dir}

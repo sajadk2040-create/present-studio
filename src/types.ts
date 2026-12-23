@@ -569,7 +569,8 @@ export type FxKind =
   | 'rotate'
   | 'unfold'
   | 'pop'
-  | 'kenburns';
+  | 'kenburns'
+  | 'highlight';
 
 /** جهتِ حرکت/ورود برای افکت‌های جابه‌جاشونده */
 export type FxMode = 'in' | 'out';
@@ -588,13 +589,17 @@ export interface FxLayer {
   mode: FxMode;
   dir: KitDir;
   easing: FxEasing;
+  /** رنگِ هایلایت (خالی = لهجهٔ صحنه) — فقط برای `kind: 'highlight'` */
+  color?: string;
+  /** گردیِ گوشهٔ نوارِ هایلایت (۶ تا ۳۰) */
+  radius?: number;
 }
 
 /** مرحله‌های «کیتِ حرکت» (۲٫۷٫۰) */
 export type KitEnterFx = 'fade' | 'slide' | 'rise' | 'pop' | 'zoom' | 'flip';
 export type KitExitFx = 'fade' | 'slide' | 'shrink' | 'drop';
 /** جهت: start/end = افقی (چپ/راست بر اساسِ جهتِ نوشتار)، up/down = عمودی */
-export type KitDir = 'start' | 'end' | 'up' | 'down';
+export type KitDir = 'start' | 'end' | 'up' | 'down' | 'center';
 /** بازشدن: کشوییِ عمودی (unfold) یا بزرگ‌شدن از مرکز (grow) */
 export type KitRevealMode = 'off' | 'unfold' | 'grow';
 

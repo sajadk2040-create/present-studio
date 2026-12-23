@@ -187,6 +187,55 @@ add(
   fx.fxSummary([fadeIn, zoomIn]),
 );
 
+/* ---------- ۸. هایلایت در پشته (۲٫۹٫۰) ---------- */
+const hl = {
+  ...kit.DEFAULT_FX_LAYER,
+  id: 'h',
+  order: 0,
+  kind: 'highlight',
+  mode: 'in',
+  start: 0.2,
+  duration: 0.6,
+  amount: 0.5,
+  dir: 'end',
+  radius: 99,
+  color: '#ffcc00',
+};
+const hlBefore = fx.composeFx([hl], 0.1);
+const hlMid = fx.composeFx([hl], 0.5);
+const hlDone = fx.composeFx([hl], 1);
+add(
+  'لایهٔ هایلایت پیش از شروع خالی است و بعد کشیده می‌شود',
+  hlBefore.band && hlBefore.band.progress < 0.02 && hlMid.band.progress > 0.2 && hlDone.band.progress > 0.95,
+  `progress: ${hlBefore.band.progress.toFixed(2)} → ${hlMid.band.progress.toFixed(2)} → ${hlDone.band.progress.toFixed(2)}`,
+);
+add(
+  'رنگ و گردیِ نوار از خودِ لایه می‌آید و گردی سقف دارد',
+  hlDone.band.color === '#ffcc00' && hlDone.band.radius <= 30 && hlDone.band.dir === 'end',
+  `${hlDone.band.color} · radius=${hlDone.band.radius} · dir=${hlDone.band.dir}`,
+);
+add(
+  'ضخامتِ نوار با شدت بزرگ می‌شود',
+  hlDone.band.thickness > 0.9 && hlDone.band.thickness < 1.6,
+  `thickness=${hlDone.band.thickness.toFixed(2)}`,
+);
+add(
+  'افکتِ بی‌هایلایت نوار نمی‌سازد',
+  fx.composeFx([fadeIn], 1).band === null,
+);
+
+/* ---------- ۹. کلیدِ قسمت‌ها ---------- */
+const multi = fx.normalizeFxMap({
+  scene: [{ id: 's', kind: 'fade', mode: 'in', start: 0, duration: 1, amount: 1, dir: 'down', easing: 'smooth' }],
+  'item:0': [{ id: 'i', kind: 'zoom', mode: 'in', start: 0, duration: 1, amount: 1, dir: 'down', easing: 'smooth' }],
+  'overlay:ovl-1': [{ id: 'o', kind: 'blur', mode: 'out', start: 1, duration: 1, amount: 1, dir: 'down', easing: 'smooth' }],
+});
+add(
+  'پشته برای صحنه، آیتم و المانِ رویدادی جدا نگه داشته می‌شود',
+  multi && Object.keys(multi).length === 3 && multi['overlay:ovl-1'][0].kind === 'blur',
+  multi ? Object.keys(multi).join(' · ') : 'null',
+);
+
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) {
   console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);

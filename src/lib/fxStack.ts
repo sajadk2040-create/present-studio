@@ -34,6 +34,7 @@ export const FX_KINDS: readonly FxKind[] = [
   'unfold',
   'pop',
   'kenburns',
+  'highlight',
 ];
 
 export const FX_KIND_LABELS: Record<FxKind, string> = {
@@ -45,6 +46,7 @@ export const FX_KIND_LABELS: Record<FxKind, string> = {
   unfold: 'بازشدنِ کشویی',
   pop: 'پاپ',
   kenburns: 'زومِ آرامِ سینمایی (کن‌برنز)',
+  highlight: 'هایلایت (نوارِ رنگی پشتِ متن)',
 };
 
 export const FX_MODE_LABELS: Record<'in' | 'out', string> = {
@@ -132,6 +134,8 @@ export function normalizeFxLayer(raw: unknown, order = 0): FxLayer | null {
       ? (input.dir as KitDir)
       : 'down',
     easing: isFxEasing(input.easing) ? input.easing : 'smooth',
+    color: typeof input.color === 'string' ? input.color : '',
+    radius: num(input.radius, 6, 30, 12),
   };
 }
 
@@ -223,6 +227,18 @@ export function moveFxLayer<T extends { fx?: Record<string, FxLayer[]> | null }>
 
 /* ---------------- محاسبهٔ حالت ---------------- */
 
+/** نوارِ هایلایتی که رندرر پشتِ متن می‌کشد */
+export interface FxBand {
+  color: string;
+  radius: number;
+  /** ضخامت نسبت به ارتفاعِ متن */
+  thickness: number;
+  /** ۰ تا ۱ — چقدر از نوار کشیده شده */
+  progress: number;
+  /** جهتِ کشیده‌شدن */
+  dir: KitDir;
+}
+
 export interface FxPose {
   alpha: number;
   blur: number;
@@ -231,9 +247,20 @@ export interface FxPose {
   scale: number;
   squash: number;
   rotate: number;
+  /** اگر لایهٔ هایلایت داشته باشیم */
+  band: FxBand | null;
 }
 
-export const NEUTRAL_FX: FxPose = { alpha: 1, blur: 0, dx: 0, dy: 0, scale: 1, squash: 1, rotate: 0 };
+export const NEUTRAL_FX: FxPose = {
+  alpha: 1,
+  blur: 0,
+  dx: 0,
+  dy: 0,
+  scale: 1,
+  squash: 1,
+  rotate: 0,
+  band: null,
+};
 
 function dirVector(dir: KitDir): { x: number; y: number } {
   switch (dir) {
@@ -294,6 +321,17 @@ export function composeFx(layers: readonly FxLayer[], local: number, end = 0): F
         const overshoot = Math.sin(Math.PI * Math.min(1, p)) * 0.08 * amount;
         const base = layer.mode === 'in' ? 0.86 + 0.14 * p : 1 - 0.14 * p;
         pose.scale *= base + overshoot;
+        break;
+      }
+      case 'highlight': {
+        const progress = layer.mode === 'in' ? p : 1 - p;
+        pose.band = {
+          color: layer.color?.trim() || '',
+          radius: Math.min(30, Math.max(6, layer.radius ?? 12)),
+          thickness: 0.6 + amount * 0.8,
+          progress: clamp01(progress),
+          dir: layer.dir,
+        };
         break;
       }
       case 'kenburns': {

@@ -37,7 +37,7 @@ import type {
 
 export const KIT_ENTER_FX: readonly KitEnterFx[] = ['fade', 'slide', 'rise', 'pop', 'zoom', 'flip'];
 export const KIT_EXIT_FX: readonly KitExitFx[] = ['fade', 'slide', 'shrink', 'drop'];
-export const KIT_DIRS: readonly KitDir[] = ['start', 'end', 'up', 'down'];
+export const KIT_DIRS: readonly KitDir[] = ['start', 'end', 'up', 'down', 'center'];
 export const KIT_REVEAL_MODES: readonly KitRevealMode[] = ['off', 'unfold', 'grow'];
 
 export const KIT_ENTER_LABELS: Record<KitEnterFx, string> = {
@@ -61,6 +61,7 @@ export const KIT_DIR_LABELS: Record<KitDir, string> = {
   end: 'از پایانِ سطر',
   up: 'از بالا',
   down: 'از پایین',
+  center: 'از وسط',
 };
 
 export const KIT_REVEAL_LABELS: Record<KitRevealMode, string> = {
@@ -199,6 +200,8 @@ function dirOffset(dir: KitDir, amount: number): { dx: number; dy: number } {
       return { dx: -amount, dy: 0 };
     case 'up':
       return { dx: 0, dy: -amount };
+    case 'center':
+      return { dx: 0, dy: 0 };
     case 'down':
     default:
       return { dx: 0, dy: amount };

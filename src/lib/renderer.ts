@@ -83,7 +83,7 @@ import {
   type ZoomState,
 } from './zoomFlow';
 import { itemKitAt, kitPoseAt, titleHighlightBand, titleHighlightProgress } from './animKit';
-import { fxPoseFor } from './fxStack';
+import { fxPoseFor, NEUTRAL_FX, type FxBand, type FxPose } from './fxStack';
 import {
   itemEnterAt,
   itemExitAt,
@@ -2783,6 +2783,15 @@ export class StageRenderer {
       }
     }
 
+    /* نوارِ هایلایتِ صحنه (۲٫۹٫۰) — پشتِ سرصفحه، پیش از رسمِ محتوا */
+    if (sceneFx.band) {
+      this.drawFxBand(
+        sceneFx.band,
+        { x: STAGE_W - 104 - 760, y: 96, w: 760, h: 64 },
+        sceneAccent,
+      );
+    }
+
     switch (span.scene.kind) {
       case 'map': {
         /*
@@ -3105,6 +3114,27 @@ export class StageRenderer {
    * تنظیم شود». اگر برای آن آیتم افکتی انتخاب نشده باشد `active: false` و حالتِ
    * خنثی برمی‌گردد، پس ظاهرِ پروژه‌های قدیمی عیناً حفظ می‌شود.
    */
+  /**
+   * نوارِ هایلایت (۲٫۹٫۰): نوارِ رنگی که پشتِ متن کشیده می‌شود — با رنگ،
+   * گردیِ گوشه، ضخامت و جهتِ خودش، به اندازهٔ پیشرفتِ همان لایه.
+   */
+  private drawFxBand(band: FxBand, rect: { x: number; y: number; w: number; h: number }, accent: string): void {
+    if (band.progress <= 0.01 || rect.w <= 0) return;
+    const ctx = this.ctx;
+    const h = rect.h * band.thickness;
+    const y = rect.y + (rect.h - h) / 2;
+    const w = rect.w * Math.min(1, band.progress);
+    const x =
+      band.dir === 'start'
+        ? rect.x
+        : band.dir === 'center'
+          ? rect.x + (rect.w - w) / 2
+          : rect.x + rect.w - w;
+    rr(ctx, x, y, w, h, Math.min(band.radius, Math.max(2, h / 2)));
+    ctx.fillStyle = hexToRgba(band.color || accent, 0.26);
+    ctx.fill();
+  }
+
   /** پایانِ نمایشِ یک آیتم: شروع + مدتِ نمایشش، وگرنه پایانِ صحنه */
   private itemEndAt(scene: Scene, index: number, from: number): number {
     const raw = scene.itemDuration?.[index];
@@ -3120,7 +3150,7 @@ export class StageRenderer {
     appear: number,
     fade: number,
     local: number,
-  ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean; blur: number } {
+  ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean; blur: number; band: FxBand | null } {
     const from = sceneItemStart(scene, index);
     return this.itemFxPose(scene, index, appear, fade, local, from, this.itemEndAt(scene, index, from));
   }
@@ -3133,7 +3163,7 @@ export class StageRenderer {
     local = 0,
     from = 0,
     end = 0,
-  ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean; blur: number } {
+  ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean; blur: number; band: FxBand | null } {
     const enter = itemEnterAt(scene, index);
     const exit = itemExitAt(scene, index);
     /**
@@ -3161,8 +3191,9 @@ export class StageRenderer {
             scale: pose.scale * stackPose.scale,
             squash: pose.squash * stackPose.squash,
             blur: stackPose.blur,
+            band: stackPose.band,
           }
-        : { ...pose, blur: 0 };
+        : { ...pose, blur: 0, band: null };
     if (kit) {
       const pose = kitPoseAt(kit, local, from, Math.max(from + 0.1, end || scene.duration || local));
       const merged = mergeStack({
@@ -3183,7 +3214,7 @@ export class StageRenderer {
       if (stackOn) {
         return { ...mergeStack(neutral), active: true, hasEnter: false, hasExit: false };
       }
-      return { ...neutral, blur: 0, active: false, hasEnter: false, hasExit: false };
+      return { ...neutral, blur: 0, band: null, active: false, hasEnter: false, hasExit: false };
     }
     const t = clamp(appear, 0, 1);
     const out = clamp(1 - fade, 0, 1);
@@ -12004,6 +12035,10 @@ export class StageRenderer {
         ctx.fillRect(STAGE_W - 124, y - 8 - slide, 4, 66);
       }
 
+      /* نوارِ هایلایتِ همین ردیف (۲٫۹٫۰) — پشتِ متن، پیش از شماره و متن */
+      if (fx.band) {
+        this.drawFxBand(fx.band, { x: 168, y: y - 18 - slide, w: STAGE_W - 340, h: 72 }, accent);
+      }
       drawPill(
         ctx,
         STAGE_W - 118 - 56,
@@ -12340,10 +12375,17 @@ export class StageRenderer {
        */
       const exit = clamp(1 - remaining / OVERLAY_EXIT_SECONDS);
       const opacity = clamp(item.opacity ?? 1, 0, 1);
+      /**
+       * پشتهٔ افکت روی المان‌های رویدادی (۲٫۹٫۰): هر المان کلیدِ خودش را دارد
+       * (`overlay:<id>`)، پس کال‌اوت و حلقه و چت هم مثلِ کارت‌ها هر تعداد افکت
+       * و هر ترتیبی می‌گیرند.
+       */
+      const stack = fxPoseFor(scene, `overlay:${item.id}`, local - start, visible);
       this.drawOverlayItem(item, this.ease(t), pal, accent, {
         alpha: opacity,
         exit,
         age: Math.max(0, local - start),
+        fx: stack,
       });
     });
     ctx.restore();
@@ -12354,7 +12396,7 @@ export class StageRenderer {
     t: number,
     pal: Palette,
     accent: string,
-    options: { alpha?: number; age?: number; exit?: number } = {},
+    options: { alpha?: number; age?: number; exit?: number; fx?: FxPose } = {},
   ): void {
     const ctx = this.ctx;
     const cx = clamp(item.x ?? 0.5, 0, 1) * STAGE_W;
@@ -12370,12 +12412,17 @@ export class StageRenderer {
     const enter = overlayEnterPose(item.anim, t, fromRight);
     const exit = overlayExitPose(item.animOut, options.exit ?? 0, fromRight);
     const rotate = clamp(item.rotate ?? 0, -45, 45) * (Math.PI / 180);
+    const stack = options.fx ?? NEUTRAL_FX;
     ctx.save();
-    ctx.globalAlpha *= clamp(alpha * enter.alpha * exit.alpha, 0, 1);
-    ctx.translate(cx + enter.dx + exit.dx, cy + enter.dy + exit.dy);
-    if (rotate) ctx.rotate(rotate);
-    const uniform = scale * enter.scale * exit.scale;
-    ctx.scale(uniform * enter.squash * exit.squash, uniform);
+    ctx.globalAlpha *= clamp(alpha * enter.alpha * exit.alpha * stack.alpha, 0, 1);
+    if (stack.blur > 0.05) ctx.filter = `blur(${stack.blur.toFixed(2)}px)`;
+    ctx.translate(cx + enter.dx + exit.dx + stack.dx, cy + enter.dy + exit.dy + stack.dy);
+    if (rotate || stack.rotate) ctx.rotate(rotate + stack.rotate);
+    const uniform = scale * enter.scale * exit.scale * stack.scale;
+    ctx.scale(uniform * enter.squash * exit.squash * stack.squash, uniform);
+    if (stack.band) {
+      this.drawFxBand(stack.band, { x: -150, y: -40, w: 300, h: 80 }, accent);
+    }
     switch (item.kind) {
       case 'callout':
         this.drawCalloutOverlay(item, t, pal, accent);
@@ -13584,6 +13631,9 @@ export class StageRenderer {
       ctx.fillStyle = accent;
       ctx.fill();
 
+      if (fx.band) {
+        this.drawFxBand(fx.band, { x: x + 16, y: y + 54 + lift, w: cardW - 32, h: 34 }, accent);
+      }
       drawText(ctx, stat.label, x + cardW - 30, y + 78 + lift, {
         size: 18,
         weight: 600,
@@ -13937,6 +13987,10 @@ export class StageRenderer {
        * نوارِ هایلایتِ عنوان (۲٫۷٫۰): اگر برای این کارت تنظیم شده باشد، رنگ،
        * ضخامت، گردی و جهتِ خودش را دارد؛ وگرنه همان نوارِ پیش‌فرضِ نسخه‌های قبل.
        */
+      /* نوارِ هایلایتِ پشتهٔ افکت روی عنوانِ همین کارت (۲٫۹٫۰) */
+      if (fx.band) {
+        this.drawFxBand(fx.band, { x: x + 16, y: titleY - 26, w: cardW - 32, h: 34 }, accent);
+      }
       const titleHl = stat.titleHighlight ?? null;
       const sweep = titleHl
         ? titleHighlightProgress(titleHl, elapsedHere)
