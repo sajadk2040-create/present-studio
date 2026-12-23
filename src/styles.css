@@ -11993,6 +11993,48 @@ body.is-scene-dragging * {
   background: rgba(0, 0, 0, 0.14);
 }
 
+.fx-stack-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
+}
+
+.fx-stack-axis {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 2px 2px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-stack-tick {
+  opacity: 0.75;
+}
+
+.fx-stack-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.fx-stack-row-name {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fx-stack-row .fx-track-wrap {
+  padding: 0;
+}
+
 .fx-track-wrap {
   display: flex;
   align-items: center;

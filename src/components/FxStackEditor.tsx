@@ -59,6 +59,7 @@ import {
 } from '../lib/fxParts';
 import { sceneHasImage } from '../lib/mediaStyle';
 import { FxLayerTrack } from './FxLayerTrack';
+import { FxStackTimeline } from './FxStackTimeline';
 import { fxTrackSpan } from '../lib/fxTrack';
 import { KIT_DIRS, KIT_DIR_LABELS } from '../lib/animKit';
 import { OVERLAY_LABEL } from '../lib/overlays';
@@ -99,6 +100,8 @@ export function FxStackEditor({
   const [kitName, setKitName] = useState('');
   const [userKits, setUserKits] = useState<FxKit[]>(() => readUserKits());
   const [savedName, setSavedName] = useState('');
+  /** نمای هم‌زمانِ همهٔ نوارها روی یک محور (۲٫۲۱٫۰) */
+  const [timelineOpen, setTimelineOpen] = useState(false);
   /** آخرین کیتی که درج شد؛ دکمهٔ «روی بقیهٔ آیتم‌ها» همین را پخش می‌کند */
   const [activeKit, setActiveKit] = useState<FxKit>(BUILTIN_FX_KITS[0]);
   const layers = fxLayersFor(scene, target);
@@ -180,7 +183,28 @@ export function FxStackEditor({
             ▶ پیش‌نمایشِ همه
           </button>
         ) : null}
+        <button
+          type="button"
+          className={`sel-insp-chip${timelineOpen ? ' is-active' : ''}`}
+          disabled={!layers.length}
+          aria-expanded={timelineOpen}
+          onClick={() => setTimelineOpen((value) => !value)}
+          title="همهٔ انیمیشن‌های این قسمت روی یک محور، برای دیدنِ هم‌پوشانی و ترتیب"
+        >
+          نمای هم‌زمان
+        </button>
       </div>
+
+      {timelineOpen && layers.length ? (
+        <FxStackTimeline
+          layers={layers}
+          span={trackSpan}
+          onChange={(id, patch) =>
+            onPatch({ fx: updateFxLayer(scene, target, id, patch).fx })
+          }
+          onPreview={onPreview ? (subset) => onPreview(subset, target) : undefined}
+        />
+      ) : null}
 
       {!lockTarget ? (
       <Field label="روی کدام قسمت؟" hint="کلِ صحنه، هر آیتم، یا هر المانِ رویدادی (کالاوت، حلقه، چت…)">

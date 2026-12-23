@@ -102,3 +102,31 @@ export function fxTrackLabel(layer: Pick<FxLayer, 'start' | 'duration'>): string
   const fmt = (value: number) => faDigits(String(snapFx(value))).replace('.', '٫');
   return `از ${fmt(layer.start || 0)} · ${fmt(layer.duration || 0)} ثانیه`;
 }
+
+/**
+ * نمای هم‌زمان (۲٫۲۱٫۰): چند نوار روی یک محور.
+ *
+ * `fxOverlapCount` می‌گوید چند جفت انیمیشن روی هم می‌افتند — همان چیزی که در
+ * نمای تک‌نواری دیده نمی‌شد و کاربر با چشم باید کشفش می‌کرد.
+ */
+export function fxOverlapCount(
+  layers: readonly Pick<FxLayer, 'start' | 'duration'>[],
+): number {
+  let pairs = 0;
+  for (let i = 0; i < layers.length; i += 1) {
+    const a = layers[i];
+    const aEnd = (a.start || 0) + (a.duration || 0);
+    for (let j = i + 1; j < layers.length; j += 1) {
+      const b = layers[j];
+      const bEnd = (b.start || 0) + (b.duration || 0);
+      if (Math.min(aEnd, bEnd) - Math.max(a.start || 0, b.start || 0) > 0.001) pairs += 1;
+    }
+  }
+  return pairs;
+}
+
+/** سه نشانهٔ محور: ابتدا، میانه و انتها — همه گِردشده تا با عددهای نوار یکی باشند */
+export function fxTimelineTicks(span: number): [number, number, number] {
+  const safe = Math.max(0.6, snapFx(span));
+  return [0, snapFx(safe / 2), safe];
+}

@@ -861,6 +861,49 @@ add(
   kit.fxTrackLabel({ start: 1.2, duration: 0.6 }),
 );
 
+/* ---------- ۲۱. نمای هم‌زمانِ انیمیشن‌ها (۲٫۲۱٫۰) ---------- */
+add(
+  'هم‌پوشانیِ انیمیشن‌ها شمرده می‌شود (چیزی که در تک‌نواری دیده نمی‌شد)',
+  kit.fxOverlapCount([
+    { start: 0, duration: 1 },
+    { start: 0.5, duration: 1 },
+  ]) === 1 &&
+    kit.fxOverlapCount([
+      { start: 0, duration: 0.5 },
+      { start: 1, duration: 0.5 },
+    ]) === 0 &&
+    kit.fxOverlapCount([
+      { start: 0, duration: 1 },
+      { start: 0.5, duration: 1 },
+      { start: 0.8, duration: 0.4 },
+    ]) === 3,
+  '۲ لایه = ۱ · بی‌هم‌پوشانی = ۰ · ۳ لایه = ۳',
+);
+
+add(
+  'نشانه‌های محور (۰، میانه، انتها) با گامِ رسمی گرد می‌شوند',
+  kit.fxTimelineTicks(6).join(' · ') === '0 · 3 · 6' &&
+    kit.fxTimelineTicks(0.2).join(' · ') === '0 · 0.3 · 0.6',
+  kit.fxTimelineTicks(6).join(' · '),
+);
+
+add(
+  'نوارهای نمای هم‌زمان همان ریاضیِ نوارِ تک‌نواری را دارند (یک منبعِ حقیقت)',
+  (() => {
+    const span = kit.fxTrackSpan(
+      [
+        { start: 0, duration: 0.6 },
+        { start: 1.5, duration: 0.9 },
+      ],
+      4,
+    );
+    const a = kit.fxTrackMetrics({ start: 0, duration: 0.6 }, span);
+    const b = kit.fxTrackMetrics({ start: 1.5, duration: 0.9 }, span);
+    return a.left === 0 && b.left > a.left && b.width > a.width && span >= 4;
+  })(),
+  'ستونِ دوم جلوتر و بلندتر',
+);
+
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) {
   console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);
