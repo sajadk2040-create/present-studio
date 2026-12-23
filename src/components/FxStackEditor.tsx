@@ -64,17 +64,20 @@ export function FxStackEditor({
   scene,
   onPatch,
   stageSelection = [],
+  initialTarget,
 }: {
   scene: Scene;
   onPatch: (patch: Partial<Scene>) => void;
   /** لایه‌های انتخاب‌شده روی بوم؛ یک کلیک، هدفِ پشته را همان می‌کند (۲٫۱۱٫۰) */
   stageSelection?: string[];
+  /** هدفِ اولیه — پنلِ «تنظیماتِ انتخاب» با همین باز می‌شود (۲٫۱۳٫۰) */
+  initialTarget?: string;
 }) {
   const items = useMemo(
     () => sceneLayers(scene).filter((layer) => layer.kind === 'item'),
     [scene],
   );
-  const [target, setTarget] = useState('scene');
+  const [target, setTarget] = useState(initialTarget ?? 'scene');
   const [open, setOpen] = useState<string | null>(null);
   const [tag, setTag] = useState<FxKitTag | null>(null);
   const [kitMode, setKitMode] = useState<FxKitApply>('append');

@@ -125,12 +125,14 @@ import {
 } from './lib/beats';
 import { HelpModal } from './components/HelpModal';
 import { PresetGallery } from './components/PresetGallery';
+import { SelectionInspector } from './components/SelectionInspector';
 import { normalizeMotion } from './lib/motion';
 import { ImportTextModal } from './components/ImportTextModal';
 import { StreetPicker, type PickedPoint } from './components/StreetPicker';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CITIES, CITY_MAP } from './data/cities';
 import { toFa } from './lib/timeline';
+import { selectionContext } from './lib/selectionContext';
 import { LOAD_STAGE_LABELS, localTts } from './lib/localTts';
 import { normalizeAudioTrack, normalizeClip, type ClipAudioTrack } from './lib/clip';
 import type { LoopRegion } from './lib/loop';
@@ -1270,6 +1272,15 @@ export default function App() {
   const selectedSceneLayers = useMemo(
     () => (selectedScene ? sceneLayers(selectedScene, { bpm: project.beats?.bpm }) : []),
     [selectedScene, project.beats?.bpm],
+  );
+
+  /**
+   * «تنظیماتِ همین انتخاب» (۲٫۱۳٫۰): هر چیزی روی بوم که انتخاب شود، پنل به
+   * کارتِ همان چیز تبدیل می‌شود؛ با نبودِ انتخاب، پنلِ کاملِ صحنه برمی‌گردد.
+   */
+  const selectionCtx = useMemo(
+    () => (selectedScene ? selectionContext(selectedScene, selectedLayers) : null),
+    [selectedScene, selectedLayers],
   );
 
   /**
@@ -3648,6 +3659,14 @@ export default function App() {
             ) : null}
 
             {tab === 'scene' && selectedScene ? (
+              selectionCtx ? (
+                <SelectionInspector
+                  scene={selectedScene}
+                  context={selectionCtx}
+                  onChange={updateScene}
+                  onShowAll={() => setSelectedLayers([])}
+                />
+              ) : (
               <Inspector
                 scene={selectedScene}
                 stageSelection={selectedLayers}
@@ -3740,6 +3759,7 @@ export default function App() {
                   );
                 }}
               />
+              )
             ) : null}
 
             {tab === 'project' ? (

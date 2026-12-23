@@ -11838,6 +11838,150 @@ body.is-scene-dragging * {
   opacity: 0.4;
 }
 
+/* ---------- تنظیماتِ همین انتخاب (۲٫۱۳٫۰) ---------- */
+
+.sel-insp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.sel-insp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sel-insp-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sel-insp-kicker {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.sel-insp-title {
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+
+.sel-insp-all {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.sel-insp-all:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.sel-insp-all:disabled {
+  opacity: 0.4;
+}
+
+.sel-insp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sel-insp-tab {
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.sel-insp-tab:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.sel-insp-tab:disabled {
+  opacity: 0.4;
+}
+
+.sel-insp-tab.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sel-insp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sel-insp-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sel-insp-chip {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.sel-insp-chip:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.sel-insp-chip:disabled {
+  opacity: 0.4;
+}
+
+.sel-insp-chip.is-active {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  color: var(--text);
+}
+
+.sel-insp-reset {
+  align-self: flex-start;
+  padding: 4px 9px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.sel-insp-reset:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.sel-insp-reset:disabled {
+  opacity: 0.4;
+}
+
+.sel-insp-foot {
+  margin: 0;
+}
+
 /* دکمهٔ «انتخاب‌شده روی بوم» (۲٫۱۱٫۰) */
 .fx-pick {
   padding: 5px 9px;

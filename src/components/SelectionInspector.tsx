@@ -1,0 +1,214 @@
+/**
+ * «تنظیماتِ همین انتخاب» (۲٫۱۳٫۰).
+ *
+ * خواستهٔ کاربر: «کلِ محیط مثلِ canvas باشد؛ هر چیزی را انتخاب کنیم و تنظیماتِ
+ * همان باز شود… تنظیماتِ شلوغ نشان داده نشود».
+ *
+ * وقتی چیزی روی بوم انتخاب است، جای فهرستِ بلندِ پنل، همین کارت می‌آید: فقط
+ * دسته‌هایی که برای همان انتخاب معنا دارند (متن، انیمیشن/افکت، جا و اندازه) و
+ * یک دکمهٔ «همهٔ تنظیماتِ صحنه» برای برگشتن به پنلِ کامل. هیچ تنظیماتی حذف
+ * نشده؛ فقط تا وقتی چیزی انتخاب است، پنهان می‌ماند.
+ */
+import { useMemo, useState } from 'react';
+import { Field, Slider, TextArea, TextInput } from './primitives';
+import { FxStackEditor } from './FxStackEditor';
+import { ITEM_OFFSET_LIMITS, itemScaleOf, layerOffset, withItemScale, withLayerOffset } from '../lib/layers';
+import { textTargetAt } from '../lib/textFields';
+import {
+  SELECTION_GROUP_LABELS,
+  textKeyFor,
+  type SelectionContext,
+  type SelectionGroup,
+} from '../lib/selectionContext';
+import { fxTargetLabel } from '../lib/fxParts';
+import { toFa } from '../lib/timeline';
+import type { Scene } from '../types';
+
+export function SelectionInspector({
+  scene,
+  context,
+  onChange,
+  onShowAll,
+}: {
+  scene: Scene;
+  context: SelectionContext;
+  onChange: (scene: Scene) => void;
+  /** برگشت به پنلِ کاملِ صحنه */
+  onShowAll: () => void;
+}) {
+  const groups = context.groups;
+  const [group, setGroup] = useState<SelectionGroup>(groups[0]);
+  const [fxTarget, setFxTarget] = useState(context.key);
+  const active = groups.includes(group) ? group : groups[0];
+  const textTarget = useMemo(
+    () => (context.textTargetId ? textTargetAt(scene, context.textTargetId) : null),
+    [scene, context.textTargetId],
+  );
+  const textKey = textKeyFor(context, scene);
+  const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
+  const index = context.itemIndex;
+
+  return (
+    <div className="sel-insp">
+      <div className="sel-insp-head">
+        <div>
+          <span className="sel-insp-kicker">انتخاب‌شده روی بوم</span>
+          <strong className="sel-insp-title">{context.label}</strong>
+          <span className="field-hint">{context.detail}</span>
+        </div>
+        <button type="button" className="sel-insp-all" onClick={onShowAll}>
+          همهٔ تنظیماتِ صحنه
+        </button>
+      </div>
+
+      <div className="sel-insp-tabs" role="tablist" aria-label="دستهٔ تنظیماتِ انتخاب">
+        {groups.map((item) => (
+          <button
+            key={item}
+            type="button"
+            role="tab"
+            aria-selected={active === item}
+            className={`sel-insp-tab${active === item ? ' is-active' : ''}`}
+            onClick={() => setGroup(item)}
+          >
+            {SELECTION_GROUP_LABELS[item]}
+          </button>
+        ))}
+      </div>
+
+      {active === 'text' ? (
+        textTarget && textTarget.fields.length ? (
+          <div className="sel-insp-body">
+            {textTarget.fields.map((field) => (
+              <Field
+                key={field.key}
+                label={field.label}
+                hint={field.key === textTarget.focusKey ? 'همان خطی که روی بوم انتخاب کردی' : undefined}
+              >
+                {field.multiline ? (
+                  <TextArea
+                    rows={2}
+                    value={field.value}
+                    placeholder={field.placeholder}
+                    onChange={(event) => onChange(field.apply(scene, event.target.value))}
+                  />
+                ) : (
+                  <TextInput
+                    value={field.value}
+                    placeholder={field.placeholder}
+                    onChange={(event) => onChange(field.apply(scene, event.target.value))}
+                  />
+                )}
+              </Field>
+            ))}
+            <p className="field-hint">
+              متن همین‌جا عوض می‌شود؛ حرکت، هایلایت و ترتیبش در تبِ «
+              {SELECTION_GROUP_LABELS.fx}» است.
+            </p>
+          </div>
+        ) : (
+          <p className="field-hint">این انتخاب متنی برای ویرایش ندارد.</p>
+        )
+      ) : null}
+
+      {active === 'fx' ? (
+        <div className="sel-insp-body">
+          {textKey ? (
+            <div className="sel-insp-split">
+              <button
+                type="button"
+                className={`sel-insp-chip${fxTarget === context.key ? ' is-active' : ''}`}
+                onClick={() => setFxTarget(context.key)}
+              >
+                کادرِ {fxTargetLabel(context.key)}
+              </button>
+              <button
+                type="button"
+                className={`sel-insp-chip${fxTarget === textKey ? ' is-active' : ''}`}
+                onClick={() => setFxTarget(textKey)}
+                title="هایلایت دقیقاً پشتِ حروفِ همین متن می‌نشیند"
+              >
+                {fxTargetLabel(textKey)}
+              </button>
+            </div>
+          ) : null}
+          <FxStackEditor
+            key={fxTarget}
+            scene={scene}
+            onPatch={patch}
+            initialTarget={fxTarget}
+            stageSelection={[]}
+          />
+        </div>
+      ) : null}
+
+      {active === 'layout' ? (
+        <div className="sel-insp-body">
+          {index !== null ? (
+            <>
+              <Slider
+                label="جابه‌جایی افقی"
+                value={Math.round(layerOffset(scene, index).x)}
+                min={-ITEM_OFFSET_LIMITS.x}
+                max={ITEM_OFFSET_LIMITS.x}
+                step={2}
+                format={(value) => `${toFa(Math.round(value))} پیکسل`}
+                onChange={(value) => patch({ itemOffset: offsetOf(scene, index, value, 'x') })}
+              />
+              <Slider
+                label="جابه‌جایی عمودی"
+                value={Math.round(layerOffset(scene, index).y)}
+                min={ITEM_OFFSET_LIMITS.y.min}
+                max={ITEM_OFFSET_LIMITS.y.max}
+                step={2}
+                format={(value) => `${toFa(Math.round(value))} پیکسل`}
+                onChange={(value) => patch({ itemOffset: offsetOf(scene, index, value, 'y') })}
+              />
+              <Slider
+                label="بزرگیِ کارت"
+                value={Math.round(itemScaleOf(scene, index) * 100)}
+                min={60}
+                max={180}
+                step={2}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) => onChange(withItemScale(scene, index, value / 100))}
+              />
+              <button
+                type="button"
+                className="sel-insp-reset"
+                onClick={() =>
+                  onChange(
+                    withLayerOffset(
+                      scene,
+                      { id: `item-${index}`, kind: 'item', index, label: '', start: 0, editable: true },
+                      null,
+                    ),
+                  )
+                }
+              >
+                برگرداندن به جای خودکار
+              </button>
+            </>
+          ) : (
+            <p className="field-hint">
+              جای سرصفحه از «همهٔ تنظیماتِ صحنه» → چیدمانِ صحنه تنظیم می‌شود. برای کارت‌ها و
+              المان‌ها همین تب جابه‌جایی و بزرگی را می‌دهد.
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      <p className="field-hint sel-insp-foot">
+        هر چیزِ دیگری روی بوم را کلیک کنی، همین کارت برای همان باز می‌شود.
+      </p>
+    </div>
+  );
+}
+
+/** جابه‌جاییِ یک محور را روی همان آیتم می‌نویسد و محورِ دیگر را نگه می‌دارد */
+function offsetOf(scene: Scene, index: number, value: number, axis: 'x' | 'y'): Scene['itemOffset'] {
+  const current = layerOffset(scene, index);
+  const next = axis === 'x' ? { x: value, y: current.y } : { x: current.x, y: value };
+  const layer = { id: `item-${index}`, kind: 'item' as const, index, label: '', start: 0, editable: true };
+  return withLayerOffset(scene, layer, next).itemOffset;
+}

@@ -55,6 +55,26 @@ export function layerOffset(scene: Scene, index: number): { x: number; y: number
   return { x: entry.x, y: entry.y };
 }
 
+/** بزرگیِ یک آیتم روی صحنه (۲٫۱۳٫۰) — همان عددی که رندرر می‌خواند */
+export function itemScaleOf(scene: Scene, index: number): number {
+  const raw = scene.itemScale?.[index];
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) return 1;
+  return Math.min(3, Math.max(0.3, value));
+}
+
+/** نوشتنِ بزرگیِ یک آیتم؛ ۱ یعنی برگشتن به اندازهٔ عادی */
+export function withItemScale(scene: Scene, index: number, scale: number): Scene {
+  const count = Math.max(index + 1, itemCount(scene), 1);
+  const list: (number | null)[] = Array.from({ length: count }, (_, i) => {
+    const value = Number(scene.itemScale?.[i]);
+    return Number.isFinite(value) && value > 0 ? Math.min(3, Math.max(0.3, value)) : null;
+  });
+  const tidy = Math.min(3, Math.max(0.3, scale));
+  list[index] = Math.abs(tidy - 1) < 0.001 ? null : Number(tidy.toFixed(3));
+  return { ...scene, itemScale: list.some((entry) => entry !== null) ? list : null };
+}
+
 /** ثبت/پاک‌کردن جابه‌جایی دستی یک آیتم */
 export function withLayerOffset(
   scene: Scene,

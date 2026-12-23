@@ -24,6 +24,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/fxStack.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxKits.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxParts.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/selectionContext.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -398,6 +399,65 @@ add(
     fx.fxPoseFor(tableScene, 'item:3', 1).band === null &&
     kit.fxTargetLabel('item:2:title') === 'عنوانِ کارتِ 3',
   'item:2 ✓ · item:2:title ✓ · item:3 خالی',
+);
+
+/* ---------- ۱۳. تنظیماتِ همین انتخاب (۲٫۱۳٫۰) ---------- */
+const bulletScene = {
+  id: 'sc1',
+  kind: 'bullets',
+  duration: 6,
+  title: 'عنوانِ صحنه',
+  subtitle: 'زیرعنوان',
+  accent: '#38e8c8',
+  bullets: [
+    { text: 'موردِ اول' },
+    { text: 'موردِ دوم' },
+  ],
+};
+
+const headingCtx = kit.selectionContext(bulletScene, ['heading']);
+add(
+  'انتخابِ عنوان، پنلِ متن + افکت را باز می‌کند (و نه چیزِ دیگر)',
+  headingCtx &&
+    headingCtx.kind === 'text' &&
+    headingCtx.key === 'heading' &&
+    headingCtx.groups.includes('text') &&
+    headingCtx.groups.includes('fx') &&
+    !headingCtx.groups.includes('layout') &&
+    headingCtx.textTargetId === 'heading',
+  headingCtx ? `${headingCtx.label} · ${headingCtx.groups.join('+')}` : 'null',
+);
+
+const itemCtx = kit.selectionContext(bulletScene, ['item-1']);
+add(
+  'انتخابِ کارت، تبِ «متن/افکت/جا و اندازه» را با کلیدِ همان کارت می‌دهد',
+  itemCtx &&
+    itemCtx.kind === 'item' &&
+    itemCtx.key === 'item:1' &&
+    itemCtx.itemIndex === 1 &&
+    itemCtx.groups.join('+') === 'text+fx+layout' &&
+    kit.textKeyFor(itemCtx, bulletScene) === 'item:1:title',
+  itemCtx ? `${itemCtx.key} · ${itemCtx.groups.join('+')}` : 'null',
+);
+
+add(
+  'بی‌انتخابی و شناسهٔ ناشناس، پنلِ کاملِ صحنه را برمی‌گرداند (null)',
+  kit.selectionContext(bulletScene, []) === null &&
+    kit.selectionContext(bulletScene, ['چیزِ-ناشناس']) === null,
+  'null',
+);
+
+add(
+  'انتخابِ المانِ رویدادی، دستهٔ متن ندارد ولی افکت و جا دارد',
+  (() => {
+    const withOverlay = {
+      ...bulletScene,
+      overlays: [{ id: 'ov1', kind: 'callout', title: 'کالاوت', x: 0.3, y: 0.4 }],
+    };
+    const ctx = kit.selectionContext(withOverlay, ['overlay:ov1']);
+    return ctx && ctx.kind === 'overlay' && ctx.groups.join('+') === 'fx+layout';
+  })(),
+  'fx+layout',
 );
 
 const failed = checks.filter((check) => !check.ok);
