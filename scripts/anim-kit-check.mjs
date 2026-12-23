@@ -31,6 +31,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/mediaStyle.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/lookClip.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxTrack.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/keyframes.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -928,6 +929,38 @@ add(
     return near(at(0.5), span / 2) && at(-1) === 0 && at(2) === span;
   })(),
   'نسبت ۰٫۵ = میانه',
+);
+
+/* ---------- ۲۳. فریم‌های کلیدی (۲٫۲۳٫۰) ---------- */
+add(
+  'سه فریمِ پیشنهادی = شروع، میانه، انتهای محور',
+  kit.keyframeTimes(6).join(' · ') === '0 · 3 · 6',
+  kit.keyframeTimes(6).join(' · '),
+);
+
+add(
+  'محورِ کوتاه، فریمِ تکراری نشان نمی‌دهد',
+  (() => {
+    const times = kit.keyframeTimes(0.3);
+    return times.length < 4 && new Set(times).size === times.length;
+  })(),
+  kit.keyframeTimes(0.3).join(' · '),
+);
+
+add(
+  'لحظهٔ شروعِ هر انیمیشن هم می‌تواند فریم بگیرد (بی‌تکرار و مرتب)',
+  kit.keyframeTimesForLayers([
+    { start: 1.2, duration: 0.6 },
+    { start: 0, duration: 0.4 },
+    { start: 1.2, duration: 0.3 },
+  ]).join(' · ') === '0 · 1.2' && kit.keyframeTimesForLayers([]).join(' · ') === '0',
+  '0 · 1.2',
+);
+
+add(
+  'برچسبِ فریم با ثانیهٔ گردشده و رقمِ فارسی نوشته می‌شود',
+  kit.describeKeyframe(1.2) === '۱٫۲ ثانیه' && kit.faSeconds(0.6) === '۰٫۶',
+  kit.describeKeyframe(1.2),
 );
 
 const failed = checks.filter((check) => !check.ok);

@@ -32,6 +32,7 @@ import { LookClipBar } from './LookClipBar';
 import type { LookPasteMode, LookSnapshot } from '../lib/lookClip';
 import { fxLayersFor, fxSummary } from '../lib/fxStack';
 import type { FxLayer } from '../types';
+import type { Keyframe } from '../lib/keyframes';
 import { toFa } from '../lib/timeline';
 import type { Scene } from '../types';
 
@@ -45,6 +46,8 @@ export function SelectionInspector({
   onPasteLook,
   onPreviewFx,
   onScrubFx,
+  keyframes = {},
+  onCaptureFrames,
 }: {
   scene: Scene;
   context: SelectionContext;
@@ -59,6 +62,9 @@ export function SelectionInspector({
   onPreviewFx?: (layers: FxLayer[], target: string) => void;
   /** خطِ زمانِ نمای هم‌زمان (۲٫۲۲٫۰) */
   onScrubFx?: (target: string, seconds: number) => void;
+  /** فریم‌های کلیدیِ هر هدف (۲٫۲۳٫۰) */
+  keyframes?: Record<string, Keyframe[]>;
+  onCaptureFrames?: (target: string) => void;
 }) {
   const groups = context.groups;
   const [group, setGroup] = useState<SelectionGroup>(groups[0]);
@@ -297,6 +303,8 @@ export function SelectionInspector({
               lockTarget
               onPreview={onPreviewFx}
               onScrub={onScrubFx}
+              frames={keyframes[fxTarget] ?? []}
+              onCaptureFrames={onCaptureFrames}
             />
           ) : (
             <p className="field-hint">

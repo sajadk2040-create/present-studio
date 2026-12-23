@@ -2604,6 +2604,23 @@ export class StageRenderer {
   }
 
   /** رندر کامل صحنه در زمان مشخص (خروجی: بوم 1600×900 منطقی) */
+  /**
+   * عکسِ یک لحظهٔ دلخواه (۲٫۲۳٫۰).
+   *
+   * همان مسیرِ رندرِ واقعی روی همین بوم اجرا می‌شود و بعد یک تصویرِ کوچکِ JPEG
+   * برمی‌گردد؛ پس «فریمِ کلیدی» چیزی جز همان فریمی نیست که در ویدیو دیده
+   * می‌شود. بعد از عکس‌برداری، فراخوان باید همان لحظهٔ فعلی را دوباره بکشد.
+   */
+  capture(project: Project, spans: SceneSpan[], time: number): string | null {
+    try {
+      this.draw(project, spans, time);
+      const canvas = this.ctx.canvas as HTMLCanvasElement;
+      return canvas.toDataURL('image/jpeg', 0.6);
+    } catch {
+      return null;
+    }
+  }
+
   draw(project: Project, spans: SceneSpan[], time: number): void {
     this.frameId += 1;
     this.routeCacheKey = '';

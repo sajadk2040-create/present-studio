@@ -61,6 +61,7 @@ import { sceneHasImage } from '../lib/mediaStyle';
 import { FxLayerTrack } from './FxLayerTrack';
 import { FxStackTimeline } from './FxStackTimeline';
 import { fxTrackSpan } from '../lib/fxTrack';
+import { describeKeyframe, type Keyframe } from '../lib/keyframes';
 import { KIT_DIRS, KIT_DIR_LABELS } from '../lib/animKit';
 import { OVERLAY_LABEL } from '../lib/overlays';
 import { toFa } from '../lib/timeline';
@@ -73,6 +74,8 @@ export function FxStackEditor({
   initialTarget,
   onPreview,
   onScrub,
+  frames = [],
+  onCaptureFrames,
   lockTarget = false,
 }: {
   scene: Scene;
@@ -89,6 +92,9 @@ export function FxStackEditor({
   onPreview?: (layers: FxLayer[], target: string) => void;
   /** «کِی روی بوم چه می‌بینی» — جابه‌جاییِ خطِ زمان روی محورِ هم‌زمان (۲٫۲۲٫۰) */
   onScrub?: (target: string, seconds: number) => void;
+  /** فریم‌های کلیدیِ همین هدف (۲٫۲۳٫۰) */
+  frames?: Keyframe[];
+  onCaptureFrames?: (target: string) => void;
   /** در پنلِ انتخاب، فقط همین مورد هدف است؛ فهرستِ بلندِ هدف‌ها پنهان می‌شود */
   lockTarget?: boolean;
 }) {
@@ -186,6 +192,16 @@ export function FxStackEditor({
             ▶ پیش‌نمایشِ همه
           </button>
         ) : null}
+        {onCaptureFrames ? (
+          <button
+            type="button"
+            className="sel-insp-chip"
+            onClick={() => onCaptureFrames(target)}
+            title="سه لحظهٔ محور (شروع/میانه/انتها) به‌صورت تصویرِ همان فریم"
+          >
+            ◻ فریم‌های کلیدی
+          </button>
+        ) : null}
         <button
           type="button"
           className={`sel-insp-chip${timelineOpen ? ' is-active' : ''}`}
@@ -197,6 +213,17 @@ export function FxStackEditor({
           نمای هم‌زمان
         </button>
       </div>
+
+      {frames.length ? (
+        <div className="fx-frame-grid" aria-label="فریم‌های کلیدی">
+          {frames.map((frame) => (
+            <figure key={frame.time} className="fx-frame">
+              <img className="fx-frame-img" src={frame.image} alt={describeKeyframe(frame.time)} />
+              <figcaption className="fx-frame-time">{describeKeyframe(frame.time)}</figcaption>
+            </figure>
+          ))}
+        </div>
+      ) : null}
 
       {timelineOpen && layers.length ? (
         <FxStackTimeline

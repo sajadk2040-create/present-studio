@@ -135,6 +135,9 @@ import { CITIES, CITY_MAP } from './data/cities';
 import { toFa } from './lib/timeline';
 import { selectionContext } from './lib/selectionContext';
 import { revealForLayer, targetStartTime } from './lib/layerTargets';
+import { keyframeTimes, type Keyframe } from './lib/keyframes';
+import { fxTrackSpan } from './lib/fxTrack';
+import { fxLayersFor } from './lib/fxStack';
 import {
   applyLook,
   captureLook,
@@ -1377,6 +1380,34 @@ export default function App() {
       player.seek(Math.min(player.total, at));
     },
     [player, spans, selectedIndex, selectedScene],
+  );
+
+  /**
+   * «فریم‌های کلیدی» (۲٫۲۳٫۰): سه لحظهٔ محور (شروع/میانه/انتها) از همان قسمت،
+   * هر کدام با عکسِ همان فریم. عکس از همان رندرِ واقعی گرفته می‌شود، بعد بوم به
+   * لحظهٔ فعلی برمی‌گردد تا کاربر چیزی از دست ندهد.
+   */
+  const [keyframes, setKeyframes] = useState<Record<string, Keyframe[]>>({});
+  const captureKeyframes = useCallback(
+    (target: string) => {
+      const renderer = rendererRef.current;
+      if (!renderer || !selectedScene) return;
+      const span = fxTrackSpan(fxLayersFor(selectedScene, target), selectedScene.duration);
+      const times = keyframeTimes(span);
+      const base = (spans[selectedIndex]?.start ?? 0) + targetStartTime(selectedScene, target);
+      const frames = times
+        .map((time) => ({ time, image: renderer.capture(project, spans, base + time) ?? '' }))
+        .filter((frame) => Boolean(frame.image));
+      /** بوم به همان لحظه‌ای برگردد که کاربر داشته است */
+      renderer.draw(project, spans, playheadRef.current);
+      if (!frames.length) {
+        showToast('عکسِ فریم گرفته نشد؛ دوباره امتحان کن.');
+        return;
+      }
+      setKeyframes((current) => ({ ...current, [target]: frames }));
+      showToast(`${toFa(frames.length)} فریمِ کلیدی ساخته شد.`);
+    },
+    [selectedScene, spans, selectedIndex, project, showToast],
   );
 
   /** پیش‌نمایش نباید بعد از بستنِ برنامه/عوض‌شدنِ صحنه آویزان بماند */
@@ -3850,6 +3881,8 @@ export default function App() {
                     onPasteLook={pasteSelectionLook}
                     onPreviewFx={(layers, target) => previewFx(target, layers)}
                     onScrubFx={(target, seconds) => scrubFx(target, seconds)}
+                    keyframes={keyframes}
+                    onCaptureFrames={captureKeyframes}
                   />
                 )
               ) : (
