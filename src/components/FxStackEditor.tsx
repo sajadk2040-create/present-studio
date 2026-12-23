@@ -1,13 +1,15 @@
 /**
- * ویرایشگرِ «پشتهٔ افکت» (۲٫۸٫۰).
+ * ویرایشگرِ «پشتهٔ افکت» (۲٫۸٫۰) + «کتابخانهٔ کیت» (۲٫۱۰٫۰).
  *
  * خواستهٔ کاربر: «برای هر قسمت بتونیم به هر تعداد [افکت] اضافه کنیم و ترتیبِ
- * نمایش را تعیین کنیم؛ فقط به کارت‌ها محدود نباشند».
+ * نمایش را تعیین کنیم؛ فقط به کارت‌ها محدود نباشند» و بعد «toolkit باشد، نه چند
+ * قالب؛ قابلِ کپی بین صحنه‌ها».
  *
- * هر «قسمت» (کلِ صحنه، یا هر کارت/ردیف/ستون/ویجت) یک پشتهٔ افکت دارد: هر
- * تعداد لایه، هر کدام با نوع، زمان و شدتِ خودش، و با فلش‌ها ترتیبشان عوض
- * می‌شود. افزودن/حذف/جابه‌جایی همان لحظه روی بوم اثر می‌گذارد، چون رندرر از
- * همین `scene.fx` می‌خواند.
+ * هر «قسمت» (کلِ صحنه، یا هر کارت/ردیف/ستون/ویجت، یا هر المانِ رویدادی) یک
+ * پشتهٔ افکت دارد: هر تعداد لایه، هر کدام با نوع، زمان و شدتِ خودش، و با
+ * فلش‌ها ترتیبشان عوض می‌شود. کیت‌ها بالای همین فهرست‌اند: یک کلیک «افزودن به
+ * پشته» یا «جایگزینیِ پشته»، و پشتهٔ هر قسمت را می‌شود با یک نام ذخیره کرد تا
+ * در صحنه‌های دیگر همان کیت را درج کرد.
  */
 import { useMemo, useState } from 'react';
 import { Field, Select, Slider } from './primitives';
@@ -28,55 +30,26 @@ import {
   updateFxLayer,
   withFxLayer,
 } from '../lib/fxStack';
+import {
+  BUILTIN_FX_KITS,
+  FX_KIT_TAGS,
+  FX_KIT_TAG_LABELS,
+  FX_KIT_TAG_NOTES,
+  applyKitToTarget,
+  applyKitToTargets,
+  countByTag,
+  filterFxKits,
+  makeUserKit,
+  readUserKits,
+  writeUserKits,
+  type FxKit,
+  type FxKitApply,
+  type FxKitTag,
+} from '../lib/fxKits';
 import { KIT_DIRS, KIT_DIR_LABELS } from '../lib/animKit';
 import { OVERLAY_LABEL } from '../lib/overlays';
 import { toFa } from '../lib/timeline';
 import type { FxKind, Scene } from '../types';
-
-/** پشته‌های آماده — یک کلیک، چند لایهٔ هم‌زمان */
-const FX_PRESETS: Array<{ id: string; label: string; note: string; layers: Array<Partial<typeof DEFAULT_FX_LAYER> & { kind: FxKind }> }> = [
-  {
-    id: 'soft-in',
-    label: 'ورودِ ملایم',
-    note: 'محو + زومِ کوچک از پایین',
-    layers: [
-      { kind: 'fade', mode: 'in', start: 0, duration: 0.6, amount: 0.9, dir: 'down' },
-      { kind: 'zoom', mode: 'in', start: 0, duration: 0.8, amount: 0.4 },
-      { kind: 'slide', mode: 'in', start: 0, duration: 0.7, amount: 0.25, dir: 'down' },
-    ],
-  },
-  {
-    id: 'cinematic-out',
-    label: 'خروجِ سینمایی',
-    note: 'بلور + محو + زومِ آرام در پایان',
-    layers: [
-      { kind: 'blur', mode: 'out', start: 1.6, duration: 1, amount: 0.7 },
-      { kind: 'fade', mode: 'out', start: 1.8, duration: 0.9, amount: 0.8 },
-      { kind: 'zoom', mode: 'out', start: 1.6, duration: 1.2, amount: 0.3 },
-    ],
-  },
-  {
-    id: 'kenburns',
-    label: 'زومِ آرام (کن‌برنز)',
-    note: 'در کلِ مدت، بی‌صدا بزرگ می‌شود',
-    layers: [{ kind: 'kenburns', mode: 'in', start: 0, duration: 4, amount: 0.8 }],
-  },
-  {
-    id: 'highlight',
-    label: 'هایلایتِ ماژیکی',
-    note: 'نوارِ رنگی پشتِ عنوان، با جهت و رنگ',
-    layers: [{ kind: 'highlight', mode: 'in', start: 0.25, duration: 0.7, amount: 0.8, dir: 'end', radius: 12 }],
-  },
-  {
-    id: 'punch',
-    label: 'کوبش + بازشدن',
-    note: 'کارتی باز می‌شود و پاپ می‌کند',
-    layers: [
-      { kind: 'unfold', mode: 'in', start: 0, duration: 0.5, amount: 1 },
-      { kind: 'pop', mode: 'in', start: 0.1, duration: 0.5, amount: 0.8 },
-    ],
-  },
-];
 
 export function FxStackEditor({
   scene,
@@ -91,7 +64,23 @@ export function FxStackEditor({
   );
   const [target, setTarget] = useState('scene');
   const [open, setOpen] = useState<string | null>(null);
+  const [tag, setTag] = useState<FxKitTag | null>(null);
+  const [kitMode, setKitMode] = useState<FxKitApply>('append');
+  const [kitName, setKitName] = useState('');
+  const [userKits, setUserKits] = useState<FxKit[]>(() => readUserKits());
+  const [savedName, setSavedName] = useState('');
+  /** آخرین کیتی که درج شد؛ دکمهٔ «روی بقیهٔ آیتم‌ها» همین را پخش می‌کند */
+  const [activeKit, setActiveKit] = useState<FxKit>(BUILTIN_FX_KITS[0]);
   const layers = fxLayersFor(scene, target);
+
+  const library = useMemo(() => [...BUILTIN_FX_KITS, ...userKits], [userKits]);
+  const tagCounts = useMemo(() => countByTag(library), [library]);
+  const visibleKits = useMemo(() => filterFxKits(library, tag), [library, tag]);
+  const itemTargets = useMemo(() => items.map((_, index) => `item:${index}`), [items]);
+  const bulkTargets = useMemo(
+    () => itemTargets.filter((item) => item !== target),
+    [itemTargets, target],
+  );
 
   const seconds = (value: number) => `${toFa(value.toFixed(2)).replace('.', '٫')} ثانیه`;
 
@@ -106,13 +95,30 @@ export function FxStackEditor({
     setOpen(layer.id);
   };
 
-  const addPreset = (presetLayers: Array<Partial<typeof DEFAULT_FX_LAYER> & { kind: FxKind }>) => {
-    let next = scene;
-    presetLayers.forEach((partial) => {
-      const layer = { ...DEFAULT_FX_LAYER, ...partial, id: newFxId(), order: fxLayersFor(next, target).length };
-      next = { ...next, fx: withFxLayer(next, target, layer).fx };
-    });
+  /** درجِ کیت روی قسمتِ انتخاب‌شده (افزودن یا جایگزینی) */
+  const insertKit = (kit: FxKit, targets?: string[]) => {
+    const next = targets?.length
+      ? applyKitToTargets(scene, targets, kit, kitMode)
+      : applyKitToTarget(scene, target, kit, kitMode);
     onPatch({ fx: next.fx });
+    setActiveKit(kit);
+    setOpen(null);
+  };
+
+  const saveKit = () => {
+    const kit = makeUserKit(kitName, layers);
+    if (!kit) return;
+    const next = [kit, ...userKits].slice(0, 40);
+    setUserKits(next);
+    writeUserKits(next);
+    setKitName('');
+    setSavedName(kit.name);
+  };
+
+  const deleteKit = (id: string) => {
+    const next = userKits.filter((kit) => kit.id !== id);
+    setUserKits(next);
+    writeUserKits(next);
   };
 
   return (
@@ -140,23 +146,140 @@ export function FxStackEditor({
         </Select>
       </Field>
 
-      <div className="motion-kit-presets">
-        {FX_PRESETS.map((preset) => (
+      {/* ---------- کتابخانهٔ کیت‌ها (۲٫۱۰٫۰) ---------- */}
+      <div className="fx-kit-head">
+        <span className="field-label">کیت‌ها</span>
+        <span className="field-hint">
+          {toFa(visibleKits.length)} از {toFa(library.length)} — روی هر قسمتی درج می‌شوند
+        </span>
+      </div>
+
+      <div className="preset-cats fx-kit-filters">
+        <button
+          type="button"
+          className={`preset-cat${tag === null ? ' is-active' : ''}`}
+          onClick={() => setTag(null)}
+        >
+          همه
+          <span className="preset-cat-count">{toFa(library.length)}</span>
+        </button>
+        {FX_KIT_TAGS.map((item) => (
           <button
-            key={preset.id}
+            key={item}
             type="button"
-            className="motion-kit-preset"
-            title={preset.note}
-            onClick={() => addPreset(preset.layers)}
+            className={`preset-cat${tag === item ? ' is-active' : ''}`}
+            title={FX_KIT_TAG_NOTES[item]}
+            onClick={() => setTag(tag === item ? null : item)}
           >
-            + {preset.label}
+            {FX_KIT_TAG_LABELS[item]}
+            <span className="preset-cat-count">{toFa(tagCounts[item])}</span>
           </button>
+        ))}
+      </div>
+
+      <div className="fx-kit-mode" role="group" aria-label="نحوهٔ درجِ کیت">
+        <span className="field-hint">درج:</span>
+        <button
+          type="button"
+          className={`fx-kit-mode-btn${kitMode === 'append' ? ' is-active' : ''}`}
+          onClick={() => setKitMode('append')}
+          aria-pressed={kitMode === 'append'}
+          title="لایه‌های کیت به پشتهٔ فعلی اضافه می‌شوند"
+        >
+          افزودن به پشته
+        </button>
+        <button
+          type="button"
+          className={`fx-kit-mode-btn${kitMode === 'replace' ? ' is-active' : ''}`}
+          onClick={() => setKitMode('replace')}
+          aria-pressed={kitMode === 'replace'}
+          title="پشتهٔ فعلیِ این قسمت با کیت عوض می‌شود"
+        >
+          جایگزینیِ پشته
+        </button>
+      </div>
+
+      <div className="fx-kit-grid">
+        {visibleKits.map((kit) => (
+          <div key={kit.id} className="fx-kit-wrap">
+            <button
+              type="button"
+              className="fx-kit"
+              title={`${kit.note}\n${kit.layers.map((layer) => FX_KIND_LABELS[layer.kind]).join(' ← ')}`}
+              onClick={() => insertKit(kit)}
+            >
+              <span className="fx-kit-name">{kit.name}</span>
+              <span className="fx-kit-note">{kit.note}</span>
+              <span className="fx-kit-chips">
+                {kit.tags.map((item) => (
+                  <span key={item} className="fx-kit-chip">
+                    {FX_KIT_TAG_LABELS[item]}
+                  </span>
+                ))}
+                <span className="fx-kit-chip fx-kit-chip-count">
+                  {toFa(kit.layers.length)} لایه
+                </span>
+              </span>
+            </button>
+            {userKits.some((mine) => mine.id === kit.id) ? (
+              <button
+                type="button"
+                className="fx-kit-del"
+                onClick={() => deleteKit(kit.id)}
+                aria-label={`حذفِ کیتِ ${kit.name}`}
+                title="حذفِ این کیت از کتابخانه"
+              >
+                ✕
+              </button>
+            ) : null}
+          </div>
         ))}
         <button type="button" className="motion-kit-preset is-add" onClick={() => addLayer()}>
           + افکتِ خالی
         </button>
       </div>
 
+      <div className="fx-kit-save">
+        <input
+          className="input"
+          type="text"
+          placeholder="نامِ کیتِ من…"
+          value={kitName}
+          maxLength={40}
+          onChange={(event) => {
+            setKitName(event.target.value);
+            setSavedName('');
+          }}
+        />
+        <button
+          type="button"
+          className="fx-kit-save-btn"
+          disabled={!layers.length || !kitName.trim()}
+          onClick={saveKit}
+          title="پشتهٔ همین قسمت با همین نام ذخیره می‌شود و در صحنه‌های دیگر هم دیده می‌شود"
+        >
+          {savedName ? 'ذخیره شد ✔' : 'ذخیرهٔ این پشته'}
+        </button>
+      </div>
+
+      {!layers.length ? (
+        <p className="field-hint">
+          این قسمت هنوز پشته‌ای ندارد؛ اول یک کیت را درج کن یا یک افکتِ خالی اضافه کن.
+        </p>
+      ) : null}
+
+      {bulkTargets.length ? (
+        <button
+          type="button"
+          className="fx-kit-all"
+          onClick={() => insertKit(activeKit, bulkTargets)}
+          title="کیتِ آخر با همین حالتِ درج، روی بقیهٔ آیتم‌های این صحنه هم می‌نشیند"
+        >
+          «{activeKit.name}» روی {toFa(bulkTargets.length)} آیتمِ دیگرِ این صحنه
+        </button>
+      ) : null}
+
+      {/* ---------- لایه‌های همین قسمت ---------- */}
       {layers.length ? (
         <div className="fx-layers">
           {layers.map((layer, index) => (
@@ -341,12 +464,7 @@ export function FxStackEditor({
             </div>
           ))}
         </div>
-      ) : (
-        <p className="field-hint">
-          هنوز افکتی روی این قسمت نیست. یکی از قالب‌های بالا را بزن یا «افکتِ خالی» را
-          اضافه کن؛ هر تعداد افکت می‌توانی روی هم بگذاری.
-        </p>
-      )}
+      ) : null}
     </div>
   );
 }

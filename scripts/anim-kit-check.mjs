@@ -22,6 +22,7 @@ await writeFile(
   [
     `export * from ${JSON.stringify(path.resolve('src/lib/animKit.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxStack.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/fxKits.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -234,6 +235,90 @@ add(
   'پشته برای صحنه، آیتم و المانِ رویدادی جدا نگه داشته می‌شود',
   multi && Object.keys(multi).length === 3 && multi['overlay:ovl-1'][0].kind === 'blur',
   multi ? Object.keys(multi).join(' · ') : 'null',
+);
+
+/* ---------- ۱۰. کتابخانهٔ کیت (۲٫۱۰٫۰) ---------- */
+const kits = kit.BUILTIN_FX_KITS;
+add(
+  'کتابخانهٔ کیت دست‌کم ۱۰ ابزارِ آماده دارد و همهٔ لایه‌هایش معتبرند',
+  kits.length >= 10 &&
+    kits.every(
+      (entry) => entry.layers.length > 0 && entry.layers.every((layer) => kit.isFxKind(layer.kind)),
+    ),
+  `${kits.length} کیت · ${kits.reduce((sum, entry) => sum + entry.layers.length, 0)} لایه`,
+);
+
+const enterKits = kit.filterFxKits(kits, 'enter');
+const highlightKits = kit.filterFxKits(kits, 'highlight');
+const zoomSearch = kit.filterFxKits(kits, null, 'زوم');
+add(
+  'صافیِ برچسب و جست‌وجو فقط ابزارهای مرتبط را نگه می‌دارد',
+  enterKits.length >= 3 &&
+    enterKits.every((entry) => entry.tags.includes('enter')) &&
+    highlightKits.length >= 2 &&
+    zoomSearch.length >= 2,
+  `ورود=${enterKits.length} · هایلایت=${highlightKits.length} · «زوم»=${zoomSearch.length}`,
+);
+
+const kitStack = kit.kitLayers(kits[0]);
+const kitStackAgain = kit.kitLayers(kits[0]);
+add(
+  'هر درج شناسهٔ تازه می‌سازد، پس دو درج دو پشتهٔ مستقل است',
+  kitStack.length === kits[0].layers.length &&
+    kitStack.every((layer, index) => layer.id !== kitStackAgain[index].id) &&
+    new Set(kitStack.map((layer) => layer.id)).size === kitStack.length,
+  `${kitStack.length} لایه · ${kitStack.map((layer) => layer.id).join(',')}`,
+);
+
+const kitScene = { fx: { 'item:0': [{ ...fadeIn, id: 'old', order: 0 }] } };
+const appended = kit.applyKitToTarget(kitScene, 'item:0', kits[3]);
+const replaced = kit.applyKitToTarget(kitScene, 'item:0', kits[3], 'replace');
+const untouched = kit.applyKitToTarget(kitScene, 'item:1', kits[3]);
+add(
+  'درجِ کیت هم «افزودن» دارد هم «جایگزینی»، و بقیهٔ قسمت‌ها دست‌نخورده می‌مانند',
+  appended.fx['item:0'].length === 1 + kits[3].layers.length &&
+    appended.fx['item:0'][0].id === 'old' &&
+    replaced.fx['item:0'].length === kits[3].layers.length &&
+    replaced.fx['item:0'][0].id !== 'old' &&
+    untouched.fx['item:0'].length === 1 &&
+    untouched.fx['item:1'].length === kits[3].layers.length,
+  `افزودن=${appended.fx['item:0'].length} · جایگزینی=${replaced.fx['item:0'].length}`,
+);
+
+const spreadScene = kit.applyKitToTargets({ fx: null }, ['item:0', 'item:1', 'item:2'], kits[0]);
+add(
+  'یک کیت روی چند قسمتِ صحنه با هم می‌نشیند (درجِ گروهی)',
+  Object.keys(spreadScene.fx).length === 3 &&
+    ['item:0', 'item:1', 'item:2'].every((key) => spreadScene.fx[key].length === kits[0].layers.length) &&
+    spreadScene.fx['item:0'][0].id !== spreadScene.fx['item:1'][0].id,
+  `${Object.keys(spreadScene.fx).join(' · ')}`,
+);
+
+const mine = kit.makeUserKit('کیتِ من', kitStack, 'ساخته‌شده از پشتهٔ همین قسمت');
+const myTags = kit.guessTags(kitStack);
+add(
+  'پشتهٔ هر قسمت با یک نام به کیتِ کتابخانه تبدیل می‌شود و برچسبِ خودکار می‌گیرد',
+  mine !== null &&
+    mine.name === 'کیتِ من' &&
+    mine.layers.length === kitStack.length &&
+    mine.layers.every((layer) => !('id' in layer) && !('order' in layer)) &&
+    myTags.includes('enter') &&
+    myTags.includes('zoom'),
+  mine ? `${mine.name} · ${myTags.join(',')}` : 'null',
+);
+
+const kept = kit.normalizeUserKits([
+  mine,
+  { id: mine.id, name: 'تکراری', layers: mine.layers },
+  { name: 'بی‌لایه', layers: [] },
+  { name: '', layers: mine.layers },
+  'x',
+  { name: 'خراب', layers: [{ kind: 'nope' }] },
+]);
+add(
+  'کیت‌های ذخیره‌شده سالم‌سازی می‌شوند: تکراری، بی‌لایه و نامعتبر حذف',
+  kept.length === 1 && kept[0].id === mine.id && kit.makeUserKit('', kitStack) === null,
+  `${kept.length} کیتِ سالم`,
 );
 
 const failed = checks.filter((check) => !check.ok);

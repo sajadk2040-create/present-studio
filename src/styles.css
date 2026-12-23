@@ -11664,3 +11664,176 @@ body.is-scene-dragging * {
   border-color: var(--border-strong);
   color: var(--text);
 }
+
+/* ---------- کتابخانهٔ کیتِ پشته (۲٫۱۰٫۰) ---------- */
+
+.fx-kit-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fx-kit-filters {
+  gap: 4px;
+}
+
+.fx-kit-mode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fx-kit-mode-btn {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.fx-kit-mode-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.fx-kit-mode-btn:disabled {
+  opacity: 0.4;
+}
+
+.fx-kit-mode-btn.is-active {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+}
+
+.fx-kit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+
+.fx-kit-wrap {
+  position: relative;
+  display: flex;
+}
+
+.fx-kit {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.14);
+  color: var(--text);
+  text-align: start;
+}
+
+.fx-kit:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.fx-kit:disabled {
+  opacity: 0.4;
+}
+
+.fx-kit-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.fx-kit-note {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.fx-kit-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.fx-kit-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.fx-kit-chip-count {
+  background: var(--bg-soft);
+}
+
+.fx-kit-del {
+  position: absolute;
+  inset-inline-end: 4px;
+  inset-block-start: 4px;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1;
+}
+
+.fx-kit-del:hover {
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--border));
+  color: var(--danger);
+}
+
+.fx-kit-del:disabled {
+  opacity: 0.4;
+}
+
+.fx-kit-save {
+  display: flex;
+  gap: 6px;
+}
+
+.fx-kit-save .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.fx-kit-save-btn {
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text);
+  font-size: var(--fs-xs);
+}
+
+.fx-kit-save-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.fx-kit-save-btn:disabled {
+  opacity: 0.4;
+}
+
+.fx-kit-all {
+  padding: 5px 9px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.fx-kit-all:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.fx-kit-all:disabled {
+  opacity: 0.4;
+}
