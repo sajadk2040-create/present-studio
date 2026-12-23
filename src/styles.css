@@ -11348,3 +11348,46 @@ body.is-scene-dragging * {
   font-size: var(--fs-xs);
   direction: ltr;
 }
+
+/* ---------- سلیقه و نوارِ رنگِ نمونه‌ها (۲٫۵٫۰) ---------- */
+
+.preset-tastes {
+  align-items: center;
+  padding-top: 2px;
+}
+
+.preset-tastes-label {
+  margin-inline-end: 2px;
+  color: var(--faint);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+}
+
+.preset-cat-count {
+  margin-inline-start: 4px;
+  color: var(--faint);
+  font-size: var(--fs-xs);
+}
+
+.preset-cat.is-active .preset-cat-count {
+  color: var(--text);
+}
+
+.preset-badge-style {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--text);
+}
+
+.preset-swatches {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+
+.preset-swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}

@@ -34,20 +34,27 @@ await writeFile(
   [
     `export * from ${JSON.stringify(path.resolve('src/lib/presets.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/motionLibrary.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/motionStyles.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
-const { MOTION_EXAMPLES } = await import(pathToFileURL(outfile).href);
+const { MOTION_EXAMPLES, STYLE_KITS, MOTION_TASTE_LABELS, styleKit } = await import(
+  pathToFileURL(outfile).href
+);
 await rm(dir, { recursive: true, force: true });
 
 const CONF = { confirmed: 'قطعی', likely: 'احتمالی' };
+/** اعدادِ فارسی برای متنِ برگه (هم‌خوان با بقیهٔ رابط) */
+const fa = (value) => String(value).replace(/[0-9]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
 const shapeLabel = { vert: '۹:۱۶', square: '۱:۱', wide: '۱۶:۹' };
 
 const rows = MOTION_EXAMPLES.map((example, index) => {
   const num = String(index + 1).padStart(2, '0');
-  const conf = example.pin ? CONF[example.match] ?? 'قطعی' : 'بی‌پین';
+  const conf = example.pin ? CONF[example.match] ?? 'قطعی' : example.video ? 'بی‌پین' : 'سبک';
   const pin = example.pin ? `[${example.pin.replace('https://pin.it/', '')}](${example.pin})` : '—';
-  return `| ${num} | ${example.name} | \`${example.video}\` | ${pin} | ${conf} | ${shapeLabel[example.shape]} |`;
+  const kit = styleKit(example.style);
+  const media = example.video ? `\`${example.video}\`` : `سبک · ${kit.name}`;
+  return `| ${num} | ${example.name} | ${media} | ${pin} | ${conf} | ${shapeLabel[example.shape]} | \`${kit.accent}\` |`;
 }).join('\n');
 
 const checklist = MOTION_EXAMPLES.map((example, index) => {
@@ -55,15 +62,17 @@ const checklist = MOTION_EXAMPLES.map((example, index) => {
   return [
     `### ${num}. ${example.name}`,
     '',
-    `- ویدیو: \`${example.video}\``,
+    example.video ? `- ویدیو: \`${example.video}\`` : `- ارجاعِ بصری: ${example.ref ?? '—'}`,
+    `- سبک: ${styleKit(example.style).name} (${MOTION_TASTE_LABELS[styleKit(example.style).taste]}) · پوستهٔ ${styleKit(example.style).theme} · لهجهٔ \`${styleKit(example.style).accent}\``,
     `- پین: ${example.pin ? example.pin : '— (تأیید نشده)'}`,
-    `- قطعیت: ${example.pin ? CONF[example.match] ?? 'قطعی' : 'بی‌پین'}`,
+    `- قطعیت: ${example.pin ? CONF[example.match] ?? 'قطعی' : example.video ? 'بی‌پین' : 'سبک‌محور (بدونِ پین)'}`,
     `- ظاهر (آنچه من دیدم): ${example.look}`,
     `- امکانات ساخت: ${example.capabilities.join(' · ')}`,
     '',
-    '- [ ] ظاهر در پنل به ویدیو می‌خورد',
-    '- [ ] نگاشت به پین درست است',
+    '- [ ] ظاهر در پنل به مرجع می‌خورد',
+    example.pin ? '- [ ] نگاشت به پین درست است' : '- [ ] این نمونهٔ سبک به کارِ من می‌آید',
     '- [ ] کاربرد/امکانات ساخت کامل است',
+    '- [ ] رنگ و حسِ حرکت با برندِ من می‌خواند',
     '',
   ].join('\n');
 }).join('\n');
@@ -74,9 +83,10 @@ const md = `# برگهٔ بازبینیِ نمونه‌های موشن‌گرا�
 همیشه با کد یکی است. برای بازبینی لازم نیست برنامه‌نویس باشی؛ سه راه داری:
 
 **۱) در خودِ برنامه (سریع‌ترین):** پیش‌نمایش را باز کن → «قالب‌های آماده» → دستهٔ
-«موشن‌گرافیک». ۱۶ کارت هست؛ هر کارت نامِ ویدیوی مرجع، «ظاهر»، «کاربرد»، چیپ‌های
-«امکانات ساخت» و «لازم است» را نشان می‌دهد. روی کارت بزن تا صحنه‌ها درج شوند، بعد
-پخش کن و با همان ویدیو مقایسه کن.
+«موشن‌گرافیک». ${fa(MOTION_EXAMPLES.length)} کارت هست؛ هر کارت نامِ ویدیوی مرجع (یا نامِ سبک)،
+نوارِ سه‌رنگ، «ظاهر»، «کاربرد»، چیپ‌های «امکانات ساخت» و «لازم است» را نشان می‌دهد.
+بالای فهرست هم صافیِ «سلیقه» هست (تیره / روشن / پاستیلی / لوکس). روی کارت بزن تا
+صحنه‌ها درج شوند و پوسته و رنگِ لهجه‌ی همان سبک هم بنشیند.
 
 **۲) برگه‌های فریم (شاهدِ چشمیِ من):** در \`docs/refs/\` — هر برگ، چهار ویدیو با چهار
 فریم. همان چیزی است که من دیدم:
@@ -90,7 +100,7 @@ ${REF_SHEETS.map(([file, label]) => `- ${label}: \`${file}\``).join('\n')}
 
 ## فهرستِ کوتاه
 
-| # | نمونه | ویدیو | پین | قطعیت | نسبت |
+| # | نمونه | مرجع | پین | قطعیت | نسبت | لهجه |
 |---|---|---|---|---|---|
 ${rows}
 
@@ -113,8 +123,17 @@ ${rows}
 احتمالی‌ها: ۱۲ ✖ ۱۳ ✔ ۱۴ ✔ ۱۵ ✖
 \`\`\`
 
-بعد من همان‌ها را درست می‌کنم، برچسبِ «احتمالی» را برمی‌دارم یا جابه‌جا می‌کنم، و
-دوباره با آزمون‌ها کامیت می‌کنم.
+بعد من همان‌ها را درست می‌کنم و دوباره با آزمون‌ها کامیت می‌کنم. (سریع‌ترین راه:
+دکمهٔ «بررسی نمونه‌ها» در خودِ پنل — زیرِ فهرست یک جملهٔ آماده می‌سازد.)
+
+---
+
+## سبک‌ها (${fa(STYLE_KITS.length)} سبک، ${fa(MOTION_EXAMPLES.length)} نمونه)
+
+${STYLE_KITS.map((kit) => {
+  const count = MOTION_EXAMPLES.filter((example) => example.style === kit.id).length;
+  return `- **${kit.name}** — ${MOTION_TASTE_LABELS[kit.taste]} · پوستهٔ \`${kit.theme}\` · لهجهٔ \`${kit.accent}\` · ${count} نمونه\n  ${kit.pitch}${kit.capcut ? ` (الگوی CapCut: ${kit.capcut})` : ''}`;
+}).join('\n')}
 
 ---
 

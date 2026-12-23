@@ -68,6 +68,7 @@ await writeFile(
   [
     `export * from ${JSON.stringify(path.resolve('src/lib/presets.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/motionLibrary.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/motionStyles.ts'))};`,
   ].join('\n'),
 );
 await build({
@@ -81,7 +82,16 @@ await build({
 const mod = await import(pathToFileURL(outfile).href);
 await rm(dir, { recursive: true, force: true });
 
-const { PRESETS, PRESET_CATEGORIES, PRESET_CATEGORY_LABELS, searchPresets, MOTION_EXAMPLES } = mod;
+const {
+  PRESETS,
+  PRESET_CATEGORIES,
+  PRESET_CATEGORY_LABELS,
+  searchPresets,
+  MOTION_EXAMPLES,
+  STYLE_KITS,
+  MOTION_TASTES,
+  MOTION_TASTE_LABELS,
+} = mod;
 
 const checks = [];
 const add = (name, ok, detail = '') => checks.push({ name, ok, detail });
@@ -94,17 +104,17 @@ add(
   PRESET_CATEGORIES.includes('motion') && Boolean(PRESET_CATEGORY_LABELS.motion),
   PRESET_CATEGORIES.join('، '),
 );
-add('شانزده نمونه در پنل هست', motionPresets.length === 16, `${motionPresets.length} نمونه`);
-add('شانزده رکورد در کتابخانه هست', MOTION_EXAMPLES.length === 16, `${MOTION_EXAMPLES.length} رکورد`);
+add('بیست‌وهفت نمونه در پنل هست', motionPresets.length === 27, `${motionPresets.length} نمونه`);
+add('بیست‌وهفت رکورد در کتابخانه هست', MOTION_EXAMPLES.length === 27, `${MOTION_EXAMPLES.length} رکورد`);
 
 const ids = motionPresets.map((preset) => preset.id);
 add('شناسه‌ی نمونه‌ها یکتاست', new Set(ids).size === ids.length, `${new Set(ids).size}/${ids.length}`);
 
-/* ---------- ۲. ویدیوی مرجع ---------- */
-const videos = MOTION_EXAMPLES.map((example) => example.video);
+/* ---------- ۲. منبعِ بصری: ویدیو یا ارجاعِ سبک ---------- */
+const videos = MOTION_EXAMPLES.map((example) => example.video).filter(Boolean);
 const videoFormat = videos.filter((name) => !/^\d{2}_.+\.(mp4|mov|m4v|webm)$/i.test(name));
 add(
-  'هر نمونه یک ویدیوی مرجع با نامِ استاندارد دارد',
+  'هر ویدیوی مرجع نامِ استاندارد دارد',
   videoFormat.length === 0,
   videoFormat.join(' · ') || `${videos.length} ویدیو`,
 );
@@ -114,8 +124,20 @@ add(
   `${new Set(videos).size}/${videos.length}`,
 );
 
-const noVideoInPreset = motionPresets.filter((preset) => !preset.video);
-add('نامِ ویدیو به کارتِ پنل هم می‌رسد', noVideoInPreset.length === 0, noVideoInPreset.map((p) => p.name).join(' · ') || 'کامل');
+/** نمونه‌های سبک‌محور ویدیو ندارند، پس باید ارجاعِ بصریِ صریح داشته باشند */
+const styleOnly = MOTION_EXAMPLES.filter((example) => !example.video);
+const noRef = styleOnly.filter((example) => !example.ref?.trim());
+add(
+  'هر نمونهٔ بی‌ویدیو ارجاعِ بصری (برگهٔ فریم) دارد',
+  noRef.length === 0,
+  noRef.map((example) => example.id).join(' · ') || `${styleOnly.length} نمونهٔ سبک‌محور`,
+);
+
+const videoMismatch = motionPresets.filter((preset) => {
+  const example = MOTION_EXAMPLES.find((item) => `motion-${item.id}` === preset.id);
+  return (example?.video || undefined) !== preset.video;
+});
+add('نامِ ویدیو به کارتِ پنل هم می‌رسد', videoMismatch.length === 0, videoMismatch.map((p) => p.name).join(' · ') || 'کامل');
 
 /* ---------- ۳. سه‌گانهٔ ظاهر/کاربرد/امکانات ---------- */
 const thin = motionPresets.filter(
@@ -235,6 +257,80 @@ const byCapability = searchPresets(motionPresets, 'شمارش');
 add('جست‌وجو در «امکانات ساخت» هم می‌گردد', byCapability.length > 0, `${byCapability.length} نتیجه برای «شمارش»`);
 const byUsage = searchPresets(motionPresets, 'کیس‌استادی');
 add('جست‌وجو در «کاربرد» هم می‌گردد', byUsage.length > 0, `${byUsage.length} نتیجه برای «کیس‌استادی»`);
+
+/* ---------- ۸. سبک‌ها و سلیقه‌ها (۲٫۵٫۰) ---------- */
+const kitIds = STYLE_KITS.map((kit) => kit.id);
+const unknownStyle = MOTION_EXAMPLES.filter((example) => !kitIds.includes(example.style));
+add(
+  'هر نمونه به یک سبکِ شناخته‌شده وصل است',
+  unknownStyle.length === 0,
+  unknownStyle.map((example) => `${example.id}:${example.style}`).join(' · ') || `${kitIds.length} سبک`,
+);
+
+const unusedKits = kitIds.filter((id) => !MOTION_EXAMPLES.some((example) => example.style === id));
+add('هر سبک دستِ‌کم یک نمونه دارد', unusedKits.length === 0, unusedKits.join(' · ') || 'کامل');
+
+const TAKE = ['dark', 'light', 'pastel', 'luxe'];
+const badTaste = STYLE_KITS.filter((kit) => !TAKE.includes(kit.taste));
+add(
+  'سلیقهٔ هر سبک از چهار گروهِ پوسته است',
+  badTaste.length === 0,
+  TAKE.map((taste) => `${MOTION_TASTE_LABELS[taste]}: ${MOTION_EXAMPLES.filter((example) => STYLE_KITS.find((kit) => kit.id === example.style)?.taste === taste).length}`).join(' · '),
+);
+
+const thinTaste = TAKE.filter(
+  (taste) =>
+    MOTION_EXAMPLES.filter((example) => STYLE_KITS.find((kit) => kit.id === example.style)?.taste === taste).length < 2,
+);
+add(
+  'هر سلیقه دستِ‌کم دو نمونه دارد (پوششِ سلیقه‌ها)',
+  thinTaste.length === 0 && MOTION_TASTES.length === TAKE.length,
+  thinTaste.length ? thinTaste.join(' · ') : TAKE.join(' · '),
+);
+
+const badHex = STYLE_KITS.filter((kit) => !/^#[0-9a-f]{6}$/i.test(kit.accent));
+const badSwatch = STYLE_KITS.filter((kit) => kit.swatches.length !== 3 || kit.swatches.some((c) => !/^#[0-9a-f]{6}$/i.test(c)));
+add(
+  'رنگِ لهجه و سه رنگِ نمایشیِ هر سبک معتبر است',
+  badHex.length === 0 && badSwatch.length === 0,
+  [...badHex, ...badSwatch].map((kit) => kit.id).join(' · ') || `${STYLE_KITS.length} سبک`,
+);
+
+const noStyleOnCard = motionPresets.filter((preset) => !preset.styleName || !preset.theme || !preset.accent || !preset.taste || (preset.swatches ?? []).length !== 3);
+add(
+  'هر کارتِ پنل سبک، پوسته، لهجه و نوارِ رنگ را با خودش دارد',
+  noStyleOnCard.length === 0,
+  noStyleOnCard.map((p) => p.name).join(' · ') || 'کامل',
+);
+
+const badType = MOTION_EXAMPLES.flatMap((example) =>
+  example
+    .make()
+    .filter((scene) => scene.typeStyle)
+    .filter(
+      (scene) =>
+        !['none', 'words', 'lines'].includes(scene.typeStyle.reveal) ||
+        !['none', 'underline'].includes(scene.typeStyle.guide),
+    )
+    .map((scene) => `${example.id}:${scene.kind}`),
+);
+add('پکِ تایپوگرافیِ نمونه‌ها مقدارِ معتبر دارد', badType.length === 0, badType.join(' · ') || 'کامل');
+
+const typedScenes = MOTION_EXAMPLES.flatMap((example) =>
+  example.make().filter((scene) => scene.typeStyle && scene.typeStyle.reveal !== 'none'),
+);
+add(
+  'الگوی «ورودِ کلمه‌به‌کلمه» دستِ‌کم در چند نمونه هست',
+  typedScenes.length >= 3,
+  `${typedScenes.length} صحنه`,
+);
+
+const withThemeInApp = motionPresets.filter((preset) => preset.theme && preset.accent);
+add(
+  'سبک با یک کلیک پوسته و رنگِ لهجه را ست می‌کند',
+  withThemeInApp.length === motionPresets.length,
+  `${withThemeInApp.length}/${motionPresets.length}`,
+);
 
 /* ---------- گزارش ---------- */
 const failed = checks.filter((check) => !check.ok);

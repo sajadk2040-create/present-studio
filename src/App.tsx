@@ -3906,13 +3906,20 @@ export default function App() {
            * ریلز/استوری ۹:۱۶، پست مربع و تیم‌ریویل افقی. نسبتِ تصویر و حسِ
            * حرکت همان‌جا ست می‌شود تا کاربر لازم نباشد دو جای دیگر را بگردد.
            */
-          if (preset.aspect || preset.easing) {
+          if (preset.aspect || preset.easing || preset.theme || preset.accent) {
             setProject((prev) => ({
               ...prev,
               ...(preset.aspect ? { aspect: preset.aspect } : {}),
               ...(preset.easing
                 ? { motion: { ...normalizeMotion(prev.motion ?? null), easing: preset.easing } }
                 : {}),
+              /**
+               * سبکِ نمونه (۲٫۵٫۰): پوسته و رنگِ لهجه هم با خودِ نمونه می‌آید تا
+               * «سلیقه» فقط یک ادعا در متن نباشد و همان لحظه دیده شود. اگر کاربر
+               * بعداً پوسته را عوض کند، انتخابِ خودش می‌ماند.
+               */
+              ...(preset.theme ? { theme: preset.theme } : {}),
+              ...(preset.accent ? { accent: preset.accent } : {}),
             }));
           }
           if (scenes.length === 1) setTab('scene');
@@ -3922,6 +3929,7 @@ export default function App() {
             notes.push(`نسبتِ تصویر روی ${preset.aspect === 'vertical' ? '۹:۱۶' : preset.aspect === 'square' ? '۱:۱' : '۱۶:۹'} رفت`);
           }
           if (preset.easing) notes.push('حسِ حرکت ست شد');
+          if (preset.theme && preset.styleName) notes.push(`سبکِ «${preset.styleName}» نشست`);
           showToast(
             notes.length
               ? `قالب «${preset.name}» درج شد و ${notes.join(' و ')}.`

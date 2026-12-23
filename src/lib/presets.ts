@@ -9,12 +9,14 @@
 
 import { DEFAULT_SCENE_TEMPLATES, newId } from './timeline';
 import { MOTION_EXAMPLES, type MotionShape } from './motionLibrary';
+import { styleKit, type MotionTaste } from './motionStyles';
 import type { AspectId } from './aspect';
 import { dayToJdate, jdateToDay, todayJalali } from './report';
 import { defaultNewspaper } from './newspaper';
 import { DEFAULT_SPATIAL, normalizeSpatial } from './spatial';
 import { widgetDemo } from './widgets';
 import type {
+  ThemeId,
   BoardScene,
   BulletsScene,
   ChartScene,
@@ -76,6 +78,16 @@ export interface Preset {
   video?: string;
   /** قطعیتِ نگاشتِ ویدیو به پین (۲٫۳٫۱) */
   match?: 'confirmed' | 'likely';
+  /**
+   * سبکِ پیشنهادی (۲٫۵٫۰): با یک کلیک، پوسته، رنگِ لهجه و حسِ حرکت با هم
+   * می‌نشینند تا کاربر برای هر سلیقه یک نمونهٔ آماده داشته باشد.
+   */
+  theme?: ThemeId;
+  accent?: string;
+  taste?: MotionTaste;
+  styleName?: string;
+  /** سه رنگِ نمایشیِ سبک برای نوارِ رنگِ کارت */
+  swatches?: string[];
   /** منبع باز نشد؛ دکمه‌ی درجِ کارت خاموش است */
   unavailable?: boolean;
 }
@@ -583,6 +595,8 @@ const SHAPE_ASPECT: Record<MotionShape, AspectId> = {
 
 const motionPresets: Preset[] = MOTION_EXAMPLES.map((example) => {
   const scenes = example.make();
+  /** سبکِ همین نمونه: پوسته، لهجه، سلیقه و پکِ تایپ (۲٫۵٫۰) */
+  const kit = styleKit(example.style);
   return {
     id: `motion-${example.id}`,
     name: example.name,
@@ -599,8 +613,13 @@ const motionPresets: Preset[] = MOTION_EXAMPLES.map((example) => {
     easing: example.easing,
     source: example.pin ?? undefined,
     sourceTitle: example.pinTitle,
-    video: example.video,
+    video: example.video || undefined,
     match: example.match,
+    theme: kit.theme,
+    accent: kit.accent,
+    taste: kit.taste,
+    styleName: kit.name,
+    swatches: kit.swatches,
   };
 });
 

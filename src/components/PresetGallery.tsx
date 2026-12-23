@@ -9,6 +9,7 @@ import {
   type Preset,
   type PresetCategory,
 } from '../lib/presets';
+import { MOTION_TASTES, MOTION_TASTE_LABELS, type MotionTaste } from '../lib/motionStyles';
 import { toFa } from '../lib/timeline';
 import { ASPECTS } from '../lib/aspect';
 import type { Scene } from '../types';
@@ -61,6 +62,7 @@ export function PresetGallery({
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<PresetCategory | 'all'>('all');
   const [reviewMode, setReviewMode] = useState(false);
+  const [taste, setTaste] = useState<MotionTaste | 'all'>('all');
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>(() =>
     typeof window === 'undefined' ? {} : readVerdicts(),
   );
@@ -90,8 +92,23 @@ export function PresetGallery({
 
   const list = useMemo(() => {
     const base = category === 'all' ? PRESETS : PRESETS.filter((preset) => preset.category === category);
-    return searchPresets(base, query);
-  }, [category, query]);
+    /**
+     * صافیِ «سلیقه» (۲٫۵٫۰): هر نمونه به یکی از چهار گروهِ پوسته وصل است، پس
+     * کاربر می‌تواند فقط «تیره» یا «لوکس» را ببیند و باقی را کنار بگذارد.
+     */
+    const byTaste = taste === 'all' ? base : base.filter((preset) => preset.taste === taste);
+    return searchPresets(byTaste, query);
+  }, [category, query, taste]);
+
+  /** شمارشِ هر سلیقه برای برچسبِ چیپ‌ها */
+  const tasteCounts = useMemo(() => {
+    const base = PRESETS.filter((preset) => preset.category === 'motion');
+    return MOTION_TASTES.map((item) => ({
+      id: item,
+      label: MOTION_TASTE_LABELS[item],
+      count: base.filter((preset) => preset.taste === item).length,
+    }));
+  }, []);
 
   /** متنِ کوتاهِ نتیجه برای فرستادن به من: «01✓ 02✗ …» */
   const reviewText = useMemo(() => {
@@ -160,6 +177,30 @@ export function PresetGallery({
                 </button>
               ))}
             </div>
+            {category === 'motion' ? (
+              <div className="preset-cats preset-tastes">
+                <span className="preset-tastes-label">سلیقه</span>
+                <button
+                  type="button"
+                  className={`preset-cat${taste === 'all' ? ' is-active' : ''}`}
+                  onClick={() => setTaste('all')}
+                >
+                  همه
+                </button>
+                {tasteCounts.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`preset-cat${taste === item.id ? ' is-active' : ''}`}
+                    onClick={() => setTaste(item.id)}
+                    title={`${item.count} نمونه`}
+                  >
+                    {item.label}
+                    <span className="preset-cat-count">{toFa(item.count)}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <button
               type="button"
               className={`preset-review-toggle${reviewMode ? ' is-active' : ''}`}
@@ -218,6 +259,11 @@ export function PresetGallery({
                         {preset.aspect && isMotion ? (
                           <span className="preset-badge preset-badge-soft">{aspectLabel(preset.aspect)}</span>
                         ) : null}
+                        {preset.styleName ? (
+                          <span className="preset-badge preset-badge-style" title="پوسته، رنگ و حسِ حرکتِ همین سبک با نمونه می‌آید">
+                            {preset.styleName}
+                          </span>
+                        ) : null}
                         {preset.match === 'likely' ? (
                           <span className="preset-badge preset-badge-soft" title="از موضوعِ ویدیو حدس زده شده؛ با تأییدِ تو قطعی می‌شود">
                             پین: احتمالی
@@ -248,6 +294,13 @@ export function PresetGallery({
                       ) : (
                         <span className="preset-desc">{preset.description}</span>
                       )}
+                      {preset.swatches?.length ? (
+                        <span className="preset-swatches" aria-hidden="true">
+                          {preset.swatches.map((color) => (
+                            <span key={color} className="preset-swatch" style={{ background: color }} />
+                          ))}
+                        </span>
+                      ) : null}
                       <span className="preset-meta">
                         <span>{KIND_LABEL[preset.kind]}</span>
                         {preset.count > 1 ? (

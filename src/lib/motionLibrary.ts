@@ -21,11 +21,21 @@
 
 import { DEFAULT_SCENE_TEMPLATES } from './timeline';
 import { defaultNewspaper } from './newspaper';
+import { DEFAULT_CLIP } from './clip';
+import { makeOrgNode } from './org';
+import { DEFAULT_SPATIAL, normalizeSpatial } from './spatial';
+import { normalizeTypeStyle } from './typography';
+import type { TypeStyle } from './typography';
+import { STYLE_OF_EXAMPLE } from './motionStyles';
 import type { SceneAnim, ChoreoOrder } from './anim';
 import type {
   BulletsScene,
   ChartScene,
+  ClipScene,
+  HighlightScene,
   OrgScene,
+  SpatialScene,
+  TableScene,
   QuoteScene,
   ReportScene,
   NewspaperScene,
@@ -49,8 +59,15 @@ export interface MotionExample {
   id: string;
   /** نام فارسیِ نمونه در پنل */
   name: string;
-  /** فایلِ مرجع در برنچِ refs-videos */
+  /**
+   * فایلِ مرجع در برنچِ refs-videos؛ `''` = این نمونه از یک **سبک** آمده و
+   * ویدیوی مشخصی ندارد (ارجاعش در `ref` است).
+   */
   video: string;
+  /** ارجاعِ بصری برای نمونه‌های سبک‌محور (برگهٔ تامبنیل + توصیفِ کوتاه) */
+  ref?: string;
+  /** شناسهٔ سبک در `src/lib/motionStyles.ts` (پوسته، لهجه، تایپ، حسِ حرکت) */
+  style: string;
   /** پینِ Pinterest؛ `null` = نسبتِ این ویدیو به آن پین تأیید نشده */
   pin: string | null;
   /** عنوانِ خوانده‌شده از پین (اگر pin پر است) */
@@ -669,9 +686,480 @@ const newspaperKinetic = (): Scene[] => [
 
 /* ------------------------------------------------------------------ */
 
+
+/* ================================================================== */
+/* بخشِ ۲٫۵٫۰ — «سبک‌ها»: نمونه‌هایی برای سلیقه‌های مختلف               */
+/*                                                                    */
+/* خواستهٔ کاربر: «انواع و مختلف و سلیقه‌های مختلف را پوشش بدیم… از     */
+/* CapCut هم الگو بگیر». هر نمونهٔ زیر یک سبک دارد (پوسته + رنگ لهجه +  */
+/* تایپ) و از خانواده‌های بصریِ همان ۴۱ ویدیو آمده است.               */
+/* ================================================================== */
+
+/** پکِ تایپوگرافیِ ریتمیک روی همین صحنه (کلمه‌به‌کلمه، خط‌به‌خط، زیرخط) */
+function typed<T extends Scene>(scene: T, style: TypeStyle): T {
+  return { ...scene, typeStyle: normalizeTypeStyle(style) };
+}
+
+/* --- ۱۷. نئونِ شبانه: تیترِ کلمه‌به‌کلمه + جملهٔ پایانی --------------- */
+const neonWords = (): Scene[] => [
+  typed(
+    motion(
+      make<TitleScene>('title', {
+        title: 'یک ایده، سه کلمه',
+        subtitle: 'بیشتر از این، کسی نمی‌خوانَد',
+        kicker: 'شورتِ آموزشی',
+        narration: 'یک ایده را در سه کلمه بگو؛ بیشتر از این، کسی نمی‌خواند.',
+        duration: 5,
+      }),
+      'punch',
+      0.2,
+    ),
+    { reveal: 'words', spring: 0.6, stagger: 0.2, guide: 'none' },
+  ),
+  motion(
+    make<QuoteScene>('quote', {
+      quote: 'سه ثانیهٔ اول، تمامِ ویدیو است.',
+      author: 'قاعدهٔ شورت',
+      narration: 'سه ثانیهٔ اول، تمامِ ویدیو است.',
+      duration: 6,
+    }),
+    'fade',
+    0.42,
+  ),
+];
+
+/* --- ۱۸. طلا روی سیاه: تیترِ سینمایی + حلقهٔ درصدِ شمارشی ------------ */
+const goldArc = (): Scene[] => [
+  motion(
+    make<TitleScene>('title', {
+      title: 'یک برند، یک کمان',
+      subtitle: 'از سکوت تا شناخته‌شدن',
+      kicker: 'ویرایشِ لوکس',
+      narration: 'برند از سکوت شروع می‌شود و با یک نشانه شناخته می‌شود.',
+      duration: 6,
+    }),
+    'fade',
+    0.5,
+  ),
+  motion(
+    make<ChartScene>('chart', {
+      title: 'سهمِ بازار در دو سال',
+      subtitle: 'حلقهٔ درصد با شمارشِ صعودی',
+      narration: 'سهمِ ما از بازار در دو سال به چهل‌و‌دو درصد رسید.',
+      duration: 7,
+      chart: {
+        chartType: 'donut',
+        unit: '٪',
+        showValues: true,
+        rhythm: true,
+        items: [
+          { label: 'سهمِ ما', value: '۴۲', icon: 'chart', trend: 'up', delta: '۱۲٪' },
+          { label: 'رقیبِ اول', value: '۳۱', icon: 'chart', trend: 'down', delta: '۴٪' },
+          { label: 'بقیه', value: '۲۷', icon: 'globe' },
+        ],
+      },
+    }),
+    'zoom',
+    0.38,
+  ),
+];
+
+/* --- ۱۹. سوئیسِ کاغذی: فهرستِ تایپ‌شونده + جدولِ مقایسه ------------- */
+const swissIndex = (): Scene[] => [
+  typed(
+    {
+      ...motion(
+        make<BulletsScene>('bullets', {
+          title: 'سه چیزِ کم، سه چیزِ زیاد',
+          subtitle: 'قاعدهٔ حذف',
+          bullets: ['یک پیام، نه پنج پیام', 'یک عدد، نه ده عدد', 'یک رنگ، نه هفت رنگ'],
+          narration: 'قاعده ساده است: یک پیام، یک عدد، یک رنگ.',
+          duration: 7,
+        }),
+        'left',
+        0.3,
+      ),
+      textEffect: 'typewriter',
+    },
+    { reveal: 'lines', spring: 0.1, stagger: 0.08, guide: 'underline' },
+  ),
+  motion(
+    make<TableScene>('table', {
+      title: 'پیش و پسِ حذف',
+      subtitle: 'همان محتوا، دو روایت',
+      narration: 'با حذفِ نیمی از متن، زمانِ خواندن نصف شد و یادآوری بالا رفت.',
+      duration: 8,
+      table: {
+        columns: ['شاخص', 'قبل', 'بعد'],
+        rows: [
+          ['زمانِ خواندن', '۵۴ ثانیه', '۲۶ ثانیه'],
+          ['نرخِ تمام‌دیدن', '۳۸٪', '۷۱٪'],
+          ['یادآوریِ پیام', '۲۲٪', '۴۹٪'],
+        ],
+        caption: 'نمونهٔ داخلی · مخاطب: ۱٬۲۰۰ نفر',
+        emphasizeRow: 1,
+        zebra: false,
+      },
+    }),
+    'up',
+    0.34,
+  ),
+];
+
+/* --- ۲۰. آبیِ شرکتی: نمودار + سه قدمِ شماره‌دار ---------------------- */
+const skySteps = (): Scene[] => {
+  const root = makeOrgNode('درخواست', null);
+  const one = makeOrgNode('بررسی', root.id, { detail: '۱ روز' });
+  const two = makeOrgNode('تأیید', root.id, { detail: '۲ روز' });
+  const three = makeOrgNode('تحویل', root.id, { detail: '۳ روز' });
+  return [
+    motion(
+      make<ChartScene>('chart', {
+        title: 'سه خدمت، سه سهم',
+        subtitle: 'سهمِ هر خدمت از درآمد',
+        narration: 'سه خدمت، سه سهمِ روشن از درآمد.',
+        duration: 7,
+        chart: {
+          chartType: 'bar',
+          unit: '٪',
+          showValues: true,
+          rhythm: true,
+          items: [
+            { label: 'پشتیبانی', value: '۴۶', icon: 'users', trend: 'up', delta: '۶٪' },
+            { label: 'استقرار', value: '۳۴', icon: 'bolt', trend: 'up', delta: '۳٪' },
+            { label: 'آموزش', value: '۲۰', icon: 'star', trend: 'flat' },
+          ],
+        },
+      }),
+      'right',
+      0.3,
+    ),
+    motion(
+      make<OrgScene>('org', {
+        title: 'از درخواست تا تحویل',
+        subtitle: 'شش روز، سه قدم',
+        narration: 'هر درخواست در شش روز از سه قدم می‌گذرد.',
+        duration: 8,
+        org: {
+          nodes: [root, one, two, three],
+          direction: 'horizontal',
+          links: true,
+          beat: 1.2,
+          boxW: 0.2,
+          boxH: 0.22,
+          manual: false,
+          exit: false,
+        },
+      }),
+      'up',
+      0.42,
+    ),
+  ];
+};
+
+/* --- ۲۱. پاپِ رنگی: کارت‌های رنگی + استیکر + قابِ سوشال -------------- */
+const candySticker = (): Scene[] => [
+  {
+    ...motion(
+      make<StatsScene>('stats', {
+        title: 'سه عددِ شیرین',
+        subtitle: 'فروشِ آخر هفته',
+        narration: 'سه عدد که آخر هفته را ساخت: سی درصد تخفیف، دو هزار سفارش، نود درصد رضایت.',
+        duration: 7,
+        stats: [
+          {
+            label: 'تخفیف',
+            value: '۳۰٪',
+            hint: 'تا پایانِ جمعه',
+            icon: 'star',
+            tint: 'rgba(255,77,141,0.16)',
+            trend: 'up',
+            delta: '۵٪',
+          },
+          {
+            label: 'سفارش',
+            value: '۲٬۱۰۰',
+            hint: 'در دو روز',
+            icon: 'box',
+            tint: 'rgba(124,92,255,0.16)',
+            trend: 'up',
+            delta: '۱۸٪',
+          },
+          {
+            label: 'رضایت',
+            value: '۹۴٪',
+            hint: 'نظرسنجیِ خرید',
+            icon: 'check',
+            tint: 'rgba(255,196,61,0.18)',
+          },
+        ],
+      }),
+      'zoom',
+      0.24,
+    ),
+    overlays: [
+      {
+        id: 'ovl-candy-sticker',
+        kind: 'callout',
+        title: 'فقط تا جمعه',
+        value: '۳۰٪',
+        body: 'کدِ POP30',
+        x: 0.82,
+        y: 0.24,
+        side: 'end',
+        scale: 1.05,
+        rotate: -7,
+        anim: 'pop',
+      },
+    ],
+  },
+  motion(
+    make<SocialScene>('social', {
+      title: 'همین را پست کن',
+      subtitle: '',
+      narration: 'همین کارت را با همان سه عدد پست کن.',
+      duration: 7,
+      social: {
+        layout: 'story',
+        platform: 'instagram',
+        author: 'فروشگاهِ پاپ',
+        handle: '@pop.shop',
+        avatarId: null,
+        imageId: null,
+        caption: 'سه روز، سه عدد، یک کدِ تخفیف.',
+        hashtags: ['#تخفیف', '#پاپ', '#آخر_هفته'],
+        likes: '۳٬۴۰۰',
+        comments: '۲۱۰',
+        shares: '۵۶۰',
+        verified: true,
+      },
+    }),
+    'zoom',
+    0.3,
+  ),
+];
+
+/* --- ۲۲. سبزِ اکو: سه ستون + عددهای شمارشی ------------------------- */
+const ecoPillars = (): Scene[] => {
+  const root = makeOrgNode('اثرِ ما', null);
+  const water = makeOrgNode('آب', root.id, { detail: '۴۲٪ کمتر' });
+  const waste = makeOrgNode('پسماند', root.id, { detail: '۳۱٪ کمتر' });
+  const carbon = makeOrgNode('کربن', root.id, { detail: '۱۸٪ کمتر' });
+  return [
+    motion(
+      make<OrgScene>('org', {
+        title: 'سه ستونِ اثر',
+        subtitle: 'اندازه‌گیری‌شده، نه ادعاشده',
+        narration: 'اثرِ ما سه ستون دارد و هر سه اندازه‌گیری می‌شود.',
+        duration: 8,
+        org: {
+          nodes: [root, water, waste, carbon],
+          direction: 'vertical',
+          links: true,
+          beat: 1.3,
+          boxW: 0.22,
+          boxH: 0.22,
+          manual: false,
+          exit: false,
+        },
+      }),
+      'up',
+      0.32,
+    ),
+    motion(
+      make<StatsScene>('stats', {
+        title: 'نتیجه در یک سال',
+        subtitle: 'نسبت به پارسال',
+        narration: 'در یک سال، چهل‌و‌دو درصد آب کمتر و سی‌و‌یک درصد پسماند کمتر.',
+        duration: 7,
+        stats: [
+          { label: 'آب', value: '۴۲٪', hint: 'کمتر', icon: 'globe', parts: { value: { enter: 'fade', delay: 0.1, duration: 0.6, emphasis: 'count' } } },
+          { label: 'پسماند', value: '۳۱٪', hint: 'کمتر', icon: 'box', parts: { value: { enter: 'fade', delay: 0.15, duration: 0.6, emphasis: 'count' } } },
+          { label: 'کربن', value: '۱۸٪', hint: 'کمتر', icon: 'bolt', parts: { value: { enter: 'fade', delay: 0.2, duration: 0.6, emphasis: 'count' } } },
+        ],
+      }),
+      'fade',
+      0.4,
+    ),
+  ];
+};
+
+/* --- ۲۳. شامپاینیِ لوکس: منوی قیمت + جملهٔ پایانی -------------------- */
+const luxeMenu = (): Scene[] => [
+  motion(
+    make<TableScene>('table', {
+      title: 'منوی پاییز',
+      subtitle: 'سه تجربه، یک میز',
+      narration: 'منوی پاییز سه تجربه دارد؛ قیمت‌ها برای هر نفر است.',
+      duration: 8,
+      table: {
+        columns: ['تجربه', 'شامل', 'قیمت'],
+        rows: [
+          ['کوتاه', 'سه دوره · ۴۵ دقیقه', '۹۸۰ هزار'],
+          ['کامل', 'پنج دوره · ۹۰ دقیقه', '۱٫۴ میلیون'],
+          ['خصوصی', 'هفت دوره · میزِ جدا', '۲٫۶ میلیون'],
+        ],
+        caption: 'قیمت‌ها برای هر نفر · رزرو از دو روز قبل',
+        emphasizeRow: 1,
+        zebra: true,
+      },
+    }),
+    'fade',
+    0.44,
+  ),
+  motion(
+    make<QuoteScene>('quote', {
+      quote: 'آهسته آمدن، بخشی از تجربه است.',
+      author: 'سرآشپز',
+      narration: 'آهسته آمدن، بخشی از تجربه است.',
+      duration: 6,
+    }),
+    'fade',
+    0.5,
+  ),
+];
+
+/* --- ۲۴. پاستیلِ رؤیایی: کارت‌های شناورِ سه‌بعدی + قابِ پایانی ------- */
+const pastelDepth = (): Scene[] => [
+  motion(
+    make<SpatialScene>('spatial', {
+      title: 'سه چیز، یک قاب',
+      subtitle: 'کارت‌های شناور با عمقِ واقعی',
+      narration: 'سه کارت در فضا شناورند و یکی‌یکی جلو می‌آیند.',
+      duration: 9,
+      spatial: normalizeSpatial({
+        ...DEFAULT_SPATIAL,
+        items: DEFAULT_SPATIAL.items.slice(0, 3).map((item, index) => ({
+          ...item,
+          title: ['امنیت', 'سرعت', 'سادگی'][index] ?? item.title,
+          value: ['۹۹٫۹٪', '۰٫۸ ثانیه', '۲ کلیک'][index] ?? item.value,
+          note: ['بدون قطعی', 'میانگینِ پاسخ', 'تا اولین نتیجه'][index] ?? item.note,
+          kind: 'card' as const,
+        })),
+      }),
+    }),
+    'zoom',
+    0.34,
+  ),
+  motion(
+    make<TitleScene>('title', {
+      title: 'نرم، روشن، بی‌سر‌و‌صدا',
+      subtitle: 'همان اپ، حسِ تازه',
+      kicker: 'نسخهٔ ۳',
+      narration: 'همان اپ، با حسِ تازه.',
+      duration: 5,
+    }),
+    'rise',
+    0.4,
+  ),
+];
+
+/* --- ۲۵. کلاژِ کاغذی: جمله با کلمهٔ هایلایت + سه یادداشت ------------- */
+const retroNote = (): Scene[] => [
+  motion(
+    make<HighlightScene>('highlight', {
+      title: 'یک جمله، یک کلمهٔ کلیدی',
+      subtitle: 'روشِ کاغذی',
+      narration: 'در هر جمله یک کلمه را هایلایت کن؛ همان می‌ماند.',
+      duration: 8,
+      highlight: {
+        text: 'مخاطب جمله را فراموش می‌کند، اما کلمهٔ هایلایت‌شده را به یاد می‌آورد.',
+        phrase: 'کلمهٔ هایلایت‌شده',
+        mediaId: null,
+        motion: 'zoom-in',
+        tilt: 0.16,
+        intensity: 0.8,
+      },
+    }),
+    'fade',
+    0.4,
+  ),
+  motion(
+    make<BulletsScene>('bullets', {
+      title: 'سه یادداشتِ حاشیه',
+      subtitle: '',
+      bullets: ['جمله را کوتاه کن', 'یک کلمه را برجسته کن', 'بقیه را محو کن'],
+      narration: 'جمله را کوتاه کن، یک کلمه را برجسته کن، بقیه را محو کن.',
+      duration: 7,
+    }),
+    'up',
+    0.32,
+  ),
+];
+
+/* --- ۲۶. کپشنِ کلمه‌به‌کلمه (الگوی CapCut) -------------------------- */
+const karaokeCaption = (): Scene[] => [
+  motion(
+    make<ClipScene>('clip', {
+      title: 'روی ویدیو، زیرنویسِ زنده',
+      subtitle: 'هر کلمه سرِ وقتش روشن می‌شود',
+      narration: 'زیرنویسِ کلمه‌به‌کلمه روی ویدیوی خودت.',
+      duration: 12,
+      clip: {
+        ...DEFAULT_CLIP,
+        speaker: 'خودت',
+        source: 'ویدیوی پشت‌صحنه',
+        karaoke: true,
+        cues: [
+          { text: 'ما از یک میز شروع کردیم', start: 0, end: 2.4 },
+          { text: 'و به یک تیم رسیدیم', start: 2.4, end: 4.8 },
+          { text: 'هر هفته، یک قدمِ کوچک', start: 4.8, end: 7.2 },
+          { text: 'همین شد روشِ کارِ ما', start: 7.2, end: 9.6 },
+        ],
+      },
+    }),
+    'fade',
+    0.36,
+  ),
+  typed(
+    motion(
+      make<TitleScene>('title', {
+        title: 'زیرنویس را روشن کن',
+        subtitle: 'بی‌صدا هم فهمیده می‌شود',
+        kicker: 'الگوی CapCut',
+        narration: 'زیرنویس را روشن کن تا بی‌صدا هم فهمیده شود.',
+        duration: 5,
+      }),
+      'punch',
+      0.22,
+    ),
+    { reveal: 'words', spring: 0.55, stagger: 0.16, guide: 'none' },
+  ),
+];
+
+/* --- ۲۷. سرمه‌ایِ سلطنتی: تیترِ افتتاح + سه بندِ خط‌به‌خط ------------ */
+const royalTeaser = (): Scene[] => [
+  motion(
+    make<TitleScene>('title', {
+      title: 'شبِ افتتاح',
+      subtitle: 'درِ سالن، ساعتِ هشت',
+      kicker: 'دعوتِ رسمی',
+      narration: 'شبِ افتتاح، ساعتِ هشت، درِ سالن.',
+      duration: 6,
+    }),
+    'fade',
+    0.5,
+  ),
+  typed(
+    motion(
+      make<BulletsScene>('bullets', {
+        title: 'سه چیز که می‌بینی',
+        subtitle: '',
+        bullets: ['نورِ خطی روی دیوار', 'میزِ بلندِ پذیرایی', 'ده دقیقه گفت‌وگو'],
+        narration: 'نورِ خطی، میزِ بلند، و ده دقیقه گفت‌وگو.',
+        duration: 7,
+      }),
+      'up',
+      0.34,
+    ),
+    { reveal: 'lines', spring: 0.2, stagger: 0.12, guide: 'underline' },
+  ),
+];
+
 export const MOTION_EXAMPLES: MotionExample[] = [
   {
     id: 'mg-crm-six-weeks',
+    style: 'corporate-sky',
     name: 'CRM در ۶ هفته',
     video: '23_VID_20261215_000452_324.mp4',
     pin: 'https://pin.it/34EsP4bS2',
@@ -693,6 +1181,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-seo-intent',
+    style: 'swiss-paper',
     name: 'از قصدِ جست‌وجو تا محتوا',
     video: '29_VID_20261215_000808_236.mp4',
     pin: 'https://pin.it/4CkFpz72k',
@@ -714,6 +1203,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-world-money',
+    style: 'cinema-mono',
     name: 'نقشه‌ی پولِ جهان',
     video: '02_2_5411199794100082853.mp4',
     pin: 'https://pin.it/rBLGrJOWv',
@@ -735,6 +1225,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-typo-poster',
+    style: 'retro-paper',
     name: 'پوسترِ تایپوگرافیک',
     video: '31_VID_20261215_001038_856.mp4',
     pin: 'https://pin.it/7tuLh58m1',
@@ -756,6 +1247,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-nobody-wants',
+    style: 'swiss-paper',
     name: 'کسی ابزارِ دیگری نمی‌خواهد',
     video: '21_VID_20261215_000139_494.mp4',
     pin: 'https://pin.it/6TC6vuBKz',
@@ -777,6 +1269,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-data-endpoints',
+    style: 'swiss-paper',
     name: 'داده پیش از نیاز',
     video: '25_VID_20261215_000610_589.mp4',
     pin: null,
@@ -796,6 +1289,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-digital-agency',
+    style: 'pop-candy',
     name: 'آژانسِ دیجیتال',
     video: '30_VID_20261215_001446_530.mp4',
     pin: 'https://pin.it/5Xod9Xozo',
@@ -817,6 +1311,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-counter-wave',
+    style: 'retro-paper',
     name: 'شمارنده و موجِ صدا',
     video: '26_VID_20261215_000638_417.mp4',
     pin: 'https://pin.it/39djKIYfq',
@@ -838,6 +1333,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-live-dashboard',
+    style: 'corporate-sky',
     name: 'داشبوردِ زنده',
     video: '06_Professional_UI_Infographic_Dashboard_Animations_with_Data_Charts.mp4',
     pin: 'https://pin.it/1f9tgOtw6',
@@ -859,6 +1355,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-hex-infographic',
+    style: 'corporate-sky',
     name: 'اینفوگرافیکِ شش‌ضلعی',
     video: '20_VID_20261214_232733_054.mp4',
     pin: 'https://pin.it/6JO2idDN2',
@@ -880,6 +1377,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-minimal-calendar',
+    style: 'swiss-paper',
     name: 'تقویمِ مینیمال',
     video: '09_VID_20261205_023338_425.mp4',
     pin: 'https://pin.it/3bttXM0I9',
@@ -901,6 +1399,7 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-trend-montage',
+    style: 'cinema-mono',
     name: 'مونتاژِ ترندها',
     video: '12_VID_20261205_023924_461.mp4',
     pin: 'https://pin.it/3evZP37ai',
@@ -922,11 +1421,12 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-interview-chat',
+    style: 'vapor-pastel',
     name: 'تمرینِ مصاحبه با چت',
     video: '39_VID_20261215_005846_420.mp4',
     pin: 'https://pin.it/2prUQRV8O',
     pinTitle: 'Turn clicks into conversations that matter.',
-    match: 'likely',
+    match: 'confirmed',
     look:
       'گرادیانِ روشنِ سفید تا آبی-سبزِ محو؛ حباب‌های چتِ گرد که یکی‌یکی می‌آیند («از خودت بگو»، «من اپ‌های فول‌استک با جاوا می‌سازم»)، قرص‌های رنگیِ وضعیت (سبزِ «انجام شد»، بنفشِ «رایگان»)، نقطه‌های رنگیِ محو در پس‌زمینه و عددِ درشتِ «۱۰٬۰۰۰+» با جملهٔ «نوبتِ توست».',
     usage: 'تبلیغِ اپِ آموزشی، ویدیوی «چطور کار می‌کند»، محتوای جذب برای مصاحبهٔ شغلی.',
@@ -943,11 +1443,12 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-course-cta',
+    style: 'corporate-sky',
     name: 'دوره، چهار دلیل و یک CTA',
     video: '24_VID_20261215_000603_977.mp4',
     pin: 'https://pin.it/4Ug9Y56AZ',
     pinTitle: 'Let’s Connect.',
-    match: 'likely',
+    match: 'confirmed',
     look:
       'آبی-سفیدِ شیشه‌ای با کارت‌های نیمه‌شفاف؛ «با یک دورهٔ شش‌ماهه در داده»، بعد «صنایعی که استخدام می‌کنند» با یک خطِ بنفشِ عمودی، چهار برگهٔ یادداشتِ رنگی با شماره‌های ۰۱ تا ۰۴ و در آخر «همین حالا تماس بگیر» با تایپِ بنفشِ درشت.',
     usage: 'تبلیغِ دوره و بوت‌کمپ، صفحه‌ی ثبت‌نام، ویدیوی پایانِ وبینار.',
@@ -964,11 +1465,12 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-portfolio-chips',
+    style: 'pop-candy',
     name: 'نمونه‌کارِ فول‌استک',
     video: '37_VID_20261215_005835_240.mp4',
     pin: 'https://pin.it/1qkyGlP5K',
     pinTitle: 'SaaS Product digital marketing agency in Hyderabad | iBrandLabs',
-    match: 'likely',
+    match: 'confirmed',
     look:
       'سفیدِ تمیز با کارتِ امنیتِ سرخ و کپشنِ ریز، بعد چیپ‌های رنگی با کادرِ نازک («پلتفرم‌های B2B SaaS»، «اپ موبایل»، «افزونهٔ کروم»، «ایجنت‌های AI») و سطرِ «از فول‌استک»؛ بعد داشبوردِ تیره روی گرادیانِ رنگی و شبکه‌ی نمونه‌کار با لوگوی «Somion».',
     usage: 'معرفیِ استودیو یا آژانس، ویدیوی نمونه‌کار، پستِ لینکدین.',
@@ -985,11 +1487,12 @@ export const MOTION_EXAMPLES: MotionExample[] = [
   },
   {
     id: 'mg-newspaper-kinetic',
+    style: 'retro-paper',
     name: 'تیترِ روزنامه‌ای',
     video: '16_VID_20261205_024845_274.mp4',
     pin: 'https://pin.it/6hPVapTLm',
     pinTitle: "Marketing isn't about selling. It's about solving",
-    match: 'likely',
+    match: 'confirmed',
     look:
       'کاغذِ کرمِ روزنامه‌ای با تیترِ سریف و ستون‌های متن؛ کلمه‌های کلیدی داخلِ کادرِ مشکیِ برجسته می‌نشینند و متن صفحه‌به‌صفحه عوض می‌شود؛ بعد تصویرِ داده‌ایِ آبی با سکه‌های طلایی و در آخر جملهٔ درشتِ «تمرینِ منظم، پایهٔ دانش را می‌سازد».',
     usage: 'محتوای فکریِ برند، ویدیوی آموزشی، اسلایدِ «چرا این کار».',
@@ -1003,6 +1506,238 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     shape: 'vert',
     easing: 'dramatic',
     make: newspaperKinetic,
+  },
+  /* ---------- ۲٫۵٫۰: نمونه‌های «سبک» ---------- */
+  {
+    id: 'mg-neon-words',
+    name: 'نئونِ کلمه‌به‌کلمه',
+    video: '',
+    ref: 'برگهٔ ۱۰ و ۳۶ — جست‌وجوی بنفشِ نئون، پنلِ تیره',
+    style: 'neon-night',
+    pin: null,
+    look:
+      'شبِ بنفش با هالهٔ نئون؛ تیترِ درشت وسطِ قاب و کلمه‌ها یکی‌یکی با کششِ فنری روشن می‌شوند؛ بعد یک جملهٔ کوتاهِ سفید که آرام می‌نشیند. بدونِ تصویرِ واقعی، همه‌چیز تایپ و نور است.',
+    usage: 'شورتِ آموزشی، معرفیِ اپ، قلابِ سه‌ثانیه‌ای اینستاگرام.',
+    capabilities: [
+      'ورودِ کلمه‌به‌کلمه با کششِ فنر (پکِ تایپوگرافی)',
+      'ورودِ «کوبش» و محوِ پایانی',
+      'پوستهٔ شبانه با لهجهٔ بنفشِ نئون',
+      'دو پرده: تیترِ کوتاه، بعد جملهٔ ماندگار',
+    ],
+    needs: ['یک تیترِ سه‌کلمه‌ای', 'یک جملهٔ پایانی'],
+    shape: 'vert',
+    easing: 'snappy',
+    make: neonWords,
+  },
+  {
+    id: 'mg-gold-arc',
+    name: 'طلا روی سیاه',
+    video: '',
+    ref: 'برگهٔ ۰۴، ۰۵ و ۱۷ — کمانِ طلایی روی سیاه، تایپِ سینمایی',
+    style: 'gold-noir',
+    pin: null,
+    look:
+      'سیاهِ عمیق با کمانِ نازکِ طلایی؛ تیترِ سریف‌مانند با فاصلهٔ زیاد، محوِ آهسته، بعد یک حلقهٔ درصد که از صفر بالا می‌آید. کنتراستِ کم، حسِ گران و آرام.',
+    usage: 'برندِ لوکس، املاک، دعوت‌نامهٔ رویداد، ویدیوی سالانه.',
+    capabilities: [
+      'نمودارِ حلقه (دونات) با شمارشِ صعودی',
+      'فلشِ روند و درصدِ تغییر روی هر سهم',
+      'ورودِ «بزرگ‌شدن» و محوِ سینمایی',
+      'پوستهٔ «هاویه» با لهجهٔ طلایی',
+    ],
+    needs: ['نامِ برند', 'یک نسبتِ کلیدی و رقیب'],
+    shape: 'vert',
+    easing: 'dramatic',
+    make: goldArc,
+  },
+  {
+    id: 'mg-swiss-index',
+    name: 'سوئیسِ کاغذی',
+    video: '',
+    ref: 'برگهٔ ۰۹، ۲۱، ۲۳ و ۲۵ — Calendar Kit، «Cut the extras»، Glasser',
+    style: 'swiss-paper',
+    pin: null,
+    look:
+      'کاغذِ روشن، حروفِ ریزِ دقیق و فضای خالیِ زیاد؛ فهرستِ سه‌خطی با تایپِ ماشینی و زیرخطِ کشیده، بعد جدولی سه‌ستونه با یک ردیفِ برجسته. هیچ سایه و رنگی جز یک آبیِ کم.',
+    usage: 'گزارشِ داخلی، اسلایدِ «قبل و بعد»، ویدیوی قالبِ ادیت.',
+    capabilities: [
+      'افکتِ تایپ (ماشین‌نویسی) روی فهرست',
+      'پکِ تایپوگرافی با زیرخطِ کشیده',
+      'جدولِ مقایسه با ردیفِ برجسته',
+      'پوستهٔ «کاغذ» با تایپِ سیاه',
+    ],
+    needs: ['سه قاعدهٔ کوتاه', 'سه شاخصِ قبل و بعد'],
+    shape: 'wide',
+    easing: 'gentle',
+    make: swissIndex,
+  },
+  {
+    id: 'mg-sky-steps',
+    name: 'آبیِ شرکتی',
+    video: '',
+    ref: 'برگهٔ ۱۳، ۲۲ و ۳۷ — صفحه‌های ایزومتریک، «INDUSTRIES HIRING»، کارتِ Projects',
+    style: 'corporate-sky',
+    pin: null,
+    look:
+      'آبیِ تمیز و روشن؛ نمودارِ ستونی با عددهایی که بالا می‌آیند و فلشِ روند، بعد چارتِ افقیِ سه قدم (درخواست → بررسی → تحویل) با فاصلهٔ مساوی. مرتب، قابلِ اعتماد، بدونِ شلوغی.',
+    usage: 'معرفیِ خدمات، صفحهٔ استخدام، گزارشِ سه‌ماهه، ویدیوی فروشِ B2B.',
+    capabilities: [
+      'نمودارِ ستونی با ریتمِ شمارش',
+      'چارتِ سازمانیِ افقی برای فرایندِ سه‌مرحله‌ای',
+      'ورودِ «از راست» و پله‌ای',
+      'پوستهٔ «آسمان» با لهجهٔ آبیِ شرکتی',
+    ],
+    needs: ['سه خدمت با سهم', 'سه قدمِ فرایند با مدت'],
+    shape: 'wide',
+    easing: 'smooth',
+    make: skySteps,
+  },
+  {
+    id: 'mg-candy-sticker',
+    name: 'پاپ و استیکر',
+    video: '',
+    ref: 'برگهٔ ۰۶، ۲۸ و ۳۸ — کلاژِ رنگارنگِ سوشال، داشبوردِ آبی',
+    style: 'pop-candy',
+    pin: null,
+    look:
+      'پس‌زمینهٔ صورتیِ روشن؛ سه کارتِ رنگی با تینتِ جدا (صورتی، بنفش، زرد) که با «پاپ» می‌آیند، یک استیکرِ کجِ «فقط تا جمعه» گوشهٔ قاب، و در پردهٔ دوم قابِ استوریِ اینستاگرام با کپشن و هشتگ.',
+    usage: 'فروش و تخفیف، کمپینِ آخر هفته، پستِ فروشگاهِ اینستاگرامی.',
+    capabilities: [
+      'کارتِ شاخص با رنگِ اختصاصیِ هر کارت (tint)',
+      'کالاوتِ استیکری با ورودِ «پاپ» و چرخش',
+      'قابِ استوریِ شبکهٔ اجتماعی با هشتگ',
+      'پوستهٔ «هلویی» با لهجهٔ صورتی',
+    ],
+    needs: ['سه عددِ کمپین', 'کدِ تخفیف و تاریخِ پایان'],
+    shape: 'vert',
+    easing: 'snappy',
+    make: candySticker,
+  },
+  {
+    id: 'mg-eco-pillars',
+    name: 'سبزِ اکو',
+    video: '',
+    ref: 'برگهٔ ۱۵ و ۱۸ — اسلایدشوی طبیعت، نقطهٔ سبزِ درخشان',
+    style: 'eco-emerald',
+    pin: null,
+    look:
+      'سبزِ نعناییِ آرام روی سفید؛ یک گرهِ مرکزی و سه ستون (آب، پسماند، کربن) که پله‌ای می‌آیند، بعد سه کارتِ عددی که از صفر بالا می‌روند. لحنِ گزارشِ سالانه، نه تبلیغ.',
+    usage: 'گزارشِ پایداری، کشاورزی و صنعتِ سبز، ویدیوی «اثرِ ما».',
+    capabilities: [
+      'چارتِ سازمانیِ عمودی برای سه ستونِ اثر',
+      'شمارشِ صعودی روی سه شاخص',
+      'ورودِ نرم و بی‌پرش',
+      'پوستهٔ «نعنایی» با لهجهٔ سبز',
+    ],
+    needs: ['سه محورِ اثر', 'سه عددِ کاهش'],
+    shape: 'wide',
+    easing: 'gentle',
+    make: ecoPillars,
+  },
+  {
+    id: 'mg-luxe-menu',
+    name: 'منوی شامپاینی',
+    video: '',
+    ref: 'برگهٔ ۲۹ و ۳۴ — محصولِ کرمِ movo، لوگوی قایقِ بادبانی',
+    style: 'luxe-champagne',
+    pin: null,
+    look:
+      'کرمِ گرم و طلاییِ مات؛ جدولِ سه‌ردیفیِ منو با ردیفِ میانیِ برجسته و یادداشتِ ریزِ پایین، قابِ دوتاییِ نازک دورِ محتوا، بعد یک جملهٔ کوتاهِ سریف با محوِ آهسته.',
+    usage: 'منو و قیمت، رستوران و کافه، دعوت‌نامه، ویدیوی برندِ شخصی.',
+    capabilities: [
+      'جدولِ قیمت با ردیفِ برجسته و ردیف‌های یک‌درمیان',
+      'قابِ دوتاییِ لوکس (بافتِ پوسته)',
+      'محوِ سینمایی و ورودِ آهسته',
+      'پوستهٔ «شامپاین» با لهجهٔ طلایی',
+    ],
+    needs: ['سه پلن با قیمت', 'یک جملهٔ امضا'],
+    shape: 'square',
+    easing: 'dramatic',
+    make: luxeMenu,
+  },
+  {
+    id: 'mg-pastel-depth',
+    name: 'پاستیلِ سه‌بعدی',
+    video: '',
+    ref: 'برگهٔ ۳۴ و ۴۱ — لوگو روی گرادیانِ نرم، ابرِ سفید',
+    style: 'vapor-pastel',
+    pin: null,
+    look:
+      'بنفشِ محو و گرادیانِ نرم؛ سه کارتِ شناور در فضای سه‌بعدی که دوربین عقب می‌رود و هر کارت جلو می‌آید، بعد تیترِ کوتاهِ وسط‌چین. سبک، جوان و بی‌سر‌و‌صدا.',
+    usage: 'معرفیِ نسخهٔ تازهٔ اپ، فناوری، ویدیوی «حالِ خوب».',
+    capabilities: [
+      'تختهٔ سه‌بعدی با کارت‌های شناور و زومِ دوربین',
+      'ورودِ «برخاستن» برای قابِ پایانی',
+      'پوستهٔ «یاسی» با لهجهٔ بنفشِ پاستیلی',
+      'کارت‌های هم‌اندازه با فاصلهٔ یکنواخت',
+    ],
+    needs: ['سه ویژگیِ کوتاه', 'یک جملهٔ نسخه'],
+    shape: 'square',
+    easing: 'gentle',
+    make: pastelDepth,
+  },
+  {
+    id: 'mg-retro-note',
+    name: 'کلاژِ کاغذی',
+    video: '',
+    ref: 'برگهٔ ۱۶ و ۱۹ — تیترِ روزنامه، کلاژِ وینتیج',
+    style: 'retro-paper',
+    pin: null,
+    look:
+      'کاغذِ کرم با بافتِ گرم؛ یک جملهٔ بلند که فقط کلمهٔ کلیدی‌اش با کادرِ نارنجی برجسته و کمی زوم می‌شود، بعد سه یادداشتِ کوتاه با ورودِ پله‌ای. حسِ دفترِ یادداشت، نه اسلاید.',
+    usage: 'محتوای فکریِ برند، روایتِ بنیان‌گذار، ویدیوی آموزشیِ آرام.',
+    capabilities: [
+      'صحنهٔ «برجسته‌سازی» با زوم روی یک عبارت',
+      'کادرِ نارنجیِ خودکار دورِ عبارت',
+      'سه یادداشتِ کوتاه با ورودِ پله‌ای',
+      'پوستهٔ «شنی» با لهجهٔ نارنجیِ سوخته',
+    ],
+    needs: ['یک جملهٔ کوتاه', 'سه یادداشتِ حاشیه'],
+    shape: 'vert',
+    easing: 'smooth',
+    make: retroNote,
+  },
+  {
+    id: 'mg-karaoke-caption',
+    name: 'کپشنِ کلمه‌به‌کلمه',
+    video: '',
+    ref: 'الگوی CapCut — زیرنویسِ هم‌گام روی ویدیو (بدونِ ویدیوی مرجع)',
+    style: 'cinema-mono',
+    pin: null,
+    look:
+      'قابِ ویدیو با زیرنویسِ پایین؛ هر جمله سرِ وقتش می‌آید و کلمه‌ها یکی‌یکی روشن می‌شوند (کارائوکه). پردهٔ دوم: تیترِ درشتِ سفید روی سیاه با ورودِ کوبشی. ساده، پرکنتراست، بی‌تزئین.',
+    usage: 'پادکست و مصاحبه، ویدیوی بی‌صدا، محتوای روزانهٔ ریلز.',
+    capabilities: [
+      'صحنهٔ «کلیپ» با زمان‌بندیِ جمله‌ها (cues)',
+      'هایلایتِ کلمه‌به‌کلمه هم‌گام با صدا (کارائوکه)',
+      'ورودِ کوبشی و تیترِ سیاه‌وسفید',
+      'پوستهٔ «گرافیتی» با لهجهٔ سفید',
+    ],
+    needs: ['فایلِ ویدیو (خودت می‌گذاری)', 'متنِ گفتار با زمان'],
+    shape: 'vert',
+    easing: 'snappy',
+    make: karaokeCaption,
+  },
+  {
+    id: 'mg-royal-teaser',
+    name: 'سرمه‌ایِ سلطنتی',
+    video: '',
+    ref: 'برگهٔ ۲۴ و ۳۴ — قابِ برند و لوگوی تک روی زمینهٔ نرم',
+    style: 'royal-navy',
+    pin: null,
+    look:
+      'سرمهٔ عمیق با یک خطِ طلاییِ نازک؛ تیترِ کوتاهِ وسط‌چین با فاصلهٔ حروفِ زیاد و محوِ آهسته، بعد سه بند که خط‌به‌خط می‌آیند و زیرشان خطِ نازک کشیده می‌شود. آرام، رسمی، بدونِ عدد.',
+    usage: 'تیزرِ افتتاحیه، دعوت‌نامهٔ رسمی، معرفیِ سالن و رویداد.',
+    capabilities: [
+      'ورودِ خط‌به‌خط با زیرخطِ کشیده (پکِ تایپوگرافی)',
+      'محوِ سینمایی و ورودِ «از پایین»',
+      'پوستهٔ «سرمه‌ای» با لهجهٔ طلاییِ مات',
+      'دو پردهٔ کوتاه، بدونِ شلوغی',
+    ],
+    needs: ['نامِ رویداد و زمان', 'سه بندِ کوتاه'],
+    shape: 'wide',
+    easing: 'dramatic',
+    make: royalTeaser,
   },
 ];
 
