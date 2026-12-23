@@ -11993,6 +11993,61 @@ body.is-scene-dragging * {
   background: rgba(0, 0, 0, 0.14);
 }
 
+.fx-track-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 6px;
+}
+
+.fx-track {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.fx-track:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 1px;
+}
+
+.fx-track-bar {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  cursor: grab;
+  touch-action: none;
+}
+
+.fx-track-bar:active {
+  cursor: grabbing;
+}
+
+.fx-track-handle {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  right: -3px;
+  width: 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 85%, var(--text));
+  cursor: ew-resize;
+}
+
+.fx-track-label {
+  min-width: 96px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
 .fx-layer-play {
   color: color-mix(in srgb, var(--accent) 70%, var(--text));
 }

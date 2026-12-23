@@ -58,6 +58,8 @@ import {
   supportsItemTitleText,
 } from '../lib/fxParts';
 import { sceneHasImage } from '../lib/mediaStyle';
+import { FxLayerTrack } from './FxLayerTrack';
+import { fxTrackSpan } from '../lib/fxTrack';
 import { KIT_DIRS, KIT_DIR_LABELS } from '../lib/animKit';
 import { OVERLAY_LABEL } from '../lib/overlays';
 import { toFa } from '../lib/timeline';
@@ -100,6 +102,8 @@ export function FxStackEditor({
   /** آخرین کیتی که درج شد؛ دکمهٔ «روی بقیهٔ آیتم‌ها» همین را پخش می‌کند */
   const [activeKit, setActiveKit] = useState<FxKit>(BUILTIN_FX_KITS[0]);
   const layers = fxLayersFor(scene, target);
+  /** طولِ محورِ نوارهای کوچک: کلِ پشته، ولی نه کمتر از مدتِ صحنه */
+  const trackSpan = fxTrackSpan(layers, scene.duration);
 
   const library = useMemo(() => [...BUILTIN_FX_KITS, ...userKits], [userKits]);
   const tagCounts = useMemo(() => countByTag(library), [library]);
@@ -474,6 +478,20 @@ export function FxStackEditor({
                   ✕
                 </button>
               </div>
+
+              {/*
+                نوارِ کوچکِ همان انیمیشن (۲٫۲۰٫۰): شروع و مدت با کشیدن، بدونِ
+                خواندنِ عدد؛ کلیک روی نوار همان انیمیشن را پیش‌نمایش می‌کند.
+              */}
+              <FxLayerTrack
+                layer={layer}
+                span={trackSpan}
+                label={FX_KIND_LABELS[layer.kind]}
+                onPreview={onPreview ? () => onPreview([layer], target) : undefined}
+                onChange={(patch) =>
+                  onPatch({ fx: updateFxLayer(scene, target, layer.id, patch).fx })
+                }
+              />
 
               {open === layer.id ? (
                 <div className="motion-kit-grid">

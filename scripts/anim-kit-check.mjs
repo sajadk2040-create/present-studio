@@ -30,6 +30,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/layers.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/mediaStyle.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/lookClip.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/fxTrack.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -813,6 +814,51 @@ add(
     return Number.isFinite(pose.alpha) && layer.duration > 0;
   })(),
   'α متناهی',
+);
+
+/* ---------- ۲۰. تایم‌لاینِ کوچکِ هر انیمیشن (۲٫۲۰٫۰) ---------- */
+const trackSpan = kit.fxTrackSpan(
+  [
+    { start: 0, duration: 0.6 },
+    { start: 2.4, duration: 0.8 },
+  ],
+  6,
+);
+add(
+  'محورِ نوار به بلندترین انیمیشن/مدتِ صحنه کشیده می‌شود (نه کوتاه‌تر)',
+  trackSpan >= 3.2,
+  `span=${trackSpan}s`,
+);
+
+const m1 = kit.fxTrackMetrics({ start: 1.2, duration: 0.6 }, 6);
+add(
+  'جای نوار با درصدِ درست روی محور می‌نشیند',
+  Math.abs(m1.left - 20) < 0.01 && Math.abs(m1.width - 10) < 0.01,
+  `left=${m1.left.toFixed(1)}% width=${m1.width.toFixed(1)}%`,
+);
+
+add(
+  'کشیدنِ بدنه شروع را جابه‌جا می‌کند، ولی از انتهای محور بیرون نمی‌زند',
+  kit.dragFxStart({ start: 0, duration: 1 }, 0.5, 6) === 3 &&
+    kit.dragFxStart({ start: 5.5, duration: 0.6 }, 0.5, 6) <= 5.4 &&
+    kit.dragFxStart({ start: 0.3, duration: 0.6 }, -0.5, 6) === 0,
+  '۰٫۵→۳ · سقف ۵٫۴ · کف ۰',
+);
+
+add(
+  'کشیدنِ لبهٔ راست مدت را عوض می‌کند و به کف/سقفِ رسمی می‌رسد',
+  kit.dragFxDuration({ start: 0, duration: 0.6 }, 0.1, 6) === 1.2 &&
+    kit.dragFxDuration({ start: 0, duration: 0.2 }, -0.5, 6) === 0.15 &&
+    kit.dragFxDuration({ start: 5.5, duration: 0.3 }, 0.5, 6) <= 0.6,
+  'کف ۰٫۱۵ · سقف = فضای باقی‌مانده',
+);
+
+add(
+  'همهٔ عددهای نوار روی گامِ ۰٫۰۵ گرد می‌شوند (هم‌خوان با پنل)',
+  [kit.dragFxStart({ start: 0, duration: 1 }, 0.123, 6), kit.dragFxDuration({ start: 0, duration: 1 }, 0.077, 6)].every(
+    (value) => Math.abs(value * 20 - Math.round(value * 20)) < 1e-6,
+  ) && kit.fxTrackLabel({ start: 1.2, duration: 0.6 }) === 'از ۱٫۲ · ۰٫۶ ثانیه',
+  kit.fxTrackLabel({ start: 1.2, duration: 0.6 }),
 );
 
 const failed = checks.filter((check) => !check.ok);
