@@ -24,6 +24,7 @@ export const LAYER_REVEAL_PAD = 0.2;
 export function layerIdToTarget(layerId: string | null | undefined): string | null {
   if (!layerId) return null;
   if (layerId === 'heading' || layerId === 'subtitle' || layerId === 'caption') return layerId;
+  if (layerId === 'media') return 'media';
   if (layerId === 'stage') return 'scene';
   const item = /^item-(\d+)$/.exec(layerId);
   if (item) return `item:${Number(item[1])}`;

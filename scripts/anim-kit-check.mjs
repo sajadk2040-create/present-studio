@@ -28,6 +28,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/partStyle.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/layerTargets.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/layers.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/mediaStyle.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -554,7 +555,7 @@ add(
     kit.layerIdToTarget('caption') === 'caption' &&
     kit.layerIdToTarget('heading') === 'heading' &&
     kit.layerIdToTarget('stage') === 'scene' &&
-    kit.layerIdToTarget('media') === null,
+    kit.layerIdToTarget('media') === 'media',
   'item-2 → item:2 · overlay-3 → overlay:3',
 );
 
@@ -586,6 +587,51 @@ add(
     return Boolean(ctx && ctx.kind === 'overlay' && ctx.key === 'overlay:7');
   })(),
   'overlay-7 → overlay:7',
+);
+
+/* ---------- ۱۶. ظاهرِ تصویر (۲٫۱۶٫۰) ---------- */
+const mediaDirty = kit.normalizeMediaStyle({ radius: 99, blur: -3, dim: 4 });
+add(
+  'گردی/محو/تیرگیِ تصویر در بازهٔ مجاز جمع می‌شوند',
+  mediaDirty.radius === 40 && mediaDirty.blur === 0 && mediaDirty.dim === 0.7,
+  JSON.stringify(mediaDirty),
+);
+
+const mediaDefault = kit.mediaFrameStyle(null);
+add(
+  'بی‌تنظیم، تصویر همان ظاهرِ قبلی را می‌گیرد (گردی ۲۲، بی‌محو، بی‌تیرگی)',
+  mediaDefault.radius === 22 && mediaDefault.blur === 0 && mediaDefault.dim === 0,
+  JSON.stringify(mediaDefault),
+);
+
+const styledMedia = kit.withMediaStyle({ mediaStyle: null }, { radius: 6 });
+const mergedMedia = kit.withMediaStyle(styledMedia, { dim: 0.2 });
+add(
+  'نوشتن و ادغامِ ظاهرِ تصویر روی خودِ صحنه می‌نشیند و پاک‌شدنش null می‌دهد',
+  styledMedia.mediaStyle.radius === 6 &&
+    mergedMedia.mediaStyle.radius === 6 &&
+    near(mergedMedia.mediaStyle.dim, 0.2) &&
+    kit.withMediaStyle(mergedMedia, null).mediaStyle === null,
+  JSON.stringify(mergedMedia.mediaStyle),
+);
+
+add(
+  '«تصویر انتخاب شد» فقط در صحنه‌هایی که تصویر دارند پیشنهاد می‌شود',
+  kit.sceneHasImage({ kind: 'gallery', gallery: { mediaIds: ['a'] } }) &&
+    kit.sceneHasImage({ kind: 'highlight', highlight: { mediaId: 'a' } }) &&
+    !kit.sceneHasImage({ kind: 'bullets', bullets: [] }) &&
+    kit.layerIdToTarget('media') === 'media',
+  'gallery ✓ · highlight ✓ · bullets ✗',
+);
+
+const mediaCtx = kit.selectionContext(
+  { ...narrated, kind: 'highlight', highlight: { mediaId: 'a' } },
+  ['media'],
+);
+add(
+  'انتخابِ تصویر، تبِ «تصویر» و افکت را باز می‌کند (نه متن/چیدمان)',
+  mediaCtx && mediaCtx.kind === 'media' && mediaCtx.groups.join('+') === 'image+fx',
+  mediaCtx ? mediaCtx.groups.join('+') : 'null',
 );
 
 const failed = checks.filter((check) => !check.ok);

@@ -86,6 +86,7 @@ import { itemKitAt, kitPoseAt, titleHighlightBand, titleHighlightProgress } from
 import { fxPoseFor, NEUTRAL_FX, type FxBand, type FxPose } from './fxStack';
 import { itemTitleKey } from './fxParts';
 import { partStyleOf } from './partStyle';
+import { mediaFrameStyle } from './mediaStyle';
 import {
   itemEnterAt,
   itemExitAt,
@@ -1433,6 +1434,12 @@ export class StageRenderer {
    * قاب می‌نشیند؛ پس درشت‌تر و پهن‌تر می‌شود تا روی گوشی خوانا باشد.
    */
   private captionBox = { width: 1160, size: 21, lineHeight: 32, maxLines: 2 };
+  /**
+   * ظاهرِ تصویرِ همین صحنه (۲٫۱۶٫۰). یک‌بار در هر فریم از `scene.mediaStyle`
+   * پر می‌شود و همهٔ جاهایی که قابِ تصویر کشیده می‌شود از همین می‌خوانند
+   * (گالری، تصویرِ شاخص، رسانهٔ شبکهٔ اجتماعی و کلیپ) — بدونِ تکرارِ منطق.
+   */
+  private mediaFrame = { radius: 22, blur: 0, dim: 0 };
   /** حس حرکت و گوشه‌های گرد این پروژه (از تنظیمات پروژه) */
   private motion: MotionSettings = normalizeMotion(null);
   /** شخصیت کارت شیشه‌ای همین پوسته (از ۱٫۷۸٫۰) */
@@ -2770,6 +2777,8 @@ export class StageRenderer {
      * هیچ تبدیلی اعمال نمی‌شود، پس خروجیِ پروژه‌های قدیمی همان می‌ماند.
      */
     const sceneFx = fxPoseFor(span.scene, 'scene', local, span.duration);
+    /** ظاهرِ تصویر/رسانهٔ همین صحنه/پنجره (۲٫۱۶٫۰) */
+    this.mediaFrame = mediaFrameStyle(span.scene.mediaStyle);
     const sceneFxTransform =
       sceneFx.dx !== 0 || sceneFx.dy !== 0 || Math.abs(sceneFx.scale - 1) > 0.001 || sceneFx.rotate !== 0;
     const sceneFxOn = sceneFx.alpha < 0.999 || sceneFx.blur > 0.05 || sceneFxTransform;
@@ -7463,19 +7472,24 @@ export class StageRenderer {
       this.scaleAbout(x + w / 2, y + h / 2, this.cardScale(this.ease(clamp(local / 0.5)), this.cardsStill(scene)));
       ctx.globalAlpha *= alpha;
 
+      /** ظاهرِ تصویر (۲٫۱۶٫۰) + ناحیهٔ کلیکِ «تصویر» روی بوم */
+      const frameStyle = this.mediaFrame;
+      this.markHit('media', x, y, w, h);
+
       // سایه‌ی کادر
       ctx.save();
       ctx.shadowColor = 'rgba(0,0,0,0.5)';
       ctx.shadowBlur = 46;
       ctx.shadowOffsetY = 20;
-      rr(ctx, x, y, w, h, 26);
+      rr(ctx, x, y, w, h, frameStyle.radius);
       ctx.fillStyle = pal.panelStrong;
       ctx.fill();
       ctx.restore();
 
       ctx.save();
-      rr(ctx, x, y, w, h, 24);
+      rr(ctx, x, y, w, h, frameStyle.radius);
       ctx.clip();
+      if (frameStyle.blur > 0.05) ctx.filter = `blur(${frameStyle.blur.toFixed(2)}px)`;
       const rect = coverRect(image, w, h, zoom, drift, drift * 0.4);
       ctx.translate(x + w / 2, y + h / 2);
       ctx.transform(1, tilt * 0.5, tilt, 1, 0, 0);
@@ -7487,6 +7501,11 @@ export class StageRenderer {
       shade.addColorStop(1, 'rgba(4,7,12,0.62)');
       ctx.fillStyle = shade;
       ctx.fillRect(-w / 2, -h / 2, w, h);
+      /** تیرگیِ دلخواهِ کاربر (۲٫۱۶٫۰) */
+      if (frameStyle.dim > 0.01) {
+        ctx.fillStyle = `rgba(4,7,12,${frameStyle.dim.toFixed(2)})`;
+        ctx.fillRect(-w / 2, -h / 2, w, h);
+      }
 
       // ناحیه‌ی انتخاب‌شده روی تصویر (مستطیلی که کاربر کشیده است)
       const regionRect = normalizeRegion(scene.highlight.region);
@@ -7785,18 +7804,24 @@ export class StageRenderer {
     const offset = (1 - appear) * 40;
     // زوم پنل‌ها: هم ورود ملایم قبلی، هم تنظیم زوم کارت‌های پروژه
     const scaleIn = still ? 1 : (0.94 + 0.06 * appear) * this.cardScale(appear);
+    /** ظاهرِ تصویرِ همین صحنه (۲٫۱۶٫۰): گردیِ گوشه، محو و تیرگی از پنل */
+    const frame = this.mediaFrame;
     ctx.save();
     ctx.globalAlpha *= alpha * appear;
     ctx.translate(x + w / 2, y + h / 2 + offset);
     ctx.scale(scaleIn, scaleIn);
 
-    rr(ctx, -w / 2, -h / 2, w, h, 22);
+    /** ناحیهٔ کلیکِ تصویر: با کلیک روی هر قاب، «تصویر» انتخاب می‌شود */
+    this.markHit('media', x, y + offset, w, h);
+
+    rr(ctx, -w / 2, -h / 2, w, h, frame.radius);
     ctx.fillStyle = pal.panelStrong;
     ctx.fill();
 
     ctx.save();
-    rr(ctx, -w / 2, -h / 2, w, h, 22);
+    rr(ctx, -w / 2, -h / 2, w, h, frame.radius);
     ctx.clip();
+    if (frame.blur > 0.05) ctx.filter = `blur(${frame.blur.toFixed(2)}px)`;
     if (video) {
       const vw = video.videoWidth;
       const vh = video.videoHeight;
@@ -7807,6 +7832,7 @@ export class StageRenderer {
       const shade = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
       shade.addColorStop(0, 'rgba(4,7,12,0)');
       shade.addColorStop(1, 'rgba(4,7,12,0.5)');
+      /* تیرگیِ دلخواهِ کاربر روی تصویر (۲٫۱۶٫۰) — پیش از سایهٔ پایین قاب */
       ctx.fillStyle = shade;
       ctx.fillRect(-w / 2, -h / 2, w, h);
     } else if (image) {
@@ -7861,15 +7887,20 @@ export class StageRenderer {
         align: 'center',
       });
     }
+    /** تیرگیِ دلخواهِ کاربر روی خودِ تصویر (۲٫۱۶٫۰) */
+    if (frame.dim > 0.01) {
+      ctx.fillStyle = `rgba(4,7,12,${frame.dim.toFixed(2)})`;
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+    }
     ctx.restore();
 
     const hovered = this.hovering(x, y, w, h);
     if (hovered) {
-      rr(ctx, -w / 2, -h / 2, w, h, 22);
+      rr(ctx, -w / 2, -h / 2, w, h, frame.radius);
       ctx.fillStyle = 'rgba(255,255,255,0.07)';
       ctx.fill();
     }
-    rr(ctx, -w / 2, -h / 2, w, h, 22);
+    rr(ctx, -w / 2, -h / 2, w, h, frame.radius);
     ctx.strokeStyle = hovered ? hexToRgba(accent, 0.85) : hexToRgba(accent, 0.26);
     ctx.lineWidth = hovered ? 2.6 : 1.4;
     ctx.stroke();

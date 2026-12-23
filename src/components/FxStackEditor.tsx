@@ -55,6 +55,7 @@ import {
   stageTargetFromSelection,
   supportsItemTitleText,
 } from '../lib/fxParts';
+import { sceneHasImage } from '../lib/mediaStyle';
 import { KIT_DIRS, KIT_DIR_LABELS } from '../lib/animKit';
 import { OVERLAY_LABEL } from '../lib/overlays';
 import { toFa } from '../lib/timeline';
@@ -170,6 +171,14 @@ export function FxStackEditor({
               </option>
             ) : null}
           </optgroup>
+          {sceneHasImage(scene) ? (
+            <optgroup label="تصویر">
+              <option value="media">
+                {fxTargetLabel('media')}
+                {fxLayersFor(scene, 'media').length ? ' • افکت دارد' : ''}
+              </option>
+            </optgroup>
+          ) : null}
           <optgroup label="کارت‌ها / ردیف‌ها">
             {items.map((item, index) => (
               <option key={item.id} value={itemKey(index)}>

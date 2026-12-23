@@ -23,15 +23,16 @@ import { fxTargetLabel, itemTitleKey, stageTargetFromSelection, supportsItemTitl
 import { layerIdToTarget } from './layerTargets';
 
 /** دستهٔ تنظیماتی که برای یک انتخاب معنا دارد */
-export type SelectionGroup = 'text' | 'fx' | 'layout';
+export type SelectionGroup = 'text' | 'image' | 'fx' | 'layout';
 
 export const SELECTION_GROUP_LABELS: Record<SelectionGroup, string> = {
   text: 'متن',
+  image: 'تصویر',
   fx: 'انیمیشن و افکت',
   layout: 'جا و اندازه',
 };
 
-export type SelectionKind = 'text' | 'item' | 'overlay';
+export type SelectionKind = 'text' | 'item' | 'overlay' | 'media';
 
 export interface SelectionContext {
   kind: SelectionKind;
@@ -58,6 +59,18 @@ export function selectionContext(scene: Scene, stageIds: readonly string[]): Sel
   /** شناسهٔ روی بوم (`item-2`) یا شناسهٔ لایهٔ تایم‌لاین (`overlay-3`، `caption`) */
   const key = stageTargetFromSelection(id) ?? layerIdToTarget(id);
   if (!key) return null;
+
+  if (key === 'media') {
+    return {
+      kind: 'media',
+      key,
+      label: fxTargetLabel(key),
+      detail: 'گردیِ گوشه، محو و تیرگیِ همهٔ قاب‌های همین صحنه',
+      groups: ['image', 'fx'],
+      textTargetId: null,
+      itemIndex: null,
+    };
+  }
 
   if (key === 'caption') {
     const sentences = (scene.narration ?? '')

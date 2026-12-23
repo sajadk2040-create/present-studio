@@ -31,6 +31,9 @@ export const SCENE_TEXT_PART_LABELS: Record<SceneTextPart, string> = {
 /** کادرِ زیرنویس (۲٫۱۵٫۰): متنش از نریشن می‌آید، ولی استایل و افکتِ خودش را دارد */
 export const CAPTION_PART = 'caption';
 
+/** تصویر/رسانهٔ صحنه (۲٫۱۶٫۰) — تنظیماتش در `mediaStyle` است */
+export const MEDIA_PART = 'media';
+
 /**
  * کدام صحنه‌ها «متنِ عنوانِ آیتم» را جدا می‌کشند؟ فهرست (ردیف‌ها)، کارت‌های
  * شاخص/کشویی (۲٫۱۱٫۰) و ردیف‌های جدول (۲٫۱۲٫۰ — خانهٔ اولِ هر ردیف). بقیهٔ
@@ -67,6 +70,7 @@ export function isItemTitleKey(key: string): boolean {
 export function fxTargetLabel(key: string): string {
   if (key === 'scene') return 'کلِ صحنه';
   if (key === CAPTION_PART) return 'کادرِ زیرنویس';
+  if (key === MEDIA_PART) return 'تصویرِ صحنه';
   if (key === 'heading') return 'متنِ عنوان';
   if (key === 'subtitle') return 'متنِ زیرعنوان';
   const item = ITEM_RE.exec(key);
@@ -94,11 +98,12 @@ export function stageTargetFromSelection(id: string | null | undefined): string 
  * گروهِ نمایشیِ هر کلید در پنل. «متن‌ها» از ۲٫۱۱٫۰ اضافه شد تا کاربر ببیند
  * هایلایت روی متن هم می‌نشیند، نه فقط پشتِ کادرِ کارت.
  */
-export type FxTargetGroup = 'scene' | 'text' | 'item' | 'overlay';
+export type FxTargetGroup = 'scene' | 'text' | 'item' | 'overlay' | 'media';
 
 export function fxTargetGroup(key: string): FxTargetGroup {
   if (key === 'scene') return 'scene';
   if (key === CAPTION_PART) return 'text';
+  if (key === MEDIA_PART) return 'media';
   if (key === 'heading' || key === 'subtitle' || isItemTitleKey(key)) return 'text';
   if (key.startsWith('overlay:')) return 'overlay';
   return 'item';

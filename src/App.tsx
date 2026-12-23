@@ -1323,7 +1323,8 @@ export default function App() {
           (layer.kind === 'item' ||
             layer.kind === 'heading' ||
             layer.kind === 'subtitle' ||
-            layer.kind === 'caption'),
+            layer.kind === 'caption' ||
+            layer.kind === 'media'),
       )
       .map((layer) => layer.id);
   }, [player.playing, present, selectedLayers, selectedSceneLayers]);

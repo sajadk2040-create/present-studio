@@ -27,6 +27,7 @@ import {
   partStyleOf,
   withPartStyle,
 } from '../lib/partStyle';
+import { MEDIA_STYLE_LIMITS, mediaFrameStyle, withMediaStyle } from '../lib/mediaStyle';
 import { toFa } from '../lib/timeline';
 import type { Scene } from '../types';
 
@@ -231,6 +232,63 @@ export function SelectionInspector({
             initialTarget={fxTarget}
             stageSelection={[]}
           />
+        </div>
+      ) : null}
+
+      {active === 'image' ? (
+        <div className="sel-insp-body">
+          {(() => {
+            const style = mediaFrameStyle(scene.mediaStyle);
+            return (
+              <>
+                <div className="sel-insp-style-head">
+                  <span className="field-label">ظاهرِ قاب‌های تصویر</span>
+                  <button
+                    type="button"
+                    className="sel-insp-reset"
+                    onClick={() => onChange(withMediaStyle(scene, null))}
+                    title="گردی، محو و تیرگی به پیش‌فرضِ خودشان برمی‌گردند"
+                  >
+                    پیش‌فرض
+                  </button>
+                </div>
+                <Slider
+                  label="گردیِ گوشه"
+                  value={style.radius}
+                  min={MEDIA_STYLE_LIMITS.radius.min}
+                  max={MEDIA_STYLE_LIMITS.radius.max}
+                  step={MEDIA_STYLE_LIMITS.radius.step}
+                  format={(value) =>
+                    Math.round(value) === 0 ? 'تیز' : `${toFa(Math.round(value))} پیکسل`
+                  }
+                  onChange={(value) => onChange(withMediaStyle(scene, { radius: value }))}
+                />
+                <Slider
+                  label="محو"
+                  value={style.blur}
+                  min={MEDIA_STYLE_LIMITS.blur.min}
+                  max={MEDIA_STYLE_LIMITS.blur.max}
+                  step={MEDIA_STYLE_LIMITS.blur.step}
+                  format={(value) => `${toFa(value.toFixed(1)).replace('.', '٫')} پیکسل`}
+                  onChange={(value) => onChange(withMediaStyle(scene, { blur: value }))}
+                />
+                <Slider
+                  label="تیرگیِ روی تصویر"
+                  value={Math.round(style.dim * 100)}
+                  min={Math.round(MEDIA_STYLE_LIMITS.dim.min * 100)}
+                  max={Math.round(MEDIA_STYLE_LIMITS.dim.max * 100)}
+                  step={Math.round(MEDIA_STYLE_LIMITS.dim.step * 100)}
+                  format={(value) => `${toFa(Math.round(value))}٪`}
+                  onChange={(value) => onChange(withMediaStyle(scene, { dim: value / 100 }))}
+                />
+                <p className="field-hint">
+                  این سه عدد روی همهٔ قاب‌های همین صحنه می‌نشیند (گالری، تصویرِ شاخص و
+                  رسانهٔ شبکهٔ اجتماعی). افکتِ ورود/خروجش در تبِ «
+                  {SELECTION_GROUP_LABELS.fx}» است.
+                </p>
+              </>
+            );
+          })()}
         </div>
       ) : null}
 
