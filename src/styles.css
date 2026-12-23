@@ -11982,6 +11982,36 @@ body.is-scene-dragging * {
   margin: 0;
 }
 
+/* ظاهرِ متنِ انتخاب‌شده (۲٫۱۴٫۰) */
+.sel-insp-style {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.sel-insp-style-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sel-insp-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sel-insp-color .input {
+  width: 52px;
+  padding: 2px;
+  height: 28px;
+}
+
 /* دکمهٔ «انتخاب‌شده روی بوم» (۲٫۱۱٫۰) */
 .fx-pick {
   padding: 5px 9px;

@@ -10,7 +10,7 @@
  * نشده؛ فقط تا وقتی چیزی انتخاب است، پنهان می‌ماند.
  */
 import { useMemo, useState } from 'react';
-import { Field, Slider, TextArea, TextInput } from './primitives';
+import { Field, Select, Slider, TextArea, TextInput } from './primitives';
 import { FxStackEditor } from './FxStackEditor';
 import { ITEM_OFFSET_LIMITS, itemScaleOf, layerOffset, withItemScale, withLayerOffset } from '../lib/layers';
 import { textTargetAt } from '../lib/textFields';
@@ -21,6 +21,12 @@ import {
   type SelectionGroup,
 } from '../lib/selectionContext';
 import { fxTargetLabel } from '../lib/fxParts';
+import {
+  PART_WEIGHTS,
+  isStyleablePart,
+  partStyleOf,
+  withPartStyle,
+} from '../lib/partStyle';
 import { toFa } from '../lib/timeline';
 import type { Scene } from '../types';
 
@@ -45,6 +51,10 @@ export function SelectionInspector({
     [scene, context.textTargetId],
   );
   const textKey = textKeyFor(context, scene);
+  /** کلیدِ استایل: همان «متنِ» همین انتخاب (کارت → متنِ عنوانش) */
+  const styleKey = textKey ?? context.key;
+  const hasTextStyle = isStyleablePart(styleKey);
+  const textStyle = partStyleOf(scene.partStyle, styleKey);
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
   const index = context.itemIndex;
 
@@ -101,6 +111,67 @@ export function SelectionInspector({
                 )}
               </Field>
             ))}
+            {hasTextStyle ? (
+              <div className="sel-insp-style">
+                <div className="sel-insp-style-head">
+                  <span className="field-label">ظاهرِ همین متن</span>
+                  <button
+                    type="button"
+                    className="sel-insp-reset"
+                    onClick={() => onChange(withPartStyle(scene, styleKey, null))}
+                    title="اندازه، رنگ و وزن به پیش‌فرضِ همین قسمت برمی‌گردد"
+                  >
+                    پیش‌فرض
+                  </button>
+                </div>
+                <Slider
+                  label="اندازه"
+                  value={Math.round((textStyle.scale ?? 1) * 100)}
+                  min={60}
+                  max={180}
+                  step={5}
+                  format={(value) => `${toFa(Math.round(value))}٪`}
+                  onChange={(value) =>
+                    onChange(withPartStyle(scene, styleKey, { scale: value / 100 }))
+                  }
+                />
+                <Field label="رنگِ متن" hint="خالی = رنگِ پیش‌فرضِ همین قسمت">
+                  <div className="sel-insp-color">
+                    <input
+                      className="input"
+                      type="color"
+                      value={textStyle.color || scene.accent || '#38e8c8'}
+                      onChange={(event) =>
+                        onChange(withPartStyle(scene, styleKey, { color: event.target.value }))
+                      }
+                    />
+                    <span className="field-hint">
+                      {textStyle.color ? textStyle.color : 'پیش‌فرض'}
+                    </span>
+                  </div>
+                </Field>
+                <Field label="وزنِ قلم">
+                  <Select
+                    value={textStyle.weight ? String(textStyle.weight) : ''}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      onChange(
+                        withPartStyle(scene, styleKey, {
+                          weight: value ? Number(value) : undefined,
+                        }),
+                      );
+                    }}
+                  >
+                    <option value="">پیش‌فرض</option>
+                    {PART_WEIGHTS.map((weight) => (
+                      <option key={weight} value={weight}>
+                        {toFa(weight)}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+            ) : null}
             <p className="field-hint">
               متن همین‌جا عوض می‌شود؛ حرکت، هایلایت و ترتیبش در تبِ «
               {SELECTION_GROUP_LABELS.fx}» است.

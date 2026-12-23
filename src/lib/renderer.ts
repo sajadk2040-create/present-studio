@@ -85,6 +85,7 @@ import {
 import { itemKitAt, kitPoseAt, titleHighlightBand, titleHighlightProgress } from './animKit';
 import { fxPoseFor, NEUTRAL_FX, type FxBand, type FxPose } from './fxStack';
 import { itemTitleKey } from './fxParts';
+import { partStyleOf } from './partStyle';
 import {
   itemEnterAt,
   itemExitAt,
@@ -4183,6 +4184,11 @@ export class StageRenderer {
        * نوارِ هایلایتِ «متنِ عنوان» (۲٫۱۱٫۰): کادر از اندازهٔ خودِ متن می‌آید،
        * پس نوار دقیقاً هم‌قدِ حروف است و با هر طولی از عنوان جور می‌شود.
        */
+      /** استایلِ مستقلِ همین عنوان (۲٫۱۴٫۰) */
+      const headingStyle = partStyleOf(scene.partStyle, 'heading');
+      const headingSize = Math.round(44 * (headingStyle.scale ?? 1));
+      const headingWeight = headingStyle.weight ?? 800;
+      const headingColor = headingStyle.color || (lightMap ? '#0b1220' : pal.ink);
       const headingBand = fxPoseFor(scene, 'heading', this.localTime).band;
       if (headingBand) {
         this.drawTextBand(
@@ -4191,8 +4197,8 @@ export class StageRenderer {
             value: shownTitle,
             x,
             y,
-            size: 44,
-            weight: 800,
+            size: headingSize,
+            weight: headingWeight,
             align: textAlign,
             maxWidth,
             dx: options.dx ?? 0,
@@ -4209,9 +4215,9 @@ export class StageRenderer {
         x,
         y,
         {
-          size: 44,
-          weight: 800,
-          color: lightMap ? '#0b1220' : pal.ink,
+          size: headingSize,
+          weight: headingWeight,
+          color: headingColor,
           align: textAlign,
           maxWidth,
           shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.75)' : undefined,
@@ -4227,8 +4233,8 @@ export class StageRenderer {
         shownTitle,
         x,
         y,
-        44,
-        800,
+        headingSize,
+        headingWeight,
         textAlign,
         maxWidth,
         options.dx ?? 0,
@@ -4247,6 +4253,12 @@ export class StageRenderer {
       if (subDX || subDY) ctx.translate(subDX, subDY);
       ctx.globalAlpha *= alpha * subtitleAlpha;
       ctx.textAlign = textAlign;
+      /** استایلِ مستقلِ زیرعنوان (۲٫۱۴٫۰) */
+      const subtitleStyle = partStyleOf(scene.partStyle, 'subtitle');
+      const subtitleSize = Math.round(21 * (subtitleStyle.scale ?? 1));
+      const subtitleWeight = subtitleStyle.weight ?? 400;
+      const subtitleColor =
+        subtitleStyle.color || (lightMap ? 'rgba(11,18,32,0.78)' : pal.inkDim);
       const subtitleBand = fxPoseFor(scene, 'subtitle', this.localTime).band;
       if (subtitleBand) {
         this.drawTextBand(
@@ -4255,8 +4267,8 @@ export class StageRenderer {
             value: shownSubtitle,
             x,
             y: y + 38,
-            size: 21,
-            weight: 400,
+            size: subtitleSize,
+            weight: subtitleWeight,
             align: textAlign,
             maxWidth,
             dx: options.dx ?? 0,
@@ -4270,9 +4282,9 @@ export class StageRenderer {
         x,
         y + 38,
         {
-          size: 21,
-          weight: 400,
-          color: lightMap ? 'rgba(11,18,32,0.78)' : pal.inkDim,
+          size: subtitleSize,
+          weight: subtitleWeight,
+          color: subtitleColor,
           align: textAlign,
           maxWidth,
           shadow: pal.dark && !lightMap ? 'rgba(2,5,9,0.8)' : undefined,
@@ -4287,8 +4299,8 @@ export class StageRenderer {
         shownSubtitle,
         x,
         y + 38,
-        21,
-        400,
+        subtitleSize,
+        subtitleWeight,
         textAlign,
         maxWidth,
         (options.dx ?? 0) + subDX,
@@ -10671,6 +10683,11 @@ export class StageRenderer {
       if (rowBoxBand) {
         this.drawFxBand(rowBoxBand, { x: cardX + 2, y: y + 2, w: cardW - 4, h: rowH - 4 }, accent);
       }
+      /* استایلِ مستقلِ خانهٔ اولِ همین ردیف (۲٫۱۴٫۰) */
+      const cellStyle = partStyleOf(scene.partStyle, itemTitleKey(rowIndex));
+      const cellSize = Math.round(23 * (cellStyle.scale ?? 1));
+      const cellWeight = cellStyle.weight ?? (hovered ? 700 : 600);
+      const cellColor = cellStyle.color || pal.ink;
       const rowTitleBand = fxPoseFor(scene, itemTitleKey(rowIndex), local).band;
       row.forEach((cell, colIndex) => {
         if (!cell) return;
@@ -10681,17 +10698,17 @@ export class StageRenderer {
               value: cell,
               x: columnX[0] - 6,
               y: baseline,
-              size: 23,
-              weight: hovered ? 700 : 600,
+              size: cellSize,
+              weight: cellWeight,
               maxWidth: widths[0] - 16,
             },
             accent,
           );
         }
         drawText(ctx, cell, columnX[colIndex] - 6, baseline, {
-          size: colIndex === 0 ? 23 : 22,
-          weight: hovered ? (colIndex === 0 ? 700 : 600) : colIndex === 0 ? 600 : 500,
-          color: hovered ? pal.ink : colIndex === 0 ? pal.ink : pal.inkDim,
+          size: colIndex === 0 ? cellSize : 22,
+          weight: colIndex === 0 ? cellWeight : hovered ? 600 : 500,
+          color: colIndex === 0 ? cellColor : hovered ? pal.ink : pal.inkDim,
           align: 'right',
           maxWidth: widths[colIndex] - 16,
         });
@@ -12223,6 +12240,11 @@ export class StageRenderer {
         color: hovered ? '#04121a' : accent,
         align: 'center',
       });
+      /* استایلِ مستقلِ متنِ همین ردیف (۲٫۱۴٫۰) */
+      const rowTextStyle = partStyleOf(scene.partStyle, itemTitleKey(index));
+      const rowTextSize = Math.round(28 * (rowTextStyle.scale ?? 1));
+      const rowTextWeight = rowTextStyle.weight ?? (emphasized ? 700 : 500);
+      const rowTextColor = rowTextStyle.color || (emphasized ? accent : pal.ink);
       /* نوارِ هایلایتِ «متنِ همین ردیف» (۲٫۱۱٫۰) — هم‌قد و هم‌عرضِ خودِ متن */
       const rowTitleBand = fxPoseFor(scene, itemTitleKey(index), local).band;
       if (rowTitleBand) {
@@ -12232,8 +12254,8 @@ export class StageRenderer {
             value: shown,
             x: STAGE_W - 198,
             y: y + 4 - slide,
-            size: 28,
-            weight: emphasized ? 700 : 500,
+            size: rowTextSize,
+            weight: rowTextWeight,
             maxWidth: 940,
             lineHeight: 42,
             maxLines: 2,
@@ -12246,9 +12268,9 @@ export class StageRenderer {
         const richLines = layoutRichText(ctx, shown, phrase, 940, 28, 500);
         const markerDelay = marker ? markerOrderDelay(marker.order) : 0;
         drawRichParagraph(ctx, richLines, STAGE_W - 198, y + 4 - slide, {
-          size: 28,
-          weight: 500,
-          color: pal.ink,
+          size: rowTextSize,
+          weight: rowTextWeight,
+          color: rowTextColor,
           accent: highlightColor,
           lineHeight: 42,
           sweep: this.highlightSweep(clamp((local - from - 0.2) / speechSpan)),
@@ -12260,9 +12282,9 @@ export class StageRenderer {
         });
       } else {
         drawParagraph(ctx, shown, STAGE_W - 198, y + 4 - slide, 940, {
-          size: 28,
-          weight: emphasized ? 700 : 500,
-          color: emphasized ? accent : pal.ink,
+          size: rowTextSize,
+          weight: rowTextWeight,
+          color: rowTextColor,
           lineHeight: 42,
           maxLines: 2,
         });
@@ -13821,6 +13843,11 @@ export class StageRenderer {
         this.drawFxBand(fx.band, { x: x + 16, y: y + 54 + lift, w: cardW - 32, h: 34 }, accent);
       }
       /* عنوانِ همین کارت (۲٫۱۱٫۰): نوار هم‌قدِ متن، نه کادرِ ثابت */
+      /* استایلِ مستقلِ عنوانِ همین کارت (۲٫۱۴٫۰) */
+      const statTextStyle = partStyleOf(scene.partStyle, itemTitleKey(index));
+      const statTextSize = Math.round(18 * (statTextStyle.scale ?? 1));
+      const statTextWeight = statTextStyle.weight ?? 600;
+      const statTextColor = statTextStyle.color || pal.inkDim;
       const statLabelBand = fxPoseFor(scene, itemTitleKey(index), local).band;
       if (statLabelBand) {
         this.drawTextBand(
@@ -13829,17 +13856,17 @@ export class StageRenderer {
             value: stat.label,
             x: x + cardW - 30,
             y: y + 78 + lift,
-            size: 18,
-            weight: 600,
+            size: statTextSize,
+            weight: statTextWeight,
             maxWidth: cardW - 60,
           },
           accent,
         );
       }
       drawText(ctx, stat.label, x + cardW - 30, y + 78 + lift, {
-        size: 18,
-        weight: 600,
-        color: pal.inkDim,
+        size: statTextSize,
+        weight: statTextWeight,
+        color: statTextColor,
         maxWidth: cardW - 60,
       });
 
@@ -14193,6 +14220,11 @@ export class StageRenderer {
       if (fx.band) {
         this.drawFxBand(fx.band, { x: x + 16, y: titleY - 26, w: cardW - 32, h: 34 }, accent);
       }
+      /* استایلِ مستقلِ عنوانِ همین کارت (۲٫۱۴٫۰) */
+      const cardTextStyle = partStyleOf(scene.partStyle, itemTitleKey(index));
+      const cardTextSize = Math.round(18 * (cardTextStyle.scale ?? 1));
+      const cardTextWeight = cardTextStyle.weight ?? 600;
+      const cardTextColor = cardTextStyle.color || pal.inkDim;
       /* عنوانِ همین کارت (۲٫۱۱٫۰): نوار هم‌قدِ متن، نه کادرِ ثابت */
       const cardTitleBand = fxPoseFor(scene, itemTitleKey(index), local).band;
       if (cardTitleBand) {
@@ -14202,8 +14234,8 @@ export class StageRenderer {
             value: stat.label,
             x: x + cardW - 30,
             y: titleY + 4,
-            size: 18,
-            weight: 600,
+            size: cardTextSize,
+            weight: cardTextWeight,
             maxWidth: cardW - 60,
           },
           accent,
@@ -14230,9 +14262,9 @@ export class StageRenderer {
           }
         }
         drawText(ctx, stat.label, x + cardW - 30, titleY, {
-          size: 18,
-          weight: 600,
-          color: pal.inkDim,
+          size: cardTextSize,
+          weight: cardTextWeight,
+          color: cardTextColor,
           maxWidth: cardW - 60,
         });
       });

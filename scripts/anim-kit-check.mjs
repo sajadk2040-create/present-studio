@@ -25,6 +25,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/fxKits.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxParts.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/selectionContext.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/partStyle.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -458,6 +459,65 @@ add(
     return ctx && ctx.kind === 'overlay' && ctx.groups.join('+') === 'fx+layout';
   })(),
   'fx+layout',
+);
+
+/* ---------- ۱۴. استایلِ هر قسمتِ متنی (۲٫۱۴٫۰) ---------- */
+add(
+  'فقط قسمت‌های متنی استایل می‌گیرند (عنوان، زیرعنوان، متنِ کارت)',
+  kit.isStyleablePart('heading') &&
+    kit.isStyleablePart('subtitle') &&
+    kit.isStyleablePart('item:0:title') &&
+    !kit.isStyleablePart('item:0') &&
+    !kit.isStyleablePart('overlay:o1') &&
+    !kit.isStyleablePart('scene'),
+  'heading ✓ · item:0:title ✓ · item:0 ✗',
+);
+
+const wild = kit.normalizePartStyle({ scale: 9, color: '#ff0000', weight: 950 });
+const tiny = kit.normalizePartStyle({ scale: 0.1, weight: 410 });
+add(
+  'اندازه و وزنِ قلم در بازهٔ مجاز جمع می‌شوند (نه هر عددی)',
+  near(wild.scale, 1.8) &&
+    near(tiny.scale, 0.6) &&
+    wild.weight === 800 &&
+    tiny.weight === 400 &&
+    wild.color === '#ff0000',
+  `scale=${wild.scale} / ${tiny.scale} · weight=${wild.weight} / ${tiny.weight}`,
+);
+
+add(
+  'استایلِ خالی یا بی‌محتوا ذخیره نمی‌شود',
+  kit.normalizePartStyle({}) === null &&
+    kit.normalizePartStyle({ color: '   ' }) === null &&
+    kit.normalizePartStyle('x') === null &&
+    kit.normalizePartStyleMap({ 'heading': {}, 'چیزِ-نامعتبر': { scale: 1.2 } }) === null,
+  'null',
+);
+
+const styled = kit.withPartStyle({ partStyle: null }, 'heading', { scale: 1.2 });
+const mergedStyle = kit.withPartStyle(styled, 'heading', { color: '#ffd166' });
+const styleCleared = kit.withPartStyle(mergedStyle, 'heading', null);
+add(
+  'نوشتن/ادغام/پاک‌کردنِ استایلِ یک قسمت، بقیهٔ نقشه را دست نمی‌زند',
+  near(mergedStyle.partStyle.heading.scale, 1.2) &&
+    mergedStyle.partStyle.heading.color === '#ffd166' &&
+    styleCleared.partStyle === null,
+  JSON.stringify(mergedStyle.partStyle),
+);
+
+const twoStyled = kit.withPartStyle(
+  kit.withPartStyle({ partStyle: null }, 'heading', { scale: 1.1 }),
+  'item:1:title',
+  { color: '#9be7d8' },
+);
+const trimmed = kit.withPartStyle(twoStyled, 'heading', null);
+add(
+  'با پاک‌کردنِ یک قسمت، استایلِ قسمتِ دیگر می‌ماند',
+  Object.keys(twoStyled.partStyle).length === 2 &&
+    Object.keys(trimmed.partStyle).length === 1 &&
+    trimmed.partStyle['item:1:title'].color === '#9be7d8' &&
+    Object.keys(kit.partStyleOf(trimmed.partStyle, 'heading')).length === 0,
+  Object.keys(trimmed.partStyle).join(' · '),
 );
 
 const failed = checks.filter((check) => !check.ok);

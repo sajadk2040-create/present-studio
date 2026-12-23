@@ -605,6 +605,22 @@ export interface FxLayer {
   opacity?: number;
 }
 
+/**
+ * استایلِ مستقلِ یک «قسمتِ متنی» (۲٫۱۴٫۰).
+ *
+ * خواستهٔ کاربر: «اگر یک متن را انتخاب کردیم سایز و رنگ و انیمیشن و غیره باشد».
+ * پیش از این اندازه/رنگ/وزن در خودِ رندرر ثابت بود؛ حالا هر قسمت می‌تواند
+ * استایلِ خودش را داشته باشد و بقیه دست‌نخورده بمانند.
+ */
+export interface PartStyle {
+  /** ضریبِ اندازه نسبت به اندازهٔ پیش‌فرضِ همان قسمت (۰٫۶ تا ۱٫۸) */
+  scale?: number;
+  /** رنگِ متن (خالی = رنگِ پیش‌فرضِ همان قسمت) */
+  color?: string;
+  /** وزنِ قلم (۴۰۰ تا ۸۰۰) — خالی = وزنِ پیش‌فرض */
+  weight?: number;
+}
+
 /** مرحله‌های «کیتِ حرکت» (۲٫۷٫۰) */
 export type KitEnterFx = 'fade' | 'slide' | 'rise' | 'pop' | 'zoom' | 'flip';
 export type KitExitFx = 'fade' | 'slide' | 'shrink' | 'drop';
@@ -846,6 +862,8 @@ export interface BaseScene {
    * و `overlay:<id>` (المانِ رویدادی) — بخشِ متنی از ۲٫۱۱٫۰.
    */
   fx?: Record<string, FxLayer[]> | null;
+  /** استایلِ هر قسمتِ متنی؛ کلیدها همان کلیدهای `fx` هستند (۲٫۱۴٫۰) */
+  partStyle?: Record<string, PartStyle> | null;
   itemAnim?: (OverlayAnim | null)[] | null;
   itemExit?: (OverlayExit | null)[] | null;
   /**

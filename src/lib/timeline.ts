@@ -64,6 +64,7 @@ import { DEFAULT_SPATIAL, normalizeSpatial } from './spatial';
 import { normalizeTypeStyle } from './typography';
 import { normalizeItemKit } from './animKit';
 import { normalizeFxMap } from './fxStack';
+import { normalizePartStyleMap } from './partStyle';
 import { normalizeChartKind, normalizeTrend } from './infographic';
 import { DEFAULT_SOCIAL, normalizeSocial } from './social';
 import { DEFAULT_TRAIL, normalizeTrail } from './trail';
@@ -931,6 +932,8 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         itemAnim: normalizeItemAnim(scene.itemAnim) ?? undefined,
         itemKit: normalizeItemKit(scene.itemKit) ?? undefined,
         fx: normalizeFxMap(scene.fx) ?? undefined,
+        /** استایلِ هر قسمتِ متنی (۲٫۱۴٫۰) — فقط وقتی کاربر عوض کرده باشد */
+        partStyle: normalizePartStyleMap((scene as { partStyle?: unknown }).partStyle) ?? undefined,
         itemExit: normalizeItemExit(scene.itemExit) ?? undefined,
         itemOffset: normalizeItemOffset(scene.itemOffset) ?? undefined,
         itemLock: normalizeItemLock(scene.itemLock, 64) ?? undefined,
