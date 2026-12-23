@@ -11993,6 +11993,26 @@ body.is-scene-dragging * {
   background: rgba(0, 0, 0, 0.14);
 }
 
+.fx-kit-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 0 4px;
+}
+
+.fx-kit-import {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.fx-kit-import-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
 .fx-look-kits {
   display: flex;
   flex-direction: column;

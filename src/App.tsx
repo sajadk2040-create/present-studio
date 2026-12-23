@@ -4002,6 +4002,8 @@ export default function App() {
                     onSaveLookKit={saveLookKit}
                     onApplyLookKit={applyLookKit}
                     onDeleteLookKit={deleteLookKit}
+                    onImportLookKits={(kits) => commitLookKits(kits)}
+                    onNotify={showToast}
                   />
                 )
               ) : (

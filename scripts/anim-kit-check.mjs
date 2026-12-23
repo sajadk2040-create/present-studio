@@ -33,6 +33,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/fxTrack.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/keyframes.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/lookKits.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/kitBundle.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -1091,6 +1092,49 @@ add(
     kit.styleKeyForTarget({ kind: 'bullets' }, 'scene') === null &&
     kit.styleKeyForTarget({ kind: 'spatial' }, 'item:1') === null,
   'item:2 → item:2:title · caption → caption',
+);
+
+/* ---------- ۲۷. خروجی/ورودِ کتابخانه (۲٫۲۷٫۰) ---------- */
+const bundle = kit.buildBundle([kit.BUILTIN_FX_KITS[0]], [goldKit], 1234);
+add(
+  'خروجی، هر دو کتابخانه را در یک ساختارِ نام‌دار می‌گذارد',
+  bundle.format === kit.KIT_BUNDLE_FORMAT &&
+    bundle.v === 1 &&
+    bundle.exportedAt === 1234 &&
+    bundle.fxKits.length === 1 &&
+    bundle.lookKits.length === 1,
+  `${bundle.fxKits.length} کیتِ افکت · ${bundle.lookKits.length} کیتِ ظاهر`,
+);
+
+const parsedBundle = kit.parseBundle(JSON.parse(JSON.stringify(bundle)));
+add(
+  'همان فایل دوباره خوانده می‌شود (دورِ کاملِ خروجی→ورود)',
+  parsedBundle &&
+    parsedBundle.fxKits.length === 1 &&
+    parsedBundle.lookKits[0].name === 'کارتِ طلایی',
+  'دورِ کامل سالم',
+);
+
+add(
+  'فایلِ ناشناس/خراب برنامه را نمی‌شکند',
+  kit.parseBundle(null) === null &&
+    kit.parseBundle({ format: 'x', v: 1 }) === null &&
+    kit.parseBundle({ format: kit.KIT_BUNDLE_FORMAT, v: 99 }) === null &&
+    kit.parseBundle('خراب') === null,
+  'نسخهٔ ناشناس/فرمتِ دیگر → null',
+);
+
+const mergeA = kit.mergeByName([{ name: 'الف' }], [{ name: 'الف' }, { name: 'ب' }, { name: '  ب  ' }]);
+add(
+  'ادغام، هم‌نام‌ها را رد می‌کند و تازه‌ها را بالا می‌آورد',
+  mergeA.added === 1 && mergeA.skipped === 2 && mergeA.items.length === 2 && mergeA.items[0].name === 'ب',
+  `${mergeA.added} اضافه · ${mergeA.skipped} رد شد`,
+);
+
+add(
+  'نامِ فایلِ خروجی تاریخ‌دار است',
+  kit.bundleFileName(new Date('2026-12-08T10:00:00Z')) === 'present-studio-kits-2026-12-08.json',
+  kit.bundleFileName(new Date('2026-12-08T10:00:00Z')),
 );
 
 const failed = checks.filter((check) => !check.ok);

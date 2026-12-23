@@ -56,6 +56,8 @@ export function SelectionInspector({
   onSaveLookKit,
   onApplyLookKit,
   onDeleteLookKit,
+  onImportLookKits,
+  onNotify,
 }: {
   scene: Scene;
   context: SelectionContext;
@@ -83,6 +85,8 @@ export function SelectionInspector({
   onSaveLookKit?: (target: string, name: string) => void;
   onApplyLookKit?: (target: string, kit: LookKit) => void;
   onDeleteLookKit?: (id: string) => void;
+  onImportLookKits?: (kits: LookKit[]) => void;
+  onNotify?: (message: string) => void;
 }) {
   const groups = context.groups;
   const [group, setGroup] = useState<SelectionGroup>(groups[0]);
@@ -330,6 +334,8 @@ export function SelectionInspector({
               onSaveLookKit={onSaveLookKit}
               onApplyLookKit={onApplyLookKit}
               onDeleteLookKit={onDeleteLookKit}
+              onImportLookKits={onImportLookKits}
+              onNotify={onNotify}
             />
           ) : (
             <p className="field-hint">

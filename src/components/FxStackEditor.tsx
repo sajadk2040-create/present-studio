@@ -60,6 +60,7 @@ import {
 import { sceneHasImage } from '../lib/mediaStyle';
 import { describeLook } from '../lib/lookClip';
 import type { LookKit } from '../lib/lookKits';
+import { buildBundle, bundleFileName, mergeByName, parseBundle } from '../lib/kitBundle';
 import { FxLayerTrack } from './FxLayerTrack';
 import { FxStackTimeline } from './FxStackTimeline';
 import { fxTrackSpan } from '../lib/fxTrack';
@@ -90,6 +91,8 @@ export function FxStackEditor({
   onSaveLookKit,
   onApplyLookKit,
   onDeleteLookKit,
+  onImportLookKits,
+  onNotify,
   lockTarget = false,
 }: {
   scene: Scene;
@@ -119,6 +122,10 @@ export function FxStackEditor({
   onSaveLookKit?: (target: string, name: string) => void;
   onApplyLookKit?: (target: string, kit: LookKit) => void;
   onDeleteLookKit?: (id: string) => void;
+  /** ورودِ کیت‌های ظاهر از فایل (۲٫۲۷٫۰) */
+  onImportLookKits?: (kits: LookKit[]) => void;
+  /** پیامِ کوتاه (از همان مسیرِ toastِ برنامه) */
+  onNotify?: (message: string) => void;
   /** در پنلِ انتخاب، فقط همین مورد هدف است؛ فهرستِ بلندِ هدف‌ها پنهان می‌شود */
   lockTarget?: boolean;
 }) {
@@ -202,6 +209,49 @@ export function FxStackEditor({
     const next = userKits.filter((kit) => kit.id !== id);
     setUserKits(next);
     writeUserKits(next);
+  };
+
+  /** ⭳ خروجی: هر دو کتابخانه در یک فایلِ JSON */
+  const exportLibraries = () => {
+    const bundle = buildBundle(userKits, lookKits);
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = bundleFileName();
+    anchor.click();
+    URL.revokeObjectURL(url);
+    onNotify?.(
+      `${toFa(bundle.fxKits.length + bundle.lookKits.length)} کیت در فایلِ «${anchor.download}» ذخیره شد.`,
+    );
+  };
+
+  /** ⭱ ورود: ادغام با کتابخانهٔ فعلی؛ هم‌نام‌ها رد می‌شوند */
+  const importLibraries = async (file: File) => {
+    try {
+      const parsed = parseBundle(JSON.parse(await file.text()));
+      if (!parsed) {
+        onNotify?.('این فایل مالِ کتابخانهٔ این برنامه نیست.');
+        return;
+      }
+      const fxMerge = mergeByName(userKits, parsed.fxKits);
+      if (fxMerge.added) {
+        const next = fxMerge.items.slice(0, 40);
+        setUserKits(next);
+        writeUserKits(next);
+      }
+      const lookMerge = mergeByName(lookKits, parsed.lookKits);
+      if (lookMerge.added && onImportLookKits) onImportLookKits(lookMerge.items.slice(0, 40));
+      const added = fxMerge.added + (onImportLookKits ? lookMerge.added : 0);
+      const skipped = fxMerge.skipped + lookMerge.skipped;
+      onNotify?.(
+        added
+          ? `${toFa(added)} کیت اضافه شد${skipped ? ` · ${toFa(skipped)} هم‌نام رد شد` : ''}.`
+          : `کیتِ تازه‌ای نبود${skipped ? ` (${toFa(skipped)} هم‌نام)` : ''}.`,
+      );
+    } catch {
+      onNotify?.('فایل خوانده نشد؛ همان فایلِ JSONِ خروجی را انتخاب کن.');
+    }
   };
 
   return (
@@ -605,6 +655,30 @@ export function FxStackEditor({
         <button type="button" className="motion-kit-preset is-add" onClick={() => addLayer()}>
           + افکتِ خالی
         </button>
+      </div>
+
+      <div className="fx-kit-tools">
+        <button
+          type="button"
+          className="sel-insp-chip"
+          onClick={exportLibraries}
+          title="کیت‌های افکت و کیت‌های ظاهر در یک فایلِ JSON — برای نسخهٔ دیگر/دستگاهِ دیگر"
+        >
+          ⭳ خروجیِ کتابخانه
+        </button>
+        <label className="sel-insp-chip fx-kit-import" title="فایلِ JSONِ خروجیِ همین برنامه را انتخاب کن">
+          ⭱ ورودِ کتابخانه
+          <input
+            className="fx-kit-import-input"
+            type="file"
+            accept="application/json,.json"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) void importLibraries(file);
+            }}
+          />
+        </label>
       </div>
 
       <div className="fx-kit-save">
