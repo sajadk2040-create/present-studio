@@ -88,6 +88,7 @@ import { composeFx, fxPoseFor, NEUTRAL_FX, type FxBand, type FxPose } from './fx
 import { itemTitleKey } from './fxParts';
 import { partStyleOf } from './partStyle';
 import { mediaFrameStyle } from './mediaStyle';
+import { pickHit, type HitBox } from './hitPick';
 import {
   itemEnterAt,
   itemExitAt,
@@ -1856,7 +1857,7 @@ export class StageRenderer {
    * حاشیه‌ی قاب‌های عمودی و مربع هم حساب می‌شود تا هاور دقیق بماند.
    */
   /** ناحیه‌های کلیک‌پذیر آیتم‌های همین فریم (۱٫۹۹٫۰) */
-  private hits: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
+  private hits: HitBox[] = [];
   /**
    * نگاشت مختصات مدل به صفحه برای صحنه‌هایی که دوربین روی محتوا زوم می‌کند
    * (فهرست و آمار). خالی = بدون زوم (۱٫۹۹٫۲).
@@ -2283,33 +2284,30 @@ export class StageRenderer {
    * حساب می‌شود که `hitTest` با آن مقایسه می‌کند (سرصفحه در مختصاتِ صحنه،
    * بقیه در مختصاتِ مدل)، پس با زومِ دوربین هم درست می‌ماند.
    */
+  /**
+   * ناحیهٔ زیرِ اشاره‌گر (۲٫۳۲٫۰)
+   *
+   * دو تغییرِ ریشه‌ای نسبت به ۲٫۳۱٫۰:
+   *  ۱) **همهٔ** ناحیه‌ها در یک فضای مختصاتی (مدل) سنجیده می‌شوند. پیش‌تر
+   *     عنوان/زیرعنوان با مختصاتِ خامِ `scene` سنجیده می‌شد؛ با زومِ دوربین
+   *     آن دو فضا فرق می‌کردند و ناحیهٔ عنوان روی کارت‌های دیگر می‌افتاد —
+   *     نتیجه: «با کلیک، مواردِ دیگر باز می‌شوند».
+   *  ۲) وقتی چند ناحیه روی هم می‌افتند، **کوچک‌ترین** برنده است (خاص‌ترین
+   *     ناحیه)، نه آن‌که دیرتر ثبت شده. الگوی رایج در ویرایشگرها همین است.
+   *
+   * `skip` برای مسیرهای «ویرایشِ متن» است: آن‌جا ناحیهٔ `media` کنار می‌رود
+   * تا کارت یا متنِ زیرِ تصویر پیدا شود.
+   */
   pickAt(
     clientX: number,
     clientY: number,
+    skip?: string,
   ): { id: string; x: number; y: number; w: number; h: number; ratio: number } | null {
     const scene = this.pointerToScene(clientX, clientY);
     if (!scene) return null;
     const model = this.toModel(scene);
-    for (let i = this.hits.length - 1; i >= 0; i -= 1) {
-      const hit = this.hits[i];
-      const point = hit.id === 'heading' || hit.id === 'subtitle' ? scene : model;
-      if (
-        point.x >= hit.x &&
-        point.x <= hit.x + hit.w &&
-        point.y >= hit.y &&
-        point.y <= hit.y + hit.h
-      ) {
-        const ratio = hit.h > 0 ? (point.y - hit.y) / hit.h : 0.5;
-        return {
-          id: hit.id,
-          x: hit.x,
-          y: hit.y,
-          w: hit.w,
-          h: hit.h,
-          ratio: Math.min(1, Math.max(0, ratio)),
-        };
-      }
-    }
+    const found = pickHit(this.hits, model, skip);
+    if (found) return { ...found, ratio: found.ratio ?? 0.5 };
     return null;
   }
 
@@ -4374,7 +4372,7 @@ export class StageRenderer {
    * تا با کلیک انتخاب و با کشیدن جابه‌جا شوند.
    */
   private markTextHit(
-    id: 'heading' | 'subtitle' | 'kicker',
+    id: 'heading' | 'subtitle' | 'kicker' | `item-${number}`,
     value: string,
     x: number,
     y: number,
@@ -7858,7 +7856,13 @@ export class StageRenderer {
     ctx.translate(x + w / 2, y + h / 2 + offset);
     ctx.scale(scaleIn, scaleIn);
 
-    /** ناحیهٔ کلیکِ تصویر: با کلیک روی هر قاب، «تصویر» انتخاب می‌شود */
+    /**
+     * ناحیهٔ کلیکِ خودِ قاب (۲٫۳۲٫۰): دوبار کلیک روی هر پنل، متنِ همان پنل را
+     * باز می‌کند. پیش از «تصویر» ثبت می‌شود تا در `pickAt` (که از آخر می‌خواند)
+     * «تصویر» اول بیاید و کلیکِ ساده تنظیماتِ تصویر را بدهد؛ برای ویرایشِ متن،
+     * App همان «تصویر» را کنار می‌گذارد.
+     */
+    this.markHit(`item-${index}`, x, y + offset, w, h);
     this.markHit('media', x, y + offset, w, h);
 
     rr(ctx, -w / 2, -h / 2, w, h, frame.radius);
@@ -8593,10 +8597,14 @@ export class StageRenderer {
     const rowH = Math.min(74, inner.h / Math.max(items.length, 1));
     const labelWidth = 170;
     const barMax = inner.w - labelWidth - 130;
+    /** مقیاسِ پنلِ نمودار، برای همان ناحیهٔ کلیکی که دیده می‌شود (۲٫۳۲٫۰) */
+    const chartScale = this.cardScale(this.ease(clamp(local / 0.5)), this.cardsStill(scene));
     ctx.save();
     ctx.globalAlpha *= alpha;
     items.forEach((item, i) => {
       const y = inner.y + i * rowH + rowH * 0.16;
+      /** هر ردیفِ نمودار هم انتخاب/ویرایشِ خودش را دارد (۲٫۳۲٫۰) */
+      this.markScaledHit(`item-${i}`, inner.x, y - 6, inner.w, rowH - 4, chartScale);
       const barH = rowH * 0.42;
       const value = rhythm ? countUp(values[i] ?? 0, u, 0.06 + i * 0.07, 0.5) : values[i] ?? 0;
       /**
@@ -9854,6 +9862,9 @@ export class StageRenderer {
     ctx.strokeStyle = hexToRgba(accent, 0.22);
     ctx.lineWidth = 1.5;
     ctx.stroke();
+
+    /** کارتِ شبکهٔ اجتماعی: ناحیهٔ کلیکِ متنِ همان کارت (۲٫۳۲٫۰) */
+    this.markHit('item-0', cardX, cardY, cardW, cardH);
 
     const pad = story ? 20 : 24;
     const innerRight = cardX + cardW - pad;
@@ -14390,6 +14401,8 @@ export class StageRenderer {
     });
 
     const quote = scene.quote || scene.title;
+    /** نقل‌قول: یک «مورد» با ناحیهٔ کلیکِ متن (۲٫۳۲٫۰) */
+    this.markTextHit('item-0', quote, x, y, 50, 700, 'right', 1220, 0, 0);
     const typeStyle = normalizeTypeStyle(scene.typeStyle);
     const typed = Boolean(typeStyle && typeStyle.reveal !== 'none');
     if (typed && typeStyle) {

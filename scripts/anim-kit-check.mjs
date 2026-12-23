@@ -36,6 +36,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/kitBundle.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/projectStyle.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/textPick.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/hitPick.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -1310,24 +1311,64 @@ add(
 );
 
 add(
-  'بی‌ناحیهٔ کلیک، انتخابِ فعلی اولویت دارد',
-  kit.resolveTextHit(titleSceneLike, null, 900, ['item-1']).id === 'item-1' &&
-    kit.resolveTextHit(titleSceneLike, null, 900, ['heading']).id === 'heading',
-  'item-1 · heading',
+  'بی‌ناحیهٔ کلیک دیگر هیچ حدسی نمی‌زند (نه انتخابِ قبلی، نه ارتفاعِ کلیک)',
+  kit.resolveTextHit(titleSceneLike, null, 900, ['item-1']) === null &&
+    kit.resolveTextHit(titleSceneLike, null, 120, ['heading']) === null,
+  'انتخابِ قبلی و y=120 هم → null',
 );
 
 add(
-  'بدونِ انتخاب، بالای قاب = عنوان و کمی پایین‌تر = زیرعنوان',
-  kit.resolveTextHit(titleSceneLike, null, 120, []).id === 'heading' &&
-    kit.resolveTextHit(titleSceneLike, null, 350, []).id === 'subtitle',
-  'y=120 → heading · y=350 → subtitle',
-);
-
-add(
-  'جایِ خالیِ واقعی هیچ متنی باز نمی‌کند (به‌جای افتادن روی «متنِ بالای عنوان»)',
+  'جایِ خالی هیچ متنی باز نمی‌کند (علتِ «مواردِ دیگر باز می‌شوند»)',
   kit.resolveTextHit(titleSceneLike, null, 700, []) === null &&
-    kit.resolveTextHit({ title: '', subtitle: '' }, null, 120, []) === null,
-  'y=700 → null · بی‌عنوان → null',
+    kit.resolveTextHit({ title: '', subtitle: '' }, null, 120, []) === null &&
+    kit.resolveTextHit(titleSceneLike, null, null, []) === null,
+  'y=700 · بی‌عنوان · y=null → null',
+);
+
+/* ---------- ۳۲. کوچک‌ترین ناحیه برنده است (۲٫۳۲٫۰) ---------- */
+const boxHits = [
+  { id: 'heading', x: 200, y: 60, w: 1120, h: 96 },
+  { id: 'item-0', x: 180, y: 120, w: 500, h: 220 },
+  { id: 'item-1', x: 760, y: 120, w: 500, h: 220 },
+];
+
+add(
+  'روی هم‌پوشانیِ عنوان و کارت: کارت برنده است، نه ناحیهٔ بزرگِ عنوان',
+  kit.pickHit(boxHits, { x: 400, y: 200 })?.id === 'item-0' &&
+    kit.pickHit(boxHits, { x: 900, y: 200 })?.id === 'item-1',
+  'کارتِ چپ و کارتِ راست',
+);
+
+add(
+  'بالای کارت‌ها (بدونِ هم‌پوشانی) عنوان برنده است',
+  kit.pickHit(boxHits, { x: 700, y: 80 })?.id === 'heading',
+  'y=80 → heading',
+);
+
+add(
+  'کلیک روی جای خالی هیچ عنصری را برنمی‌گرداند',
+  kit.pickHit(boxHits, { x: 20, y: 800 }) === null,
+  'گوشهٔ خالی → null',
+);
+
+add(
+  'در ویرایشِ متن، ناحیهٔ تصویر کنار می‌رود تا کارت یا متن زیرش پیدا شود',
+  kit.pickHit(
+    [
+      { id: 'item-0', x: 100, y: 100, w: 300, h: 300 },
+      { id: 'media', x: 100, y: 100, w: 300, h: 300 },
+    ],
+    { x: 200, y: 200 },
+  )?.id === 'media' &&
+    kit.pickHit(
+      [
+        { id: 'item-0', x: 100, y: 100, w: 300, h: 300 },
+        { id: 'media', x: 100, y: 100, w: 300, h: 300 },
+      ],
+      { x: 200, y: 200 },
+      'media',
+    )?.id === 'item-0',
+  'کلیکِ ساده → media · ویرایشِ متن → item-0',
 );
 
 const failed = checks.filter((check) => !check.ok);

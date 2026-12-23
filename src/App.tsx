@@ -423,11 +423,12 @@ export default function App() {
     (clientX: number, clientY: number) => {
       const renderer = rendererRef.current;
       if (!renderer || !selectedScene) return;
-      const rawPick = renderer.pickAt(clientX, clientY);
+      /** برای متن، ناحیهٔ کلیکِ «تصویر» کنار می‌رود تا کارت/متن زیرش بیاید */
+      const rawPick = renderer.pickAt(clientX, clientY, 'media');
       /**
-       * اگر روی بوم ناحیهٔ کلیک پیدا نشد (بعضی متن‌ها با کدِ مخصوص کشیده
-       * می‌شوند)، از انتخابِ فعلی و جای کلیک حدس می‌زنیم — نه اینکه بی‌دلیل
-       * «متن‌های صحنه» را باز کنیم (۲٫۳۱٫۰).
+       * فقط ناحیهٔ کلیک تصمیم می‌گیرد (۲٫۳۲٫۰): دیگر از انتخابِ قبلی یا ارتفاعِ
+       * کلیک حدس زده نمی‌شود، چون همان حدس باعث می‌شد کلیک روی یک عنصر، متنِ
+       * عنصرِ دیگری را باز کند.
        */
       const pointHint = renderer.pointerToScene(clientX, clientY);
       const pick = resolveTextHit(
