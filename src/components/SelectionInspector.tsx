@@ -34,6 +34,7 @@ import { fxLayersFor, fxSummary } from '../lib/fxStack';
 import type { FxLayer } from '../types';
 import type { Keyframe } from '../lib/keyframes';
 import type { LookKit } from '../lib/lookKits';
+import type { ProjectStyle } from '../lib/projectStyle';
 import { toFa } from '../lib/timeline';
 import type { Scene } from '../types';
 
@@ -57,6 +58,8 @@ export function SelectionInspector({
   onApplyLookKit,
   onDeleteLookKit,
   onImportLookKits,
+  projectStyles = [],
+  onImportProjectStyles,
   onNotify,
 }: {
   scene: Scene;
@@ -86,6 +89,9 @@ export function SelectionInspector({
   onApplyLookKit?: (target: string, kit: LookKit) => void;
   onDeleteLookKit?: (id: string) => void;
   onImportLookKits?: (kits: LookKit[]) => void;
+  /** سبک‌های پروژه برای خروجی/ورود (۲٫۲۹٫۰) */
+  projectStyles?: ProjectStyle[];
+  onImportProjectStyles?: (styles: ProjectStyle[]) => void;
   onNotify?: (message: string) => void;
 }) {
   const groups = context.groups;
@@ -335,6 +341,8 @@ export function SelectionInspector({
               onApplyLookKit={onApplyLookKit}
               onDeleteLookKit={onDeleteLookKit}
               onImportLookKits={onImportLookKits}
+              projectStyles={projectStyles}
+              onImportProjectStyles={onImportProjectStyles}
               onNotify={onNotify}
             />
           ) : (

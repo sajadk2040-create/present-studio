@@ -16,6 +16,7 @@
 import type { FxKit } from './fxKits';
 import { normalizeUserKits } from './fxKits';
 import { normalizeLookKits, type LookKit } from './lookKits';
+import { normalizeProjectStyles, type ProjectStyle } from './projectStyle';
 
 export const KIT_BUNDLE_FORMAT = 'present-studio.kits';
 export const KIT_BUNDLE_VERSION = 1;
@@ -26,25 +27,32 @@ export interface KitBundle {
   exportedAt: number;
   fxKits: FxKit[];
   lookKits: LookKit[];
+  /** سبک‌های پروژه (۲٫۲۹٫۰) — فایلِ قدیمی بدونِ این کلید هم خوانده می‌شود */
+  projectStyles?: ProjectStyle[];
 }
 
 export function buildBundle(
   fxKits: readonly FxKit[],
   lookKits: readonly LookKit[],
   now = Date.now(),
+  projectStyles: readonly ProjectStyle[] = [],
 ): KitBundle {
-  return {
+  const bundle: KitBundle = {
     format: KIT_BUNDLE_FORMAT,
     v: KIT_BUNDLE_VERSION,
     exportedAt: now,
     fxKits: normalizeUserKits([...fxKits]),
     lookKits: normalizeLookKits([...lookKits]),
   };
+  const styles = normalizeProjectStyles([...projectStyles]);
+  if (styles.length) bundle.projectStyles = styles;
+  return bundle;
 }
 
 export interface KitBundleContent {
   fxKits: FxKit[];
   lookKits: LookKit[];
+  projectStyles: ProjectStyle[];
   exportedAt: number;
 }
 
@@ -56,6 +64,7 @@ export function parseBundle(raw: unknown): KitBundleContent | null {
   return {
     fxKits: normalizeUserKits(input.fxKits ?? []),
     lookKits: normalizeLookKits(input.lookKits ?? []),
+    projectStyles: normalizeProjectStyles(input.projectStyles ?? []),
     exportedAt: Number.isFinite(input.exportedAt) ? Number(input.exportedAt) : 0,
   };
 }

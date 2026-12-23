@@ -136,6 +136,7 @@ import { toFa } from './lib/timeline';
 import { selectionContext } from './lib/selectionContext';
 import { revealForLayer, targetStartTime } from './lib/layerTargets';
 import { keyframeTimes, type Keyframe } from './lib/keyframes';
+import { mergeByName } from './lib/kitBundle';
 import {
   applyProjectStyle,
   captureProjectStyle,
@@ -1459,37 +1460,6 @@ export default function App() {
   );
 
   /**
-   * «سبک‌های پروژه» (۲٫۲۸٫۰): پوسته، رنگ لهجه، کادر، زیرنویس و حسِ حرکت در یک
-   * بستهٔ نام‌دار؛ با یک کلیک روی کلِ پروژه می‌نشیند (بدونِ دست‌زدن به محتوا).
-   */
-  const [projectStyles, setProjectStyles] = useState<ProjectStyle[]>(() => readProjectStyles());
-  const commitProjectStyles = useCallback((next: ProjectStyle[]) => {
-    setProjectStyles(next);
-    writeProjectStyles(next);
-  }, []);
-
-  const saveProjectStyle = useCallback(
-    (name: string) => {
-      const style = captureProjectStyle(project, name);
-      if (!style) {
-        showToast('یک نام برای سبک بنویس تا ذخیره شود.');
-        return;
-      }
-      commitProjectStyles(upsertProjectStyle(projectStyles, style));
-      showToast(`سبکِ «${style.name}» ذخیره شد.`);
-    },
-    [project, projectStyles, commitProjectStyles, showToast],
-  );
-
-  const useProjectStyle = useCallback(
-    (style: ProjectStyle) => {
-      setProject((current) => applyProjectStyle(current, style));
-      showToast(`سبکِ «${style.name}» روی کلِ پروژه نشست.`);
-    },
-    [showToast],
-  );
-
-  /**
    * «کیتِ ظاهر» (۲٫۲۶٫۰): حالتِ فعلیِ همین قسمت با یک نام در کتابخانه ذخیره
    * می‌شود و بعداً روی هر قسمتی با یک کلیک می‌نشیند.
    */
@@ -1536,6 +1506,49 @@ export default function App() {
     (id: string) => {
       commitLookKits(removeLookKit(lookKits, id));
       showToast('کیت از کتابخانه حذف شد.');
+    },
+    [lookKits, commitLookKits, showToast],
+  );
+
+  /**
+   * «سبک‌های پروژه» (۲٫۲۸٫۰): پوسته، رنگ لهجه، کادر، زیرنویس و حسِ حرکت در یک
+   * بستهٔ نام‌دار؛ با یک کلیک روی کلِ پروژه می‌نشیند (بدونِ دست‌زدن به محتوا).
+   */
+  const [projectStyles, setProjectStyles] = useState<ProjectStyle[]>(() => readProjectStyles());
+  const commitProjectStyles = useCallback((next: ProjectStyle[]) => {
+    setProjectStyles(next);
+    writeProjectStyles(next);
+  }, []);
+
+  const saveProjectStyle = useCallback(
+    (name: string) => {
+      const style = captureProjectStyle(project, name, Date.now(), lookKits);
+      if (!style) {
+        showToast('یک نام برای سبک بنویس تا ذخیره شود.');
+        return;
+      }
+      commitProjectStyles(upsertProjectStyle(projectStyles, style));
+      showToast(`سبکِ «${style.name}» ذخیره شد.`);
+    },
+    [project, projectStyles, lookKits, commitProjectStyles, showToast],
+  );
+
+  const useProjectStyle = useCallback(
+    (style: ProjectStyle) => {
+      setProject((current) => applyProjectStyle(current, style));
+      /**
+       * سبکِ کامل (۲٫۲۹٫۰): کیت‌های ظاهرِ همراهش هم وارد کتابخانه می‌شوند
+       * (هم‌نام‌ها رد می‌شوند تا نسخهٔ فعلی حفظ شود).
+       */
+      if (style.lookKits?.length) {
+        const merge = mergeByName(lookKits, style.lookKits);
+        if (merge.added) commitLookKits(merge.items.slice(0, 40));
+        showToast(
+          `سبکِ «${style.name}» اعمال شد${merge.added ? ` · ${toFa(merge.added)} کیت هم اضافه شد` : ''}.`,
+        );
+        return;
+      }
+      showToast(`سبکِ «${style.name}» روی کلِ پروژه نشست.`);
     },
     [lookKits, commitLookKits, showToast],
   );
@@ -4043,6 +4056,10 @@ export default function App() {
                     onApplyLookKit={applyLookKit}
                     onDeleteLookKit={deleteLookKit}
                     onImportLookKits={(kits) => commitLookKits(kits)}
+                    projectStyles={projectStyles}
+                    onImportProjectStyles={(styles) =>
+                      commitProjectStyles(mergeByName(projectStyles, styles).items.slice(0, 24))
+                    }
                     onNotify={showToast}
                   />
                 )

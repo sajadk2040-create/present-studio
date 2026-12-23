@@ -1207,6 +1207,56 @@ add(
   '۱ سبک پس از دو ذخیره',
 );
 
+/* ---------- ۲۹. سبکِ کامل: سبک + کیت‌های همراهش + فایلِ واحد (۲٫۲۹٫۰) ---------- */
+const fullStyle = kit.captureProjectStyle(styleProject, 'کامل', 70, [goldKit]);
+add(
+  'سبکِ کامل، کیت‌های ظاهرِ همراه را با خودش می‌برد',
+  fullStyle && fullStyle.lookKits?.length === 1 && fullStyle.lookKits[0].name === 'کارتِ طلایی',
+  fullStyle ? `${fullStyle.name} · ${kit.describeProjectStyle(fullStyle)}` : 'null',
+);
+
+add(
+  'اعمالِ سبکِ کامل فقط ظاهر را عوض می‌کند (کیت‌ها جدا ادغام می‌شوند)',
+  (() => {
+    const project = kit.applyProjectStyle(otherProject, fullStyle);
+    const merge = kit.mergeByName([{ name: 'کارتِ طلایی' }], fullStyle.lookKits ?? []);
+    return project.theme === 'plum' && merge.added === 0 && merge.skipped === 1;
+  })(),
+  'هم‌نامِ کیت حفظ می‌شود',
+);
+
+const fullBundle = kit.buildBundle(
+  [kit.BUILTIN_FX_KITS[0]],
+  [goldKit],
+  1234,
+  [fullStyle],
+);
+add(
+  'فایلِ خروجی هر سه کتابخانه را دارد (کیت افکت + کیت ظاهر + سبک)',
+  fullBundle.projectStyles?.length === 1 &&
+    fullBundle.projectStyles[0].lookKits?.length === 1,
+  `${fullBundle.fxKits.length} / ${fullBundle.lookKits.length} / ${fullBundle.projectStyles?.length}`,
+);
+
+const reimported = kit.parseBundle(JSON.parse(JSON.stringify(fullBundle)));
+add(
+  'دورِ کاملِ فایل، سبکِ کامل را هم سالم برمی‌گرداند',
+  reimported &&
+    reimported.projectStyles.length === 1 &&
+    reimported.projectStyles[0].lookKits?.[0].name === 'کارتِ طلایی',
+  'سبک + کیتِ همراه',
+);
+
+add(
+  'فایلِ قدیمی (بدونِ سبک‌ها) هم خوانده می‌شود',
+  (() => {
+    const oldFile = { format: kit.KIT_BUNDLE_FORMAT, v: 1, exportedAt: 1, fxKits: [], lookKits: [] };
+    const parsed = kit.parseBundle(oldFile);
+    return parsed !== null && parsed.projectStyles.length === 0;
+  })(),
+  'نسخهٔ قبلی → بدونِ خطا',
+);
+
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) {
   console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);

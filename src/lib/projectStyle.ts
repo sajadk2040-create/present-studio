@@ -13,6 +13,7 @@
  */
 import type { Project, ThemeId } from '../types';
 import { THEMES } from './themes';
+import { normalizeLookKits, type LookKit } from './lookKits';
 
 export type ProjectMotion = NonNullable<Project['motion']>;
 
@@ -27,6 +28,11 @@ export interface ProjectStyle {
   showProgress: boolean;
   caption?: Project['caption'];
   motion?: ProjectMotion;
+  /**
+   * کیت‌های ظاهرِ همراهِ این سبک (۲٫۲۹٫۰). با ذخیرهٔ سبک برداشته می‌شوند و با
+   * اعمالش به کتابخانه اضافه می‌شوند تا «سبکِ کامل» واقعاً کامل باشد.
+   */
+  lookKits?: LookKit[];
 }
 
 const STORE_KEY = 'present-studio:project-styles';
@@ -47,6 +53,7 @@ export function normalizeProjectStyle(raw: unknown): ProjectStyle | null {
       ? input.accent.trim().toLowerCase()
       : (THEMES.find((entry) => entry.id === theme)?.accent ?? '#38e8c8');
   const at = Number.isFinite(input.at) ? Number(input.at) : 0;
+  const lookKits = normalizeLookKits(input.lookKits ?? []);
   return {
     id: typeof input.id === 'string' && input.id ? input.id.slice(0, 60) : `style-${at || name}`,
     name,
@@ -58,10 +65,16 @@ export function normalizeProjectStyle(raw: unknown): ProjectStyle | null {
     showProgress: Boolean(input.showProgress),
     caption: input.caption ?? undefined,
     motion: input.motion ?? undefined,
+    lookKits: lookKits.length ? lookKits : undefined,
   };
 }
 
-export function captureProjectStyle(project: Project, name: string, at = Date.now()): ProjectStyle | null {
+export function captureProjectStyle(
+  project: Project,
+  name: string,
+  at = Date.now(),
+  lookKits: readonly LookKit[] = [],
+): ProjectStyle | null {
   const clean = name.trim().slice(0, 40);
   if (!clean) return null;
   return {
@@ -75,6 +88,7 @@ export function captureProjectStyle(project: Project, name: string, at = Date.no
     showProgress: project.showProgress,
     caption: project.caption,
     motion: project.motion,
+    lookKits: lookKits.length ? normalizeLookKits([...lookKits]) : undefined,
   };
 }
 
@@ -124,6 +138,7 @@ export function describeProjectStyle(style: ProjectStyle): string {
   const parts = [theme, style.accent];
   if (style.aspect) parts.push(style.aspect);
   if (style.caption) parts.push('زیرنویسِ رنگی');
+  if (style.lookKits?.length) parts.push(`${style.lookKits.length} کیتِ ظاهر`);
   if (style.watermark) parts.push('امضای برند');
   return parts.join(' · ');
 }

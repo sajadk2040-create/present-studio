@@ -60,6 +60,7 @@ import {
 import { sceneHasImage } from '../lib/mediaStyle';
 import { describeLook } from '../lib/lookClip';
 import type { LookKit } from '../lib/lookKits';
+import type { ProjectStyle } from '../lib/projectStyle';
 import { buildBundle, bundleFileName, mergeByName, parseBundle } from '../lib/kitBundle';
 import { FxLayerTrack } from './FxLayerTrack';
 import { FxStackTimeline } from './FxStackTimeline';
@@ -92,6 +93,8 @@ export function FxStackEditor({
   onApplyLookKit,
   onDeleteLookKit,
   onImportLookKits,
+  projectStyles = [],
+  onImportProjectStyles,
   onNotify,
   lockTarget = false,
 }: {
@@ -124,6 +127,9 @@ export function FxStackEditor({
   onDeleteLookKit?: (id: string) => void;
   /** ورودِ کیت‌های ظاهر از فایل (۲٫۲۷٫۰) */
   onImportLookKits?: (kits: LookKit[]) => void;
+  /** سبک‌های پروژه، برای رفتن در همان فایلِ خروجی (۲٫۲۹٫۰) */
+  projectStyles?: ProjectStyle[];
+  onImportProjectStyles?: (styles: ProjectStyle[]) => void;
   /** پیامِ کوتاه (از همان مسیرِ toastِ برنامه) */
   onNotify?: (message: string) => void;
   /** در پنلِ انتخاب، فقط همین مورد هدف است؛ فهرستِ بلندِ هدف‌ها پنهان می‌شود */
@@ -213,7 +219,7 @@ export function FxStackEditor({
 
   /** ⭳ خروجی: هر دو کتابخانه در یک فایلِ JSON */
   const exportLibraries = () => {
-    const bundle = buildBundle(userKits, lookKits);
+    const bundle = buildBundle(userKits, lookKits, Date.now(), projectStyles);
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -222,7 +228,7 @@ export function FxStackEditor({
     anchor.click();
     URL.revokeObjectURL(url);
     onNotify?.(
-      `${toFa(bundle.fxKits.length + bundle.lookKits.length)} کیت در فایلِ «${anchor.download}» ذخیره شد.`,
+      `${toFa(bundle.fxKits.length + bundle.lookKits.length)} کیت و ${toFa(bundle.projectStyles?.length ?? 0)} سبک در «${anchor.download}» ذخیره شد.`,
     );
   };
 
@@ -242,8 +248,13 @@ export function FxStackEditor({
       }
       const lookMerge = mergeByName(lookKits, parsed.lookKits);
       if (lookMerge.added && onImportLookKits) onImportLookKits(lookMerge.items.slice(0, 40));
-      const added = fxMerge.added + (onImportLookKits ? lookMerge.added : 0);
-      const skipped = fxMerge.skipped + lookMerge.skipped;
+      const styleMerge = mergeByName(projectStyles, parsed.projectStyles);
+      if (styleMerge.added && onImportProjectStyles) {
+        onImportProjectStyles(styleMerge.items.slice(0, 24));
+      }
+      const added =
+        fxMerge.added + (onImportLookKits ? lookMerge.added : 0) + styleMerge.added;
+      const skipped = fxMerge.skipped + lookMerge.skipped + styleMerge.skipped;
       onNotify?.(
         added
           ? `${toFa(added)} کیت اضافه شد${skipped ? ` · ${toFa(skipped)} هم‌نام رد شد` : ''}.`
