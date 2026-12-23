@@ -634,6 +634,71 @@ add(
   mediaCtx ? mediaCtx.groups.join('+') : 'null',
 );
 
+/* ---------- ۱۷. انتخابِ چندگانه (۲٫۱۷٫۰) ---------- */
+const multiCtx = kit.selectionContext(narrated, ['item-0', 'item-1']);
+add(
+  'Shift+کلیک روی دو کارت، یک پنلِ «چند مورد» می‌سازد با هر دو کلید',
+  multiCtx &&
+    multiCtx.kind === 'multi' &&
+    multiCtx.key === kit.MULTI_SELECTION_KEY &&
+    multiCtx.keys.join(' · ') === 'item:0 · item:1' &&
+    multiCtx.labels.length === 2,
+  multiCtx ? multiCtx.keys.join(' · ') : 'null',
+);
+
+add(
+  'استایلِ چندگانه روی متنِ هر مورد می‌نشیند، نه روی کلِ کارت',
+  multiCtx && multiCtx.styleKeys.join(' · ') === 'item:0:title · item:1:title',
+  multiCtx ? multiCtx.styleKeys.join(' · ') : 'null',
+);
+
+const manyStyled = kit.withPartStyleMany(narrated, multiCtx.styleKeys, { scale: 1.3 });
+add(
+  'یک اسلایدر، همهٔ متن‌های انتخاب‌شده را با هم عوض می‌کند',
+  kit.partStyleOf(manyStyled.partStyle, 'item:0:title').scale === 1.3 &&
+    kit.partStyleOf(manyStyled.partStyle, 'item:1:title').scale === 1.3 &&
+    kit.withPartStyleMany(manyStyled, multiCtx.styleKeys, null).partStyle === null,
+  'scale=1.3 روی هر دو · پاک‌کردن = null',
+);
+
+const mixed = kit.selectionContext(
+  { ...narrated, overlays: [{ id: '1', kind: 'callout', title: 'کالاوت', x: 0.2, y: 0.3 }] },
+  ['heading', 'overlay-1'],
+);
+add(
+  'گروه‌های مشترک فقط می‌مانند (متن + المان = فقط افکت، نه متن/چیدمان)',
+  mixed && mixed.kind === 'multi' && mixed.groups.join('+') === 'fx',
+  mixed ? mixed.groups.join('+') : 'null',
+);
+
+const withOverlays = {
+  ...narrated,
+  overlays: [{ id: '1', kind: 'callout', title: 'کالاوت', x: 0.2, y: 0.3 }],
+};
+const beforeFx = kit.applyKitToTargets(withOverlays, ['item:0', 'item:1'], kit.BUILTIN_FX_KITS[0], 'append');
+add(
+  'یک کیت روی چند قسمت با هم می‌نشیند و با هم پاک می‌شود',
+  kit.fxLayersFor(beforeFx, 'item:0').length > 0 &&
+    kit.fxLayersFor(beforeFx, 'item:1').length > 0 &&
+    kit.clearFxTargets(beforeFx, ['item:0', 'item:1']).fx == null,
+  `${kit.BUILTIN_FX_KITS[0].name} → item:0 + item:1`,
+);
+
+add(
+  'انتخابِ سه‌تایی هم بی‌خطا جمع می‌شود و تک‌تایی همان پنلِ تک است',
+  (() => {
+    const three = kit.selectionContext(narrated, ['heading', 'subtitle', 'item-0']);
+    const one = kit.selectionContext(narrated, ['heading']);
+    return (
+      three &&
+      three.keys.length === 3 &&
+      one &&
+      one.kind === 'text'
+    );
+  })(),
+  '۳ کلید · تک‌تایی = text',
+);
+
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) {
   console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);

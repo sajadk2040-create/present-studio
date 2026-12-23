@@ -343,6 +343,15 @@ export function applyKitToTargets<T extends FxScene>(
   return targets.reduce((next, target) => applyKitToTarget(next, target, kit, mode), scene);
 }
 
+/** پاک‌کردنِ پشتهٔ افکتِ چند قسمت با هم (۲٫۱۷٫۰) */
+export function clearFxTargets<T extends FxScene>(scene: T, targets: readonly string[]): T {
+  const next = targets.reduce<T>(
+    (current, target) => ({ ...current, fx: writeFxTarget(current, target, []) }),
+    scene,
+  );
+  return next;
+}
+
 /** برای شمارشِ چیپ‌های صافی */
 export function countByTag(kits: readonly FxKit[]): Record<FxKitTag, number> {
   const out = {} as Record<FxKitTag, number>;

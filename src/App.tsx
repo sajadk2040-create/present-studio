@@ -126,6 +126,7 @@ import {
 import { HelpModal } from './components/HelpModal';
 import { PresetGallery } from './components/PresetGallery';
 import { SelectionInspector } from './components/SelectionInspector';
+import { MultiSelectionInspector } from './components/MultiSelectionInspector';
 import { normalizeMotion } from './lib/motion';
 import { ImportTextModal } from './components/ImportTextModal';
 import { StreetPicker, type PickedPoint } from './components/StreetPicker';
@@ -1293,10 +1294,16 @@ export default function App() {
   const focusLayers = useCallback(
     (ids: string[]) => {
       setSelectedLayers(ids);
-      const id = ids[ids.length - 1];
-      if (!id || !selectedScene) return;
-      const reveal = revealForLayer(selectedScene, id);
-      if (!reveal) return;
+      if (!ids.length || !selectedScene) return;
+      /**
+       * در انتخابِ چندگانه به «اولین» موردِ انتخاب‌شده می‌رویم تا همه با هم در
+       * دید باشند؛ در انتخابِ تکی همان مورد.
+       */
+      const reveals = ids
+        .map((id) => revealForLayer(selectedScene, id))
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+      if (!reveals.length) return;
+      const reveal = reveals.reduce((first, entry) => (entry.time < first.time ? entry : first));
       if (player.playing) player.pause();
       const sceneStart = spans[selectedIndex]?.start ?? 0;
       player.seek(Math.min(player.total, sceneStart + reveal.time));
@@ -3689,12 +3696,21 @@ export default function App() {
 
             {tab === 'scene' && selectedScene ? (
               selectionCtx ? (
-                <SelectionInspector
-                  scene={selectedScene}
-                  context={selectionCtx}
-                  onChange={updateScene}
-                  onShowAll={() => setSelectedLayers([])}
-                />
+                selectionCtx.kind === 'multi' ? (
+                  <MultiSelectionInspector
+                    scene={selectedScene}
+                    context={selectionCtx}
+                    onChange={updateScene}
+                    onShowAll={() => setSelectedLayers([])}
+                  />
+                ) : (
+                  <SelectionInspector
+                    scene={selectedScene}
+                    context={selectionCtx}
+                    onChange={updateScene}
+                    onShowAll={() => setSelectedLayers([])}
+                  />
+                )
               ) : (
               <Inspector
                 scene={selectedScene}

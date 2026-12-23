@@ -110,3 +110,17 @@ export function sceneHasPartStyle(scene: { partStyle?: Record<string, PartStyle>
 }
 
 export type { PartStyle };
+
+/**
+ * استایل روی چند قسمت با هم (۲٫۱۷٫۰). کلیدهایی که استایل‌پذیر نیستند نادیده
+ * گرفته می‌شوند تا انتخابِ چندگانه‌ای که یک المانِ غیرمتنی هم دارد نشکند.
+ */
+export function withPartStyleMany<T extends { partStyle?: Record<string, PartStyle> | null }>(
+  scene: T,
+  keys: readonly string[],
+  patch: Partial<PartStyle> | null,
+): T {
+  return keys
+    .filter((key) => isStyleablePart(key))
+    .reduce<T>((next, key) => withPartStyle(next, key, patch), scene);
+}
