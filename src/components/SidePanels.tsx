@@ -12,6 +12,7 @@ import {
 import { DiacriticBar } from './DiacriticBar';
 import { ThemeGallery } from './ThemeGallery';
 import { themeSpec } from '../lib/themes';
+import { describeProjectStyle, type ProjectStyle } from '../lib/projectStyle';
 import { toFa } from '../lib/timeline';
 import { EASING_LABELS, EASING_ORDER, normalizeMotion, type EasingName } from '../lib/motion';
 import {
@@ -1237,6 +1238,10 @@ export function ProjectPanel({
   onLoadDemo,
   onResetStorage,
   savedAt,
+  styles = [],
+  onSaveStyle,
+  onApplyStyle,
+  onDeleteStyle,
 }: {
   project: Project;
   onChange: (patch: Partial<Project>) => void;
@@ -1245,7 +1250,13 @@ export function ProjectPanel({
   onLoadDemo: () => void;
   onResetStorage: () => void;
   savedAt: string | null;
+  /** سبک‌های نام‌دارِ پروژه (۲٫۲۸٫۰) */
+  styles?: ProjectStyle[];
+  onSaveStyle?: (name: string) => void;
+  onApplyStyle?: (style: ProjectStyle) => void;
+  onDeleteStyle?: (id: string) => void;
 }) {
+  const [styleName, setStyleName] = useState('');
   const motion = normalizeMotion(project.motion);
   const setMotion = (patch: Partial<typeof motion>) =>
     onChange({ motion: { ...motion, ...patch } });
@@ -1297,6 +1308,69 @@ export function ProjectPanel({
         checked={project.watermark}
         onChange={(watermark) => onChange({ watermark })}
       />
+
+      <div className="divider" />
+      <div className="panel-title small">
+        <SparkIcon size={15} /> سبک‌های پروژه
+      </div>
+      {onSaveStyle ? (
+        <>
+          <div className="fx-kit-save">
+            <input
+              className="input"
+              type="text"
+              placeholder="نامِ سبک… مثلاً «شبانهٔ برند»"
+              value={styleName}
+              maxLength={40}
+              onChange={(event) => setStyleName(event.target.value)}
+            />
+            <button
+              type="button"
+              className="fx-kit-save-btn"
+              disabled={!styleName.trim()}
+              onClick={() => {
+                onSaveStyle(styleName);
+                setStyleName('');
+              }}
+              title="پوسته، رنگ لهجه، کادر خروجی، زیرنویس و حسِ حرکت — همین حالا ذخیره می‌شود"
+            >
+              ذخیرهٔ سبکِ فعلی
+            </button>
+          </div>
+          {styles.length ? (
+            <div className="sel-insp-split">
+              {styles.map((style) => (
+                <span key={style.id} className="fx-look-kit">
+                  <button
+                    type="button"
+                    className="sel-insp-chip"
+                    title={describeProjectStyle(style)}
+                    onClick={() => onApplyStyle?.(style)}
+                  >
+                    {style.name}
+                  </button>
+                  {onDeleteStyle ? (
+                    <button
+                      type="button"
+                      className="fx-kit-del-inline"
+                      onClick={() => onDeleteStyle(style.id)}
+                      aria-label={`حذفِ سبکِ ${style.name}`}
+                      title="حذف از فهرست"
+                    >
+                      ✕
+                    </button>
+                  ) : null}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="field-hint">
+              سبک فقط ظاهرِ سراسری را عوض می‌کند؛ متن، صحنه‌ها و رسانه دست‌نخورده
+              می‌مانند.
+            </p>
+          )}
+        </>
+      ) : null}
 
       <div className="divider" />
       <div className="panel-title small">

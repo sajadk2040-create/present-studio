@@ -34,6 +34,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/keyframes.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/lookKits.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/kitBundle.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/projectStyle.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -1135,6 +1136,75 @@ add(
   'نامِ فایلِ خروجی تاریخ‌دار است',
   kit.bundleFileName(new Date('2026-12-08T10:00:00Z')) === 'present-studio-kits-2026-12-08.json',
   kit.bundleFileName(new Date('2026-12-08T10:00:00Z')),
+);
+
+/* ---------- ۲۸. سبکِ پروژه (۲٫۲۸٫۰) ---------- */
+const styleProject = {
+  ...kit.captureSceneLook ? {} : {},
+  version: 2,
+  title: 'پروژهٔ آزمون',
+  subtitle: 'زیرعنوان',
+  brand: 'برند',
+  accent: '#ffd166',
+  theme: 'plum',
+  showProgress: true,
+  watermark: true,
+  scenes: [],
+  narration: {},
+  motion: { easing: 'snappy', radius: 1.4, cardZoom: 0.5 },
+};
+const projectStyle = kit.captureProjectStyle(styleProject, 'شبانهٔ برند', 50);
+add(
+  'سبکِ پروژه، ظاهرِ سراسری را با هم می‌گیرد',
+  projectStyle &&
+    projectStyle.theme === 'plum' &&
+    projectStyle.accent === '#ffd166' &&
+    projectStyle.watermark &&
+    projectStyle.showProgress &&
+    projectStyle.motion.easing === 'snappy',
+  projectStyle ? kit.describeProjectStyle(projectStyle) : 'null',
+);
+
+const otherProject = {
+  ...styleProject,
+  theme: 'forest',
+  accent: '#123456',
+  watermark: false,
+  showProgress: false,
+  motion: { easing: 'linear', radius: 0.5 },
+};
+const styledProject = kit.applyProjectStyle(otherProject, projectStyle);
+add(
+  'اعمالِ سبک، ظاهر را عوض می‌کند و محتوا را نه',
+  styledProject.theme === 'plum' &&
+    styledProject.accent === '#ffd166' &&
+    styledProject.watermark &&
+    styledProject.motion.easing === 'snappy' &&
+    styledProject.title === otherProject.title &&
+    styledProject.brand === otherProject.brand &&
+    styledProject.scenes === otherProject.scenes,
+  'پوسته/رنگ/حرکت عوض · عنوان/برند/صحنه‌ها ثابت',
+);
+
+add(
+  'سبکِ بی‌نام یا با پوستهٔ ناشناس سالم‌سازی می‌شود',
+  kit.captureProjectStyle(styleProject, '  ') === null &&
+    kit.normalizeProjectStyle({ name: 'x', theme: 'ناموجود', accent: 'نه‌رنگ' }).theme === 'midnight' &&
+    kit.normalizeProjectStyle({ name: 'x', theme: 'plum', accent: '#FFD166' }).accent === '#ffd166',
+  'پوستهٔ ناشناس → شبانه · رنگِ هگز یکدست',
+);
+
+const styleList = kit.upsertProjectStyle(kit.upsertProjectStyle([], projectStyle), {
+  ...projectStyle,
+  id: 'style-2',
+  at: 60,
+});
+add(
+  'سبکِ هم‌نام جایگزین و حذف‌پذیر است',
+  styleList.length === 1 &&
+    kit.removeProjectStyle(styleList, 'style-2').length === 0 &&
+    kit.normalizeProjectStyles('خراب').length === 0,
+  '۱ سبک پس از دو ذخیره',
 );
 
 const failed = checks.filter((check) => !check.ok);

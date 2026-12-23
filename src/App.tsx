@@ -137,6 +137,15 @@ import { selectionContext } from './lib/selectionContext';
 import { revealForLayer, targetStartTime } from './lib/layerTargets';
 import { keyframeTimes, type Keyframe } from './lib/keyframes';
 import {
+  applyProjectStyle,
+  captureProjectStyle,
+  readProjectStyles,
+  removeProjectStyle,
+  upsertProjectStyle,
+  writeProjectStyles,
+  type ProjectStyle,
+} from './lib/projectStyle';
+import {
   makeLookKit,
   readLookKits,
   removeLookKit,
@@ -1447,6 +1456,37 @@ export default function App() {
       }
     },
     [selectedScene, spans, selectedIndex, project, showToast],
+  );
+
+  /**
+   * «سبک‌های پروژه» (۲٫۲۸٫۰): پوسته، رنگ لهجه، کادر، زیرنویس و حسِ حرکت در یک
+   * بستهٔ نام‌دار؛ با یک کلیک روی کلِ پروژه می‌نشیند (بدونِ دست‌زدن به محتوا).
+   */
+  const [projectStyles, setProjectStyles] = useState<ProjectStyle[]>(() => readProjectStyles());
+  const commitProjectStyles = useCallback((next: ProjectStyle[]) => {
+    setProjectStyles(next);
+    writeProjectStyles(next);
+  }, []);
+
+  const saveProjectStyle = useCallback(
+    (name: string) => {
+      const style = captureProjectStyle(project, name);
+      if (!style) {
+        showToast('یک نام برای سبک بنویس تا ذخیره شود.');
+        return;
+      }
+      commitProjectStyles(upsertProjectStyle(projectStyles, style));
+      showToast(`سبکِ «${style.name}» ذخیره شد.`);
+    },
+    [project, projectStyles, commitProjectStyles, showToast],
+  );
+
+  const useProjectStyle = useCallback(
+    (style: ProjectStyle) => {
+      setProject((current) => applyProjectStyle(current, style));
+      showToast(`سبکِ «${style.name}» روی کلِ پروژه نشست.`);
+    },
+    [showToast],
   );
 
   /**
@@ -4111,6 +4151,10 @@ export default function App() {
                 onLoadDemo={loadDemo}
                 onResetStorage={resetStorage}
                 savedAt={savedAt}
+                styles={projectStyles}
+                onSaveStyle={saveProjectStyle}
+                onApplyStyle={useProjectStyle}
+                onDeleteStyle={(id) => commitProjectStyles(removeProjectStyle(projectStyles, id))}
               />
             ) : null}
 
