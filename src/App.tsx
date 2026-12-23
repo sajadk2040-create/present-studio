@@ -92,6 +92,7 @@ import { StageToolbar } from './components/StageToolbar';
 import type { StageSelectionBox } from './components/StageSelection';
 import { InlineTextEditor } from './components/InlineTextEditor';
 import { textTargetAt, type TextField } from './lib/textFields';
+import { resolveTextHit } from './lib/textPick';
 import { SceneList } from './components/SceneList';
 import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
@@ -422,16 +423,29 @@ export default function App() {
     (clientX: number, clientY: number) => {
       const renderer = rendererRef.current;
       if (!renderer || !selectedScene) return;
-      const pick = renderer.pickAt(clientX, clientY);
+      const rawPick = renderer.pickAt(clientX, clientY);
+      /**
+       * اگر روی بوم ناحیهٔ کلیک پیدا نشد (بعضی متن‌ها با کدِ مخصوص کشیده
+       * می‌شوند)، از انتخابِ فعلی و جای کلیک حدس می‌زنیم — نه اینکه بی‌دلیل
+       * «متن‌های صحنه» را باز کنیم (۲٫۳۱٫۰).
+       */
+      const pointHint = renderer.pointerToScene(clientX, clientY);
+      const pick = resolveTextHit(
+        selectedScene,
+        rawPick,
+        pointHint ? pointHint.y : null,
+        selectedLayers,
+      );
       const target = textTargetAt(selectedScene, pick?.id ?? null, pick?.ratio ?? 0.5);
       if (!target) {
         showToast('این بخش متنی برای ویرایش ندارد — روی عنوان، زیرعنوان یا یک کارت دوبار کلیک کن.');
         return;
       }
       const point = renderer.pointerToScene(clientX, clientY);
+      const boxSrc = rawPick ?? null;
       const box =
-        pick && pick.w > 0 && pick.h > 0
-          ? { x: pick.x, y: pick.y, w: pick.w, h: pick.h }
+        boxSrc && boxSrc.w > 0 && boxSrc.h > 0
+          ? { x: boxSrc.x, y: boxSrc.y, w: boxSrc.w, h: boxSrc.h }
           : { x: point?.x ?? 0, y: point?.y ?? 0, w: 1, h: 1 };
       setTextEdit({
         id: target.id,
@@ -441,7 +455,7 @@ export default function App() {
       });
       if (target.id !== 'scene') setSelectedLayers([target.id]);
     },
-    [selectedScene, showToast],
+    [selectedScene, selectedLayers, showToast],
   );
 
   const handleSceneChange = useCallback(

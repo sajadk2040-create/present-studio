@@ -4374,7 +4374,7 @@ export class StageRenderer {
    * تا با کلیک انتخاب و با کشیدن جابه‌جا شوند.
    */
   private markTextHit(
-    id: 'heading' | 'subtitle',
+    id: 'heading' | 'subtitle' | 'kicker',
     value: string,
     x: number,
     y: number,
@@ -10575,6 +10575,8 @@ export class StageRenderer {
         color: accent,
         maxWidth: 640,
       });
+      /** ناحیهٔ کلیکِ متنِ بالای عنوان (۲٫۳۱٫۰) — تا دوبار کلیک همان را باز کند */
+      this.markTextHit('kicker', kicker, x, cursor, 19, 700, 'right', 640, 0, 0);
       cursor += 52;
     }
 
@@ -10609,6 +10611,12 @@ export class StageRenderer {
         maxWidth: 1120,
       });
     }
+    /**
+     * عنوانِ صحنهٔ عنوان با کدِ خودش کشیده می‌شود (نه `drawSceneHeading`)، پس
+     * ناحیهٔ کلیکش هم باید همین‌جا ثبت شود — همین نبودن، ایرادِ «دوبار کلیک
+     * متنِ بالای عنوان را باز می‌کرد» را می‌ساخت (۲٫۳۱٫۰).
+     */
+    this.markTextHit('heading', scene.title, x, cursor + 24, 82, 800, 'right', 1120, 0, 0);
     cursor += 100;
 
     if (scene.subtitle) {
@@ -10623,6 +10631,7 @@ export class StageRenderer {
           color: pal.inkDim,
           maxWidth: 1000,
         });
+        this.markTextHit('subtitle', scene.subtitle, x, cursor + 42, 30, 400, 'right', 1000, 0, 0);
         ctx.restore();
       }
       cursor += 78;

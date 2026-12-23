@@ -35,6 +35,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/lookKits.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/kitBundle.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/projectStyle.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/textPick.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -1295,6 +1296,38 @@ add(
     return roundTrip[0].lookKits?.[0].name === 'کارتِ طلایی';
   })(),
   'دورِ کاملِ سبک',
+);
+
+/* ---------- ۳۱. دوبار کلیک روی متنِ درست (۲٫۳۱٫۰) ---------- */
+const titleSceneLike = { title: 'عنوانِ بزرگ', subtitle: 'زیرعنوان' };
+add(
+  'اگر ناحیهٔ کلیک پیدا شد، همان باز می‌شود (نه چیزِ دیگر)',
+  (() => {
+    const hit = kit.resolveTextHit(titleSceneLike, { id: 'item-2', ratio: 0.3 }, 900, ['heading']);
+    return hit.id === 'item-2' && hit.ratio === 0.3;
+  })(),
+  'item-2 · ratio 0.3',
+);
+
+add(
+  'بی‌ناحیهٔ کلیک، انتخابِ فعلی اولویت دارد',
+  kit.resolveTextHit(titleSceneLike, null, 900, ['item-1']).id === 'item-1' &&
+    kit.resolveTextHit(titleSceneLike, null, 900, ['heading']).id === 'heading',
+  'item-1 · heading',
+);
+
+add(
+  'بدونِ انتخاب، بالای قاب = عنوان و کمی پایین‌تر = زیرعنوان',
+  kit.resolveTextHit(titleSceneLike, null, 120, []).id === 'heading' &&
+    kit.resolveTextHit(titleSceneLike, null, 350, []).id === 'subtitle',
+  'y=120 → heading · y=350 → subtitle',
+);
+
+add(
+  'جایِ خالیِ واقعی هیچ متنی باز نمی‌کند (به‌جای افتادن روی «متنِ بالای عنوان»)',
+  kit.resolveTextHit(titleSceneLike, null, 700, []) === null &&
+    kit.resolveTextHit({ title: '', subtitle: '' }, null, 120, []) === null,
+  'y=700 → null · بی‌عنوان → null',
 );
 
 const failed = checks.filter((check) => !check.ok);

@@ -419,6 +419,18 @@ export function textTargetAt(
   hitId: string | null,
   ratio = 0.5,
 ): (TextTarget & { focusKey: string }) | null {
+  /** متنِ بالای عنوان (kicker) ناحیهٔ کلیکِ خودش را دارد (۲٫۳۱٫۰) */
+  if (hitId === 'kicker') {
+    const field = sceneFields(scene).find((entry) => entry.key === 'kicker' || entry.key === 'quote');
+    if (!field) return null;
+    return {
+      id: 'scene',
+      title: field.label,
+      fields: [field],
+      focusKey: field.key,
+    };
+  }
+
   if (hitId === 'heading' || hitId === 'subtitle') {
     const fields = headerFields(scene, hitId === 'heading' ? 'heading' : 'subtitle');
     return {
