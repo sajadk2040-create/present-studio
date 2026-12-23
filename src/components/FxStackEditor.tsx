@@ -162,6 +162,13 @@ export function FxStackEditor({
                 {fxLayersFor(scene, part).length ? ' • افکت دارد' : ''}
               </option>
             ))}
+            {/* کادرِ زیرنویس (۲٫۱۵٫۰) */}
+            {!scene.narrationOff && (scene.narration ?? '').trim() ? (
+              <option value="caption">
+                {fxTargetLabel('caption')}
+                {fxLayersFor(scene, 'caption').length ? ' • افکت دارد' : ''}
+              </option>
+            ) : null}
           </optgroup>
           <optgroup label="کارت‌ها / ردیف‌ها">
             {items.map((item, index) => (

@@ -26,6 +26,8 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/fxParts.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/selectionContext.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/partStyle.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/layerTargets.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/layers.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -518,6 +520,72 @@ add(
     trimmed.partStyle['item:1:title'].color === '#9be7d8' &&
     Object.keys(kit.partStyleOf(trimmed.partStyle, 'heading')).length === 0,
   Object.keys(trimmed.partStyle).join(' · '),
+);
+
+/* ---------- ۱۵. زیرنویس + پرشِ زمان از تایم‌لاین (۲٫۱۵٫۰) ---------- */
+const narrated = {
+  ...bulletScene,
+  narration: 'جملهٔ اول. جملهٔ دوم!',
+};
+const layerIds = kit.sceneLayers(narrated).map((layer) => layer.id);
+add(
+  'کادرِ زیرنویس ردیفِ خودش را در تایم‌لاین دارد (و بی‌نریشن ندارد)',
+  layerIds.includes('caption') &&
+    !kit.sceneLayers({ ...narrated, narration: '' }).some((layer) => layer.id === 'caption'),
+  layerIds.join(' · '),
+);
+
+const captionCtx = kit.selectionContext(narrated, ['caption']);
+add(
+  'انتخابِ زیرنویس، تنظیماتِ متن + افکتِ خودش را باز می‌کند',
+  captionCtx &&
+    captionCtx.kind === 'text' &&
+    captionCtx.key === 'caption' &&
+    captionCtx.groups.join('+') === 'text+fx' &&
+    kit.isStyleablePart('caption') &&
+    fx.fxPoseFor({ fx: { caption: [hl] } }, 'caption', 1).band !== null,
+  captionCtx ? captionCtx.detail : 'null',
+);
+
+add(
+  'شناسهٔ لایه‌های تایم‌لاین به کلیدِ قسمت ترجمه می‌شوند',
+  kit.layerIdToTarget('item-2') === 'item:2' &&
+    kit.layerIdToTarget('overlay-3') === 'overlay:3' &&
+    kit.layerIdToTarget('caption') === 'caption' &&
+    kit.layerIdToTarget('heading') === 'heading' &&
+    kit.layerIdToTarget('stage') === 'scene' &&
+    kit.layerIdToTarget('media') === null,
+  'item-2 → item:2 · overlay-3 → overlay:3',
+);
+
+const itemOneStart = kit.sceneLayers(narrated).find((layer) => layer.id === 'item-1')?.start ?? 0;
+const reveal = kit.revealForLayer(narrated, 'item-1');
+const captionReveal = kit.revealForLayer(narrated, 'caption');
+const late = kit.revealForLayer({ ...narrated, duration: 1 }, 'item-1');
+add(
+  'کلیکِ لایه، زمانِ پرش را می‌دهد: شروعِ همان لایه + کمی جلوتر (و هرگز بیرونِ صحنه)',
+  reveal &&
+    reveal.key === 'item:1' &&
+    near(reveal.time, Math.min(5.95, itemOneStart + 0.2)) &&
+    captionReveal &&
+    captionReveal.key === 'caption' &&
+    late &&
+    late.time <= 0.95 &&
+    kit.revealForLayer(narrated, 'چیزِ-ناشناس') === null,
+  reveal ? `${reveal.key} → ${reveal.time}s · caption → ${captionReveal.time}s` : 'null',
+);
+
+add(
+  'انتخابِ شناسهٔ لایهٔ المان هم تنظیماتِ درست را می‌دهد',
+  (() => {
+    const withOverlay = {
+      ...narrated,
+      overlays: [{ id: '7', kind: 'callout', title: 'کالاوت', x: 0.2, y: 0.3 }],
+    };
+    const ctx = kit.selectionContext(withOverlay, ['overlay-7']);
+    return Boolean(ctx && ctx.kind === 'overlay' && ctx.key === 'overlay:7');
+  })(),
+  'overlay-7 → overlay:7',
 );
 
 const failed = checks.filter((check) => !check.ok);

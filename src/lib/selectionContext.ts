@@ -20,6 +20,7 @@
 import type { Scene } from '../types';
 import { sceneLayers } from './layers';
 import { fxTargetLabel, itemTitleKey, stageTargetFromSelection, supportsItemTitleText } from './fxParts';
+import { layerIdToTarget } from './layerTargets';
 
 /** دستهٔ تنظیماتی که برای یک انتخاب معنا دارد */
 export type SelectionGroup = 'text' | 'fx' | 'layout';
@@ -54,8 +55,27 @@ export interface SelectionContext {
  */
 export function selectionContext(scene: Scene, stageIds: readonly string[]): SelectionContext | null {
   const id = stageIds[stageIds.length - 1];
-  const key = stageTargetFromSelection(id);
+  /** شناسهٔ روی بوم (`item-2`) یا شناسهٔ لایهٔ تایم‌لاین (`overlay-3`، `caption`) */
+  const key = stageTargetFromSelection(id) ?? layerIdToTarget(id);
   if (!key) return null;
+
+  if (key === 'caption') {
+    const sentences = (scene.narration ?? '')
+      .split(/(?<=[.!؟?])\s+|\n+/)
+      .map((entry) => entry.trim())
+      .filter(Boolean).length;
+    return {
+      kind: 'text',
+      key,
+      label: fxTargetLabel(key),
+      detail: sentences
+        ? `زیرنویسِ نریشنِ همین صحنه (${sentences} جمله)`
+        : 'این صحنه نریشن ندارد؛ زیرنویسی هم ندارد',
+      groups: ['text', 'fx'],
+      textTargetId: null,
+      itemIndex: null,
+    };
+  }
 
   if (key === 'heading' || key === 'subtitle') {
     return {

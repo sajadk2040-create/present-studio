@@ -18,7 +18,7 @@ import { isEnterEffect, isExitEffect } from './itemFx';
 import { normalizeSpatial } from './spatial';
 
 /** لایه‌ی قابل نمایش در تایم‌لاین صحنه */
-export type LayerKind = 'map' | 'heading' | 'subtitle' | 'media' | 'item' | 'overlay';
+export type LayerKind = 'map' | 'heading' | 'subtitle' | 'caption' | 'media' | 'item' | 'overlay';
 
 export interface SceneLayer {
   /** شناسه‌ی پایدار برای React و برای نگه‌داشتن انتخاب */
@@ -890,6 +890,22 @@ export function sceneLayers(scene: Scene, options?: LayerOptions): SceneLayer[] 
       });
     }
   }
+  /**
+   * کادرِ زیرنویس (۲٫۱۵٫۰) — خواستهٔ کاربر: «کادر متن زیرنویس نیز قابل انتخاب
+   * باشد». زیرنویس با نریشنِ همان صحنه جلو می‌رود، پس ردیفش کشیدنی نیست؛ فقط
+   * انتخاب و پرش به لحظهٔ نمایشش را می‌دهد و تنظیماتش (متن/استایل/افکت) در پنل.
+   */
+  if (!scene.narrationOff && (scene.narration ?? '').trim()) {
+    layers.push({
+      id: 'caption',
+      kind: 'caption',
+      index: 0,
+      label: 'کادرِ زیرنویس',
+      start: 0.5,
+      editable: false,
+      hint: 'زیرنویس با نریشنِ صحنه جلو می‌رود؛ کلیک = پرش به همان لحظه و باز شدن تنظیماتش.',
+    });
+  }
   return layers;
 }
 
@@ -920,6 +936,8 @@ export function withLayerStart(
    * و خودِ نقشه. بقیه (عنوان/رسانه) از ترتیب اجرا می‌آیند.
    */
   if (layer.kind === 'overlay') return withOverlayStart(scene, layer.index, start);
+  /** زیرنویس زمانِ مستقل ندارد؛ با نریشن جلو می‌رود (۲٫۱۵٫۰) */
+  if (layer.kind === 'caption') return scene;
   if (layer.kind === 'heading' || layer.kind === 'subtitle' || layer.kind === 'media') {
     return writeLayerTiming(scene, layer.id as PartLayerId, { start });
   }
@@ -950,6 +968,7 @@ export function withLayerDuration(
   sceneDuration?: number,
 ): Scene {
   if (layer.kind === 'overlay') return withOverlayDuration(scene, layer.index, duration);
+  if (layer.kind === 'caption') return scene;
   if (layer.kind === 'heading' || layer.kind === 'subtitle' || layer.kind === 'media') {
     return writeLayerTiming(scene, layer.id as PartLayerId, { duration });
   }

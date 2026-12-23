@@ -14909,11 +14909,37 @@ export class StageRenderer {
     // روی پوسته‌های روشن/پاستیلی، رنگ لهجه‌ی روشن در زیرنویس محو می‌شود؛
     // فقط برای متن، تیره‌ترش می‌کنیم تا خوانا بماند (نوار کنار دست‌نخورده).
     const accentText = readableOn(pal.dark ? pal.bgTo : '#ffffff', accent, 3);
+    /**
+     * استایلِ مستقلِ کادرِ زیرنویس (۲٫۱۵٫۰): هم اندازه/رنگ/وزنِ متن، هم نوارِ
+     * هایلایتِ خودش. ناحیهٔ کلیک هم ثبت می‌شود تا زیرنویس روی بوم انتخاب شود.
+     */
+    const captionStylePart = partStyleOf(scene.partStyle, 'caption');
+    const captionSize = Math.round(size * (captionStylePart.scale ?? 1));
+    const captionWeight = captionStylePart.weight ?? 500;
+    const captionColor = captionStylePart.color || pal.ink;
+    const captionBand = fxPoseFor(scene, 'caption', local).band;
+    if (captionBand) {
+      this.drawParagraphBand(
+        captionBand,
+        {
+          value: shownSentence,
+          x: x + width - 40,
+          y: cursor,
+          size: captionSize,
+          weight: captionWeight,
+          maxWidth: width - 92,
+          lineHeight,
+          maxLines,
+        },
+        accent,
+      );
+    }
+    this.markHit('caption', x, bottom - height, width, height);
     // از ۱٫۹۲٫۰: واژه‌ی خوانده‌شده فقط رنگ می‌گیرد؛ زیرخط برداشته شد.
     drawRichParagraph(ctx, shown, x + width - 40, cursor, {
-      size,
-      weight: 500,
-      color: pal.ink,
+      size: captionSize,
+      weight: captionWeight,
+      color: captionColor,
       accent: accentText,
       lineHeight,
       sweep: wordProgress,

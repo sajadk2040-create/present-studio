@@ -28,6 +28,9 @@ export const SCENE_TEXT_PART_LABELS: Record<SceneTextPart, string> = {
   subtitle: 'متنِ زیرعنوان',
 };
 
+/** کادرِ زیرنویس (۲٫۱۵٫۰): متنش از نریشن می‌آید، ولی استایل و افکتِ خودش را دارد */
+export const CAPTION_PART = 'caption';
+
 /**
  * کدام صحنه‌ها «متنِ عنوانِ آیتم» را جدا می‌کشند؟ فهرست (ردیف‌ها)، کارت‌های
  * شاخص/کشویی (۲٫۱۱٫۰) و ردیف‌های جدول (۲٫۱۲٫۰ — خانهٔ اولِ هر ردیف). بقیهٔ
@@ -63,6 +66,7 @@ export function isItemTitleKey(key: string): boolean {
 /** برچسبِ فارسیِ هر کلید، برای فهرستِ پنل و پیام‌ها */
 export function fxTargetLabel(key: string): string {
   if (key === 'scene') return 'کلِ صحنه';
+  if (key === CAPTION_PART) return 'کادرِ زیرنویس';
   if (key === 'heading') return 'متنِ عنوان';
   if (key === 'subtitle') return 'متنِ زیرعنوان';
   const item = ITEM_RE.exec(key);
@@ -94,6 +98,7 @@ export type FxTargetGroup = 'scene' | 'text' | 'item' | 'overlay';
 
 export function fxTargetGroup(key: string): FxTargetGroup {
   if (key === 'scene') return 'scene';
+  if (key === CAPTION_PART) return 'text';
   if (key === 'heading' || key === 'subtitle' || isItemTitleKey(key)) return 'text';
   if (key.startsWith('overlay:')) return 'overlay';
   return 'item';

@@ -33,6 +33,8 @@ export const PART_WEIGHTS = [400, 500, 600, 700, 800] as const;
  */
 export function isStyleablePart(key: string): boolean {
   if ((SCENE_TEXT_PARTS as readonly string[]).includes(key)) return true;
+  /** کادرِ زیرنویس هم اندازه/رنگ/وزنِ مستقل دارد (۲٫۱۵٫۰) */
+  if (key === 'caption') return true;
   return /^item:\d+:title$/.test(key);
 }
 

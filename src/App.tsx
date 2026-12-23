@@ -133,6 +133,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { CITIES, CITY_MAP } from './data/cities';
 import { toFa } from './lib/timeline';
 import { selectionContext } from './lib/selectionContext';
+import { revealForLayer } from './lib/layerTargets';
 import { LOAD_STAGE_LABELS, localTts } from './lib/localTts';
 import { normalizeAudioTrack, normalizeClip, type ClipAudioTrack } from './lib/clip';
 import type { LoopRegion } from './lib/loop';
@@ -1284,6 +1285,26 @@ export default function App() {
   );
 
   /**
+   * انتخابِ لایه از تایم‌لاین (۲٫۱۵٫۰): خواستهٔ کاربر «با انتخابِ لایه از
+   * تایم‌لاین، خطِ زمان به ابتدای محتوای آن لایه پرش کند، تنظیماتش بیاید و
+   * همان چیز روی صحنه انتخاب شود». پس سه کار با هم: انتخاب، پرشِ زمان به
+   * شروعِ همان لایه (+ کمی جلوتر تا ورودش تمام شود) و باز شدن پنل.
+   */
+  const focusLayers = useCallback(
+    (ids: string[]) => {
+      setSelectedLayers(ids);
+      const id = ids[ids.length - 1];
+      if (!id || !selectedScene) return;
+      const reveal = revealForLayer(selectedScene, id);
+      if (!reveal) return;
+      if (player.playing) player.pause();
+      const sceneStart = spans[selectedIndex]?.start ?? 0;
+      player.seek(Math.min(player.total, sceneStart + reveal.time));
+    },
+    [selectedScene, player, spans, selectedIndex],
+  );
+
+  /**
    * کادرِ انتخابِ المان‌ها روی بوم (۲٫۰٫۶۰).
    *
    * خواستهٔ کاربر: «در جابجاییِ المان‌های صحنه یک ویجت روی صفحه ظاهر می‌شود؛
@@ -1299,7 +1320,10 @@ export default function App() {
         (layer) =>
           selectedLayers.includes(layer.id) &&
           /* عنوان و زیرعنوان هم کادرِ انتخاب می‌گیرند، ولی بدونِ دستگیره (۲٫۱٫۶) */
-          (layer.kind === 'item' || layer.kind === 'heading' || layer.kind === 'subtitle'),
+          (layer.kind === 'item' ||
+            layer.kind === 'heading' ||
+            layer.kind === 'subtitle' ||
+            layer.kind === 'caption'),
       )
       .map((layer) => layer.id);
   }, [player.playing, present, selectedLayers, selectedSceneLayers]);
@@ -3527,12 +3551,16 @@ export default function App() {
             onLoopChange={setLoop}
             onSceneChange={updateScene}
             selectedLayers={selectedLayers}
-            onSelectLayers={setSelectedLayers}
+            onSelectLayers={focusLayers}
             sceneBpm={project.beats?.bpm}
             onOpenSceneSettings={() => setTab('scene')}
             onOpenLayerSettings={(layerId) => {
-              // کلیک روی هر ردیف ⇒ تنظیماتِ همان ردیف در پنلِ تنظیمات (۲٫۰٫۵۸)
-              setSelectedLayers([layerId]);
+              /**
+               * کلیک روی هر ردیف ⇒ تنظیماتِ همان ردیف (۲٫۰٫۵۸) + پرشِ زمان به
+               * شروعِ محتوایش (۲٫۱۵٫۰)؛ وگرنه لایه‌ای که در این لحظه پخش
+               * نمی‌شود، انتخاب می‌شد ولی چیزی روی بوم دیده نمی‌شد.
+               */
+              focusLayers([layerId]);
               setPanelOpen(true);
               setTab('scene');
             }}
@@ -3609,7 +3637,7 @@ export default function App() {
                 duration={spans[selectedIndex]?.duration ?? selectedScene.duration}
                 time={player.time}
                 selectedLayers={selectedLayers}
-                onSelectLayers={setSelectedLayers}
+                onSelectLayers={focusLayers}
                 onAlign={alignItems}
                 onDistribute={distributeItems}
                 presets={scenePresets}

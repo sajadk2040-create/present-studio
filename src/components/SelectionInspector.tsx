@@ -58,6 +58,69 @@ export function SelectionInspector({
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
   const index = context.itemIndex;
 
+  /** فیلدهای ظاهرِ متن — هم برای متن‌های صحنه، هم برای کادرِ زیرنویس */
+  const styleControls = hasTextStyle ? (
+        <div className="sel-insp-style">
+          <div className="sel-insp-style-head">
+            <span className="field-label">ظاهرِ همین متن</span>
+            <button
+              type="button"
+              className="sel-insp-reset"
+              onClick={() => onChange(withPartStyle(scene, styleKey, null))}
+              title="اندازه، رنگ و وزن به پیش‌فرضِ همین قسمت برمی‌گردد"
+            >
+              پیش‌فرض
+            </button>
+          </div>
+          <Slider
+            label="اندازه"
+            value={Math.round((textStyle.scale ?? 1) * 100)}
+            min={60}
+            max={180}
+            step={5}
+            format={(value) => `${toFa(Math.round(value))}٪`}
+            onChange={(value) =>
+              onChange(withPartStyle(scene, styleKey, { scale: value / 100 }))
+            }
+          />
+          <Field label="رنگِ متن" hint="خالی = رنگِ پیش‌فرضِ همین قسمت">
+            <div className="sel-insp-color">
+              <input
+                className="input"
+                type="color"
+                value={textStyle.color || scene.accent || '#38e8c8'}
+                onChange={(event) =>
+                  onChange(withPartStyle(scene, styleKey, { color: event.target.value }))
+                }
+              />
+              <span className="field-hint">
+                {textStyle.color ? textStyle.color : 'پیش‌فرض'}
+              </span>
+            </div>
+          </Field>
+          <Field label="وزنِ قلم">
+            <Select
+              value={textStyle.weight ? String(textStyle.weight) : ''}
+              onChange={(event) => {
+                const value = event.target.value;
+                onChange(
+                  withPartStyle(scene, styleKey, {
+                    weight: value ? Number(value) : undefined,
+                  }),
+                );
+              }}
+            >
+              <option value="">پیش‌فرض</option>
+              {PART_WEIGHTS.map((weight) => (
+                <option key={weight} value={weight}>
+                  {toFa(weight)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+  ) : null;
+
   return (
     <div className="sel-insp">
       <div className="sel-insp-head">
@@ -87,7 +150,25 @@ export function SelectionInspector({
       </div>
 
       {active === 'text' ? (
-        textTarget && textTarget.fields.length ? (
+        context.key === 'caption' ? (
+          <div className="sel-insp-body">
+            <Field
+              label="متنِ زیرنویس (نریشنِ همین صحنه)"
+              hint="زیرنویس جمله‌به‌جمله از همین متن ساخته می‌شود"
+            >
+              <TextArea
+                rows={4}
+                value={scene.narration ?? ''}
+                onChange={(event) => patch({ narration: event.target.value })}
+              />
+            </Field>
+            {styleControls}
+            <p className="field-hint">
+              اندازه/رنگ/وزنِ همین کادر و هایلایتش را از بالا بگیر؛ کلِ تنظیماتِ
+              زیرنویسِ پروژه (رنگِ واژه‌ها، ایموجی) در تبِ «همهٔ تنظیماتِ صحنه» است.
+            </p>
+          </div>
+        ) : textTarget && textTarget.fields.length ? (
           <div className="sel-insp-body">
             {textTarget.fields.map((field) => (
               <Field
@@ -111,67 +192,7 @@ export function SelectionInspector({
                 )}
               </Field>
             ))}
-            {hasTextStyle ? (
-              <div className="sel-insp-style">
-                <div className="sel-insp-style-head">
-                  <span className="field-label">ظاهرِ همین متن</span>
-                  <button
-                    type="button"
-                    className="sel-insp-reset"
-                    onClick={() => onChange(withPartStyle(scene, styleKey, null))}
-                    title="اندازه، رنگ و وزن به پیش‌فرضِ همین قسمت برمی‌گردد"
-                  >
-                    پیش‌فرض
-                  </button>
-                </div>
-                <Slider
-                  label="اندازه"
-                  value={Math.round((textStyle.scale ?? 1) * 100)}
-                  min={60}
-                  max={180}
-                  step={5}
-                  format={(value) => `${toFa(Math.round(value))}٪`}
-                  onChange={(value) =>
-                    onChange(withPartStyle(scene, styleKey, { scale: value / 100 }))
-                  }
-                />
-                <Field label="رنگِ متن" hint="خالی = رنگِ پیش‌فرضِ همین قسمت">
-                  <div className="sel-insp-color">
-                    <input
-                      className="input"
-                      type="color"
-                      value={textStyle.color || scene.accent || '#38e8c8'}
-                      onChange={(event) =>
-                        onChange(withPartStyle(scene, styleKey, { color: event.target.value }))
-                      }
-                    />
-                    <span className="field-hint">
-                      {textStyle.color ? textStyle.color : 'پیش‌فرض'}
-                    </span>
-                  </div>
-                </Field>
-                <Field label="وزنِ قلم">
-                  <Select
-                    value={textStyle.weight ? String(textStyle.weight) : ''}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      onChange(
-                        withPartStyle(scene, styleKey, {
-                          weight: value ? Number(value) : undefined,
-                        }),
-                      );
-                    }}
-                  >
-                    <option value="">پیش‌فرض</option>
-                    {PART_WEIGHTS.map((weight) => (
-                      <option key={weight} value={weight}>
-                        {toFa(weight)}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
-            ) : null}
+            {styleControls}
             <p className="field-hint">
               متن همین‌جا عوض می‌شود؛ حرکت، هایلایت و ترتیبش در تبِ «
               {SELECTION_GROUP_LABELS.fx}» است.
@@ -184,7 +205,7 @@ export function SelectionInspector({
 
       {active === 'fx' ? (
         <div className="sel-insp-body">
-          {textKey ? (
+          {textKey && textKey !== context.key ? (
             <div className="sel-insp-split">
               <button
                 type="button"

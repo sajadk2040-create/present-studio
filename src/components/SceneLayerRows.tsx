@@ -455,6 +455,37 @@ export function LayerEditor({
   }
 
   /**
+   * ردیفِ کادرِ زیرنویس (۲٫۱۵٫۰) — خواستهٔ کاربر: «کادر متن زیرنویس نیز قابل
+   * انتخاب باشد». متنش همان نریشن است، پس همین‌جا ویرایش می‌شود؛ زمان و
+   * استایلش از پنلِ «تنظیماتِ همین انتخاب» می‌آید.
+   */
+  if (layer.kind === 'caption') {
+    return (
+      <div className="layer-editor">
+        <div className="layer-editor-head">
+          <strong>کادرِ زیرنویس</strong>
+          <span className="layer-editor-badge">با نریشن</span>
+        </div>
+        <label className="layer-editor-field">
+          <span>متنِ زیرنویس (نریشنِ این صحنه)</span>
+          <textarea
+            rows={3}
+            value={scene.narration ?? ''}
+            placeholder="نریشنِ این صحنه؛ زیرنویس جمله‌به‌جمله از همین ساخته می‌شود"
+            onChange={(event) =>
+              onChange({ ...scene, narration: event.target.value } as Scene)
+            }
+          />
+        </label>
+        <p className="field-hint">
+          زمانِ زیرنویس با نریشن جلو می‌رود؛ برای اندازه/رنگ/وزن و هایلایت، روی بوم
+          همین کادر را انتخاب کن.
+        </p>
+      </div>
+    );
+  }
+
+  /**
    * ردیفِ عنوان و زیرعنوان (۲٫۱٫۴): خواستهٔ کاربر «عنوان و زیر عنوان ... در یک
    * ردیف تایم‌لاین بیاد و قابل جابجایی، زمان‌بندی و تغییر باشد» — پس هم متن،
    * هم ثانیهٔ ورود و هم مدتِ نمایش از همین کارت عوض می‌شود و روی نوار هم
