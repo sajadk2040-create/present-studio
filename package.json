@@ -29,7 +29,8 @@
     "tts:text": "node scripts/speech-text-check.mjs",
     "tts:assets": "node scripts/model-asset-check.mjs",
     "tts:chain": "node scripts/speech-chain-check.mjs",
-    "motion:check": "node scripts/motion-library-check.mjs"
+    "motion:check": "node scripts/motion-library-check.mjs",
+    "motion:sheet": "node scripts/motion-review-sheet.mjs"
   },
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",
