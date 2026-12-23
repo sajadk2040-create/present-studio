@@ -11206,3 +11206,12 @@ body.is-scene-dragging * {
 .preset-needs {
   color: var(--faint);
 }
+
+.preset-video {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--faint);
+  font-size: var(--fs-xs);
+  direction: ltr;
+}

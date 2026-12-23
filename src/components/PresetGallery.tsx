@@ -151,8 +151,8 @@ export function PresetGallery({
                     title={
                       preset.unavailable
                         ? 'این لینک به صفحه‌ی ایده‌ها می‌رسد و محتوایی ندارد؛ لینکِ درست را بفرست.'
-                        : preset.source
-                          ? `${preset.sourceTitle ?? ''}\n${preset.source}`
+                        : preset.video
+                          ? `${preset.sourceTitle ?? 'پین تأیید نشده'}${preset.source ? `\n${preset.source}` : ''}\n${preset.video}`
                           : undefined
                     }
                   >
@@ -197,6 +197,11 @@ export function PresetGallery({
                           <span className="preset-count">{toFa(preset.count)} صحنه</span>
                         ) : null}
                         {isMotion ? <span>موشن‌گرافیک</span> : null}
+                        {preset.video ? (
+                          <span className="preset-video" title={preset.source ? `${preset.sourceTitle ?? ''} ${preset.source}` : 'پین تأیید نشده'}>
+                            ویدیو {preset.video.replace(/^\d+_/, '').replace(/\.mp4$/i, '').slice(0, 22)}
+                          </span>
+                        ) : null}
                       </span>
                     </span>
                   </button>

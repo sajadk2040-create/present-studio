@@ -69,9 +69,11 @@ export interface Preset {
   needs?: string[];
   /** حسِ حرکتِ پیشنهادیِ نمونه (روی `project.motion.easing` می‌نشیند) */
   easing?: 'smooth' | 'gentle' | 'snappy' | 'dramatic' | 'linear';
-  /** لینکِ مرجع (پینِ Pinterest) */
+  /** لینکِ مرجع (پینِ Pinterest)؛ نبودنش = نسبت به پین تأیید نشده */
   source?: string;
   sourceTitle?: string;
+  /** نامِ فایلِ ویدیوی مرجع در برنچِ refs-videos (۲٫۳٫۰) */
+  video?: string;
   /** منبع باز نشد؛ دکمه‌ی درجِ کارت خاموش است */
   unavailable?: boolean;
 }
@@ -593,9 +595,9 @@ const motionPresets: Preset[] = MOTION_EXAMPLES.map((example) => {
     capabilities: example.capabilities,
     needs: example.needs,
     easing: example.easing,
-    source: example.pin,
+    source: example.pin ?? undefined,
     sourceTitle: example.pinTitle,
-    unavailable: example.status === 'unreachable',
+    video: example.video,
   };
 });
 

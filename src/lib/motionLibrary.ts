@@ -1,30 +1,28 @@
 /**
- * کتابخانه‌ی «نمونه‌های موشن‌گرافیک» (۲٫۲٫۰).
+ * کتابخانه‌ی «نمونه‌های موشن‌گرافیک» (۲٫۲٫۰؛ بازنویسی بر پایه‌ی ویدیوها — ۲٫۳٫۰).
  *
- * درخواست کاربر: «این لینک‌ها نمونه‌های موشن‌گرافیک هستند؛ هرکدام را همراه با
- * امکانات ساخت و ظاهر و کاربردش در پنل نمونه‌ها بگذار و امکانات برنامه را
- * برای ساختِ راحتِ همین موارد ارتقا بده».
+ * تاریخچه: ۱۶ پینِ Pinterest داده شد. Pinterest تصویر نمی‌داد، پس نمونه‌ها از
+ * روی عنوانِ پین‌ها ساخته شدند. بعد کاربر ۴۱ ویدیوی همان نمونه‌ها را فرستاد؛
+ * هر ویدیو باز شد، ۴ تا ۶ فریم گرفته و **دیده** شد، و هر نمونه از نو بر پایه‌ی
+ * همان چیزی که در ویدیو هست نوشته شد. برگه‌های مرجعِ فریم‌ها در
+ * `docs/refs/` است (تامبنیلِ همه + چهار برگِ گروهی).
  *
- * شانزده پینِ Pinterest داده شد. میزبانِ Pinterest از این سندباکس تصویر/ویدیو
- * نمی‌دهد (۴۰۳ و CAPTCHA برای صفحه، و دسترسیِ مستقیم به `i.pinimg.com` بسته
- * است)؛ اما **عنوان و توضیح و کلیدواژه‌های** هر پین خوانده شد و هر نمونه از
- * همان‌ها ساخته شده است. برای همین هر نمونه سه چیز را کنارِ هم نگه می‌دارد تا
- * جای حدس و گمان معلوم باشد:
+ * هر نمونه چهار چیز را کنارِ هم نگه می‌دارد:
+ *   - `look`  → ظاهرِ دیده‌شده (پس‌زمینه، رنگ، تایپ، ترکیب‌بندی، ریتم)
+ *   - `usage` → کاربرد (کجا پخش می‌شود و چه کاری می‌کند)
+ *   - `capabilities` → امکاناتِ ساخت؛ هر آیتم نامِ قابلیتی است که همین صحنه
+ *     در برنامه استفاده می‌کند (نه فهرستِ آرزو)
+ *   - `video` → فایلِ مرجع در برنچِ `refs-videos` (نامِ فایلِ اصلی)
  *
- * - `look`  → ظاهر (ترکیب‌بندی، رنگ، ریتم) بر اساسِ توضیحِ همان پین،
- * - `usage` → کاربرد (کجا و برای چه کسی پخش می‌شود)،
- * - `capabilities` → امکاناتِ ساخت؛ هر آیتم نامِ واقعیِ قابلیتی است که همین
- *   صحنه در برنامه استفاده می‌کند (نه فهرستِ آرزو).
- *
- * یک پین (`5smASg7xD`) به `pinterest.com/ideas` می‌رسد و محتوایی ندارد؛ در
- * فهرست می‌ماند با `status: 'unreachable'` تا گم نشود و کاربر دوباره بفرستد.
+ * `pin` فقط جایی پر است که از محتوای ویدیو با اطمینان به همان پین رسیدیم
+ * (مثلاً «a CRM in 6 weeks» یا «vmo»/«movo» یا نقشه‌ی پولِ جهان). بقیه
+ * `pin: null` دارند تا ادعای بی‌پشتوانه ساخته نشود.
  */
 
 import { DEFAULT_SCENE_TEMPLATES } from './timeline';
 import type { SceneAnim, ChoreoOrder } from './anim';
 import type {
   BulletsScene,
-  StatItem,
   ChartScene,
   OrgScene,
   QuoteScene,
@@ -32,6 +30,7 @@ import type {
   Scene,
   SceneKind,
   SocialScene,
+  StatItem,
   StatsScene,
   TitleScene,
 } from '../types';
@@ -48,24 +47,23 @@ export interface MotionExample {
   id: string;
   /** نام فارسیِ نمونه در پنل */
   name: string;
-  /** لینکِ کوتاهِ Pinterest که کاربر داد */
-  pin: string;
-  /** عنوانی که از خودِ پین خوانده شد (دست‌نخورده) */
-  pinTitle: string;
-  /** ظاهر: ترکیب‌بندی، رنگ و ریتم */
+  /** فایلِ مرجع در برنچِ refs-videos */
+  video: string;
+  /** پینِ Pinterest؛ `null` = نسبتِ این ویدیو به آن پین تأیید نشده */
+  pin: string | null;
+  /** عنوانِ خوانده‌شده از پین (اگر pin پر است) */
+  pinTitle?: string;
+  /** ظاهر: چیزی که در فریم‌های ویدیو دیده شد */
   look: string;
-  /** کاربرد: کجا پخش می‌شود و چه کاری می‌کند */
+  /** کاربرد */
   usage: string;
   /** امکانات ساخت — هر آیتم قابلیتی واقعی از همین برنامه */
   capabilities: string[];
   /** چه چیزی از کاربر لازم است */
   needs: string[];
   shape: MotionShape;
-  /** پیشنهادِ حس حرکتِ پروژه (`project.motion.easing`) */
+  /** پیشنهادِ حس حرکت (`project.motion.easing`) */
   easing: 'smooth' | 'gentle' | 'snappy' | 'dramatic' | 'linear';
-  /** لینکی که باز نشد؛ نمونه‌اش ساخته نشده */
-  status?: 'unreachable';
-  note?: string;
   make: () => Scene[];
 }
 
@@ -78,13 +76,12 @@ function make<T extends Scene>(kind: SceneKind, patch: Partial<T>): T {
 /** ریتمِ پله‌ای: عنوان، بعد کارت‌ها، آخر المان‌ها */
 const beat = (step: number): ChoreoOrder => ({ order: ['heading', 'items', 'media', 'overlays'], step });
 
-/**
- * عددی که شمرده می‌شود (۲٫۲٫۰).
- *
- * نمونه‌های شمارنده (`Rekha Motion`) بدونِ این تنظیم فقط عددِ ثابت نشان
- * می‌دادند؛ `parts.value.emphasis = 'count'` همان بالا آمدنِ عدد از صفر است
- * که رندر `animateStatValue` اجرا می‌کند.
- */
+/** حرکتِ ورودِ پیش‌فرضِ نمونه‌ها */
+function motion<T extends Scene>(scene: T, enter: SceneAnim = 'up', step = 0.32): T {
+  return { ...scene, enter, exit: 'fade', animStrength: 0.75, choreo: beat(step) };
+}
+
+/** عددی که از صفر بالا می‌آید */
 function counting(stat: StatItem): StatItem {
   return {
     ...stat,
@@ -95,331 +92,27 @@ function counting(stat: StatItem): StatItem {
   };
 }
 
-/** حرکتِ ورودِ پیش‌فرضِ نمونه‌ها؛ هر نمونه می‌تواند عوضش کند */
-function motion<T extends Scene>(scene: T, enter: SceneAnim = 'up', step = 0.32): T {
-  return { ...scene, enter, exit: 'fade', animStrength: 0.75, choreo: beat(step) };
-}
-
 /* ------------------------------------------------------------------ */
-/* ۰۱ — پوسترِ اینفوگرافیک                                              */
+/* ۰۱ — «ما یک CRM در ۶ هفته تحویل دادیم»                              */
 /* ------------------------------------------------------------------ */
 
-const infographicPoster = (): Scene[] => [
-  motion(
-    make<StatsScene>('stats', {
-      title: 'سه عددی که ماه را ساخت',
-      subtitle: 'اینفوگرافیکِ تک‌قابی',
-      narration: 'سه عدد؛ هر کدام یک اتفاق در ماه گذشته.',
-      duration: 7,
-      stats: [
-        counting({ label: 'سفارش', value: '۴۸۰۰', hint: 'در ماه', icon: 'box', trend: 'up', delta: '۲۴٪' }),
-        counting({ label: 'تحویل به‌موقع', value: '۹۶', hint: 'درصد', icon: 'clock', trend: 'up', delta: '۵٪' }),
-        counting({ label: 'رضایت', value: '۴٫۸', hint: 'از ۵', icon: 'star', trend: 'flat', delta: '۰' }),
-      ],
-    }),
-    'punch',
-    0.3,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۰۲ — «کسب‌وکار با دانش»                                              */
-/* ------------------------------------------------------------------ */
-
-const knowledgeFlow = (): Scene[] => {
-  const root = make<OrgScene>('org', {
-    title: 'دانش، موتورِ کسب‌وکار',
-    subtitle: 'از منبع تا مشتری',
-    narration: 'دانش در تیم جمع می‌شود، در فرایند می‌نشیند و به مشتری می‌رسد.',
-    duration: 9,
-    org: {
-      nodes: [
-        { id: 'k1', title: 'دانشِ تیم', detail: 'تجربه و آموزش', mediaId: null, parentId: null },
-        { id: 'k2', title: 'فرایند روشن', detail: 'چک‌لیست و سند', mediaId: null, parentId: 'k1' },
-        { id: 'k3', title: 'تصمیمِ درست', detail: 'کمتر اشتباه', mediaId: null, parentId: 'k2' },
-        { id: 'k4', title: 'مشتریِ راضی', detail: 'بازگشت و معرفی', mediaId: null, parentId: 'k3' },
-      ],
-      direction: 'vertical',
-      links: true,
-      beat: 0.45,
-      boxW: 0.5,
-      boxH: 0.12,
-      manual: false,
-      exit: true,
-    },
-  });
-  return [motion(root, 'down', 0.35)];
-};
-
-/* ------------------------------------------------------------------ */
-/* ۰۳ — شمارنده‌های ریتمیک (Rekha Motion)                               */
-/* ------------------------------------------------------------------ */
-
-const countersReel = (): Scene[] => [
-  motion(
-    make<StatsScene>('stats', {
-      title: 'سه شمارنده، یک نفس',
-      subtitle: 'اعداد از صفر بالا می‌آیند',
-      narration: 'سه عدد؛ یکی‌یکی بالا می‌آیند و همان‌جا می‌ایستند.',
-      duration: 6,
-      stats: [
-        counting({ label: 'کاربر فعال', value: '۱۲٬۴۰۰', hint: 'نفر', icon: 'users', trend: 'up', delta: '۱۸٪' }),
-        counting({ label: 'زمانِ پاسخ', value: '۰٫۴', hint: 'ثانیه', icon: 'bolt', trend: 'down', delta: '۳۰٪' }),
-        counting({ label: 'پروژه', value: '۳۲۰', hint: 'در جریان', icon: 'chart', trend: 'up', delta: '۹٪' }),
-      ],
-      statFlow: { order: 'forward', gap: 0.25 },
-    }),
-    'none',
-    0.28,
-  ),
-  motion(
-    make<ChartScene>('chart', {
-      title: 'و بعد، روند',
-      subtitle: 'همان اعداد در قالبِ نمودار',
-      narration: 'رشدِ سه ماه، پله‌پله.',
-      duration: 7,
-      chart: {
-        chartType: 'line',
-        unit: 'هزار',
-        items: [
-          { label: 'فروردین', value: '۱۲', icon: null as never },
-          { label: 'اردیبهشت', value: '۱۹', icon: null as never },
-          { label: 'خرداد', value: '۲۸', icon: null as never },
-        ],
-        showValues: true,
-        rhythm: true,
-      },
-    }),
-    'fade',
-    0.3,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۰۴ — معرفی سرویس SaaS                                               */
-/* ------------------------------------------------------------------ */
-
-const saasService = (): Scene[] => [
+const crmSixWeeks = (): Scene[] => [
   motion(
     make<TitleScene>('title', {
-      title: 'اتاقِ کنترلِ کسب‌وکارِ شما',
-      subtitle: 'یک پنل، همه‌ی تیم‌ها',
-      kicker: 'نرم‌افزارِ ابری',
-      narration: 'فروش، پشتیبانی و گزارش‌ها در یک پنل.',
-      duration: 5,
-    }),
-    'zoom',
-    0.3,
-  ),
-  motion(
-    make<BulletsScene>('bullets', {
-      title: 'سه چیزی که عوض می‌شود',
-      subtitle: 'بعد از دو هفته‌ی استفاده',
-      narration: 'گزارش دستی کم می‌شود، پاسخ سریع‌تر می‌شود و تصمیم روی داده می‌نشیند.',
-      duration: 8,
-      bullets: [
-        'گزارشِ هفتگی خودکار، بدونِ اکسل',
-        'پاسخ به مشتری از یک صندوقِ مشترک',
-        'هشدارِ زودهنگام روی عددهای مهم',
-      ],
-    }),
-    'up',
-    0.34,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۰۵ — تبلیغِ خلاقِ SaaS با CTA                                        */
-/* ------------------------------------------------------------------ */
-
-const saasCta = (): Scene[] => [
-  motion(
-    make<SocialScene>('social', {
-      title: 'استوریِ دعوت',
-      subtitle: 'پایانِ تبلیغ، جایی برای کلیک',
-      narration: 'پیام کوتاه، یک دکمه، تمام.',
-      duration: 6,
-      social: {
-        layout: 'story',
-        platform: 'instagram',
-        author: 'تیمِ محصول',
-        handle: 'panel.studio',
-        avatarId: null,
-        imageId: null,
-        caption: 'دموی ۱۵ دقیقه‌ای؛ بدونِ نصب، بدونِ کارت.',
-        hashtags: ['دمو', 'نرم‌افزار'],
-        likes: '۱٬۲۰۰',
-        comments: '۴۸',
-        shares: '۹۰',
-        verified: true,
-      },
-    }),
-    'rise',
-    0.3,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۰۶ — سئوِ چندکاناله                                                  */
-/* ------------------------------------------------------------------ */
-
-const seoCrossChannel = (): Scene[] => [
-  motion(
-    make<BulletsScene>('bullets', {
-      title: 'سئو فقط رتبه در گوگل نیست',
-      subtitle: 'سه کانال، یک قصدِ جست‌وجو',
-      narration: 'همان کسی که در گوگل می‌گردد، در یوتیوب و اینستاگرام هم می‌گردد.',
-      duration: 8,
-      bullets: [
-        'گوگل: صفحه‌ی مرجع و سرعت',
-        'یوتیوب: پاسخِ تصویری به همان سؤال',
-        'شبکه‌های اجتماعی: قطعه‌ی کوتاهِ همان پاسخ',
-      ],
-    }),
-    'left',
-    0.36,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۰۷ — «کلیک به گفت‌وگو»                                               */
-/* ------------------------------------------------------------------ */
-
-const clickToTalk = (): Scene[] => [
-  motion(
-    make<QuoteScene>('quote', {
-      title: 'کلیک، آخرِ راه نیست',
-      subtitle: 'گفت‌وگویی که شروع می‌شود',
-      narration: 'هر کلیک می‌تواند آغازِ یک گفت‌وگو باشد، اگر جایش باز باشد.',
-      duration: 6,
-      quote: 'هر کلیک یک سؤال است؛ جایی بگذار که جوابش را بدهد.',
-      author: 'گزارشِ تجربه‌ی کاربر',
-    }),
-    'fade',
-    0.3,
-  ),
-  motion(
-    make<BulletsScene>('bullets', {
-      title: 'سه جای گفت‌وگو',
-      subtitle: 'بدونِ تماسِ تلفنی',
-      narration: 'چتِ درون‌صفحه، فرمِ کوتاه و پیامِ پیگیری.',
-      duration: 7,
-      bullets: ['چتِ درون‌صفحه روی صفحه‌ی قیمت', 'فرمِ سه‌فیلدی، نه ده‌فیلدی', 'پیامِ پیگیری در ۲۴ ساعت'],
-    }),
-    'up',
-    0.3,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۰۸ — «Let’s Connect»                                                 */
-/* ------------------------------------------------------------------ */
-
-const letsConnect = (): Scene[] => [
-  motion(
-    make<TitleScene>('title', {
-      title: 'بزن بریم',
-      subtitle: 'یک پیام، یک قدمِ بعدی',
-      kicker: 'پایانِ ویدیو',
-      narration: 'آخرِ هر ویدیو باید یک در باشد، نه یک دیوار.',
+      title: 'یک CRM در ۶ هفته',
+      subtitle: 'ساختِ واقعیِ یک تیمِ کوچک',
+      kicker: 'تحویل شد',
+      narration: 'ما یک CRM را در شش هفته ساختیم؛ نه در شش ماه.',
       duration: 5,
     }),
     'punch',
-    0.28,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۰۹ — کنتراستِ «فروش» در برابرِ «حل‌کردن»                             */
-/* ------------------------------------------------------------------ */
-
-const solveNotSell = (): Scene[] => [
-  motion(
-    make<QuoteScene>('quote', {
-      title: 'فروش نیست؛ حلِ مسئله است',
-      subtitle: 'پنج ثانیه‌ای که پیام را می‌نشاند',
-      narration: 'مشتری وقتی می‌خرد که مسئله‌اش را ببینی.',
-      duration: 6,
-      quote: 'مردم راه‌حل می‌خرند، نه محصول.',
-      author: 'قاعده‌ی بازاریابی',
-    }),
-    'up',
     0.3,
   ),
-  motion(
-    make<BulletsScene>('bullets', {
-      title: 'سه سؤالِ درست',
-      subtitle: 'پیش از نوشتنِ متنِ تبلیغ',
-      narration: 'درد چیست، هزینه‌ی نبودنش چیست و اولین قدم چیست.',
-      duration: 8,
-      bullets: ['دردِ امروزِ مشتری چیست؟', 'اگر حل نشود، چه از دست می‌دهد؟', 'اولین قدمِ کوچک چیست؟'],
-    }),
-    'up',
-    0.34,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۱۰ — پولِ جهان (اعدادِ نجومی)                                        */
-/* ------------------------------------------------------------------ */
-
-const worldMoney = (): Scene[] => [
-  motion(
-    make<StatsScene>('stats', {
-      title: 'پولِ جهان، به عدد',
-      subtitle: 'بیشترِ آن پولِ نقد نیست',
-      narration: 'بیشترِ ثروتِ جهان عدد است، نه اسکناس.',
-      duration: 7,
-      stats: [
-        counting({ label: 'پولِ نقد', value: '۸', hint: 'تریلیون دلار', icon: 'globe', trend: 'flat', delta: '۰' }),
-        counting({ label: 'سپرده و سرمایه', value: '۱۲۰', hint: 'تریلیون دلار', icon: 'chart', trend: 'up', delta: '۶٪' }),
-        counting({ label: 'ثروتِ خانوارها', value: '۴۵۰', hint: 'تریلیون دلار', icon: 'users', trend: 'up', delta: '۴٪' }),
-      ],
-    }),
-    'punch',
-    0.3,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۱۱ — تبلیغِ سرمایه‌گذاری                                             */
-/* ------------------------------------------------------------------ */
-
-const investmentAd = (): Scene[] => [
-  motion(
-    make<ChartScene>('chart', {
-      title: 'پرتفویِ متعادل',
-      subtitle: 'بازده در برابرِ ریسک',
-      narration: 'سهمِ دارایی‌ها را جابه‌جا می‌کنیم تا نوسان کم شود.',
-      duration: 8,
-      chart: {
-        chartType: 'donut',
-        unit: 'درصد',
-        items: [
-          { label: 'سهام', value: '۵۰' },
-          { label: 'اوراق', value: '۳۰' },
-          { label: 'طلا', value: '۱۵' },
-          { label: 'نقد', value: '۵' },
-        ],
-        showValues: true,
-        rhythm: true,
-      },
-    }),
-    'zoom',
-    0.3,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۱۲ — شش هفته تا CRM (تقویم/گانت)                                     */
-/* ------------------------------------------------------------------ */
-
-const sixWeekCrm = (): Scene[] => [
   motion(
     make<ReportScene>('report', {
-      title: 'شش هفته تا CRM',
-      subtitle: 'چه چیزی کجا تمام شد',
-      narration: 'شش هفته؛ چهار مرحله بسته شد و دو مرحله در جریان است.',
+      title: 'تصمیم ۱: اضافه‌ها را حذف کن',
+      subtitle: 'فقط ضروری‌های فازِ اول',
+      narration: 'شش هفته، چهار مرحله؛ هر مرحله یک تصمیم.',
       duration: 9,
       report: {
         mode: 'gantt',
@@ -437,106 +130,81 @@ const sixWeekCrm = (): Scene[] => [
       },
     }),
     'up',
-    0.3,
+    0.28,
   ),
 ];
 
 /* ------------------------------------------------------------------ */
-/* ۱۳ — معرفیِ تیم (تیم‌ریویل)                                           */
+/* ۰۲ — از قصدِ جست‌وجو تا محتوای اجتماعی                                */
 /* ------------------------------------------------------------------ */
 
-const teamReveal = (): Scene[] => [
+const seoIntentFunnel = (): Scene[] => [
   motion(
     make<OrgScene>('org', {
-      title: 'تیمِ پشتِ محصول',
-      subtitle: 'پنج نقش، یک خطِ تحویل',
-      narration: 'محصول را پنج نقش جلو می‌برند؛ از طراحی تا پشتیبانی.',
-      duration: 8,
+      title: 'داده‌ی جست‌وجو را به محتوا برگردان',
+      subtitle: 'پنج قدم، یک قیف',
+      narration: 'قصدِ جست‌وجو، بعد ساختِ محتوا، بعد توزیع، دیده‌شدن و داده.',
+      duration: 10,
       org: {
         nodes: [
-          { id: 'p1', title: 'محصول', detail: 'تصمیم و اولویت', mediaId: null, parentId: null },
-          { id: 'p2', title: 'طراحی', detail: 'تجربه‌ی کاربر', mediaId: null, parentId: 'p1' },
-          { id: 'p3', title: 'مهندسی', detail: 'ساخت و انتشار', mediaId: null, parentId: 'p1' },
-          { id: 'p4', title: 'کیفیت', detail: 'آزمون و پذیرش', mediaId: null, parentId: 'p3' },
-          { id: 'p5', title: 'پشتیبانی', detail: 'گوشِ مشتری', mediaId: null, parentId: 'p1' },
+          { id: 's1', title: 'قصدِ جست‌وجو', detail: 'چه می‌خواهد', mediaId: null, parentId: null },
+          { id: 's2', title: 'ساختِ محتوا', detail: 'پاسخِ همان قصد', mediaId: null, parentId: 's1' },
+          { id: 's3', title: 'توزیعِ اجتماعی', detail: 'همان پاسخ، جای دیگر', mediaId: null, parentId: 's2' },
+          { id: 's4', title: 'دیده‌شدن در جست‌وجو', detail: 'رتبه و کلیک', mediaId: null, parentId: 's3' },
+          { id: 's5', title: 'داده‌ی عملکرد', detail: 'برگشت به قدمِ اول', mediaId: null, parentId: 's4' },
         ],
-        direction: 'horizontal',
+        direction: 'vertical',
         links: true,
-        beat: 0.4,
-        boxW: 0.3,
-        boxH: 0.16,
+        beat: 0.5,
+        boxW: 0.52,
+        boxH: 0.1,
         manual: false,
         exit: true,
       },
     }),
-    'up',
-    0.32,
+    'down',
+    0.3,
   ),
 ];
 
 /* ------------------------------------------------------------------ */
-/* ۱۴ — ترندهای موشن                                                    */
+/* ۰۳ — نقشه‌ی پولِ جهان                                                */
 /* ------------------------------------------------------------------ */
 
-const motionTrends = (): Scene[] => [
+const worldMoneyMap = (): Scene[] => [
   motion(
-    make<BulletsScene>('bullets', {
-      title: 'سه ترندِ موشنِ امسال',
-      subtitle: 'چه چیزی تازه به نظر می‌رسد',
-      narration: 'تایپوگرافیِ درشت، حرکتِ کشیده و بافتِ کاغذی.',
-      duration: 8,
-      bullets: [
-        'تایپوگرافیِ درشت که جای عکس می‌نشیند',
-        'حرکتِ کشیده با مکثِ کوتاه، نه پرشِ سریع',
-        'بافتِ کاغذی و رنگِ کم‌اشباع روی متن',
+    make<StatsScene>('stats', {
+      title: 'پولِ جهان، روی نقشه',
+      subtitle: 'بیشترش پولِ نقد نیست',
+      narration: 'سه عدد که اندازه‌ی ثروتِ جهان را نشان می‌دهد.',
+      duration: 7,
+      stats: [
+        counting({ label: 'پولِ نقد', value: '۸', hint: 'تریلیون دلار', icon: 'globe', trend: 'flat', delta: '۰' }),
+        counting({ label: 'سپرده و سرمایه', value: '۱۲۰', hint: 'تریلیون دلار', icon: 'chart', trend: 'up', delta: '۶٪' }),
+        counting({ label: 'ثروتِ خانوارها', value: '۴۵۰', hint: 'تریلیون دلار', icon: 'users', trend: 'up', delta: '۴٪' }),
       ],
     }),
-    'left',
-    0.34,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۱۵ — نمایشِ خودِ ابزار (MOVO)                                         */
-/* ------------------------------------------------------------------ */
-
-const toolShowcase = (): Scene[] => [
-  motion(
-    make<TitleScene>('title', {
-      title: 'در همین پنل بساز',
-      subtitle: 'بدونِ نرم‌افزارِ جداگانه',
-      kicker: 'ابزارِ موشن',
-      narration: 'همان چیزی که دیدی، با همین پنل ساخته می‌شود.',
-      duration: 5,
-    }),
-    'rise',
+    'zoom',
     0.3,
   ),
   motion(
-    make<BulletsScene>('bullets', {
-      title: 'چهار قدمِ ساخت',
-      subtitle: 'از متن تا خروجیِ عمودی',
-      narration: 'متن، صحنه، صدا، خروجی.',
+    make<ChartScene>('chart', {
+      title: 'سهمِ هر قاره',
+      subtitle: 'همان عدد، تقسیم‌شده',
+      narration: 'بیشترین ثروت در آمریکا و آسیا نشسته است.',
       duration: 7,
-      bullets: ['متن را در صحنه بنویس', 'قالب را از نمونه‌ها بردار', 'صدا را بساز', 'خروجیِ ۹:۱۶ بگیر'],
-    }),
-    'up',
-    0.3,
-  ),
-];
-
-/* ------------------------------------------------------------------ */
-/* ۱۶ — لینکی که باز نشد                                                */
-/* ------------------------------------------------------------------ */
-
-const unreachable = (): Scene[] => [
-  motion(
-    make<TitleScene>('title', {
-      title: 'این نمونه هنوز ساخته نشده',
-      subtitle: 'لینکِ پین به صفحه‌ی ایده‌ها می‌رسد',
-      kicker: 'نیاز به لینکِ درست',
-      narration: 'این لینک محتوایی ندارد؛ لینکِ درست را بفرست تا نمونه‌اش ساخته شود.',
-      duration: 4,
+      chart: {
+        chartType: 'bar',
+        unit: 'تریلیون',
+        items: [
+          { label: 'آمریکا', value: '۱۶۰' },
+          { label: 'آسیا', value: '۱۴۰' },
+          { label: 'اروپا', value: '۱۰۰' },
+          { label: 'بقیه', value: '۵۰' },
+        ],
+        showValues: true,
+        rhythm: true,
+      },
     }),
     'fade',
     0.3,
@@ -544,227 +212,726 @@ const unreachable = (): Scene[] => [
 ];
 
 /* ------------------------------------------------------------------ */
+/* ۰۴ — پوسترِ تایپوگرافیکِ «movо»                                      */
+/* ------------------------------------------------------------------ */
+
+const typoPoster = (): Scene[] => [
+  motion(
+    make<TitleScene>('title', {
+      title: 'حرکت، بدونِ نرم‌افزارِ سنگین',
+      subtitle: 'یک قاب، یک جملهٔ درشت',
+      kicker: 'movo',
+      narration: 'تیترِ درشت، shapes هندسی و یک شیء سه‌بعدی؛ همان ترکیبِ پوستر.',
+      duration: 6,
+    }),
+    'punch',
+    0.3,
+  ),
+  motion(
+    make<QuoteScene>('quote', {
+      title: 'کلمه، خودش تصویر است',
+      subtitle: 'تیتر به‌جای عکس',
+      narration: 'وقتی تایپوگرافی درشت باشد، لازم نیست عکس بگذاری.',
+      duration: 6,
+      quote: 'تیترِ درشت، تصویر را از کار می‌اندازد.',
+      author: 'قاعدهٔ پوسترِ موشن',
+    }),
+    'rise',
+    0.32,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۰۵ — «کسی ابزارِ دیگری نمی‌خواهد»                                     */
+/* ------------------------------------------------------------------ */
+
+const nobodyWants = (): Scene[] => [
+  motion(
+    make<BulletsScene>('bullets', {
+      title: 'کسی ابزارِ دیگری نمی‌خواهد',
+      subtitle: 'دو جمله که تبلیغ را می‌سازد',
+      narration: 'کسی ابزارِ دیگر نمی‌خواهد و نه داشبوردِ دیگر؛ تجربه‌ای می‌خواهد که کار را راحت کند.',
+      duration: 8,
+      bullets: ['نه یک ابزارِ دیگر', 'نه یک داشبوردِ دیگر', 'یک تجربه که کار را ساده می‌کند'],
+    }),
+    'up',
+    0.34,
+  ),
+  motion(
+    make<QuoteScene>('quote', {
+      title: 'وعده‌ی اصلی',
+      subtitle: 'جملهٔ هایلایت‌شده',
+      narration: 'جمله‌ای که با هایلایت روی کلمه‌ی آخر می‌نشیند.',
+      duration: 5,
+      quote: 'تجربه‌ای که زندگی را واقعاً راحت‌تر می‌کند.',
+      author: 'InsiderForce',
+    }),
+    'fade',
+    0.3,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۰۶ — داده‌ی آماده، برای استخدام                                    */
+/* ------------------------------------------------------------------ */
+
+const dataEndpoints = (): Scene[] => [
+  motion(
+    make<StatsScene>('stats', {
+      title: 'داده، پیش از آنکه لازمش داشته باشی',
+      subtitle: 'Glasser شکاف را می‌بندد',
+      narration: 'بیش از هزار و نهصد منبعِ داده و چهل و چند پلتفرم، یک‌جا.',
+      duration: 7,
+      stats: [
+        counting({ label: 'منبعِ داده', value: '۱۹۰۰', hint: 'endpoint', icon: 'globe', trend: 'up', delta: '۱۲٪' }),
+        counting({ label: 'پلتفرم', value: '۴۰', hint: 'شبکه و ابزار', icon: 'bolt', trend: 'up', delta: '۸٪' }),
+        counting({ label: 'کارِ دستی', value: '۰', hint: 'ساعت در هفته', icon: 'check', trend: 'down', delta: '۱۰۰٪' }),
+      ],
+    }),
+    'zoom',
+    0.3,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۰۷ — آژانسِ دیجیتال                                                  */
+/* ------------------------------------------------------------------ */
+
+const digitalAgency = (): Scene[] => [
+  motion(
+    make<BulletsScene>('bullets', {
+      title: 'سوشال، وب و برند',
+      subtitle: 'یک آژانس، سه خروجی',
+      narration: 'محتوای شبکه‌های اجتماعی، سایت و برند؛ پشتِ سرِ هم.',
+      duration: 8,
+      bullets: ['کمپین و محتوای شبکه‌های اجتماعی', 'سایت و فروشگاه', 'هویتِ بصری و لوگو'],
+    }),
+    'left',
+    0.34,
+  ),
+  motion(
+    make<SocialScene>('social', {
+      title: 'کارتِ پایانی',
+      subtitle: 'لوگو و یک جمله',
+      narration: 'قابِ آخر: لوگو، یک جمله، و دعوت به تماس.',
+      duration: 5,
+      social: {
+        layout: 'card',
+        platform: 'instagram',
+        author: 'Knovatek',
+        handle: 'knovatek',
+        avatarId: null,
+        imageId: null,
+        caption: 'وب و سوشال، یک‌جا.',
+        hashtags: ['web', 'social'],
+        likes: '۰',
+        comments: '۰',
+        shares: '۰',
+        verified: false,
+      },
+    }),
+    'fade',
+    0.3,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۰۸ — شمارنده + موجِ صدا                                              */
+/* ------------------------------------------------------------------ */
+
+const counterWave = (): Scene[] => [
+  motion(
+    make<StatsScene>('stats', {
+      title: 'ده هزار تماسِ خروجی',
+      subtitle: 'چند تای آن واقعاً تبدیل شد؟',
+      narration: 'ده هزار تماس گرفتیم؛ نُه تا از ده‌تا...',
+      duration: 7,
+      stats: [
+        counting({ label: 'تماسِ خروجی', value: '۱۰٬۰۰۰', hint: 'در ماه', icon: 'users', trend: 'flat', delta: '۰' }),
+        counting({ label: 'تبدیل‌شده', value: '۹', hint: 'از هر ۱۰', icon: 'check', trend: 'up', delta: '۹۰٪' }),
+        counting({ label: 'پاسخِ انسانی', value: '۳', hint: 'از هر ۱۰', icon: 'bolt', trend: 'down', delta: '۳۰٪' }),
+      ],
+    }),
+    'punch',
+    0.28,
+  ),
+  motion(
+    make<ChartScene>('chart', {
+      title: 'نُه از ده',
+      subtitle: 'همان موجِ صدا، این بار عدد',
+      narration: 'موجِ صدا بالا و پایین می‌رود و عدد می‌ماند.',
+      duration: 6,
+      chart: {
+        chartType: 'line',
+        unit: 'درصد',
+        items: [
+          { label: 'تماس', value: '۱۰' },
+          { label: 'گفت‌وگو', value: '۶' },
+          { label: 'تبدیل', value: '۹' },
+        ],
+        showValues: true,
+        rhythm: true,
+      },
+    }),
+    'fade',
+    0.3,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۰۹ — داشبوردِ زنده                                                   */
+/* ------------------------------------------------------------------ */
+
+const liveDashboard = (): Scene[] => [
+  motion(
+    make<StatsScene>('stats', {
+      title: 'داشبورد، زنده',
+      subtitle: 'سه کارت، یک نگاه',
+      narration: 'کارت‌ها یکی‌یکی می‌آیند و عددها بالا می‌روند.',
+      duration: 7,
+      stats: [
+        counting({ label: 'سفارش فعال', value: '$60,500', hint: 'این ماه', icon: 'chart', trend: 'up', delta: '۱۲٪' }),
+        counting({ label: 'درآمد', value: '$7,403', hint: 'امروز', icon: 'bolt', trend: 'up', delta: '۸٪' }),
+        counting({ label: 'درصدِ رشد', value: '۸۹', hint: 'درصد', icon: 'star', trend: 'up', delta: '۵٪' }),
+      ],
+    }),
+    'up',
+    0.26,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۱۰ — اینفوگرافیکِ شش‌ضلعی                                             */
+/* ------------------------------------------------------------------ */
+
+const hexInfographic = (): Scene[] => [
+  motion(
+    make<OrgScene>('org', {
+      title: 'مخاطبِ تو، هر روز کوچک‌تر می‌شود',
+      subtitle: 'سه هزینهٔ پنهان',
+      narration: 'سرنخ‌ها، شتاب و فرصت‌ها را از دست می‌دهی.',
+      duration: 9,
+      org: {
+        nodes: [
+          { id: 'h1', title: 'از دست دادنِ سرنخ', detail: 'لید‌های بی‌پاسخ', mediaId: null, parentId: null },
+          { id: 'h2', title: 'از دست دادنِ شتاب', detail: 'تصمیمِ دیر', mediaId: null, parentId: null },
+          { id: 'h3', title: 'از دست دادنِ فرصت', detail: 'رقیب جلو می‌زند', mediaId: null, parentId: null },
+        ],
+        direction: 'vertical',
+        links: false,
+        beat: 0.55,
+        boxW: 0.46,
+        boxH: 0.13,
+        manual: false,
+        exit: true,
+      },
+    }),
+    'zoom',
+    0.3,
+  ),
+  motion(
+    make<QuoteScene>('quote', {
+      title: 'و در پایان، یک کلمه',
+      subtitle: 'حرفِ آخرِ ویدیو',
+      narration: 'و در پایان، همه‌ی این‌ها یعنی اهرم.',
+      duration: 5,
+      quote: 'این، اهرم است.',
+      author: 'جمع‌بندی',
+    }),
+    'fade',
+    0.3,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۱۱ — تقویمِ مینیمال                                                  */
+/* ------------------------------------------------------------------ */
+
+const minimalCalendar = (): Scene[] => [
+  motion(
+    make<ReportScene>('report', {
+      title: 'تقویم، از سالِ صفر تا ۹۹۹۹',
+      subtitle: 'انتخابِ بازه با یک کشیدن',
+      narration: 'یک تقویمِ کوچک، یک بازه، یک انتخاب.',
+      duration: 8,
+      report: {
+        mode: 'range',
+        start: { y: 1403, m: 1, d: 1 },
+        end: { y: 1403, m: 12, d: 29 },
+        showPercent: false,
+        items: [
+          { text: 'انتخابِ بازه با کشیدنِ ماوس', done: true, owner: 'تقویم' },
+          { text: 'پرش به هر سال', done: true, owner: 'تقویم' },
+          { text: 'صرفه‌جویی در زمانِ تدوین', done: true, owner: 'تدوین' },
+        ],
+      },
+    }),
+    'fade',
+    0.3,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۱۲ — مونتاژِ ترندها                                                  */
+/* ------------------------------------------------------------------ */
+
+const trendMontage = (): Scene[] => [
+  motion(
+    make<TitleScene>('title', {
+      title: 'موشنِ درست بساز',
+      subtitle: 'سه قاعده‌ای که تازه به نظر می‌رسد',
+      kicker: 'مونتاژ',
+      narration: 'تیترِ درشت، عددِ بزرگ، مکثِ کوتاه.',
+      duration: 5,
+    }),
+    'punch',
+    0.28,
+  ),
+  motion(
+    make<BulletsScene>('bullets', {
+      title: 'سه ترند',
+      subtitle: 'آنچه در ۱۴۰۴ دیده شد',
+      narration: 'تایپوگرافیِ درشت، عددِ بزرگ و بافتِ کاغذی.',
+      duration: 7,
+      bullets: ['تایپوگرافیِ درشت به‌جای عکس', 'عددِ بزرگ با شمارشِ آرام', 'بافتِ کاغذی و رنگِ کم‌اشباع'],
+    }),
+    'left',
+    0.32,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۱۳ — صرفه‌جوییِ زمان با AI                                          */
+/* ------------------------------------------------------------------ */
+
+const aiTimeSaver = (): Scene[] => [
+  motion(
+    make<StatsScene>('stats', {
+      title: 'گزارشِ کمپین، با AI',
+      subtitle: 'تا ۸۰٪ زمانِ کمتر',
+      narration: 'گزارشِ دستی می‌رفت؛ حالا تا هشتاد درصد زمان کم شده.',
+      duration: 7,
+      stats: [
+        counting({ label: 'زمانِ صرفه‌جویی', value: '۸۰', hint: 'درصد', icon: 'bolt', trend: 'up', delta: '۸۰٪' }),
+        counting({ label: 'گزارش در هفته', value: '۵', hint: 'به‌جای ۲', icon: 'chart', trend: 'up', delta: '۱۵۰٪' }),
+        counting({ label: 'خطای دستی', value: '۰', hint: 'در گزارش', icon: 'check', trend: 'down', delta: '۱۰۰٪' }),
+      ],
+    }),
+    'up',
+    0.3,
+  ),
+  motion(
+    make<BulletsScene>('bullets', {
+      title: 'چطور؟',
+      subtitle: 'سه قدم',
+      narration: 'داده را وصل کن، پرسش را بپرس، گزارش را بگیر.',
+      duration: 7,
+      bullets: ['داده‌ی کمپین را وصل کن', 'سؤال را به زبانِ خودت بپرس', 'گزارشِ آماده را بردار'],
+    }),
+    'up',
+    0.3,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۱۴ — تایپوگرافیِ تکرارشونده                                           */
+/* ------------------------------------------------------------------ */
+
+const kineticLoop = (): Scene[] => [
+  motion(
+    make<TitleScene>('title', {
+      title: 'بگذار تکرار کنند',
+      subtitle: 'یک جمله، ده بار، با وزنِ متفاوت',
+      kicker: 'لوپ',
+      narration: 'یک جمله که ده بار تکرار می‌شود و هر بار درشت‌تر.',
+      duration: 6,
+    }),
+    'punch',
+    0.26,
+  ),
+  motion(
+    make<QuoteScene>('quote', {
+      title: 'جملهٔ لوپ',
+      subtitle: 'برای حفظ‌شدن',
+      narration: 'جمله‌ای کوتاه که تکرارش خسته‌کننده نشود.',
+      duration: 5,
+      quote: 'بگذار خودشان تکرار کنند.',
+      author: 'قاعدهٔ لوپ',
+    }),
+    'fade',
+    0.3,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۱۵ — جست‌وجوی صوتی                                                    */
+/* ------------------------------------------------------------------ */
+
+const voiceSearch = (): Scene[] => [
+  motion(
+    make<BulletsScene>('bullets', {
+      title: 'جست‌وجو، حالا با حرف زدن',
+      subtitle: 'سه چیزی که عوض می‌شود',
+      narration: 'کوتاه بپرس، دقیق جواب بگیر، سریع برو.',
+      duration: 8,
+      bullets: ['پرسشِ کوتاه، نه کلیدواژه', 'پاسخِ یک‌خطی، نه فهرستِ لینک', 'یک لمس تا انجامِ کار'],
+    }),
+    'up',
+    0.32,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
+/* ۱۶ — اسلایدهای شماره‌دار                                              */
+/* ------------------------------------------------------------------ */
+
+const sectionSlides = (): Scene[] => [
+  motion(
+    make<TitleScene>('title', {
+      title: 'بخشِ اول',
+      subtitle: 'زمینه و مسئله',
+      kicker: '۰۱',
+      narration: 'شروعِ بخشِ اول.',
+      duration: 4,
+    }),
+    'fade',
+    0.24,
+  ),
+  motion(
+    make<BulletsScene>('bullets', {
+      title: 'بخشِ دوم',
+      subtitle: 'آنچه ساختیم',
+      narration: 'سه چیزی که ساختیم.',
+      duration: 6,
+      bullets: ['یک تصمیمِ روشن', 'یک تیمِ کوچک', 'یک خروجیِ قابلِ نمایش'],
+    }),
+    'fade',
+    0.26,
+  ),
+];
+
+/* ------------------------------------------------------------------ */
 
 export const MOTION_EXAMPLES: MotionExample[] = [
   {
-    id: 'mg-infographic-poster',
-    name: 'پوسترِ اینفوگرافیک',
-    pin: 'https://pin.it/6JO2idDN2',
-    pinTitle: 'Creative infographic posters | Informational poster with text, Instagram feed planner, Text graphics',
-    look: 'قابِ عمودی، سه عددِ درشت در یک ردیف، برچسبِ کوتاه زیرِ هر عدد و یک جمله‌ی جمع‌بندی؛ پس‌زمینه‌ی آرام و یک رنگِ تأکید.',
-    usage: 'پست و استوریِ اینستاگرام، اسلایدِ جمع‌بندیِ گزارش، پوسترِ معرفیِ سرویس.',
+    id: 'mg-crm-six-weeks',
+    name: 'CRM در ۶ هفته',
+    video: '23_VID_20261215_000452_324.mp4',
+    pin: 'https://pin.it/34EsP4bS2',
+    pinTitle: 'The reason we delivered this CRM in 6 weeks might surprise you.',
+    look:
+      'پس‌زمینه‌ی سفید و کرم، تیترِ سیاهِ درشت با یک سطرِ ایتالیکِ آبی بالای آن («ما یک CRM در ۶ هفته تحویل دادیم»)، مدلِ گوشی با اسکرین‌شات، و بعد کارت‌های کاغذی با ضربدرِ قرمز روی گزینه‌های حذف‌شده. ریتم آرام و اطمینان‌بخش؛ هر پرده یک تصمیم.',
+    usage: 'کیس‌استادیِ محصول، ویدیوی فروشِ B2B، اسلایدِ «چطور ساختیم» در ارائه‌ی پروژه.',
     capabilities: [
-      'صحنه‌ی «شاخص‌ها» با سه کارتِ هم‌اندازه',
-      'شمارشِ صعودیِ اعداد (count-up)',
-      'ورودِ پله‌ای کارت‌ها با ریتمِ ۰٫۳ ثانیه',
-      'حرکتِ ورودِ «کوبش» برای عددها',
+      'صحنه‌ی «عنوان» با kicker برای سطرِ ایتالیک',
+      'صحنه‌ی «گزارش» با چیدمانِ گانت (مرحله‌ها و درصد)',
+      'ورودِ «کوبش» برای تیتر و پله‌ای برای مراحل',
+      'مدتِ کوتاهِ ۵ ثانیه برای پرده‌ی اول',
     ],
-    needs: ['سه عدد با برچسب', 'یک جمله‌ی جمع‌بندی'],
-    shape: 'square',
-    easing: 'snappy',
-    make: infographicPoster,
-  },
-  {
-    id: 'mg-knowledge-flow',
-    name: 'از دانش تا مشتری',
-    pin: 'https://pin.it/6TC6vuBKz',
-    pinTitle: 'Power Your Business With Knowledge! 👑',
-    look: 'چهار کارتِ عمودی روی هم، هر کارت به کارتِ بعدی وصل است و یک‌یکی از بالا می‌آید؛ کارتِ آخر رنگِ تأکید دارد.',
-    usage: 'ویدیوی توضیحیِ کوتاه، معرفیِ فرایندِ داخلی، کلاسِ آموزشیِ سازمانی.',
-    capabilities: ['صحنه‌ی «سازمانی/فلوچارت» با اتصالِ خودکار', 'ورودِ پله‌ای ردیف‌ها با فاصله‌ی ۰٫۴۵', 'حرکتِ ورودِ «از بالا»', 'خروجِ نرمِ کارت‌ها در پایان'],
-    needs: ['سه تا پنج مرحله', 'نامِ هر مرحله'],
+    needs: ['نامِ محصول', 'چهار تا شش مرحله با وضعیت'],
     shape: 'vert',
-    easing: 'smooth',
-    make: knowledgeFlow,
+    easing: 'gentle',
+    make: crmSixWeeks,
   },
   {
-    id: 'mg-counters',
-    name: 'شمارنده‌های ریتمیک',
-    pin: 'https://pin.it/39djKIYfq',
-    pinTitle: 'Rekha Motion | Counters animation ui, Stats animation, Content video',
-    look: 'سه عددِ بزرگ که از صفر بالا می‌آیند، هر کدام با یک مکثِ کوتاه؛ بعد همان اعداد به نمودارِ خطی تبدیل می‌شوند.',
-    usage: 'ریلزِ معرفیِ متریک، گزارشِ ماهانه، تبلیغِ اپلیکیشن.',
-    capabilities: ['شمارشِ صعودی/نزولیِ عددها', 'چیدمانِ ترتیبیِ کارت‌ها (statFlow)', 'نمودارِ خطیِ ریتمیک با شمارشِ نقطه‌ها', 'دو صحنه‌ی پشتِ‌سرِهم با حرکتِ متفاوت'],
-    needs: ['سه عدد با واحد', 'روندِ سه دوره برای نمودار'],
-    shape: 'vert',
-    easing: 'snappy',
-    make: countersReel,
-  },
-  {
-    id: 'mg-saas-service',
-    name: 'معرفیِ سرویسِ ابری',
-    pin: 'https://pin.it/5Xod9Xozo',
-    pinTitle: 'SaaS Product digital marketing agency in Hyderabad | iBrandLabs',
-    look: 'تیترِ درشتِ سفید روی پس‌زمینه‌ی تیره با یک کلمه‌ی رنگی، بعد سه بولت که یکی‌یکی می‌آیند.',
-    usage: 'ویدیوی معرفیِ محصولِ SaaS، صفحه‌ی فرود، تبلیغِ لینکدین.',
-    capabilities: ['صحنه‌ی «عنوان» با kicker', 'حرکتِ ورودِ «بزرگ‌شدن»', 'صحنه‌ی «بولت‌ها» با ورودِ پله‌ای', 'مدتِ کوتاهِ ۵ ثانیه‌ای برای قلابِ اول'],
-    needs: ['نامِ محصول', 'سه فایده‌ی کوتاه'],
-    shape: 'vert',
-    easing: 'smooth',
-    make: saasService,
-  },
-  {
-    id: 'mg-saas-cta',
-    name: 'استوریِ دعوت (CTA)',
-    pin: 'https://pin.it/1qkyGlP5K',
-    pinTitle: 'SaaS Product digital marketing agency in Hyderabad | iBrandLabs',
-    look: 'کارتِ استوری با کپشنِ کوتاه، هشتگِ رنگی و ردیفِ تعامل؛ پیام در دو خط و یک قدمِ بعدی.',
-    usage: 'پایانِ هر تبلیغ، استوریِ دعوت به دمو، کمپینِ ریتارگتینگ.',
-    capabilities: ['صحنه‌ی «شبکه‌ی اجتماعی» با چیدمانِ استوری', 'هشتگ و ردیفِ تعامل', 'حرکتِ ورودِ «برخاستن با زوم»', 'کپشنِ کوتاهِ خوانا در قابِ عمودی'],
-    needs: ['یک جمله‌ی دعوت', 'نامِ کاربری و دو هشتگ'],
-    shape: 'vert',
-    easing: 'smooth',
-    make: saasCta,
-  },
-  {
-    id: 'mg-seo-channels',
-    name: 'سئوِ چندکاناله',
+    id: 'mg-seo-intent',
+    name: 'از قصدِ جست‌وجو تا محتوا',
+    video: '29_VID_20261215_000808_236.mp4',
     pin: 'https://pin.it/4CkFpz72k',
     pinTitle: 'SEO is no longer just about ranking webpages. It is cross-platform and content-driven!',
-    look: 'سه خطِ فهرست که از راست وارد می‌شوند، هر خط یک کانال؛ پس‌زمینه‌ی تیره با خطِ نازکِ تأکید.',
-    usage: 'تبلیغِ آژانسِ دیجیتال، آموزشِ تیمِ محتوا، ویدیوی B2B.',
-    capabilities: ['صحنه‌ی «بولت‌ها» با ورودِ «از چپ»', 'ریتمِ ۰٫۳۶ برای سه خط', 'تیترِ دو‌بخشی (عنوان + زیرعنوان)', 'مدتِ ۸ ثانیه برای خواندنِ راحت'],
-    needs: ['سه کانال', 'یک جمله برای هر کانال'],
+    look:
+      'پس‌زمینه‌ی خاکستریِ روشن با بافتِ نقطه‌چین؛ آیکون‌های شیشه‌ای سه‌بعدیِ اینستاگرام، تیک‌تاک و یوتیوب که در فضا شناورند؛ بعد قیفِ پنج‌پله‌ای (قصدِ جست‌وجو → ساختِ محتوا → توزیع → دیده‌شدن → داده) که پله‌پله از بالا می‌آید.',
+    usage: 'آموزشِ تیمِ محتوا، تبلیغِ آژانسِ سئو، ویدیوی B2Bِ کوتاه.',
+    capabilities: [
+      'صحنه‌ی «سازمانی/فلوچارت» با پنج گرهِ زنجیره‌ای',
+      'ورودِ «از بالا» برای حسِ قیف',
+      'گامِ ۰٫۵ ثانیه بین گره‌ها',
+      'خروجِ گروهی در پایان',
+    ],
+    needs: ['پنج مرحله', 'یک خط توضیح برای هر مرحله'],
     shape: 'vert',
     easing: 'smooth',
-    make: seoCrossChannel,
-  },
-  {
-    id: 'mg-click-to-talk',
-    name: 'کلیک تا گفت‌وگو',
-    pin: 'https://pin.it/2prUQRV8O',
-    pinTitle: 'Turn clicks into conversations that matter.',
-    look: 'یک نقل‌قولِ درشتِ وسطِ قاب با فاصله‌ی زیاد، بعد سه راهِ گفت‌وگو که زیرش می‌نشیند.',
-    usage: 'بهینه‌سازیِ نرخِ تبدیل، تبلیغِ چتِ آنلاین، ویدیوی تجربه‌ی مشتری.',
-    capabilities: ['صحنه‌ی «نقل‌قول» با نویسنده', 'ترکیبِ نقل‌قول + بولت در دو صحنه', 'حرکتِ محوِ نرم برای نقل‌قول', 'ورودِ پله‌ای برای راه‌ها'],
-    needs: ['یک جمله‌ی کوتاه', 'سه راهِ تماس'],
-    shape: 'square',
-    easing: 'gentle',
-    make: clickToTalk,
-  },
-  {
-    id: 'mg-lets-connect',
-    name: 'پایانِ باز (Let’s Connect)',
-    pin: 'https://pin.it/4Ug9Y56AZ',
-    pinTitle: 'Let’s Connect.',
-    look: 'تیترِ بسیار درشت، دو کلمه، وسطِ قاب؛ تنها حرکت، یک کوبشِ کوتاه و ماندن.',
-    usage: 'کارتِ پایانیِ ویدیو، اسلایدِ بستنِ ارائه، امضای برند.',
-    capabilities: ['صحنه‌ی «عنوان» با kicker', 'حرکتِ ورودِ «کوبش»', 'مدتِ کوتاهِ ۵ ثانیه', 'تیترِ دو کلمه‌ایِ درشت'],
-    needs: ['دو کلمه‌ی پایانی', 'یک زیرعنوانِ کوتاه'],
-    shape: 'vert',
-    easing: 'dramatic',
-    make: letsConnect,
-  },
-  {
-    id: 'mg-unreachable',
-    name: 'لینکِ نهم باز نشد',
-    pin: 'https://pin.it/5smASg7xD',
-    pinTitle: 'Explore the best of Pinterest (به pinterest.com/ideas رسید)',
-    look: 'این لینک به صفحه‌ی «ایده‌ها»ی Pinterest می‌رسد، نه به یک پین؛ پس ظاهری برای ساختن ندارد.',
-    usage: 'جای خالیِ نگه‌داشته‌شده؛ با رسیدنِ لینکِ درست، نمونه‌اش ساخته می‌شود.',
-    capabilities: ['—'],
-    needs: ['لینکِ درستِ همان پین (یا اسکرین‌شات)'],
-    shape: 'vert',
-    easing: 'smooth',
-    status: 'unreachable',
-    note: 'این آدرس به pinterest.com/ideas ریدایرکت می‌شود و پینِ مشخصی ندارد.',
-    make: unreachable,
-  },
-  {
-    id: 'mg-tool-showcase',
-    name: 'نمایشِ خودِ ابزار',
-    pin: 'https://pin.it/7tuLh58m1',
-    pinTitle: 'MOVO by Rico® Supply — Online Motion Graphics Editor',
-    look: 'تیترِ کوتاه، بعد چهار قدمِ شماره‌دار که پشتِ هم می‌آیند؛ حسِ «دموی محصول».',
-    usage: 'ویدیوی معرفیِ ابزار، آنبوردینگ، صفحه‌ی قابلیت‌ها.',
-    capabilities: ['صحنه‌ی «عنوان» + «بولت‌ها» در یک قالب', 'حرکتِ ورودِ «برخاستن با زوم»', 'چهار قدمِ کوتاه با ورودِ پله‌ای', 'مدتِ کلِ ۱۲ ثانیه در دو صحنه'],
-    needs: ['نامِ ابزار', 'چهار قدمِ کار'],
-    shape: 'vert',
-    easing: 'smooth',
-    make: toolShowcase,
-  },
-  {
-    id: 'mg-team-reveal',
-    name: 'معرفیِ تیم',
-    pin: 'https://pin.it/3bttXM0I9',
-    pinTitle: 'Download After Effects Project Files Built for Video Editors',
-    look: 'کارت‌های افقیِ کنارِ هم، هر کارت یک نقش، خطِ اتصال بینشان و ورودِ پله‌ای از پایین.',
-    usage: 'ویدیوی «درباره‌ی ما»، معرفیِ تیمِ پروژه، اینتروِ شرکت.',
-    capabilities: ['صحنه‌ی «سازمانی» با چیدمانِ افقی', 'کارتِ نقش + توضیحِ یک‌خطی', 'ورودِ پله‌ای با فاصله‌ی ۰٫۴', 'خروجِ گروهی در پایان'],
-    needs: ['سه تا پنج نقش', 'یک خط توضیح برای هر نقش'],
-    shape: 'wide',
-    easing: 'smooth',
-    make: teamReveal,
-  },
-  {
-    id: 'mg-trends',
-    name: 'سه ترندِ موشن',
-    pin: 'https://pin.it/3evZP37ai',
-    pinTitle: 'Motion design trends | Motion graphics gif, Motion graphics tutorial, App',
-    look: 'سه خطِ کوتاهِ تایپوگرافیک، فاصله‌ی زیاد، بدونِ تصویر؛ وزنِ متن کارِ تصویر را می‌کند.',
-    usage: 'محتوای آموزشیِ طراحی، ویدیوی مرجع، پستِ شبکه‌های اجتماعی.',
-    capabilities: ['صحنه‌ی «بولت‌ها» فقط با تایپوگرافی', 'ورودِ «از چپ» برای حسِ لیست', 'ریتمِ ۰٫۳۴', 'بدونِ رسانه — سبک و سریع'],
-    needs: ['سه ترند', 'یک جمله برای هر ترند'],
-    shape: 'square',
-    easing: 'snappy',
-    make: motionTrends,
+    make: seoIntentFunnel,
   },
   {
     id: 'mg-world-money',
-    name: 'عددهای نجومی',
+    name: 'نقشه‌ی پولِ جهان',
+    video: '02_2_5411199794100082853.mp4',
     pin: 'https://pin.it/rBLGrJOWv',
     pinTitle: "The World's Money Will Surprise You",
-    look: 'سه عددِ خیلی بزرگ با واحدِ کوچک زیرشان؛ تضادِ «پولِ نقد» و «ثروت» با یک رنگِ تأکید.',
-    usage: 'ویدیوی آموزشیِ اقتصادی، محتوای وایرال، توضیحِ داده.',
-    capabilities: ['صحنه‌ی «شاخص‌ها» با واحدِ زیرِ عدد', 'شمارشِ صعودیِ اعدادِ بزرگ', 'حرکتِ «کوبش» برای تأکید', 'فلشِ روند برای نسبت‌ها'],
-    needs: ['سه عدد', 'واحدِ هر عدد'],
+    look:
+      'پس‌زمینه‌ی سرمه‌ایِ تیره با نقشه‌ی نقطه‌ایِ جهان؛ برچسب‌های کوچکِ مبلغ (۳۷۹٫۴B، ۶۶٫۶B) که کنارِ هر منطقه روشن می‌شوند و بعد شبکه‌ای از نقشه‌های منطقه‌ای. عددها با نور و حرکتِ آرام می‌آیند، نه با پرش.',
+    usage: 'ویدیوی آموزشیِ اقتصادی، محتوای وایرال، توضیحِ داده با حسِ «جهانی».',
+    capabilities: [
+      'صحنه‌ی «شاخص‌ها» با شمارشِ صعودیِ اعدادِ بزرگ',
+      'آیکونِ «کره» و «چارت» روی کارت‌ها',
+      'نمودارِ ستونیِ ریتمیک برای تقسیمِ منطقه‌ای',
+      'ورودِ «بزرگ‌شدن» برای حسِ نقشه',
+    ],
+    needs: ['سه عدد با واحد', 'چهار نسبتِ منطقه‌ای'],
+    shape: 'vert',
+    easing: 'smooth',
+    make: worldMoneyMap,
+  },
+  {
+    id: 'mg-typo-poster',
+    name: 'پوسترِ تایپوگرافیک',
+    video: '31_VID_20261215_001038_856.mp4',
+    pin: 'https://pin.it/7tuLh58m1',
+    pinTitle: 'MOVO by Rico® Supply — Online Motion Graphics Editor',
+    look:
+      'کرمِ روشن با لوگوی کوچکِ «movo» در گوشه؛ حروفِ درشتِ سفید و قرمز در قاب‌های هندسی (مربعِ آبی، لوزیِ قرمز)، یک شیء سه‌بعدی (گلدان، ساعت، دستکشِ بوکس) که وسطِ قاب می‌چرخد و سایه‌ی تیز دارد. کنتراستِ بالا، تایپِ سیاه‌سنگینِ لاتین.',
+    usage: 'تبلیغِ ابزار، کارتِ معرفیِ قابلیت، پوسترِ موشن برای شبکه‌های اجتماعی.',
+    capabilities: [
+      'صحنه‌ی «عنوان» با kicker و تیترِ درشت',
+      'صحنه‌ی «نقل‌قول» برای جملهٔ کوتاه و درشت',
+      'ورودِ «کوبش» و «برخاستن با زوم»',
+      'دو پرده، هر کدام یک پیام',
+    ],
+    needs: ['یک تیترِ دو-سه کلمه‌ای', 'یک شیء یا عکسِ شاخص (اختیاری)'],
+    shape: 'vert',
+    easing: 'dramatic',
+    make: typoPoster,
+  },
+  {
+    id: 'mg-nobody-wants',
+    name: 'کسی ابزارِ دیگری نمی‌خواهد',
+    video: '21_VID_20261215_000139_494.mp4',
+    pin: 'https://pin.it/6TC6vuBKz',
+    pinTitle: 'Power Your Business With Knowledge! 👑 (InsiderForce)',
+    look:
+      'شروع با شبکه‌ای از عکس‌های محصول که تار می‌شوند؛ بعد کارتِ سفیدِ شناور روی پس‌زمینه‌ی سفید با دو خطِ ضربدرخورده («نه ابزارِ دیگر»، «نه داشبوردِ دیگر»)؛ و آخر یک جمله با هایلایتِ آبی روی کلمهٔ کلیدی. تایپِ سیاه روی سفید، بدونِ رنگِ اضافه.',
+    usage: 'تبلیغِ نرم‌افزارِ B2B، ویدیوی «چرا ما»، لندینگ‌پیجِ کوتاه.',
+    capabilities: [
+      'صحنه‌ی «بولت‌ها» با سه خطِ کوتاه',
+      'صحنه‌ی «نقل‌قول» برای جملهٔ هایلایت',
+      'ورودِ پله‌ای ۰٫۳۴ ثانیه',
+      'حرکتِ محوِ نرم برای جمله',
+    ],
+    needs: ['دو «نه» و یک «بله»', 'جملهٔ وعده'],
+    shape: 'vert',
+    easing: 'gentle',
+    make: nobodyWants,
+  },
+  {
+    id: 'mg-data-endpoints',
+    name: 'داده پیش از نیاز',
+    video: '25_VID_20261215_000610_589.mp4',
+    pin: null,
+    look:
+      'پس‌زمینه‌ی سفیدِ مایل به خاکستری، تایپِ ترکیبی: ایتالیکِ نازک برای کلمهٔ کلیدی و سیاهِ سنگین برای تیتر («Glasser شکاف را می‌بندد»)؛ کارتِ سفیدِ کوچک با آیکون و متنِ ریز؛ نقشهٔ جهان با چهره‌ی سیاه؛ عددهای درشت (۱۹۰۰، ۴۰) و نامِ سایت با رنگِ محو در پایین.',
+    usage: 'تبلیغِ API و داده، ویدیوی معرفیِ پلتفرم، اسلایدِ «چرا ما».',
+    capabilities: [
+      'صحنه‌ی «شاخص‌ها» با سه عدد و شمارش',
+      'آیکون‌های «کره»، «بولت» و «تیک»',
+      'ورودِ «بزرگ‌شدن»',
+      'سه کارتِ هم‌اندازه با فاصله‌ی یکنواخت',
+    ],
+    needs: ['سه عددِ کلیدی', 'نامِ محصول و یک جمله'],
+    shape: 'vert',
+    easing: 'gentle',
+    make: dataEndpoints,
+  },
+  {
+    id: 'mg-digital-agency',
+    name: 'آژانسِ دیجیتال',
+    video: '30_VID_20261215_001446_530.mp4',
+    pin: 'https://pin.it/5Xod9Xozo',
+    pinTitle: 'SaaS Product digital marketing agency in Hyderabad | iBrandLabs',
+    look:
+      'کلاژِ روشن و شلوغ: اینستاگرام و آیکون‌های شبکه‌های اجتماعی شناور، نمودارِ آبی، کارتِ پروفایل، بعد iMac و آیفون با سایتِ نمونه و در آخر لوگوی رنگی («KNOVATEK») روی پس‌زمینه‌ی آبیِ کم‌رنگ. پرانرژی و سریع.',
+    usage: 'تبلیغِ آژانس، ویدیوی معرفیِ خدمات، پستِ اینستاگرام.',
+    capabilities: [
+      'صحنه‌ی «بولت‌ها» برای سه خدمت',
+      'صحنه‌ی «شبکه‌ی اجتماعی» با چیدمانِ کارت برای قابِ پایانی',
+      'ورودِ «از چپ» و پله‌ای',
+      'کپشن و هشتگ برای قابِ آخر',
+    ],
+    needs: ['سه خدمت', 'نام و لوگوی برند'],
     shape: 'vert',
     easing: 'snappy',
-    make: worldMoney,
+    make: digitalAgency,
   },
   {
-    id: 'mg-investment-ad',
-    name: 'تبلیغِ سرمایه‌گذاری',
+    id: 'mg-counter-wave',
+    name: 'شمارنده و موجِ صدا',
+    video: '26_VID_20261215_000638_417.mp4',
+    pin: 'https://pin.it/39djKIYfq',
+    pinTitle: 'Rekha Motion | Counters animation ui, Stats animation, Content video',
+    look:
+      'کرمِ روشن، تیترِ سیاهِ درشت و یک موجِ صدا با میله‌های نارنجی که با حرف بالا و پایین می‌رود؛ عددِ «۱۰٬۰۰۰» در یک کارتِ سفید با ردیفِ تماس‌ها (پاسخ داده، قطع، خرید) و درصدِ تبدیل. ریتم: عدد → موج → جملهٔ کوتاه.',
+    usage: 'تبلیغِ هوشِ مصنوعیِ صوتی، گزارشِ تماس، ویدیوی متریک‌محور.',
+    capabilities: [
+      'شمارشِ صعودیِ عددها (parts.value.emphasis)',
+      'نمودارِ خطیِ ریتمیک برای همان موج',
+      'ورودِ «کوبش» برای عددِ بزرگ',
+      'دو پرده: عدد، بعد نمودار',
+    ],
+    needs: ['سه عدد با واحد', 'یک نسبتِ کلیدی'],
+    shape: 'vert',
+    easing: 'snappy',
+    make: counterWave,
+  },
+  {
+    id: 'mg-live-dashboard',
+    name: 'داشبوردِ زنده',
+    video: '06_Professional_UI_Infographic_Dashboard_Animations_with_Data_Charts.mp4',
     pin: 'https://pin.it/1f9tgOtw6',
     pinTitle: 'Investment ads [Video]',
-    look: 'دوناتِ چندبخشی که بخش‌ها یکی‌یکی پر می‌شوند، درصدها کنارِ هر برش.',
-    usage: 'تبلیغِ صندوق و بورس، گزارشِ پرتفوی، اسلایدِ ترکیبِ درآمد.',
-    capabilities: ['نمودارِ دونات با درصد', 'ریتمِ پر شدنِ بخش‌ها', 'حرکتِ ورودِ «بزرگ‌شدن»', 'واحدِ درصدی روی نمودار'],
-    needs: ['چهار سهم', 'درصدِ هر سهم'],
+    look:
+      'پس‌زمینه‌ی سفید با کارت‌های رابطِ کاربری: نمودارِ ستونیِ آبی-سرمه‌ای، دوناتِ ۸۹٪، کارت‌های مالی ($60,500 / $7,403) و نمودارِ خطی؛ بعد کارتِ «Pending Approval» که با پنل‌های کشویی جابه‌جا می‌شود. تمیز، شرکتی و دقیق.',
+    usage: 'معرفیِ پنلِ SaaS، گزارشِ مالی، ویدیوی محصول برای لینکدین.',
+    capabilities: [
+      'صحنه‌ی «شاخص‌ها» با سه کارتِ داده',
+      'شمارشِ صعودی با واحدِ دلاری',
+      'ورودِ پله‌ای ۰٫۲۶ برای حسِ بارگذاریِ پنل',
+      'فلشِ روند روی هر کارت',
+    ],
+    needs: ['سه شاخص با واحد', 'یکی-دو عددِ روند'],
     shape: 'vert',
     easing: 'smooth',
-    make: investmentAd,
+    make: liveDashboard,
   },
   {
-    id: 'mg-six-week-crm',
-    name: 'شش هفته تا CRM',
-    pin: 'https://pin.it/34EsP4bS2',
-    pinTitle: 'The reason we delivered this CRM in 6 weeks might surprise you.',
-    look: 'نوارِ زمانیِ افقی با شش ردیف؛ ردیف‌های بسته پررنگ و در جریان کم‌رنگ، با درصدِ پیشرفت.',
-    usage: 'گزارشِ پروژه، کیس‌استادی، ویدیوی فروشِ سازمانی.',
-    capabilities: ['صحنه‌ی «گزارش» با چیدمانِ گانت', 'تاریخِ شمسی و درصدِ پیشرفت', 'ورودِ پله‌ای ردیف‌ها', 'تفکیکِ انجام‌شده/باقی‌مانده'],
-    needs: ['بازه‌ی زمانی', 'شش مرحله با وضعیت'],
-    shape: 'wide',
-    easing: 'smooth',
-    make: sixWeekCrm,
-  },
-  {
-    id: 'mg-solve-not-sell',
-    name: 'حلِ مسئله، نه فروش',
-    pin: 'https://pin.it/6hPVapTLm',
-    pinTitle: "Marketing isn't about selling. It's about solving",
-    look: 'نقل‌قولِ کوتاهِ وسطِ قاب، بعد سه سؤالِ تیز که زیرِ هم می‌آیند.',
-    usage: 'محتوای فکریِ برند، کاروسلِ آموزشی، ویدیوی وبینار.',
-    capabilities: ['صحنه‌ی «نقل‌قول» با نویسنده', 'صحنه‌ی «بولت‌ها» با سه سؤال', 'حرکتِ ورودِ «از پایین»', 'مدتِ ۶ + ۸ ثانیه برای دو پرده'],
-    needs: ['یک جمله‌ی مرجع', 'سه سؤال'],
+    id: 'mg-hex-infographic',
+    name: 'اینفوگرافیکِ شش‌ضلعی',
+    video: '20_VID_20261214_232733_054.mp4',
+    pin: 'https://pin.it/6JO2idDN2',
+    pinTitle: 'Creative infographic posters | Informational poster with text',
+    look:
+      'سفیدِ خالی با قابِ نازک؛ اول «مخاطبِ تو» با سه آیکونِ آدم، بعد سه شش‌ضلعیِ آبی که با خط به برچسب‌ها وصل‌اند («از دست دادنِ سرنخ/شتاب/فرصت»)، بعد قرص‌های رنگی (قرمز/سفید) با کلماتِ کوتاه، و آخر یک جمله‌ی درشت با دایره‌ی نارنجی دورِ کلمهٔ آخر.',
+    usage: 'اینفوگرافیکِ تک‌قابی، پستِ آموزشی، جمع‌بندیِ گزارش.',
+    capabilities: [
+      'صحنه‌ی «سازمانی» با سه گرهِ بی‌اتصال (شش‌ضلعی‌ها)',
+      'ثبتِ ۰٫۵۵ ثانیه بین گره‌ها',
+      'صحنه‌ی «نقل‌قول» برای جملهٔ آخر',
+      'حرکتِ «بزرگ‌شدن» برای گره‌ها',
+    ],
+    needs: ['سه هزینه/فایده', 'یک کلمه‌ی کلیدیِ پایانی'],
     shape: 'square',
     easing: 'gentle',
-    make: solveNotSell,
+    make: hexInfographic,
+  },
+  {
+    id: 'mg-minimal-calendar',
+    name: 'تقویمِ مینیمال',
+    video: '09_VID_20261205_023338_425.mp4',
+    pin: 'https://pin.it/3bttXM0I9',
+    pinTitle: 'Download After Effects Project Files Built for Video Editors',
+    look:
+      'سفیدِ مطلق با حروفِ ریز؛ یک تقویمِ کوچک (۲۰۱۹) در گوشه، چند عددِ آبیِ انتخاب‌شده، و جمله‌های کوتاهِ توضیح در سه ستون. تقریباً بدونِ حرکت؛ همه‌چیز روی خوانایی و فضای خالی سوار است.',
+    usage: 'تبلیغِ قالبِ تدوین، آموزشِ ابزار، ویدیوی «قابلیتِ تازه».',
+    capabilities: [
+      'صحنه‌ی «گزارش» با چیدمانِ بازه‌ی زمانی',
+      'سه ردیفِ کوتاه با تیک',
+      'حرکتِ محوِ آرام، بدونِ پرش',
+      'مدتِ ۸ ثانیه برای خواندنِ راحت',
+    ],
+    needs: ['بازه‌ی زمانی', 'دو-سه قابلیتِ کوتاه'],
+    shape: 'wide',
+    easing: 'gentle',
+    make: minimalCalendar,
+  },
+  {
+    id: 'mg-trend-montage',
+    name: 'مونتاژِ ترندها',
+    video: '12_VID_20261205_023924_461.mp4',
+    pin: 'https://pin.it/3evZP37ai',
+    pinTitle: 'Motion design trends | Motion graphics gif, Motion graphics tutorial, App',
+    look:
+      'پس‌زمینه‌ی سیاه؛ تیترِ سفیدِ درشت («موشنِ درست بساز») که با برشِ سریع عوض می‌شود، بعد عددِ خیلی درشتِ سفید با کسریِ کوچک زیرش و کارتِ «Black Friday». برش‌های کوتاه، کنتراستِ حداکثری، بدونِ تصویرِ واقعی.',
+    usage: 'شورتِ آموزشی، معرفیِ ترند، تبلیغِ فصلی (بلک‌فرایدی).',
+    capabilities: [
+      'صحنه‌ی «عنوان» سیاه با تیترِ سفید',
+      'صحنه‌ی «بولت‌ها» با سه ترند',
+      'حرکتِ «کوبش» و «از چپ»',
+      'دو پرده‌ی کوتاه، برشِ سریع',
+    ],
+    needs: ['یک تیترِ سه‌کلمه‌ای', 'سه ترند'],
+    shape: 'vert',
+    easing: 'snappy',
+    make: trendMontage,
+  },
+  {
+    id: 'mg-ai-time-saver',
+    name: 'صرفه‌جوییِ زمان با AI',
+    video: '35_VID_20261215_001903_649.mp4',
+    pin: null,
+    look:
+      'سفیدِ روشن با خطِ نقطه‌چین؛ تصویرهای ایزومتریکِ سه‌بعدی (میز، گوشی، نمودار) که روی صفحه شناورند؛ تیترِ سیاه با یک عبارتِ **هایلایتِ زردِ ماژیکی** («تا ۸۰٪ زمان کمتر») و پنلِ کوچکِ داده با دکمه‌های Contact/Message/Email. حسِ «مدرکِ داخلی».',
+    usage: 'کیس‌استادیِ AI، ویدیوی بهره‌وری، اسلایدِ نتایجِ پروژه.',
+    capabilities: [
+      'صحنه‌ی «شاخص‌ها» با شمارشِ درصد',
+      'صحنه‌ی «بولت‌ها» برای سه قدم',
+      'ورودِ «از پایین» با ریتمِ ۰٫۳',
+      'مدتِ ۱۴ ثانیه در دو پرده',
+    ],
+    needs: ['یک عددِ نتیجه', 'سه قدمِ روش'],
+    shape: 'vert',
+    easing: 'smooth',
+    make: aiTimeSaver,
+  },
+  {
+    id: 'mg-kinetic-loop',
+    name: 'تایپوگرافیِ لوپ',
+    video: '32_VID_20261215_001220_906.mp4',
+    pin: null,
+    look:
+      'رابطِ روشنِ گوشی (یادداشت با تیترِ «ایده»)، بعد جمله‌ی «بگذار تکرار کنند» که چند بار و هر بار درشت‌تر و پررنگ‌تر تکرار می‌شود؛ برشِ خیلی سریع بین قاب‌ها، تایپِ سیاهِ سنگین روی سفید.',
+    usage: 'قلابِ کوتاه، ویدیوی برند، محتوای «یک جمله» در ریلز.',
+    capabilities: [
+      'صحنه‌ی «عنوان» با تیترِ کوتاه و kicker',
+      'صحنه‌ی «نقل‌قول» برای جملهٔ لوپ',
+      'حرکتِ «کوبش» برای تکرار',
+      'مدتِ کوتاهِ ۵–۶ ثانیه در هر پرده',
+    ],
+    needs: ['یک جملهٔ کوتاهِ تکراری', 'یک تصویرِ رابط (اختیاری)'],
+    shape: 'vert',
+    easing: 'dramatic',
+    make: kineticLoop,
+  },
+  {
+    id: 'mg-voice-search',
+    name: 'جست‌وجوی صوتی',
+    video: '10_VID_20261205_023727_896.mp4',
+    pin: null,
+    look:
+      'پس‌زمینه‌ی تیره با رابطِ جست‌وجو؛ قرص‌های سفیدِ کوتاه («جست‌وجو» و پیشنهادها) که یکی‌یکی می‌آیند، حلقه/نوارِ صدا و آیکونِ میکروفن؛ تایپِ سفید روی تیره و تأکیدِ روشن.',
+    usage: 'معرفیِ دستیارِ صوتی، ویدیوی قابلیتِ اپ، تبلیغِ جست‌وجو.',
+    capabilities: [
+      'صحنه‌ی «بولت‌ها» با سه خطِ کوتاه',
+      'ورودِ «از پایین» با ریتمِ ۰٫۳۲',
+      'مدتِ ۸ ثانیه',
+      'تیترِ دو‌بخشی',
+    ],
+    needs: ['سه قابلیتِ کوتاه', 'یک جملهٔ تیتر'],
+    shape: 'vert',
+    easing: 'smooth',
+    make: voiceSearch,
+  },
+  {
+    id: 'mg-section-slides',
+    name: 'اسلایدهای شماره‌دار',
+    video: '08_VID_20261205_023215_188.mp4',
+    pin: null,
+    look:
+      'آبیِ یکدستِ روشن با شماره‌ی درشتِ سفید وسطِ قاب (۰۱، ۰۲، ۰۳، ۰۴) و یک خطِ نازک؛ هر اسلاید یک شماره، بدونِ تصویر. ساده‌ترین شکلِ جداکننده‌ی بخش‌ها.',
+    usage: 'جداکننده‌ی بخش در ارائه، اسلایدِ «فصلِ بعد»، ویدیوی آموزشیِ بلند.',
+    capabilities: [
+      'صحنه‌ی «عنوان» با kickerِ شماره',
+      'حرکتِ محوِ آرام',
+      'مدتِ کوتاهِ ۴ ثانیه برای هر بخش',
+      'ترکیبِ دو صحنه: جداکننده + محتوا',
+    ],
+    needs: ['شماره و نامِ بخش', 'دو-سه خطِ محتوا'],
+    shape: 'wide',
+    easing: 'gentle',
+    make: sectionSlides,
   },
 ];
 
-/** نمونه‌های قابلِ ساخت (لینکِ‌باز‌نشده کنار گذاشته می‌شود) */
-export const BUILDABLE_MOTION_EXAMPLES = MOTION_EXAMPLES.filter((item) => item.status !== 'unreachable');
+/** نمونه‌هایی که ویدیوی مرجعشان با اطمینان به یک پین رسیده است */
+export const PIN_CONFIRMED_EXAMPLES = MOTION_EXAMPLES.filter((item) => item.pin);
 
 export function findMotionExample(id: string): MotionExample | undefined {
   return MOTION_EXAMPLES.find((item) => item.id === id);

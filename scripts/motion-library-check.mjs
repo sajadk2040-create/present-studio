@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 /**
- * آزمونِ کتابخانه‌ی «نمونه‌های موشن‌گرافیک» (۲٫۲٫۰).
+ * آزمونِ کتابخانه‌ی «نمونه‌های موشن‌گرافیک» (۲٫۲٫۰؛ بازنویسیِ ۲٫۳٫۰).
  *
- * ۱۶ پینِ Pinterest به ۱۶ قالب در پنل «نمونه‌ها» تبدیل شده‌اند. این اسکریپت
- * بی‌نیاز از مرورگر می‌سنجد که:
- *   - هر ۱۶ لینکِ کاربر دقیقاً یک نمونه دارد (و لینکی گم/اضافه نشده)،
- *   - هر نمونه «ظاهر»، «کاربرد»، «امکانات ساخت» و «لازم است» دارد،
- *   - `make()` واقعاً صحنه می‌سازد: شناسه‌ی یکتا، نوعِ معتبر، مدتِ معقول،
- *     عنوان و نریشنِ غیرخالی،
- *   - همان نمونه‌ها در `PRESETS` با دستهٔ «موشن‌گرافیک» و نسبتِ تصویر هستند،
- *   - لینکِ بازنشده با پرچمِ `unavailable` در فهرست می‌ماند (گم نمی‌شود).
+ * ۱۶ نمونه حالا از **ویدیوهای مرجع** ساخته شده‌اند (برنچِ refs-videos، ۴۱ فایل).
+ * این اسکریپت بی‌نیاز از مرورگر می‌سنجد که:
+ *   - ۱۶ نمونه با شناسه و ویدیوی یکتا هست، نامِ ویدیوها با الگویِ `NN_…` می‌خواند،
+ *   - هر نمونه «ظاهر»، «کاربرد»، دستِ‌کم دو «امکانِ ساخت» و «لازم است» دارد،
+ *   - `make()` واقعاً صحنه می‌سازد: نوعِ معتبر، شناسهٔ یکتا، عنوان و نریشنِ
+ *     غیرخالی، مدتِ ۳ تا ۲۰ ثانیه، هم‌خوانیِ آیکون با صحنهٔ اول،
+ *   - پین‌های تأییدشده فقط از میانِ همان ۱۶ لینکِ کاربرند و تکراری نیستند،
+ *   - هر نمونه‌ای که «شمارشِ اعداد» وعده می‌دهد، واقعاً عددِ شمرده‌شده دارد،
+ *   - برگه‌های مرجعِ فریم‌ها در `docs/refs/` موجودند.
  *
  * اجرا: npm run motion:check
  */
 import { build } from 'esbuild';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -24,7 +26,7 @@ const KINDS = [
   'quote', 'social', 'trail', 'report', 'table', 'newspaper', 'clip', 'spatial', 'org',
 ];
 
-/** همان ۱۶ لینکی که کاربر داد (به همین ترتیب) */
+/** همان ۱۶ لینکی که کاربر داد */
 const GIVEN_PINS = [
   'https://pin.it/6JO2idDN2',
   'https://pin.it/6TC6vuBKz',
@@ -44,9 +46,17 @@ const GIVEN_PINS = [
   'https://pin.it/34EsP4bS2',
 ];
 
+const REF_SHEETS = [
+  'docs/refs/all-41-thumbs.jpg',
+  'docs/refs/group-a-06-20-21-23.jpg',
+  'docs/refs/group-b-25-26-29-37.jpg',
+  'docs/refs/group-c-09-31-02-12.jpg',
+  'docs/refs/group-d-32-35-30-08.jpg',
+];
+
 /**
- * Node نمی‌تواند `.ts` را مستقیم بخواند؛ با esbuild هر دو ماژول را در یک
- * فایلِ موقت می‌بندیم و همان را import می‌کنیم (همان کاری که `tts:check` می‌کند).
+ * Node نمی‌تواند `.ts` را مستقیم بخواند؛ با esbuild هر دو ماژول را در یک فایلِ
+ * موقت می‌بندیم و همان را import می‌کنیم (همان کاری که `tts:check` می‌کند).
  */
 const dir = await mkdtemp(path.join(tmpdir(), 'motion-check-'));
 const outfile = path.join(dir, 'bundle.mjs');
@@ -76,38 +86,39 @@ const add = (name, ok, detail = '') => checks.push({ name, ok, detail });
 
 const motionPresets = PRESETS.filter((preset) => preset.category === 'motion');
 
-/* ---------- ۱. فهرستِ لینک‌ها ---------- */
+/* ---------- ۱. دسته و شمار ---------- */
 add(
   'دستهٔ «موشن‌گرافیک» در گالری هست',
   PRESET_CATEGORIES.includes('motion') && Boolean(PRESET_CATEGORY_LABELS.motion),
-  `${PRESET_CATEGORIES.join('، ')}`,
+  PRESET_CATEGORIES.join('، '),
 );
-
-add(
-  'شانزده نمونه در پنل هست',
-  motionPresets.length === 16,
-  `${motionPresets.length} نمونه`,
-);
-
-const pins = motionPresets.map((preset) => preset.source);
-const missingPins = GIVEN_PINS.filter((pin) => !pins.includes(pin));
-const extraPins = pins.filter((pin) => !GIVEN_PINS.includes(pin));
-add(
-  'هر ۱۶ لینکِ کاربر یک نمونه دارد',
-  missingPins.length === 0 && extraPins.length === 0,
-  [missingPins.length ? `گم: ${missingPins.join(', ')}` : '', extraPins.length ? `اضافه: ${extraPins.join(', ')}` : '']
-    .filter(Boolean)
-    .join(' · ') || 'همه‌ی لینک‌ها پوشش داده شد',
-);
+add('شانزده نمونه در پنل هست', motionPresets.length === 16, `${motionPresets.length} نمونه`);
+add('شانزده رکورد در کتابخانه هست', MOTION_EXAMPLES.length === 16, `${MOTION_EXAMPLES.length} رکورد`);
 
 const ids = motionPresets.map((preset) => preset.id);
 add('شناسه‌ی نمونه‌ها یکتاست', new Set(ids).size === ids.length, `${new Set(ids).size}/${ids.length}`);
 
-/* ---------- ۲. سه‌گانهٔ ظاهر/کاربرد/امکانات ---------- */
-const thin = motionPresets.filter((preset) => {
-  if (preset.unavailable) return !preset.look?.trim() || !preset.usage?.trim();
-  return !preset.look?.trim() || !preset.usage?.trim() || (preset.capabilities ?? []).length < 2;
-});
+/* ---------- ۲. ویدیوی مرجع ---------- */
+const videos = MOTION_EXAMPLES.map((example) => example.video);
+const videoFormat = videos.filter((name) => !/^\d{2}_.+\.(mp4|mov|m4v|webm)$/i.test(name));
+add(
+  'هر نمونه یک ویدیوی مرجع با نامِ استاندارد دارد',
+  videoFormat.length === 0,
+  videoFormat.join(' · ') || `${videos.length} ویدیو`,
+);
+add(
+  'ویدیوهای مرجع تکراری نیستند',
+  new Set(videos).size === videos.length,
+  `${new Set(videos).size}/${videos.length}`,
+);
+
+const noVideoInPreset = motionPresets.filter((preset) => !preset.video);
+add('نامِ ویدیو به کارتِ پنل هم می‌رسد', noVideoInPreset.length === 0, noVideoInPreset.map((p) => p.name).join(' · ') || 'کامل');
+
+/* ---------- ۳. سه‌گانهٔ ظاهر/کاربرد/امکانات ---------- */
+const thin = motionPresets.filter(
+  (preset) => !preset.look?.trim() || !preset.usage?.trim() || (preset.capabilities ?? []).length < 2,
+);
 add(
   'هر نمونه ظاهر، کاربرد و دستِ‌کم دو «امکانِ ساخت» دارد',
   thin.length === 0,
@@ -125,7 +136,7 @@ const badEasing = motionPresets.filter(
 );
 add('حسِ حرکتِ هر نمونه معتبر است', badEasing.length === 0, badEasing.map((p) => p.name).join(' · ') || 'کامل');
 
-/* ---------- ۳. ساختِ واقعیِ صحنه‌ها ---------- */
+/* ---------- ۴. ساختِ واقعیِ صحنه‌ها ---------- */
 const buildProblems = [];
 let sceneTotal = 0;
 const seenIds = new Set();
@@ -154,50 +165,60 @@ add(
   buildProblems.length === 0,
   buildProblems.slice(0, 4).join(' · ') || `${sceneTotal} صحنه`,
 );
-
 add(
   'شناسهٔ همهٔ صحنه‌های ساخته‌شده یکتاست',
   new Set(seenIds).size === sceneTotal,
   `${new Set(seenIds).size}/${sceneTotal}`,
 );
 
-/* ---------- ۳٫۱ ادعای «شمارش» باید در صحنه هم باشد ---------- */
+/* ---------- ۴٫۱ ادعای «شمارش» ---------- */
 const claimsCount = motionPresets.filter((preset) => (preset.capabilities ?? []).join(' ').includes('شمارش'));
 const countingPresets = claimsCount.filter((preset) =>
   preset.build().some((scene) => {
     if (scene.kind === 'stats') {
-      return scene.stats.some((stat) => stat.parts?.value?.emphasis === 'count' || stat.parts?.value?.emphasis === 'countDown');
+      return scene.stats.some(
+        (stat) => stat.parts?.value?.emphasis === 'count' || stat.parts?.value?.emphasis === 'countDown',
+      );
     }
     if (scene.kind === 'chart') return Boolean(scene.chart.rhythm);
     return false;
   }),
 );
 add(
-  'هر نمونه‌ای که «شمارشِ اعداد» را وعده می‌دهد، واقعاً عدد شمرده‌شده دارد',
+  'هر نمونه‌ای که «شمارش» را وعده می‌دهد، عددِ شمرده‌شده دارد',
   claimsCount.length > 0 && countingPresets.length === claimsCount.length,
-  `${countingPresets.length}/${claimsCount.length} — ${claimsCount
-    .filter((preset) => !countingPresets.includes(preset))
-    .map((preset) => preset.name)
-    .join(' · ') || 'کامل'}`,
+  `${countingPresets.length}/${claimsCount.length}`,
 );
 
-/* ---------- ۴. لینکِ بازنشده ---------- */
-const unreachable = motionPresets.filter((preset) => preset.unavailable);
+/* ---------- ۵. پین‌های تأییدشده ---------- */
+const confirmed = MOTION_EXAMPLES.filter((example) => example.pin);
+const strayPins = confirmed.filter((example) => !GIVEN_PINS.includes(example.pin));
+const dupPins = confirmed.filter(
+  (example, index) => confirmed.findIndex((other) => other.pin === example.pin) !== index,
+);
 add(
-  'لینکِ بازنشده با پرچمِ «باز نشد» در فهرست می‌ماند',
-  unreachable.length === 1 && unreachable[0].source === 'https://pin.it/5smASg7xD',
-  unreachable.map((p) => `${p.name} ← ${p.source}`).join(' · ') || 'هیچ',
+  'پین‌های تأییدشده فقط از میانِ همان ۱۶ لینک‌اند و تکراری نیستند',
+  strayPins.length === 0 && dupPins.length === 0,
+  [
+    strayPins.length ? `ناشناخته: ${strayPins.map((e) => e.pin).join(', ')}` : '',
+    dupPins.length ? `تکراری: ${dupPins.map((e) => e.pin).join(', ')}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ') || `${confirmed.length} پین تأییدشده، ${MOTION_EXAMPLES.length - confirmed.length} بی‌پین`,
 );
 
-/* ---------- ۵. جست‌وجو ---------- */
+const noPinTitle = confirmed.filter((example) => !example.pinTitle?.trim());
+add('هر پینِ تأییدشده عنوانِ خوانده‌شده هم دارد', noPinTitle.length === 0, noPinTitle.map((e) => e.id).join(' · ') || 'کامل');
+
+/* ---------- ۶. برگه‌های مرجع ---------- */
+const missingSheets = REF_SHEETS.filter((file) => !existsSync(file));
+add('برگه‌های مرجعِ فریم‌ها در docs/refs هست', missingSheets.length === 0, missingSheets.join(' · ') || `${REF_SHEETS.length} برگه`);
+
+/* ---------- ۷. جست‌وجو ---------- */
 const byCapability = searchPresets(motionPresets, 'شمارش');
-add(
-  'جست‌وجو در «امکانات ساخت» هم می‌گردد',
-  byCapability.length > 0,
-  `${byCapability.length} نتیجه برای «شمارش»`,
-);
-const byUsage = searchPresets(motionPresets, 'استوری');
-add('جست‌وجو در «کاربرد» هم می‌گردد', byUsage.length > 0, `${byUsage.length} نتیجه برای «استوری»`);
+add('جست‌وجو در «امکانات ساخت» هم می‌گردد', byCapability.length > 0, `${byCapability.length} نتیجه برای «شمارش»`);
+const byUsage = searchPresets(motionPresets, 'ریلز');
+add('جست‌وجو در «کاربرد» هم می‌گردد', byUsage.length > 0, `${byUsage.length} نتیجه برای «ریلز»`);
 
 /* ---------- گزارش ---------- */
 const failed = checks.filter((check) => !check.ok);
@@ -206,6 +227,6 @@ for (const check of checks) {
 }
 console.log(
   `\n${checks.length - failed.length}/${checks.length} بررسیِ کتابخانهٔ موشن‌گرافیک سبز — ` +
-    `${motionPresets.length} نمونه، ${sceneTotal} صحنه، ${MOTION_EXAMPLES.length} رکورد`,
+    `${motionPresets.length} نمونه، ${sceneTotal} صحنه، ${confirmed.length} پینِ تأییدشده`,
 );
 if (failed.length) process.exitCode = 1;
