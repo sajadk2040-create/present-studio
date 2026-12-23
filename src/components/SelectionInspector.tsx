@@ -44,6 +44,7 @@ export function SelectionInspector({
   onCopyLook,
   onPasteLook,
   onPreviewFx,
+  onScrubFx,
 }: {
   scene: Scene;
   context: SelectionContext;
@@ -56,6 +57,8 @@ export function SelectionInspector({
   onPasteLook?: (mode: LookPasteMode) => void;
   /** پیش‌نمایشِ انیمیشن‌ها روی بوم (۲٫۱۹٫۰) */
   onPreviewFx?: (layers: FxLayer[], target: string) => void;
+  /** خطِ زمانِ نمای هم‌زمان (۲٫۲۲٫۰) */
+  onScrubFx?: (target: string, seconds: number) => void;
 }) {
   const groups = context.groups;
   const [group, setGroup] = useState<SelectionGroup>(groups[0]);
@@ -293,6 +296,7 @@ export function SelectionInspector({
               stageSelection={[]}
               lockTarget
               onPreview={onPreviewFx}
+              onScrub={onScrubFx}
             />
           ) : (
             <p className="field-hint">

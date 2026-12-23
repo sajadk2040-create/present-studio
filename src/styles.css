@@ -12003,6 +12003,43 @@ body.is-scene-dragging * {
   background: color-mix(in srgb, var(--bg) 40%, transparent);
 }
 
+.fx-scrub {
+  position: relative;
+  height: 22px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 35%, transparent);
+  cursor: ew-resize;
+  touch-action: none;
+  overflow: hidden;
+}
+
+.fx-scrub:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 1px;
+}
+
+.fx-scrub-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  pointer-events: none;
+}
+
+.fx-scrub-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: color-mix(in srgb, var(--accent) 85%, var(--text));
+  pointer-events: none;
+}
+
 .fx-stack-axis {
   display: flex;
   justify-content: space-between;

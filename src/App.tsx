@@ -134,7 +134,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { CITIES, CITY_MAP } from './data/cities';
 import { toFa } from './lib/timeline';
 import { selectionContext } from './lib/selectionContext';
-import { revealForLayer } from './lib/layerTargets';
+import { revealForLayer, targetStartTime } from './lib/layerTargets';
 import {
   applyLook,
   captureLook,
@@ -1342,8 +1342,10 @@ export default function App() {
       const from = Math.max(0, first - 0.2);
       const lastEnd = Math.max(...layers.map((layer) => layer.start + layer.duration));
       const sceneStart = spans[selectedIndex]?.start ?? 0;
+      /** زمانِ شروعِ خودِ قسمت هم حساب می‌شود (کارتِ سوم دیرتر می‌آید) */
+      const itemStart = selectedScene ? targetStartTime(selectedScene, target) : 0;
       renderer.setFxPreview({ target, layers });
-      player.seek(Math.min(player.total, sceneStart + from));
+      player.seek(Math.min(player.total, sceneStart + itemStart + from));
       player.play();
       const ms = Math.min(6000, Math.max(1100, (lastEnd - from + 0.45) * 1000));
       fxPreviewTimer.current = window.setTimeout(() => {
@@ -1352,7 +1354,29 @@ export default function App() {
         fxPreviewTimer.current = null;
       }, ms);
     },
-    [player, spans, selectedIndex, showToast],
+    [player, spans, selectedIndex, selectedScene, showToast],
+  );
+
+  /**
+   * «کِی روی بوم چه می‌بینی» (۲٫۲۲٫۰): ثانیه‌ای از شروعِ همین قسمت → همان لحظه
+   * روی بوم. پخش متوقف می‌شود و لایه‌های افکت هم به حالتِ واقعی برمی‌گردند تا
+   * آنچه دیده می‌شود همان چیزی باشد که در ویدیو هست.
+   */
+  const scrubFx = useCallback(
+    (target: string, seconds: number) => {
+      const renderer = rendererRef.current;
+      if (!renderer || !selectedScene) return;
+      if (fxPreviewTimer.current) {
+        window.clearTimeout(fxPreviewTimer.current);
+        fxPreviewTimer.current = null;
+      }
+      renderer.setFxPreview(null);
+      if (player.playing) player.pause();
+      const sceneStart = spans[selectedIndex]?.start ?? 0;
+      const at = sceneStart + targetStartTime(selectedScene, target) + Math.max(0, seconds);
+      player.seek(Math.min(player.total, at));
+    },
+    [player, spans, selectedIndex, selectedScene],
   );
 
   /** پیش‌نمایش نباید بعد از بستنِ برنامه/عوض‌شدنِ صحنه آویزان بماند */
@@ -3825,6 +3849,7 @@ export default function App() {
                     onCopyLook={copySelectionLook}
                     onPasteLook={pasteSelectionLook}
                     onPreviewFx={(layers, target) => previewFx(target, layers)}
+                    onScrubFx={(target, seconds) => scrubFx(target, seconds)}
                   />
                 )
               ) : (

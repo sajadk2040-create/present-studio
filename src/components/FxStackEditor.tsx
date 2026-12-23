@@ -72,6 +72,7 @@ export function FxStackEditor({
   stageSelection = [],
   initialTarget,
   onPreview,
+  onScrub,
   lockTarget = false,
 }: {
   scene: Scene;
@@ -86,6 +87,8 @@ export function FxStackEditor({
    * واقعی است، نه یک انیمیشنِ تقلیدی.
    */
   onPreview?: (layers: FxLayer[], target: string) => void;
+  /** «کِی روی بوم چه می‌بینی» — جابه‌جاییِ خطِ زمان روی محورِ هم‌زمان (۲٫۲۲٫۰) */
+  onScrub?: (target: string, seconds: number) => void;
   /** در پنلِ انتخاب، فقط همین مورد هدف است؛ فهرستِ بلندِ هدف‌ها پنهان می‌شود */
   lockTarget?: boolean;
 }) {
@@ -203,6 +206,7 @@ export function FxStackEditor({
             onPatch({ fx: updateFxLayer(scene, target, id, patch).fx })
           }
           onPreview={onPreview ? (subset) => onPreview(subset, target) : undefined}
+          onScrub={onScrub ? (seconds) => onScrub(target, seconds) : undefined}
         />
       ) : null}
 

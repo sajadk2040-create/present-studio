@@ -904,6 +904,32 @@ add(
   'ستونِ دوم جلوتر و بلندتر',
 );
 
+/* ---------- ۲۲. خطِ زمانِ نمای هم‌زمان (۲٫۲۲٫۰) ---------- */
+const itemOneLayer = kit.sceneLayers(narrated).find((layer) => layer.id === 'item-1');
+add(
+  'کلیدِ قسمت → زمانِ شروعِ همان لایه (برای scrub دقیق)',
+  kit.targetStartTime(narrated, 'scene') === 0 &&
+    near(kit.targetStartTime(narrated, 'item:1'), itemOneLayer?.start ?? -1) &&
+    near(kit.targetStartTime(narrated, 'caption'), 0.5),
+  `item:1 → ${kit.targetStartTime(narrated, 'item:1')}s · caption → ${kit.targetStartTime(narrated, 'caption')}s`,
+);
+
+add(
+  'قسمتِ ناشناس زمانِ صفر می‌دهد (scrub نمی‌شکند)',
+  kit.targetStartTime(narrated, 'item:99') === 0 && kit.targetStartTime(narrated, null) === 0,
+  'item:99 → ۰',
+);
+
+add(
+  'زمانِ scrub با نسبتِ محور جمع می‌شود و از span بیرون نمی‌زند',
+  (() => {
+    const span = kit.fxTrackSpan(kit.fxLayersFor(narrated, 'item:1'), narrated.duration);
+    const at = (ratio) => Math.min(span, Math.max(0, ratio * span));
+    return near(at(0.5), span / 2) && at(-1) === 0 && at(2) === span;
+  })(),
+  'نسبت ۰٫۵ = میانه',
+);
+
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) {
   console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);

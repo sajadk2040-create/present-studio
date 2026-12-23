@@ -61,3 +61,17 @@ export function revealForLayer(scene: Scene, layerId: string): LayerReveal | nul
     label: layer.label,
   };
 }
+
+/**
+ * عکسِ `layerIdToTarget` (۲٫۲۲٫۰): کلیدِ قسمت → زمانِ شروعِ همان لایه در صحنه.
+ *
+ * برای «scrub» لازم است: نوارِ محورِ انیمیشن‌ها زمانش را نسبت به شروعِ همان
+ * قسمت حساب می‌کند، پس برای رسیدن به لحظهٔ درست روی خطِ زمانِ کلِ صحنه باید
+ * شروعِ لایه را بدانیم (کارتِ سوم ممکن است ثانیهٔ ۳ ظاهر شود).
+ */
+export function targetStartTime(scene: Scene, target: string | null | undefined): number {
+  if (!target) return 0;
+  if (target === 'scene') return 0;
+  const layer = sceneLayers(scene).find((entry) => layerIdToTarget(entry.id) === target);
+  return layer ? Math.max(0, layer.start) : 0;
+}
