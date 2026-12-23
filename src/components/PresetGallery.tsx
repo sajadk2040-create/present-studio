@@ -10,9 +10,10 @@ import {
   type PresetCategory,
 } from '../lib/presets';
 import { MOTION_TASTES, MOTION_TASTE_LABELS, type MotionTaste } from '../lib/motionStyles';
+import { PresetPreview } from './PresetPreview';
 import { toFa } from '../lib/timeline';
 import { ASPECTS } from '../lib/aspect';
-import type { Scene } from '../types';
+import type { Project, Scene } from '../types';
 
 /** برچسبِ نسبتِ تصویرِ پیشنهادیِ نمونه (۲٫۲٫۰) */
 const aspectLabel = (id?: string) => ASPECTS.find((item) => item.id === id)?.label ?? '';
@@ -47,12 +48,15 @@ function readVerdicts(): Record<string, Verdict> {
  * چک شوند.
  */
 export function PresetGallery({
+  project,
   open,
   onClose,
   onApply,
   onLoadTour,
   tourLoading = false,
 }: {
+  /** پروژهٔ فعلی؛ پایهٔ پیش‌نمایشِ زندهٔ قالب‌ها (۲٫۶٫۰) */
+  project: Project;
   open: boolean;
   onClose: () => void;
   onApply: (scenes: Scene[], preset: Preset) => void;
@@ -63,6 +67,8 @@ export function PresetGallery({
   const [category, setCategory] = useState<PresetCategory | 'all'>('all');
   const [reviewMode, setReviewMode] = useState(false);
   const [taste, setTaste] = useState<MotionTaste | 'all'>('all');
+  /** قالبی که پیش‌نمایشش باز است (۲٫۶٫۰) — هیچ صحنه‌ای تا «درج کن» ساخته نمی‌شود */
+  const [preview, setPreview] = useState<Preset | null>(null);
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>(() =>
     typeof window === 'undefined' ? {} : readVerdicts(),
   );
@@ -127,6 +133,7 @@ export function PresetGallery({
   if (!open) return null;
 
   return (
+    <>
     <div className="modal-backdrop" onClick={onClose}>
       <div
         className="modal modal-wide"
@@ -142,7 +149,9 @@ export function PresetGallery({
               صحنه‌های قالب بعد از صحنه‌ی انتخاب‌شده درج می‌شوند و پروژه‌ی فعلی دست نمی‌خورد؛
               فقط «تور ۱۷ صحنه‌ای» کل پروژه را جایگزین می‌کند. دسته‌ی «موشن‌گرافیک» شانزده
               نمونه‌ی Pinterest است: هر کارت «ظاهر»، «کاربرد» و «امکانات ساخت» را نشان می‌دهد
-              و نسبتِ تصویر را هم خودش روی مقصدِ همان نمونه می‌گذارد.
+              و نسبتِ تصویر را هم خودش روی مقصدِ همان نمونه می‌گذارد. هر کارت دکمهٔ
+              «پیش‌نمایش» دارد: پیش از درج، همان صحنه‌ها را با همان پوسته و رنگ زنده
+              می‌بینی و بعد تصمیم می‌گیری.
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="بستن">
@@ -321,8 +330,8 @@ export function PresetGallery({
                 if (reviewMode && isMotion) {
                   const verdict = verdicts[preset.id];
                   return (
+                    <div key={preset.id} className="preset-card-wrap">
                     <div
-                      key={preset.id}
                       className={`preset-card preset-card-motion preset-card-review${
                         verdict === 'ok' ? ' is-ok' : verdict === 'bad' ? ' is-bad' : ''
                       }`}
@@ -347,12 +356,21 @@ export function PresetGallery({
                         </button>
                       </span>
                     </div>
+                    <button
+                      type="button"
+                      className="preset-card-preview"
+                      onClick={() => setPreview(preset)}
+                      title="پیش‌نمایش پیش از درج"
+                    >
+                      پیش‌نمایش
+                    </button>
+                    </div>
                   );
                 }
 
                 return (
+                  <div key={preset.id} className="preset-card-wrap">
                   <button
-                    key={preset.id}
                     type="button"
                     className={`preset-card${isMotion ? ' preset-card-motion' : ''}`}
                     onClick={() => onApply(preset.build(), preset)}
@@ -364,6 +382,15 @@ export function PresetGallery({
                   >
                     {body}
                   </button>
+                  <button
+                    type="button"
+                    className="preset-card-preview"
+                    onClick={() => setPreview(preset)}
+                    title="پیش‌نمایش پیش از درج"
+                  >
+                    پیش‌نمایش
+                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -413,5 +440,18 @@ export function PresetGallery({
         </div>
       </div>
     </div>
+    {preview ? (
+      <PresetPreview
+        preset={preview}
+        base={project}
+        onClose={() => setPreview(null)}
+        onInsert={() => {
+          const picked = preview;
+          setPreview(null);
+          if (picked) onApply(picked.build(), picked);
+        }}
+      />
+    ) : null}
+    </>
   );
 }

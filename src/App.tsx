@@ -3897,6 +3897,7 @@ export default function App() {
       />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
       <PresetGallery
+        project={project}
         open={presetsOpen}
         onClose={() => setPresetsOpen(false)}
         onApply={(scenes, preset) => {
