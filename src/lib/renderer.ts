@@ -84,6 +84,7 @@ import {
 } from './zoomFlow';
 import { itemKitAt, kitPoseAt, titleHighlightBand, titleHighlightProgress } from './animKit';
 import { fxPoseFor, NEUTRAL_FX, type FxBand, type FxPose } from './fxStack';
+import { itemTitleKey } from './fxParts';
 import {
   itemEnterAt,
   itemExitAt,
@@ -3121,7 +3122,11 @@ export class StageRenderer {
   private drawFxBand(band: FxBand, rect: { x: number; y: number; w: number; h: number }, accent: string): void {
     if (band.progress <= 0.01 || rect.w <= 0) return;
     const ctx = this.ctx;
-    const h = rect.h * band.thickness;
+    /**
+     * ارتفاع (۲٫۱۱٫۰): `rect` از خودِ متن گرفته می‌شود و `band.height` فقط نسبت
+     * به آن است — ۱ یعنی دقیقاً هم‌قدِ متن، نه یک کادرِ ثابتِ ۷۲ پیکسلی.
+     */
+    const h = rect.h * band.height;
     const y = rect.y + (rect.h - h) / 2;
     const w = rect.w * Math.min(1, band.progress);
     const x =
@@ -3130,9 +3135,103 @@ export class StageRenderer {
         : band.dir === 'center'
           ? rect.x + (rect.w - w) / 2
           : rect.x + rect.w - w;
-    rr(ctx, x, y, w, h, Math.min(band.radius, Math.max(2, h / 2)));
-    ctx.fillStyle = hexToRgba(band.color || accent, 0.26);
+    rr(ctx, x, y, w, h, Math.min(band.radius, Math.max(0, h / 2)));
+    ctx.fillStyle = hexToRgba(band.color || accent, band.opacity);
     ctx.fill();
+  }
+
+  /**
+   * اندازهٔ متنی که `drawText` واقعاً می‌کشد (۲٫۱۱٫۰).
+   * همان منطقِ کوچک‌کردنِ فونت در `drawText`/`markTextHit` را تکرار می‌کند تا
+   * نوارِ هایلایت دقیقاً هم‌عرض و هم‌قدِ همان متن باشد، نه یک کادرِ حدسی.
+   */
+  private measureTextBlock(
+    value: string,
+    size: number,
+    weight: number | string,
+    maxWidth?: number,
+  ): { width: number; size: number; lineHeight: number } {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.direction = 'rtl';
+    let fontSize = size;
+    ctx.font = font(fontSize, weight);
+    let width = ctx.measureText(value).width;
+    if (maxWidth && width > maxWidth) {
+      const ratio = maxWidth / width;
+      if (ratio < 0.62) {
+        fontSize = Math.max(size * 0.72, size * ratio);
+        ctx.font = font(fontSize, weight);
+        width = ctx.measureText(value).width;
+      }
+      width = Math.min(width, maxWidth);
+    }
+    ctx.restore();
+    return { width, size: fontSize, lineHeight: fontSize * 1.32 };
+  }
+
+  /** نوارِ هایلایتِ یک متنِ یک‌خطی، هم‌قدِ همان متن */
+  private drawTextBand(
+    band: FxBand,
+    spec: {
+      value: string;
+      x: number;
+      y: number;
+      size: number;
+      weight?: number | string;
+      align?: CanvasTextAlign;
+      maxWidth?: number;
+      baseline?: 'alphabetic' | 'top';
+      dx?: number;
+      dy?: number;
+    },
+    accent: string,
+  ): void {
+    if (!spec.value || !spec.value.trim()) return;
+    const measured = this.measureTextBlock(spec.value, spec.size, spec.weight ?? 400, spec.maxWidth);
+    const padX = Math.max(6, measured.size * 0.2);
+    const w = Math.max(28, measured.width) + padX * 2;
+    const h = measured.lineHeight;
+    const align = spec.align ?? 'right';
+    const left =
+      align === 'center' ? spec.x - w / 2 : align === 'left' ? spec.x - padX : spec.x - w + padX;
+    const top =
+      spec.baseline === 'top' ? spec.y - (h - measured.size) / 2 : spec.y - measured.size * 0.84;
+    this.drawFxBand(
+      band,
+      { x: left + (spec.dx ?? 0), y: top + (spec.dy ?? 0), w, h },
+      accent,
+    );
+  }
+
+  /** نوارِ هایلایتِ یک پاراگراف (چندخطی) — عرضِ بلندترین خط، ارتفاعِ همهٔ خط‌ها */
+  private drawParagraphBand(
+    band: FxBand,
+    spec: {
+      value: string;
+      x: number;
+      y: number;
+      size: number;
+      weight?: number | string;
+      maxWidth: number;
+      lineHeight: number;
+      maxLines?: number;
+    },
+    accent: string,
+  ): void {
+    if (!spec.value || !spec.value.trim()) return;
+    const ctx = this.ctx;
+    let lines = wrapText(ctx, spec.value, spec.maxWidth, spec.size, spec.weight ?? 400);
+    if (spec.maxLines && lines.length > spec.maxLines) lines = lines.slice(0, spec.maxLines);
+    const measured = this.measureTextBlock(lines.join(' '), spec.size, spec.weight ?? 400, spec.maxWidth);
+    const widest = lines.reduce((max, line) => {
+      const width = this.measureTextBlock(line, spec.size, spec.weight ?? 400).width;
+      return Math.max(max, width);
+    }, 0);
+    const padX = Math.max(6, measured.size * 0.2);
+    const w = Math.max(28, Math.min(spec.maxWidth, widest)) + padX * 2;
+    const h = Math.max(1, lines.length) * spec.lineHeight;
+    this.drawFxBand(band, { x: spec.x - w + padX, y: spec.y - padX * 0.4, w, h }, accent);
   }
 
   /** پایانِ نمایشِ یک آیتم: شروع + مدتِ نمایشش، وگرنه پایانِ صحنه */
@@ -3181,7 +3280,13 @@ export class StageRenderer {
       stackPose.dx !== 0 ||
       stackPose.dy !== 0 ||
       Math.abs(stackPose.scale - 1) > 0.001 ||
-      Math.abs(stackPose.squash - 1) > 0.001;
+      Math.abs(stackPose.squash - 1) > 0.001 ||
+      /**
+       * ۲٫۱۱٫۰ — ایرادِ کاربر: «هایلایت متن را نمی‌توانم انتخاب کنم». پشته‌ای که
+       * فقط هایلایت داشت هیچ حرکت/محوی نداشت، پس این شرط غلط می‌شد و نوار
+       * اصلاً کشیده نمی‌شد. حالا وجودِ نوار خودش دلیلِ روشن‌بودنِ پشته است.
+       */
+      stackPose.band !== null;
     const mergeStack = (pose: OverlayPose) =>
       stackOn
         ? {
@@ -4074,6 +4179,28 @@ export class StageRenderer {
       ctx.save();
       ctx.globalAlpha *= alpha * titleAlpha;
       ctx.textAlign = textAlign;
+      /**
+       * نوارِ هایلایتِ «متنِ عنوان» (۲٫۱۱٫۰): کادر از اندازهٔ خودِ متن می‌آید،
+       * پس نوار دقیقاً هم‌قدِ حروف است و با هر طولی از عنوان جور می‌شود.
+       */
+      const headingBand = fxPoseFor(scene, 'heading', this.localTime).band;
+      if (headingBand) {
+        this.drawTextBand(
+          headingBand,
+          {
+            value: shownTitle,
+            x,
+            y,
+            size: 44,
+            weight: 800,
+            align: textAlign,
+            maxWidth,
+            dx: options.dx ?? 0,
+            dy: options.dy ?? 0,
+          },
+          pal.accent,
+        );
+      }
       ctx.fillStyle = pal.accent;
       rr(ctx, barX, y - 48, barWidth, 4, 2);
       ctx.fill();
@@ -4120,6 +4247,24 @@ export class StageRenderer {
       if (subDX || subDY) ctx.translate(subDX, subDY);
       ctx.globalAlpha *= alpha * subtitleAlpha;
       ctx.textAlign = textAlign;
+      const subtitleBand = fxPoseFor(scene, 'subtitle', this.localTime).band;
+      if (subtitleBand) {
+        this.drawTextBand(
+          subtitleBand,
+          {
+            value: shownSubtitle,
+            x,
+            y: y + 38,
+            size: 21,
+            weight: 400,
+            align: textAlign,
+            maxWidth,
+            dx: options.dx ?? 0,
+            dy: options.dy ?? 0,
+          },
+          pal.accent,
+        );
+      }
       this.drawTextHighlighted(
         shownSubtitle,
         x,
@@ -12055,6 +12200,24 @@ export class StageRenderer {
         color: hovered ? '#04121a' : accent,
         align: 'center',
       });
+      /* نوارِ هایلایتِ «متنِ همین ردیف» (۲٫۱۱٫۰) — هم‌قد و هم‌عرضِ خودِ متن */
+      const rowTitleBand = fxPoseFor(scene, itemTitleKey(index), local).band;
+      if (rowTitleBand) {
+        this.drawParagraphBand(
+          rowTitleBand,
+          {
+            value: shown,
+            x: STAGE_W - 198,
+            y: y + 4 - slide,
+            size: 28,
+            weight: emphasized ? 700 : 500,
+            maxWidth: 940,
+            lineHeight: 42,
+            maxLines: 2,
+          },
+          accent,
+        );
+      }
       // هایلایت واژه‌به‌واژه، حتی اگر مورد به دو خط بشکند
       if (phrase && locatePhrase(shown, phrase)) {
         const richLines = layoutRichText(ctx, shown, phrase, 940, 28, 500);
@@ -13634,6 +13797,22 @@ export class StageRenderer {
       if (fx.band) {
         this.drawFxBand(fx.band, { x: x + 16, y: y + 54 + lift, w: cardW - 32, h: 34 }, accent);
       }
+      /* عنوانِ همین کارت (۲٫۱۱٫۰): نوار هم‌قدِ متن، نه کادرِ ثابت */
+      const statLabelBand = fxPoseFor(scene, itemTitleKey(index), local).band;
+      if (statLabelBand) {
+        this.drawTextBand(
+          statLabelBand,
+          {
+            value: stat.label,
+            x: x + cardW - 30,
+            y: y + 78 + lift,
+            size: 18,
+            weight: 600,
+            maxWidth: cardW - 60,
+          },
+          accent,
+        );
+      }
       drawText(ctx, stat.label, x + cardW - 30, y + 78 + lift, {
         size: 18,
         weight: 600,
@@ -13990,6 +14169,22 @@ export class StageRenderer {
       /* نوارِ هایلایتِ پشتهٔ افکت روی عنوانِ همین کارت (۲٫۹٫۰) */
       if (fx.band) {
         this.drawFxBand(fx.band, { x: x + 16, y: titleY - 26, w: cardW - 32, h: 34 }, accent);
+      }
+      /* عنوانِ همین کارت (۲٫۱۱٫۰): نوار هم‌قدِ متن، نه کادرِ ثابت */
+      const cardTitleBand = fxPoseFor(scene, itemTitleKey(index), local).band;
+      if (cardTitleBand) {
+        this.drawTextBand(
+          cardTitleBand,
+          {
+            value: stat.label,
+            x: x + cardW - 30,
+            y: titleY + 4,
+            size: 18,
+            weight: 600,
+            maxWidth: cardW - 60,
+          },
+          accent,
+        );
       }
       const titleHl = stat.titleHighlight ?? null;
       const sweep = titleHl

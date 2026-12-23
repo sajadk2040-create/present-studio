@@ -23,6 +23,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/animKit.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxStack.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxKits.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/fxParts.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -216,9 +217,24 @@ add(
   `${hlDone.band.color} · radius=${hlDone.band.radius} · dir=${hlDone.band.dir}`,
 );
 add(
-  'ضخامتِ نوار با شدت بزرگ می‌شود',
-  hlDone.band.thickness > 0.9 && hlDone.band.thickness < 1.6,
-  `thickness=${hlDone.band.thickness.toFixed(2)}`,
+  'ارتفاعِ نوار جدا از شدت است و پیش‌فرض دقیقاً هم‌قدِ متن (۱)',
+  near(hlDone.band.height, 1) && near(fx.composeFx([hl], 1).band.height, 1),
+  `height=${hlDone.band.height.toFixed(2)}`,
+);
+
+const tallBand = { ...hl, height: 1.6, opacity: 0.55, radius: 0 };
+const tallPose = fx.composeFx([tallBand], 1).band;
+add(
+  'ارتفاع، شفافیت و گردیِ گوشه از خودِ لایه می‌آید (نه عددِ ثابت)',
+  near(tallPose.height, 1.6) && near(tallPose.opacity, 0.55) && tallPose.radius === 0,
+  `height=${tallPose.height.toFixed(2)} · opacity=${tallPose.opacity.toFixed(2)} · radius=${tallPose.radius}`,
+);
+
+const clampedBand = fx.normalizeFxLayer({ kind: 'highlight', height: 9, opacity: 0, radius: 99 });
+add(
+  'ارتفاع/شفافیت/گردی در بازهٔ مجاز نگه داشته می‌شوند',
+  near(clampedBand.height, 2) && near(clampedBand.opacity, 0.05) && clampedBand.radius === 30,
+  `height=${clampedBand.height} · opacity=${clampedBand.opacity} · radius=${clampedBand.radius}`,
 );
 add(
   'افکتِ بی‌هایلایت نوار نمی‌سازد',
@@ -319,6 +335,52 @@ add(
   'کیت‌های ذخیره‌شده سالم‌سازی می‌شوند: تکراری، بی‌لایه و نامعتبر حذف',
   kept.length === 1 && kept[0].id === mine.id && kit.makeUserKit('', kitStack) === null,
   `${kept.length} کیتِ سالم`,
+);
+
+/* ---------- ۱۱. قسمت‌های متنیِ قابلِ انتخاب (۲٫۱۱٫۰) ---------- */
+add(
+  'هایلایت روی «متنِ عنوان» و «متنِ زیرعنوان» جدا نگه داشته می‌شود',
+  fx.fxPoseFor({ fx: { heading: [hl] } }, 'heading', 1).band !== null &&
+    fx.fxPoseFor({ fx: { heading: [hl] } }, 'subtitle', 1).band === null,
+  'heading ✓ · subtitle خالی',
+);
+
+const titleKey = kit.itemTitleKey(2);
+add(
+  'کلیدِ متنِ عنوانِ هر کارت ساخته و خوانده می‌شود',
+  titleKey === 'item:2:title' && kit.isItemTitleKey(titleKey) && !kit.isItemTitleKey('item:2'),
+  titleKey,
+);
+
+add(
+  'انتخابِ روی بوم به کلیدِ قسمت ترجمه می‌شود (کارت، عنوان، زیرعنوان)',
+  kit.stageTargetFromSelection('item-3') === 'item:3' &&
+    kit.stageTargetFromSelection('heading') === 'heading' &&
+    kit.stageTargetFromSelection('subtitle') === 'subtitle' &&
+    kit.stageTargetFromSelection('scene') === 'scene' &&
+    kit.stageTargetFromSelection('چیزِ-ناشناس') === null &&
+    kit.stageTargetFromSelection(null) === null,
+  'item-3 → item:3',
+);
+
+add(
+  'برچسبِ قسمت‌ها و گروهِ متن با کلیدها هم‌خوان است',
+  kit.fxTargetLabel('heading') === 'متنِ عنوان' &&
+    kit.fxTargetLabel('item:0:title').includes('عنوانِ') &&
+    kit.fxTargetGroup('subtitle') === 'text' &&
+    kit.fxTargetGroup('item:1:title') === 'text' &&
+    kit.fxTargetGroup('item:1') === 'item' &&
+    kit.fxTargetGroup('overlay:o1') === 'overlay' &&
+    kit.fxTargetGroup('scene') === 'scene',
+  `${kit.fxTargetLabel('item:0:title')} · ${kit.fxTargetGroup('item:0:title')}`,
+);
+
+add(
+  'متن‌های داخلِ آیتم فقط در صحنه‌هایی که واقعاً چنین متنی دارند پیشنهاد می‌شوند',
+  kit.supportsItemTitleText('bullets') &&
+    kit.supportsItemTitleText('stats') &&
+    !kit.supportsItemTitleText('table'),
+  'bullets ✓ · stats ✓ · table ✗',
 );
 
 const failed = checks.filter((check) => !check.ok);

@@ -11837,3 +11837,22 @@ body.is-scene-dragging * {
 .fx-kit-all:disabled {
   opacity: 0.4;
 }
+
+/* دکمهٔ «انتخاب‌شده روی بوم» (۲٫۱۱٫۰) */
+.fx-pick {
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  text-align: start;
+}
+
+.fx-pick:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.fx-pick:disabled {
+  opacity: 0.6;
+}

@@ -68,7 +68,15 @@ export const FX_LIMITS = {
   start: { min: 0, max: 30, step: 0.05 },
   duration: { min: 0.15, max: 6, step: 0.05 },
   amount: { min: 0.05, max: 1, step: 0.05 },
+  /** ارتفاعِ نوارِ هایلایت نسبت به ارتفاعِ متن (۲٫۱۱٫۰) */
+  height: { min: 0.4, max: 2, step: 0.05 },
+  /** شفافیتِ رنگِ نوار (۲٫۱۱٫۰) */
+  opacity: { min: 0.05, max: 1, step: 0.05 },
+  /** گردیِ گوشهٔ کادرِ نوار (۲٫۱۱٫۰) */
+  radius: { min: 0, max: 30, step: 1 },
 } as const;
+/** شفافیتِ پیش‌فرضِ نوارِ هایلایت (پیش از ۲٫۱۱٫۰ ثابت بود) */
+export const FX_BAND_OPACITY = 0.26;
 
 /** حداکثر بلورِ ممکن (پیکسل روی بومِ ۱۶۰۰×۹۰۰) */
 export const FX_BLUR_MAX = 18;
@@ -83,6 +91,11 @@ export const DEFAULT_FX_LAYER: Omit<FxLayer, 'id' | 'order'> = {
   mode: 'in',
   dir: 'down',
   easing: 'smooth',
+  color: '',
+  /** ۱ = هم‌قدِ متن (۲٫۱۱٫۰) */
+  height: 1,
+  opacity: FX_BAND_OPACITY,
+  radius: 12,
 };
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
@@ -135,7 +148,9 @@ export function normalizeFxLayer(raw: unknown, order = 0): FxLayer | null {
       : 'down',
     easing: isFxEasing(input.easing) ? input.easing : 'smooth',
     color: typeof input.color === 'string' ? input.color : '',
-    radius: num(input.radius, 6, 30, 12),
+    radius: num(input.radius, 0, 30, 12),
+    height: num(input.height, FX_LIMITS.height.min, FX_LIMITS.height.max, 1),
+    opacity: num(input.opacity, FX_LIMITS.opacity.min, FX_LIMITS.opacity.max, FX_BAND_OPACITY),
   };
 }
 
@@ -230,9 +245,15 @@ export function moveFxLayer<T extends { fx?: Record<string, FxLayer[]> | null }>
 /** نوارِ هایلایتی که رندرر پشتِ متن می‌کشد */
 export interface FxBand {
   color: string;
+  /** گردیِ گوشهٔ کادرِ نوار (پیکسل) */
   radius: number;
-  /** ضخامت نسبت به ارتفاعِ متن */
-  thickness: number;
+  /**
+   * ارتفاعِ نوار نسبت به ارتفاعِ متن (۲٫۱۱٫۰). پیش‌فرض ۱ = دقیقاً هم‌قدِ متن؛
+   * پیش از این «thickness» بود و از شدت ساخته می‌شد، که کاربر گفت غلط است.
+   */
+  height: number;
+  /** شفافیتِ رنگِ نوار (۲٫۱۱٫۰) */
+  opacity: number;
   /** ۰ تا ۱ — چقدر از نوار کشیده شده */
   progress: number;
   /** جهتِ کشیده‌شدن */
@@ -327,8 +348,15 @@ export function composeFx(layers: readonly FxLayer[], local: number, end = 0): F
         const progress = layer.mode === 'in' ? p : 1 - p;
         pose.band = {
           color: layer.color?.trim() || '',
-          radius: Math.min(30, Math.max(6, layer.radius ?? 12)),
-          thickness: 0.6 + amount * 0.8,
+          radius: Math.min(30, Math.max(0, layer.radius ?? 12)),
+          height: Math.min(
+            FX_LIMITS.height.max,
+            Math.max(FX_LIMITS.height.min, layer.height ?? 1),
+          ),
+          opacity: Math.min(
+            FX_LIMITS.opacity.max,
+            Math.max(FX_LIMITS.opacity.min, layer.opacity ?? FX_BAND_OPACITY),
+          ),
           progress: clamp01(progress),
           dir: layer.dir,
         };

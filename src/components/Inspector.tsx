@@ -316,6 +316,8 @@ interface InspectorProps {
     stop: Array<number | null>;
     duration: number;
   } | null;
+  /** شناسهٔ لایه‌های انتخاب‌شده روی بوم (۲٫۱۱٫۰) — پشتهٔ افکت با آن هدف می‌گیرد */
+  stageSelection?: string[];
 }
 
 /** ثانیه با رقم فارسی و ممیز فارسی — «۶٫۶» */
@@ -479,6 +481,7 @@ export function Inspector({
   onPreviewStop,
   stopMoments,
   sceneTime,
+  stageSelection = [],
 }: InspectorProps) {
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
   /**
@@ -638,7 +641,7 @@ export function Inspector({
       <div className="panel-title small">
         <SparkIcon size={15} /> پشتهٔ افکت (هر تعداد، با ترتیب)
       </div>
-      <FxStackEditor scene={scene} onPatch={patch} />
+      <FxStackEditor scene={scene} onPatch={patch} stageSelection={stageSelection} />
 
       {caps.choreo ? (
         <>

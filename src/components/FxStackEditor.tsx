@@ -46,6 +46,15 @@ import {
   type FxKitApply,
   type FxKitTag,
 } from '../lib/fxKits';
+import {
+  SCENE_TEXT_PARTS,
+  SCENE_TEXT_PART_LABELS,
+  fxTargetLabel,
+  itemKey,
+  itemTitleKey,
+  stageTargetFromSelection,
+  supportsItemTitleText,
+} from '../lib/fxParts';
 import { KIT_DIRS, KIT_DIR_LABELS } from '../lib/animKit';
 import { OVERLAY_LABEL } from '../lib/overlays';
 import { toFa } from '../lib/timeline';
@@ -54,9 +63,12 @@ import type { FxKind, Scene } from '../types';
 export function FxStackEditor({
   scene,
   onPatch,
+  stageSelection = [],
 }: {
   scene: Scene;
   onPatch: (patch: Partial<Scene>) => void;
+  /** لایه‌های انتخاب‌شده روی بوم؛ یک کلیک، هدفِ پشته را همان می‌کند (۲٫۱۱٫۰) */
+  stageSelection?: string[];
 }) {
   const items = useMemo(
     () => sceneLayers(scene).filter((layer) => layer.kind === 'item'),
@@ -77,6 +89,9 @@ export function FxStackEditor({
   const tagCounts = useMemo(() => countByTag(library), [library]);
   const visibleKits = useMemo(() => filterFxKits(library, tag), [library, tag]);
   const itemTargets = useMemo(() => items.map((_, index) => `item:${index}`), [items]);
+  /** انتخابِ روی بوم → همان کلیدِ قسمت (کارت ۲، متنِ عنوان، …) */
+  const pickedTarget = stageTargetFromSelection(stageSelection[stageSelection.length - 1]);
+  const titleTextTargets = supportsItemTitleText(scene.kind);
   const bulkTargets = useMemo(
     () => itemTargets.filter((item) => item !== target),
     [itemTargets, target],
@@ -130,21 +145,68 @@ export function FxStackEditor({
 
       <Field label="روی کدام قسمت؟" hint="کلِ صحنه، هر آیتم، یا هر المانِ رویدادی (کالاوت، حلقه، چت…)">
         <Select value={target} onChange={(event) => setTarget(event.target.value)}>
-          <option value="scene">کلِ صحنه</option>
-          {items.map((item, index) => (
-            <option key={item.id} value={`item:${index}`}>
-              {item.label}
-              {fxLayersFor(scene, `item:${index}`).length ? ' • افکت دارد' : ''}
-            </option>
-          ))}
-          {(scene.overlays ?? []).map((overlay) => (
-            <option key={overlay.id} value={`overlay:${overlay.id}`}>
-              المان: {overlay.title || OVERLAY_LABEL[overlay.kind]}
-              {fxLayersFor(scene, `overlay:${overlay.id}`).length ? ' • افکت دارد' : ''}
-            </option>
-          ))}
+          <optgroup label="صحنه">
+            <option value="scene">کلِ صحنه</option>
+          </optgroup>
+          <optgroup label="متن‌های صحنه (هایلایت دقیقاً روی متن)">
+            {SCENE_TEXT_PARTS.filter(
+              (part) =>
+                (part === 'heading' && Boolean(scene.title?.trim())) ||
+                (part === 'subtitle' && Boolean(scene.subtitle?.trim())),
+            ).map((part) => (
+              <option key={part} value={part}>
+                {SCENE_TEXT_PART_LABELS[part]}
+                {fxLayersFor(scene, part).length ? ' • افکت دارد' : ''}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="کارت‌ها / ردیف‌ها">
+            {items.map((item, index) => (
+              <option key={item.id} value={itemKey(index)}>
+                {item.label}
+                {fxLayersFor(scene, itemKey(index)).length ? ' • افکت دارد' : ''}
+              </option>
+            ))}
+            {titleTextTargets
+              ? items.map((item, index) => (
+                  <option key={`${item.id}-title`} value={itemTitleKey(index)}>
+                    ↳ متنِ {item.label}
+                    {fxLayersFor(scene, itemTitleKey(index)).length ? ' • افکت دارد' : ''}
+                  </option>
+                ))
+              : null}
+          </optgroup>
+          {(scene.overlays ?? []).length ? (
+            <optgroup label="المان‌های رویدادی">
+              {(scene.overlays ?? []).map((overlay) => (
+                <option key={overlay.id} value={`overlay:${overlay.id}`}>
+                  {overlay.title || OVERLAY_LABEL[overlay.kind]}
+                  {fxLayersFor(scene, `overlay:${overlay.id}`).length ? ' • افکت دارد' : ''}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
         </Select>
       </Field>
+
+      {pickedTarget ? (
+        <button
+          type="button"
+          className="fx-pick"
+          disabled={pickedTarget === target}
+          onClick={() => setTarget(pickedTarget)}
+          title="همان چیزی که روی بوم کلیک کرده‌ای؛ با یک کلیک هدفِ پشته می‌شود"
+        >
+          {pickedTarget === target
+            ? `هدفِ فعلی: ${fxTargetLabel(pickedTarget)}`
+            : `انتخاب‌شده روی بوم: ${fxTargetLabel(pickedTarget)} — این را هدف کن`}
+        </button>
+      ) : (
+        <p className="field-hint">
+          روی بوم هر چیزی را که کلیک کنی (عنوان، زیرعنوان، کارت) این‌جا می‌آید و با یک
+          کلیک هدفِ پشته می‌شود.
+        </p>
+      )}
 
       {/* ---------- کتابخانهٔ کیت‌ها (۲٫۱۰٫۰) ---------- */}
       <div className="fx-kit-head">
@@ -373,13 +435,45 @@ export function FxStackEditor({
                           }
                         />
                       </Field>
+                      {/*
+                        ارتفاع و شفافیت (۲٫۱۱٫۰): پیش‌تر ضخامت از «شدت» ساخته
+                        می‌شد و شفافیت ثابت بود؛ حالا هر دو فیلدِ خودشان را دارند.
+                      */}
                       <Slider
-                        label="گردیِ نوار"
+                        label="ارتفاعِ نوار"
+                        value={Math.round((layer.height ?? 1) * 100)}
+                        min={Math.round(FX_LIMITS.height.min * 100)}
+                        max={Math.round(FX_LIMITS.height.max * 100)}
+                        step={Math.round(FX_LIMITS.height.step * 100)}
+                        format={(value) => `${toFa(Math.round(value))}٪ قدِ متن`}
+                        onChange={(value) =>
+                          onPatch({
+                            fx: updateFxLayer(scene, target, layer.id, { height: value / 100 }).fx,
+                          })
+                        }
+                      />
+                      <Slider
+                        label="شفافیتِ رنگ"
+                        value={Math.round((layer.opacity ?? 0.26) * 100)}
+                        min={Math.round(FX_LIMITS.opacity.min * 100)}
+                        max={Math.round(FX_LIMITS.opacity.max * 100)}
+                        step={Math.round(FX_LIMITS.opacity.step * 100)}
+                        format={(value) => `${toFa(Math.round(value))}٪`}
+                        onChange={(value) =>
+                          onPatch({
+                            fx: updateFxLayer(scene, target, layer.id, { opacity: value / 100 }).fx,
+                          })
+                        }
+                      />
+                      <Slider
+                        label="گردیِ گوشه"
                         value={Math.round(layer.radius ?? 12)}
-                        min={6}
+                        min={0}
                         max={30}
                         step={1}
-                        format={(value) => `${toFa(Math.round(value))} پیکسل`}
+                        format={(value) =>
+                          Math.round(value) === 0 ? 'تیز' : `${toFa(Math.round(value))} پیکسل`
+                        }
                         onChange={(value) =>
                           onPatch({
                             fx: updateFxLayer(scene, target, layer.id, { radius: Math.round(value) }).fx,
@@ -448,17 +542,19 @@ export function FxStackEditor({
                       onPatch({ fx: updateFxLayer(scene, target, layer.id, { duration: value / 100 }).fx })
                     }
                   />
-                  <Slider
-                    label="شدت"
-                    value={Math.round(layer.amount * 100)}
-                    min={FX_LIMITS.amount.min * 100}
-                    max={FX_LIMITS.amount.max * 100}
-                    step={FX_LIMITS.amount.step * 100}
-                    format={(value) => `${toFa(Math.round(value))}٪`}
-                    onChange={(value) =>
-                      onPatch({ fx: updateFxLayer(scene, target, layer.id, { amount: value / 100 }).fx })
-                    }
-                  />
+                  {layer.kind === 'highlight' ? null : (
+                    <Slider
+                      label="شدت"
+                      value={Math.round(layer.amount * 100)}
+                      min={FX_LIMITS.amount.min * 100}
+                      max={FX_LIMITS.amount.max * 100}
+                      step={FX_LIMITS.amount.step * 100}
+                      format={(value) => `${toFa(Math.round(value))}٪`}
+                      onChange={(value) =>
+                        onPatch({ fx: updateFxLayer(scene, target, layer.id, { amount: value / 100 }).fx })
+                      }
+                    />
+                  )}
                 </div>
               ) : null}
             </div>

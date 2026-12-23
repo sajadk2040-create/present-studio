@@ -3650,6 +3650,7 @@ export default function App() {
             {tab === 'scene' && selectedScene ? (
               <Inspector
                 scene={selectedScene}
+                stageSelection={selectedLayers}
                 project={project}
                 sceneTime={playheadRef.current}
                 onChange={updateScene}
