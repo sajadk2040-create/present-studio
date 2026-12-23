@@ -1521,14 +1521,20 @@ export default function App() {
   }, []);
 
   const saveProjectStyle = useCallback(
-    (name: string) => {
-      const style = captureProjectStyle(project, name, Date.now(), lookKits);
+    (name: string, kitIds?: string[]) => {
+      /** فقط کیت‌هایی که کاربر تیک زده؛ بی‌تیک = سبکِ بدونِ کیت (۲٫۳۰٫۰) */
+      const picked = kitIds ? lookKits.filter((kit) => kitIds.includes(kit.id)) : lookKits;
+      const style = captureProjectStyle(project, name, Date.now(), picked);
       if (!style) {
         showToast('یک نام برای سبک بنویس تا ذخیره شود.');
         return;
       }
       commitProjectStyles(upsertProjectStyle(projectStyles, style));
-      showToast(`سبکِ «${style.name}» ذخیره شد.`);
+      showToast(
+        style.lookKits?.length
+          ? `سبکِ «${style.name}» با ${toFa(style.lookKits.length)} کیتِ ظاهر ذخیره شد.`
+          : `سبکِ «${style.name}» ذخیره شد (بدونِ کیتِ ظاهر).`,
+      );
     },
     [project, projectStyles, lookKits, commitProjectStyles, showToast],
   );
@@ -4169,6 +4175,7 @@ export default function App() {
                 onResetStorage={resetStorage}
                 savedAt={savedAt}
                 styles={projectStyles}
+                lookKits={lookKits}
                 onSaveStyle={saveProjectStyle}
                 onApplyStyle={useProjectStyle}
                 onDeleteStyle={(id) => commitProjectStyles(removeProjectStyle(projectStyles, id))}

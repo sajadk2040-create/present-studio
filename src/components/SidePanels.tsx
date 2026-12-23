@@ -13,6 +13,7 @@ import { DiacriticBar } from './DiacriticBar';
 import { ThemeGallery } from './ThemeGallery';
 import { themeSpec } from '../lib/themes';
 import { describeProjectStyle, type ProjectStyle } from '../lib/projectStyle';
+import type { LookKit } from '../lib/lookKits';
 import { toFa } from '../lib/timeline';
 import { EASING_LABELS, EASING_ORDER, normalizeMotion, type EasingName } from '../lib/motion';
 import {
@@ -1239,6 +1240,7 @@ export function ProjectPanel({
   onResetStorage,
   savedAt,
   styles = [],
+  lookKits = [],
   onSaveStyle,
   onApplyStyle,
   onDeleteStyle,
@@ -1252,11 +1254,15 @@ export function ProjectPanel({
   savedAt: string | null;
   /** سبک‌های نام‌دارِ پروژه (۲٫۲۸٫۰) */
   styles?: ProjectStyle[];
-  onSaveStyle?: (name: string) => void;
+  /** کیت‌های ظاهر، برای انتخابِ همراهانِ سبک (۲٫۳۰٫۰) */
+  lookKits?: LookKit[];
+  onSaveStyle?: (name: string, kitIds?: string[]) => void;
   onApplyStyle?: (style: ProjectStyle) => void;
   onDeleteStyle?: (id: string) => void;
 }) {
   const [styleName, setStyleName] = useState('');
+  /** کدام کیت‌های ظاهر با این سبک بروند (۲٫۳۰٫۰) */
+  const [styleKitIds, setStyleKitIds] = useState<string[]>([]);
   const motion = normalizeMotion(project.motion);
   const setMotion = (patch: Partial<typeof motion>) =>
     onChange({ motion: { ...motion, ...patch } });
@@ -1329,14 +1335,59 @@ export function ProjectPanel({
               className="fx-kit-save-btn"
               disabled={!styleName.trim()}
               onClick={() => {
-                onSaveStyle(styleName);
+                onSaveStyle(styleName, styleKitIds);
                 setStyleName('');
+                setStyleKitIds([]);
               }}
               title="پوسته، رنگ لهجه، کادر خروجی، زیرنویس و حسِ حرکت — همین حالا ذخیره می‌شود"
             >
               ذخیرهٔ سبکِ فعلی
             </button>
           </div>
+          {lookKits.length ? (
+            <>
+              <div className="style-kit-head">
+                <span className="field-hint">با خودش ببرد:</span>
+                <button
+                  type="button"
+                  className="sel-insp-reset"
+                  onClick={() =>
+                    setStyleKitIds(
+                      styleKitIds.length === lookKits.length ? [] : lookKits.map((kit) => kit.id),
+                    )
+                  }
+                  title="انتخاب یا برداشتنِ همهٔ کیت‌های ظاهر"
+                >
+                  {styleKitIds.length === lookKits.length ? 'هیچ‌کدام' : 'همه'}
+                </button>
+              </div>
+              <div className="sel-insp-split">
+                {lookKits.map((kit) => {
+                  const picked = styleKitIds.includes(kit.id);
+                  return (
+                    <button
+                      key={kit.id}
+                      type="button"
+                      className={`sel-insp-chip${picked ? ' is-active' : ''}`}
+                      aria-pressed={picked}
+                      onClick={() =>
+                        setStyleKitIds((current) =>
+                          current.includes(kit.id)
+                            ? current.filter((id) => id !== kit.id)
+                            : [...current, kit.id],
+                        )
+                      }
+                      title={picked ? 'همراهِ سبک ذخیره می‌شود' : 'همراهِ سبک نمی‌رود'}
+                    >
+                      {picked ? '✓ ' : ''}
+                      {kit.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          ) : null}
+
           {styles.length ? (
             <div className="sel-insp-split">
               {styles.map((style) => (

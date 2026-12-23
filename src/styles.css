@@ -11993,6 +11993,14 @@ body.is-scene-dragging * {
   background: rgba(0, 0, 0, 0.14);
 }
 
+.style-kit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+
 .fx-kit-tools {
   display: flex;
   flex-wrap: wrap;

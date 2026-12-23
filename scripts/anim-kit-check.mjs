@@ -1257,6 +1257,46 @@ add(
   'نسخهٔ قبلی → بدونِ خطا',
 );
 
+/* ---------- ۳۰. انتخابِ کیت‌های همراهِ سبک (۲٫۳۰٫۰) ---------- */
+const secondKit = kit.makeLookKit('کارتِ ساده', look, 1200);
+add(
+  'سبک فقط کیت‌های تیک‌خورده را با خودش می‌برد',
+  (() => {
+    const only = kit.captureProjectStyle(styleProject, 'تک‌کیت', 80, [goldKit]);
+    const both = kit.captureProjectStyle(styleProject, 'دوکیت', 81, [goldKit, secondKit]);
+    return only.lookKits.length === 1 && both.lookKits.length === 2;
+  })(),
+  '۱ و ۲ کیت',
+);
+
+add(
+  'سبکِ بی‌کیت، فیلدِ همراهان ندارد (خروجیِ تمیز)',
+  kit.captureProjectStyle(styleProject, 'بدونِ کیت', 82, []).lookKits === undefined &&
+    kit.normalizeProjectStyle({ name: 'x', theme: 'plum', lookKits: [] }).lookKits === undefined,
+  'lookKits = undefined',
+);
+
+add(
+  'انتخابِ کیت با فیلترِ شناسه انجام می‌شود (همان چیزی که پنل می‌فرستد)',
+  (() => {
+    const all = [goldKit, secondKit];
+    const picked = all.filter((entry) => ['look-2'].includes(entry.id) || entry.id === secondKit.id);
+    const style = kit.captureProjectStyle(styleProject, 'فیلتر', 83, picked);
+    return style.lookKits.length === 1 && style.lookKits[0].name === secondKit.name;
+  })(),
+  'فقط کارتِ ساده',
+);
+
+add(
+  'سبکِ همراه‌دار در فایل و در سالم‌سازی هم می‌ماند',
+  (() => {
+    const style = kit.captureProjectStyle(styleProject, 'همراه', 84, [goldKit]);
+    const roundTrip = kit.normalizeProjectStyles([JSON.parse(JSON.stringify(style))]);
+    return roundTrip[0].lookKits?.[0].name === 'کارتِ طلایی';
+  })(),
+  'دورِ کاملِ سبک',
+);
+
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) {
   console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);
