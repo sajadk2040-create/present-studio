@@ -11180,6 +11180,139 @@ body.is-scene-dragging * {
   border: 1px solid color-mix(in srgb, #b78bff 40%, transparent);
 }
 
+/* ---------- حالتِ «بررسی نمونه‌ها» (۲٫۴٫۰) ---------- */
+
+.preset-review-toggle {
+  align-self: flex-start;
+  padding: 5px 12px;
+  border: 1px solid color-mix(in srgb, #b78bff 35%, var(--border));
+  border-radius: 999px;
+  background: transparent;
+  color: #cbb2ff;
+  font-size: var(--fs-sm);
+}
+
+.preset-review-toggle:hover {
+  border-color: color-mix(in srgb, #b78bff 65%, var(--border));
+  color: var(--text);
+}
+
+.preset-review-toggle.is-active {
+  background: color-mix(in srgb, #b78bff 18%, transparent);
+  border-color: color-mix(in srgb, #b78bff 60%, var(--border));
+  color: var(--text);
+}
+
+.preset-card-review {
+  flex-direction: column;
+  cursor: default;
+}
+
+.preset-card-review:hover {
+  transform: none;
+  border-color: color-mix(in srgb, #b78bff 32%, var(--border));
+  background: color-mix(in srgb, #b78bff 5%, var(--panel));
+}
+
+.preset-card-review.is-ok {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+}
+
+.preset-card-review.is-bad {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: color-mix(in srgb, var(--danger) 7%, var(--panel));
+}
+
+.preset-verdicts {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  margin-top: 2px;
+}
+
+.preset-verdict {
+  flex: 1;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.preset-verdict.is-ok:hover,
+.preset-verdict.is-ok.is-active {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text);
+}
+
+.preset-verdict.is-bad:hover,
+.preset-verdict.is-bad.is-active {
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--border));
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--text);
+}
+
+.preset-review-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, #b78bff 30%, var(--border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 92%, #b78bff);
+  backdrop-filter: blur(8px);
+}
+
+.preset-review-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+}
+
+.preset-review-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.preset-review-copy {
+  padding: 6px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.preset-review-reset {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--faint);
+  font-size: var(--fs-sm);
+}
+
+.preset-review-code {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--muted);
+  font-size: var(--fs-xs, 11px);
+  direction: rtl;
+  unicode-bidi: plaintext;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
 .preset-tag {
   margin-inline-end: 4px;
   color: color-mix(in srgb, #b78bff 70%, var(--text));

@@ -17,6 +17,27 @@ import type { Scene } from '../types';
 const aspectLabel = (id?: string) => ASPECTS.find((item) => item.id === id)?.label ?? '';
 
 /**
+ * حالتِ «بررسیِ نمونه‌ها» (۲٫۴٫۰).
+ *
+ * خواستهٔ کاربر: «این موارد را چگونه بررسی کنم» و بعد «متوجه نشدم دقیقاً چکار
+ * کنم». به‌جای توضیحِ چندمرحله‌ای، خودِ پنل دو دکمه می‌گذارد: ✔ درست، ✖ غلط.
+ * نتیجه در حافظهٔ مرورگر می‌ماند و یک دکمه، متنی آماده برای فرستادن می‌سازد.
+ */
+type Verdict = 'ok' | 'bad';
+const VERDICT_KEY = 'present-studio.motion-review.v1';
+
+function readVerdicts(): Record<string, Verdict> {
+  try {
+    const raw = window.localStorage.getItem(VERDICT_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, Verdict>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
  * گالری قالب‌های آماده: جست‌وجو و دسته‌بندی، بعد درج با یک کلیک.
  *
  * همه‌ی قالب‌ها فقط صحنه می‌سازند و پروژه‌ی فعلی دست‌نخورده می‌ماند؛ تنها
@@ -39,6 +60,24 @@ export function PresetGallery({
 }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<PresetCategory | 'all'>('all');
+  const [reviewMode, setReviewMode] = useState(false);
+  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>(() =>
+    typeof window === 'undefined' ? {} : readVerdicts(),
+  );
+  const [copied, setCopied] = useState(false);
+
+  const setVerdict = (id: string, verdict: Verdict) => {
+    setVerdicts((prev) => {
+      const next = { ...prev, [id]: verdict };
+      try {
+        window.localStorage.setItem(VERDICT_KEY, JSON.stringify(next));
+      } catch {
+        /* حافظهٔ مرورگر بسته باشد؛ نتیجه فقط در همین نشست می‌ماند */
+      }
+      return next;
+    });
+    setCopied(false);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -53,6 +92,20 @@ export function PresetGallery({
     const base = category === 'all' ? PRESETS : PRESETS.filter((preset) => preset.category === category);
     return searchPresets(base, query);
   }, [category, query]);
+
+  /** متنِ کوتاهِ نتیجه برای فرستادن به من: «01✓ 02✗ …» */
+  const reviewText = useMemo(() => {
+    const motion = PRESETS.filter((preset) => preset.category === 'motion');
+    const parts = motion.map((preset, index) => {
+      const num = toFa(String(index + 1).padStart(2, '0'));
+      const verdict = verdicts[preset.id];
+      const mark = verdict === 'ok' ? '✓' : verdict === 'bad' ? '✗' : '·';
+      return `${num}${mark}`;
+    });
+    return `بررسیِ نمونه‌های موشن‌گرافیک: ${parts.join(' ')}`;
+  }, [verdicts]);
+
+  const savedCount = Object.keys(verdicts).length;
 
   if (!open) return null;
 
@@ -107,6 +160,18 @@ export function PresetGallery({
                 </button>
               ))}
             </div>
+            <button
+              type="button"
+              className={`preset-review-toggle${reviewMode ? ' is-active' : ''}`}
+              onClick={() => {
+                setReviewMode((prev) => !prev);
+                if (!reviewMode) setCategory('motion');
+              }}
+              aria-pressed={reviewMode}
+              title="هر نمونه را با ✔ یا ✖ علامت بزن؛ آخرش یک جملهٔ آماده می‌گیری که برایم بفرستی"
+            >
+              {reviewMode ? 'پایانِ بررسی' : 'بررسی نمونه‌ها'}
+            </button>
           </div>
 
           {onLoadTour && (category === 'all' || category === 'report') ? (
@@ -141,21 +206,9 @@ export function PresetGallery({
             <div className="preset-grid">
               {list.map((preset) => {
                 const isMotion = Boolean(preset.capabilities?.length);
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className={`preset-card${isMotion ? ' preset-card-motion' : ''}`}
-                    onClick={() => onApply(preset.build(), preset)}
-                    disabled={preset.unavailable}
-                    title={
-                      preset.unavailable
-                        ? 'این لینک به صفحه‌ی ایده‌ها می‌رسد و محتوایی ندارد؛ لینکِ درست را بفرست.'
-                        : preset.video
-                          ? `${preset.sourceTitle ?? 'پین تأیید نشده'}${preset.source ? `\n${preset.source}` : ''}\n${preset.video}`
-                          : undefined
-                    }
-                  >
+                /** بدنهٔ کارت؛ در حالتِ بررسی، دکمه‌های ✔/✖ هم زیرش می‌آید */
+                const body = (
+                  <>
                     <span className={`preset-icon kind-${preset.kind}`}>
                       {preset.count > 1 ? <SparkIcon size={18} /> : <KindIcon kind={preset.kind} size={18} />}
                     </span>
@@ -165,7 +218,6 @@ export function PresetGallery({
                         {preset.aspect && isMotion ? (
                           <span className="preset-badge preset-badge-soft">{aspectLabel(preset.aspect)}</span>
                         ) : null}
-                        {preset.unavailable ? <span className="preset-badge">باز نشد</span> : null}
                         {preset.match === 'likely' ? (
                           <span className="preset-badge preset-badge-soft" title="از موضوعِ ویدیو حدس زده شده؛ با تأییدِ تو قطعی می‌شود">
                             پین: احتمالی
@@ -209,6 +261,55 @@ export function PresetGallery({
                         ) : null}
                       </span>
                     </span>
+                  </>
+                );
+
+                /** حالتِ بررسی (۲٫۴٫۰): کارت قابلِ درج نیست، فقط ✔ یا ✖ */
+                if (reviewMode && isMotion) {
+                  const verdict = verdicts[preset.id];
+                  return (
+                    <div
+                      key={preset.id}
+                      className={`preset-card preset-card-motion preset-card-review${
+                        verdict === 'ok' ? ' is-ok' : verdict === 'bad' ? ' is-bad' : ''
+                      }`}
+                    >
+                      {body}
+                      <span className="preset-verdicts">
+                        <button
+                          type="button"
+                          className={`preset-verdict is-ok${verdict === 'ok' ? ' is-active' : ''}`}
+                          onClick={() => setVerdict(preset.id, 'ok')}
+                          aria-pressed={verdict === 'ok'}
+                        >
+                          ✔ درست
+                        </button>
+                        <button
+                          type="button"
+                          className={`preset-verdict is-bad${verdict === 'bad' ? ' is-active' : ''}`}
+                          onClick={() => setVerdict(preset.id, 'bad')}
+                          aria-pressed={verdict === 'bad'}
+                        >
+                          ✖ غلط
+                        </button>
+                      </span>
+                    </div>
+                  );
+                }
+
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`preset-card${isMotion ? ' preset-card-motion' : ''}`}
+                    onClick={() => onApply(preset.build(), preset)}
+                    title={
+                      preset.video
+                        ? `${preset.sourceTitle ?? 'پین تأیید نشده'}${preset.source ? `\n${preset.source}` : ''}\n${preset.video}`
+                        : undefined
+                    }
+                  >
+                    {body}
                   </button>
                 );
               })}
@@ -216,6 +317,46 @@ export function PresetGallery({
           ) : (
             <p className="field-hint">قالبی با این عبارت پیدا نشد؛ دسته یا عبارت جست‌وجو را عوض کنید.</p>
           )}
+
+          {reviewMode ? (
+            <div className="preset-review-bar">
+              <p className="preset-review-text">
+                {savedCount
+                  ? `${toFa(savedCount)} نمونه علامت خورد. روی «کپی نتیجه» بزن و همین را برایم بفرست.`
+                  : 'روی هر نمونه یکی از دو دکمه را بزن: ✔ درست، ✖ غلط. لازم نیست همه را جواب بدهی.'}
+              </p>
+              <div className="preset-review-actions">
+                <button
+                  type="button"
+                  className="preset-review-copy"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(reviewText).then(
+                      () => setCopied(true),
+                      () => setCopied(false),
+                    );
+                  }}
+                >
+                  {copied ? 'کپی شد ✔' : 'کپی نتیجه'}
+                </button>
+                <button
+                  type="button"
+                  className="preset-review-reset"
+                  onClick={() => {
+                    setVerdicts({});
+                    setCopied(false);
+                    try {
+                      window.localStorage.removeItem(VERDICT_KEY);
+                    } catch {
+                      /* بی‌اهمیت */
+                    }
+                  }}
+                >
+                  پاک‌کردن
+                </button>
+              </div>
+              <code className="preset-review-code">{reviewText}</code>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>
