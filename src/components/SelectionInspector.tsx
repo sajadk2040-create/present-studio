@@ -49,6 +49,8 @@ export function SelectionInspector({
   keyframes = {},
   keyframeBaseline = {},
   onCaptureFrames,
+  chosenFrameSide = {},
+  onKeepFrames,
 }: {
   scene: Scene;
   context: SelectionContext;
@@ -68,6 +70,9 @@ export function SelectionInspector({
   /** فریم‌های «قبل» برای مقایسه (۲٫۲۴٫۰) */
   keyframeBaseline?: Record<string, Keyframe[]>;
   onCaptureFrames?: (target: string, slot?: 'before' | 'after') => void;
+  /** کدام طرف برای هر هدف انتخاب/نگه داشته شده (۲٫۲۵٫۰) */
+  chosenFrameSide?: Record<string, 'before' | 'after'>;
+  onKeepFrames?: (target: string, side: 'before' | 'after') => void;
 }) {
   const groups = context.groups;
   const [group, setGroup] = useState<SelectionGroup>(groups[0]);
@@ -309,6 +314,8 @@ export function SelectionInspector({
               frames={keyframes[fxTarget] ?? []}
               baselineFrames={keyframeBaseline[fxTarget] ?? []}
               onCaptureFrames={onCaptureFrames}
+              chosenSide={chosenFrameSide[fxTarget] ?? null}
+              onKeepSide={onKeepFrames}
             />
           ) : (
             <p className="field-hint">

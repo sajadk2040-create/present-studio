@@ -82,6 +82,8 @@ export function FxStackEditor({
   frames = [],
   baselineFrames = [],
   onCaptureFrames,
+  chosenSide = null,
+  onKeepSide,
   lockTarget = false,
 }: {
   scene: Scene;
@@ -103,6 +105,9 @@ export function FxStackEditor({
   /** فریم‌های «قبل» برای مقایسهٔ کنارِ هم (۲٫۲۴٫۰) */
   baselineFrames?: Keyframe[];
   onCaptureFrames?: (target: string, slot?: 'before' | 'after') => void;
+  /** طرفی که کاربر «نگه داشت» (۲٫۲۵٫۰) */
+  chosenSide?: 'before' | 'after' | null;
+  onKeepSide?: (target: string, side: 'before' | 'after') => void;
   /** در پنلِ انتخاب، فقط همین مورد هدف است؛ فهرستِ بلندِ هدف‌ها پنهان می‌شود */
   lockTarget?: boolean;
 }) {
@@ -239,13 +244,41 @@ export function FxStackEditor({
       {baselineFrames.length && frames.length ? (
         <div className="fx-compare" aria-label="مقایسهٔ قبل و بعد">
           <div className="card-look-head">
-            <span className="field-label">قبل / بعد</span>
+            <span className="field-label">
+              قبل / بعد
+              {chosenSide ? (
+                <span className="fx-compare-chosen">
+                  {' '}
+                  ✔ {chosenSide === 'before' ? 'قبل' : 'بعد'} نگه داشته شد
+                </span>
+              ) : null}
+            </span>
             <span className="field-hint">
               {completeness.both
                 ? `${toFa(completeness.both)} لحظه در هر دو طرف`
                 : `${toFa(completeness.oneSided)} لحظه فقط در یک طرف`}
             </span>
           </div>
+          {onKeepSide ? (
+            <div className="sel-insp-split">
+              <button
+                type="button"
+                className={`sel-insp-chip${chosenSide === 'before' ? ' is-active' : ''}`}
+                onClick={() => onKeepSide(target, 'before')}
+                title="پشتهٔ افکت، استایلِ متن‌ها و قابِ تصویر به همان وضعیتِ «قبل» برمی‌گردند"
+              >
+                نگه‌داشتنِ قبل
+              </button>
+              <button
+                type="button"
+                className={`sel-insp-chip${chosenSide === 'after' ? ' is-active' : ''}`}
+                onClick={() => onKeepSide(target, 'after')}
+                title="وضعیتِ «بعد» به‌عنوان نسخهٔ نهایی تثبیت می‌شود"
+              >
+                نگه‌داشتنِ بعد
+              </button>
+            </div>
+          ) : null}
           <div className="fx-compare-rows">
             {pairs.map((pair) => (
               <div key={pair.time} className="fx-compare-row">

@@ -140,6 +140,9 @@ import { fxTrackSpan } from './lib/fxTrack';
 import { fxLayersFor } from './lib/fxStack';
 import {
   applyLook,
+  applySceneLook,
+  captureSceneLook,
+  type SceneLook,
   captureLook,
   lookIsEmpty,
   readLookClip,
@@ -1390,6 +1393,12 @@ export default function App() {
   const [keyframes, setKeyframes] = useState<Record<string, Keyframe[]>>({});
   /** «قبل» برای مقایسه (۲٫۲۴٫۰) */
   const [keyframeBaseline, setKeyframeBaseline] = useState<Record<string, Keyframe[]>>({});
+  /**
+   * عکسِ فوریِ همان لحظهٔ عکس‌برداری (۲٫۲۵٫۰): برای هر هدف و هر طرف. «این را
+   * نگه دار» همین را برمی‌گرداند، پس تصمیم واقعاً اعمال می‌شود — نه فقط دیده.
+   */
+  const [frameLooks, setFrameLooks] = useState<Record<string, SceneLook>>({});
+  const [chosenSide, setChosenSide] = useState<Record<string, 'before' | 'after'>>({});
   const captureKeyframes = useCallback(
     (target: string, slot: 'before' | 'after' = 'after') => {
       const renderer = rendererRef.current;
@@ -1406,6 +1415,17 @@ export default function App() {
         showToast('عکسِ فریم گرفته نشد؛ دوباره امتحان کن.');
         return;
       }
+      setFrameLooks((current) => ({
+        ...current,
+        [`${target}:${slot}`]: captureSceneLook(selectedScene),
+      }));
+      setChosenSide((current) => {
+        if (!(target in current)) return current;
+        const next = { ...current };
+        delete next[target];
+        return next;
+      });
+
       if (slot === 'before') {
         setKeyframeBaseline((current) => ({ ...current, [target]: frames }));
         showToast(
@@ -1417,6 +1437,28 @@ export default function App() {
       }
     },
     [selectedScene, spans, selectedIndex, project, showToast],
+  );
+
+  /**
+   * «این را نگه دار» (۲٫۲۵٫۰): حالتِ همان طرف برمی‌گردد — پشتهٔ افکت، استایلِ
+   * متن‌ها و قابِ تصویر — و بوم همان لحظه بازکشیده می‌شود.
+   */
+  const keepFrameSide = useCallback(
+    (target: string, side: 'before' | 'after') => {
+      const look = frameLooks[`${target}:${side}`];
+      if (!look || !selectedScene) {
+        showToast('برای این طرف هنوز عکسی ثبت نشده است.');
+        return;
+      }
+      updateScene(applySceneLook(selectedScene, look));
+      setChosenSide((current) => ({ ...current, [target]: side }));
+      showToast(
+        side === 'before'
+          ? 'حالتِ «قبل» برگشت — همان چیزی که مقایسه نشان می‌داد.'
+          : 'حالتِ «بعد» نگه داشته شد.',
+      );
+    },
+    [frameLooks, selectedScene, updateScene, showToast],
   );
 
   /** پیش‌نمایش نباید بعد از بستنِ برنامه/عوض‌شدنِ صحنه آویزان بماند */
@@ -3893,6 +3935,8 @@ export default function App() {
                     keyframes={keyframes}
                     keyframeBaseline={keyframeBaseline}
                     onCaptureFrames={captureKeyframes}
+                    chosenFrameSide={chosenSide}
+                    onKeepFrames={keepFrameSide}
                   />
                 )
               ) : (

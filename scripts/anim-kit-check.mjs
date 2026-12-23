@@ -1002,6 +1002,57 @@ add(
   'تهی → ۰ ردیف',
 );
 
+/* ---------- ۲۵. نگه‌داشتنِ حالتِ برنده (۲٫۲۵٫۰) ---------- */
+const lookScene = kit.applyKitToTarget(
+  kit.withPartStyle(narrated, 'heading', { scale: 1.4, color: '#ffd166' }),
+  'item:0',
+  kit.BUILTIN_FX_KITS[0],
+  'replace',
+);
+const sceneLook = kit.captureSceneLook(lookScene);
+const changed = kit.applyKitToTarget(
+  kit.withPartStyle(lookScene, 'heading', { scale: 0.8 }),
+  'item:0',
+  kit.BUILTIN_FX_KITS[1],
+  'replace',
+);
+add(
+  'عکسِ فوریِ صحنه، افکت و استایل و قابِ تصویر را با هم نگه می‌دارد',
+  sceneLook.fx &&
+    Boolean(sceneLook.fx['item:0']) &&
+    sceneLook.partStyle.heading.scale === 1.4 &&
+    kit.captureSceneLook({ ...lookScene, mediaStyle: { radius: 8 } }).mediaStyle.radius === 8,
+  'افکت + استایل + قاب',
+);
+
+const restored = kit.applySceneLook(changed, sceneLook);
+add(
+  '«نگه‌داشتنِ قبل» دقیقاً همان حالت را برمی‌گرداند (نه تقریبی)',
+  kit.partStyleOf(restored.partStyle, 'heading').scale === 1.4 &&
+    kit.partStyleOf(restored.partStyle, 'heading').color === '#ffd166' &&
+    kit.fxLayersFor(restored, 'item:0').length === kit.fxLayersFor(lookScene, 'item:0').length &&
+    JSON.stringify(kit.fxLayersFor(restored, 'item:0')) ===
+      JSON.stringify(kit.fxLayersFor(lookScene, 'item:0')),
+  'استایل ۱٫۴ · افکت همان پشته',
+);
+
+add(
+  'برگرداندنِ حالت، بقیهٔ صحنه را دست نمی‌زند (متن/نریشن/مدت)',
+  restored.narration === changed.narration &&
+    restored.title === changed.title &&
+    restored.duration === changed.duration,
+  'نریشن/عنوان/مدت ثابت',
+);
+
+add(
+  'حالتِ خالی هم بی‌خطا برمی‌گردد (پاک‌کردنِ افکت‌ها)',
+  (() => {
+    const cleared = kit.applySceneLook(lookScene, { fx: null, partStyle: null, mediaStyle: null });
+    return cleared.fx == null && cleared.partStyle == null && cleared.mediaStyle == null;
+  })(),
+  'fx/partStyle/mediaStyle = null',
+);
+
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) {
   console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);

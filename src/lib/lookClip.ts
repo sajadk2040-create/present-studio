@@ -165,3 +165,33 @@ export function normalizeLookClip(raw: unknown): LookSnapshot | null {
   };
   return lookIsEmpty(look) ? null : look;
 }
+
+/**
+ * «ظاهرِ کلِ صحنه» (۲٫۲۵٫۰).
+ *
+ * برای «قبل/بعد» فقط عکس کافی نیست: تصمیم که گرفتی، باید خودِ همان حالت برگردد.
+ * پس هنگامِ عکس‌برداری یک عکسِ فوری از سه چیز گرفته می‌شود — پشتهٔ افکتِ همهٔ
+ * قسمت‌ها، استایلِ متن‌ها و قابِ تصویر — و «این را نگه دار» همین را برمی‌گرداند.
+ */
+export interface SceneLook {
+  fx: Record<string, FxLayer[]> | null;
+  partStyle: Record<string, PartStyle> | null;
+  mediaStyle: MediaStyle | null;
+}
+
+export function captureSceneLook(scene: Scene): SceneLook {
+  return {
+    fx: normalizeFxMap(scene.fx ?? null),
+    partStyle: normalizePartStyleMap(scene.partStyle),
+    mediaStyle: normalizeMediaStyle(scene.mediaStyle),
+  };
+}
+
+export function applySceneLook(scene: Scene, look: SceneLook): Scene {
+  return {
+    ...scene,
+    fx: look.fx ? (normalizeFxMap(look.fx) ?? null) : null,
+    partStyle: look.partStyle ? (normalizePartStyleMap(look.partStyle) ?? null) : null,
+    mediaStyle: look.mediaStyle ? normalizeMediaStyle(look.mediaStyle) : null,
+  };
+}

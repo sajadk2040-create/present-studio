@@ -12000,6 +12000,11 @@ body.is-scene-dragging * {
   padding: 6px 0;
 }
 
+.fx-compare-chosen {
+  color: color-mix(in srgb, var(--accent) 80%, var(--text));
+  font-size: var(--fs-xs);
+}
+
 .fx-compare-rows {
   display: flex;
   flex-direction: column;
