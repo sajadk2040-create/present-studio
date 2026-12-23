@@ -764,48 +764,6 @@ const goldArc = (): Scene[] => [
   ),
 ];
 
-/* --- ۱۹. سوئیسِ کاغذی: فهرستِ تایپ‌شونده + جدولِ مقایسه ------------- */
-const swissIndex = (): Scene[] => [
-  typed(
-    {
-      ...motion(
-        make<BulletsScene>('bullets', {
-          title: 'سه چیزِ کم، سه چیزِ زیاد',
-          subtitle: 'قاعدهٔ حذف',
-          bullets: ['یک پیام، نه پنج پیام', 'یک عدد، نه ده عدد', 'یک رنگ، نه هفت رنگ'],
-          narration: 'قاعده ساده است: یک پیام، یک عدد، یک رنگ.',
-          duration: 7,
-        }),
-        'left',
-        0.3,
-      ),
-      textEffect: 'typewriter',
-    },
-    { reveal: 'lines', spring: 0.1, stagger: 0.08, guide: 'underline' },
-  ),
-  motion(
-    make<TableScene>('table', {
-      title: 'پیش و پسِ حذف',
-      subtitle: 'همان محتوا، دو روایت',
-      narration: 'با حذفِ نیمی از متن، زمانِ خواندن نصف شد و یادآوری بالا رفت.',
-      duration: 8,
-      table: {
-        columns: ['شاخص', 'قبل', 'بعد'],
-        rows: [
-          ['زمانِ خواندن', '۵۴ ثانیه', '۲۶ ثانیه'],
-          ['نرخِ تمام‌دیدن', '۳۸٪', '۷۱٪'],
-          ['یادآوریِ پیام', '۲۲٪', '۴۹٪'],
-        ],
-        caption: 'نمونهٔ داخلی · مخاطب: ۱٬۲۰۰ نفر',
-        emphasizeRow: 1,
-        zebra: false,
-      },
-    }),
-    'up',
-    0.34,
-  ),
-];
-
 /* --- ۲۰. آبیِ شرکتی: نمودار + سه قدمِ شماره‌دار ---------------------- */
 const skySteps = (): Scene[] => {
   const root = makeOrgNode('درخواست', null);
@@ -813,6 +771,7 @@ const skySteps = (): Scene[] => {
   const two = makeOrgNode('تأیید', root.id, { detail: '۲ روز' });
   const three = makeOrgNode('تحویل', root.id, { detail: '۳ روز' });
   return [
+    typed(
     motion(
       make<ChartScene>('chart', {
         title: 'سه خدمت، سه سهم',
@@ -833,6 +792,8 @@ const skySteps = (): Scene[] => {
       }),
       'right',
       0.3,
+    ),
+    { reveal: 'lines', spring: 0.15, stagger: 0.09, guide: 'underline' },
     ),
     motion(
       make<OrgScene>('org', {
@@ -1054,39 +1015,6 @@ const pastelDepth = (): Scene[] => [
   ),
 ];
 
-/* --- ۲۵. کلاژِ کاغذی: جمله با کلمهٔ هایلایت + سه یادداشت ------------- */
-const retroNote = (): Scene[] => [
-  motion(
-    make<HighlightScene>('highlight', {
-      title: 'یک جمله، یک کلمهٔ کلیدی',
-      subtitle: 'روشِ کاغذی',
-      narration: 'در هر جمله یک کلمه را هایلایت کن؛ همان می‌ماند.',
-      duration: 8,
-      highlight: {
-        text: 'مخاطب جمله را فراموش می‌کند، اما کلمهٔ هایلایت‌شده را به یاد می‌آورد.',
-        phrase: 'کلمهٔ هایلایت‌شده',
-        mediaId: null,
-        motion: 'zoom-in',
-        tilt: 0.16,
-        intensity: 0.8,
-      },
-    }),
-    'fade',
-    0.4,
-  ),
-  motion(
-    make<BulletsScene>('bullets', {
-      title: 'سه یادداشتِ حاشیه',
-      subtitle: '',
-      bullets: ['جمله را کوتاه کن', 'یک کلمه را برجسته کن', 'بقیه را محو کن'],
-      narration: 'جمله را کوتاه کن، یک کلمه را برجسته کن، بقیه را محو کن.',
-      duration: 7,
-    }),
-    'up',
-    0.32,
-  ),
-];
-
 /* --- ۲۶. کپشنِ کلمه‌به‌کلمه (الگوی CapCut) -------------------------- */
 const karaokeCaption = (): Scene[] => [
   motion(
@@ -1124,35 +1052,6 @@ const karaokeCaption = (): Scene[] => [
       0.22,
     ),
     { reveal: 'words', spring: 0.55, stagger: 0.16, guide: 'none' },
-  ),
-];
-
-/* --- ۲۷. سرمه‌ایِ سلطنتی: تیترِ افتتاح + سه بندِ خط‌به‌خط ------------ */
-const royalTeaser = (): Scene[] => [
-  motion(
-    make<TitleScene>('title', {
-      title: 'شبِ افتتاح',
-      subtitle: 'درِ سالن، ساعتِ هشت',
-      kicker: 'دعوتِ رسمی',
-      narration: 'شبِ افتتاح، ساعتِ هشت، درِ سالن.',
-      duration: 6,
-    }),
-    'fade',
-    0.5,
-  ),
-  typed(
-    motion(
-      make<BulletsScene>('bullets', {
-        title: 'سه چیز که می‌بینی',
-        subtitle: '',
-        bullets: ['نورِ خطی روی دیوار', 'میزِ بلندِ پذیرایی', 'ده دقیقه گفت‌وگو'],
-        narration: 'نورِ خطی، میزِ بلند، و ده دقیقه گفت‌وگو.',
-        duration: 7,
-      }),
-      'up',
-      0.34,
-    ),
-    { reveal: 'lines', spring: 0.2, stagger: 0.12, guide: 'underline' },
   ),
 ];
 
@@ -1551,27 +1450,6 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     make: goldArc,
   },
   {
-    id: 'mg-swiss-index',
-    name: 'سوئیسِ کاغذی',
-    video: '',
-    ref: 'برگهٔ ۰۹، ۲۱، ۲۳ و ۲۵ — Calendar Kit، «Cut the extras»، Glasser',
-    style: 'swiss-paper',
-    pin: null,
-    look:
-      'کاغذِ روشن، حروفِ ریزِ دقیق و فضای خالیِ زیاد؛ فهرستِ سه‌خطی با تایپِ ماشینی و زیرخطِ کشیده، بعد جدولی سه‌ستونه با یک ردیفِ برجسته. هیچ سایه و رنگی جز یک آبیِ کم.',
-    usage: 'گزارشِ داخلی، اسلایدِ «قبل و بعد»، ویدیوی قالبِ ادیت.',
-    capabilities: [
-      'افکتِ تایپ (ماشین‌نویسی) روی فهرست',
-      'پکِ تایپوگرافی با زیرخطِ کشیده',
-      'جدولِ مقایسه با ردیفِ برجسته',
-      'پوستهٔ «کاغذ» با تایپِ سیاه',
-    ],
-    needs: ['سه قاعدهٔ کوتاه', 'سه شاخصِ قبل و بعد'],
-    shape: 'wide',
-    easing: 'gentle',
-    make: swissIndex,
-  },
-  {
     id: 'mg-sky-steps',
     name: 'آبیِ شرکتی',
     video: '',
@@ -1677,27 +1555,6 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     make: pastelDepth,
   },
   {
-    id: 'mg-retro-note',
-    name: 'کلاژِ کاغذی',
-    video: '',
-    ref: 'برگهٔ ۱۶ و ۱۹ — تیترِ روزنامه، کلاژِ وینتیج',
-    style: 'retro-paper',
-    pin: null,
-    look:
-      'کاغذِ کرم با بافتِ گرم؛ یک جملهٔ بلند که فقط کلمهٔ کلیدی‌اش با کادرِ نارنجی برجسته و کمی زوم می‌شود، بعد سه یادداشتِ کوتاه با ورودِ پله‌ای. حسِ دفترِ یادداشت، نه اسلاید.',
-    usage: 'محتوای فکریِ برند، روایتِ بنیان‌گذار، ویدیوی آموزشیِ آرام.',
-    capabilities: [
-      'صحنهٔ «برجسته‌سازی» با زوم روی یک عبارت',
-      'کادرِ نارنجیِ خودکار دورِ عبارت',
-      'سه یادداشتِ کوتاه با ورودِ پله‌ای',
-      'پوستهٔ «شنی» با لهجهٔ نارنجیِ سوخته',
-    ],
-    needs: ['یک جملهٔ کوتاه', 'سه یادداشتِ حاشیه'],
-    shape: 'vert',
-    easing: 'smooth',
-    make: retroNote,
-  },
-  {
     id: 'mg-karaoke-caption',
     name: 'کپشنِ کلمه‌به‌کلمه',
     video: '',
@@ -1717,27 +1574,6 @@ export const MOTION_EXAMPLES: MotionExample[] = [
     shape: 'vert',
     easing: 'snappy',
     make: karaokeCaption,
-  },
-  {
-    id: 'mg-royal-teaser',
-    name: 'سرمه‌ایِ سلطنتی',
-    video: '',
-    ref: 'برگهٔ ۲۴ و ۳۴ — قابِ برند و لوگوی تک روی زمینهٔ نرم',
-    style: 'royal-navy',
-    pin: null,
-    look:
-      'سرمهٔ عمیق با یک خطِ طلاییِ نازک؛ تیترِ کوتاهِ وسط‌چین با فاصلهٔ حروفِ زیاد و محوِ آهسته، بعد سه بند که خط‌به‌خط می‌آیند و زیرشان خطِ نازک کشیده می‌شود. آرام، رسمی، بدونِ عدد.',
-    usage: 'تیزرِ افتتاحیه، دعوت‌نامهٔ رسمی، معرفیِ سالن و رویداد.',
-    capabilities: [
-      'ورودِ خط‌به‌خط با زیرخطِ کشیده (پکِ تایپوگرافی)',
-      'محوِ سینمایی و ورودِ «از پایین»',
-      'پوستهٔ «سرمه‌ای» با لهجهٔ طلاییِ مات',
-      'دو پردهٔ کوتاه، بدونِ شلوغی',
-    ],
-    needs: ['نامِ رویداد و زمان', 'سه بندِ کوتاه'],
-    shape: 'wide',
-    easing: 'dramatic',
-    make: royalTeaser,
   },
 ];
 

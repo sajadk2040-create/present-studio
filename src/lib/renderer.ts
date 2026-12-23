@@ -82,6 +82,7 @@ import {
   type ZoomFlow,
   type ZoomState,
 } from './zoomFlow';
+import { itemKitAt, kitPoseAt, titleHighlightBand, titleHighlightProgress } from './animKit';
 import {
   itemEnterAt,
   itemExitAt,
@@ -3081,15 +3082,58 @@ export class StageRenderer {
    * تنظیم شود». اگر برای آن آیتم افکتی انتخاب نشده باشد `active: false` و حالتِ
    * خنثی برمی‌گردد، پس ظاهرِ پروژه‌های قدیمی عیناً حفظ می‌شود.
    */
+  /** پایانِ نمایشِ یک آیتم: شروع + مدتِ نمایشش، وگرنه پایانِ صحنه */
+  private itemEndAt(scene: Scene, index: number, from: number): number {
+    const raw = scene.itemDuration?.[index];
+    const duration = Number(raw);
+    const end = Number.isFinite(duration) && duration > 0 ? from + duration : scene.duration;
+    return Math.max(from + 0.15, end);
+  }
+
+  /** کیت/افکتِ یک آیتم در لحظهٔ `local` (۲٫۷٫۰) */
+  private itemFxAt(
+    scene: Scene,
+    index: number,
+    appear: number,
+    fade: number,
+    local: number,
+  ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean } {
+    const from = sceneItemStart(scene, index);
+    return this.itemFxPose(scene, index, appear, fade, local, from, this.itemEndAt(scene, index, from));
+  }
+
   private itemFxPose(
     scene: Scene,
     index: number,
     appear: number,
     fade: number,
+    local = 0,
+    from = 0,
+    end = 0,
   ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean } {
     const enter = itemEnterAt(scene, index);
     const exit = itemExitAt(scene, index);
+    /**
+     * کیتِ حرکت (۲٫۷٫۰): اگر برای این آیتم کیت تعریف شده باشد، همان حکم می‌کند
+     * و افکتِ قدیمی (`itemAnim`/`itemExit`) کنار می‌رود تا دو انیمیشن روی هم
+     * نیفتند. اگر کیت نباشد، رفتارِ همهٔ نسخه‌های قبل دقیقاً همان می‌ماند.
+     */
+    const kit = itemKitAt(scene, index);
     const neutral: OverlayPose = { alpha: 1, dx: 0, dy: 0, scale: 1, squash: 1 };
+    if (kit) {
+      const pose = kitPoseAt(kit, local, from, Math.max(from + 0.1, end || scene.duration || local));
+      if (!pose.active) return { ...neutral, active: false, hasEnter: false, hasExit: false };
+      return {
+        alpha: pose.alpha,
+        dx: pose.dx,
+        dy: pose.dy,
+        scale: pose.scale,
+        squash: pose.squash,
+        active: true,
+        hasEnter: Boolean(kit.enter),
+        hasExit: Boolean(kit.exit),
+      };
+    }
     if (!enter && !exit) {
       return { ...neutral, active: false, hasEnter: false, hasExit: false };
     }
@@ -11870,7 +11914,7 @@ export class StageRenderer {
        * افکتِ کاتالوگِ همین سطر (۲٫۰٫۵۳). بی‌افکت ⇒ همان «برخاستنِ ۲۶ پیکسلی»
        * قبلی؛ با افکت ⇒ جای آن را افکتِ انتخابی می‌گیرد.
        */
-      const fxRaw = this.itemFxPose(scene, index, appear, durationFade);
+      const fxRaw = this.itemFxAt(scene, index, appear, durationFade, local);
       const fx = cardsStill ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       const slide = fx.hasEnter ? 0 : (1 - appear) * 26;
       const exitX = -exit * (STAGE_W * 0.55);
@@ -12978,7 +13022,7 @@ export class StageRenderer {
       /** افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) — با «زوم کارت» و بزرگ‌نماییِ کارتِ فعال جمع می‌شود */
       const fade = this.itemDurationFade(scene, index, sceneItemStart(scene, index), local);
       if (fade <= 0.001) return;
-      const fxRaw = this.itemFxPose(scene, index, appear, fade);
+      const fxRaw = this.itemFxAt(scene, index, appear, fade, local);
       const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       const lift = (fx.hasEnter ? 0 : (1 - appear) * 26) + fx.dy;
       const active = index === activeIndex ? clamp(local / 1.2) : 0;
@@ -13442,7 +13486,7 @@ export class StageRenderer {
        * افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) — روی همان بزرگ‌نماییِ کارت سوار
        * می‌شود، پس با «زوم کارت‌ها» هم جمع می‌شود.
        */
-      const fxRaw = this.itemFxPose(scene, index, appear, durationFade);
+      const fxRaw = this.itemFxAt(scene, index, appear, durationFade, local);
       const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : durationFade) * fx.alpha;
@@ -13682,7 +13726,7 @@ export class StageRenderer {
       if (durationFade <= 0.001) return;
 
       /** افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) — خاموشِ کارت‌ها، بدونِ اسکیل (۲٫۰٫۶۵) */
-      const fxRaw = this.itemFxPose(scene, index, appear, durationFade);
+      const fxRaw = this.itemFxAt(scene, index, appear, durationFade, local);
       const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : durationFade) * fx.alpha * fadeOut;
@@ -13831,13 +13875,29 @@ export class StageRenderer {
 
       // عنوان کارت همیشه دیده می‌شود؛ در حالت بسته وسط نوار بالا می‌نشیند
       const titleY = y + 31 + 47 * pose.open + lift;
-      const sweep = customParts ? highlightProgress(stat, 'title', elapsedHere) : 0;
+      /**
+       * نوارِ هایلایتِ عنوان (۲٫۷٫۰): اگر برای این کارت تنظیم شده باشد، رنگ،
+       * ضخامت، گردی و جهتِ خودش را دارد؛ وگرنه همان نوارِ پیش‌فرضِ نسخه‌های قبل.
+       */
+      const titleHl = stat.titleHighlight ?? null;
+      const sweep = titleHl
+        ? titleHighlightProgress(titleHl, elapsedHere)
+        : customParts
+          ? highlightProgress(stat, 'title', elapsedHere)
+          : 0;
       withPart('title', () => {
         if (sweep > 0.001) {
           const full = Math.min(cardW - 60, 210);
-          rr(ctx, x + cardW - 30 - full * sweep, titleY - 22, full * sweep, 30, 14);
-          ctx.fillStyle = hexToRgba(accent, 0.22);
-          ctx.fill();
+          if (titleHl) {
+            const band = titleHighlightBand(titleHl, sweep, full, 30);
+            rr(ctx, x + cardW - 30 - full + band.x, titleY - 22 + band.y, band.w, band.h, band.radius);
+            ctx.fillStyle = hexToRgba(titleHl.color?.trim() || accent, 0.24);
+            ctx.fill();
+          } else {
+            rr(ctx, x + cardW - 30 - full * sweep, titleY - 22, full * sweep, 30, 14);
+            ctx.fillStyle = hexToRgba(accent, 0.22);
+            ctx.fill();
+          }
         }
         drawText(ctx, stat.label, x + cardW - 30, titleY, {
           size: 18,

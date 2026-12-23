@@ -490,6 +490,28 @@ export interface StatFlow {
   gap: number;
 }
 
+/**
+ * «هایلایتِ عنوانِ کارت» (۲٫۷٫۰).
+ *
+ * خواستهٔ کاربر: «هایلایت‌ها هم قابلِ استفاده باشند؛ از کدام جهت، چه رنگی، گردیِ
+ * گوشه‌ها چقدر». قبلاً این نوار با رنگ و گردیِ ثابت رسم می‌شد؛ حالا هر کارت
+ * می‌تواند رنگ، ضخامت، گردی، جهت و زمان‌بندیِ خودش را داشته باشد.
+ */
+export interface TitleHighlight {
+  /** رنگِ نوار؛ خالی = رنگِ لهجهٔ صحنه */
+  color: string;
+  /** گردیِ گوشهٔ نوار (۸ تا ۳۰) */
+  radius: number;
+  /** ضخامت نسبت به ارتفاعِ متن (۰٫۶ تا ۱٫۶) */
+  thickness: number;
+  /** جهتِ کشیده‌شدن: از پایانِ سطر، از شروعِ سطر، یا از وسط */
+  dir: 'start' | 'end' | 'center';
+  /** مکث از ورودِ کارت (ثانیه) */
+  delay: number;
+  /** مدتِ کشیده‌شدنِ نوار (ثانیه) */
+  duration: number;
+}
+
 export interface StatItem {
   label: string;
   value: string;
@@ -508,6 +530,8 @@ export interface StatItem {
   scale?: number | null;
   /** رنگِ اختصاصیِ بدنهٔ همین کارت (۲٫۱٫۳) */
   tint?: string | null;
+  /** نوارِ هایلایتِ عنوانِ همین کارت (۲٫۷٫۰) */
+  titleHighlight?: TitleHighlight | null;
   /** گردیِ گوشهٔ همین کارت بر حسبِ واحدِ صحنه (۸ تا ۴۰) */
   radius?: number | null;
   /** سایهٔ نرم پشتِ کارت (۲٫۱٫۳) */
@@ -532,6 +556,45 @@ export interface StatItem {
     /** مدتِ خروج، ثانیه (۰٫۳ تا ۱٫۵) */
     exitDuration?: number;
   } | null;
+}
+
+/** مرحله‌های «کیتِ حرکت» (۲٫۷٫۰) */
+export type KitEnterFx = 'fade' | 'slide' | 'rise' | 'pop' | 'zoom' | 'flip';
+export type KitExitFx = 'fade' | 'slide' | 'shrink' | 'drop';
+/** جهت: start/end = افقی (چپ/راست بر اساسِ جهتِ نوشتار)، up/down = عمودی */
+export type KitDir = 'start' | 'end' | 'up' | 'down';
+/** بازشدن: کشوییِ عمودی (unfold) یا بزرگ‌شدن از مرکز (grow) */
+export type KitRevealMode = 'off' | 'unfold' | 'grow';
+
+export interface KitEnterStep {
+  fx: KitEnterFx;
+  dir: KitDir;
+  /** مدتِ ورود (ثانیه) */
+  duration: number;
+  /** مکث پیش از شروعِ ورود (ثانیه) */
+  delay: number;
+}
+
+export interface KitRevealStep {
+  mode: KitRevealMode;
+  duration: number;
+  delay: number;
+}
+
+export interface KitExitStep {
+  fx: KitExitFx;
+  dir: KitDir;
+  duration: number;
+  delay: number;
+}
+
+export interface ItemKit {
+  enter?: KitEnterStep | null;
+  /** از حالتِ بسته به باز (کشویی/بزرگ‌شدن) */
+  open?: KitRevealStep | null;
+  /** از باز به بسته، پیش از خروج */
+  close?: KitRevealStep | null;
+  exit?: KitExitStep | null;
 }
 
 export interface BaseScene {
@@ -720,6 +783,15 @@ export interface BaseScene {
    * افکتِ ورود/خروجِ هر آیتم، هم‌تراز با `itemTiming`/`itemDuration`
    * (۲٫۰٫۵۳). خالی/`null` یعنی همان رفتارِ خودکارِ قبلی.
    */
+  /**
+   * «کیتِ حرکتِ» هر آیتم (۲٫۷٫۰).
+   *
+   * خواستهٔ کاربر: «یک toolkit برای هر بخش… ورود، بازشدن، بسته‌شدن، خروج و
+   * ترتیب». این رکورد همان چهار مرحله را برای هر آیتمِ صحنه نگه می‌دارد؛
+   * نبودنش = همان رفتارِ نسخه‌های قبل. رندرر و پنل هر دو از `lib/animKit.ts`
+   * می‌خوانند تا عددِ تنظیمات و عددِ اجرا یکی باشد.
+   */
+  itemKit?: (ItemKit | null)[] | null;
   itemAnim?: (OverlayAnim | null)[] | null;
   itemExit?: (OverlayExit | null)[] | null;
   /**

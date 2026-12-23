@@ -104,8 +104,8 @@ add(
   PRESET_CATEGORIES.includes('motion') && Boolean(PRESET_CATEGORY_LABELS.motion),
   PRESET_CATEGORIES.join('، '),
 );
-add('بیست‌وهفت نمونه در پنل هست', motionPresets.length === 27, `${motionPresets.length} نمونه`);
-add('بیست‌وهفت رکورد در کتابخانه هست', MOTION_EXAMPLES.length === 27, `${MOTION_EXAMPLES.length} رکورد`);
+add('بیست‌وچهار نمونه در پنل هست', motionPresets.length === 24, `${motionPresets.length} نمونه`);
+add('بیست‌وچهار رکورد در کتابخانه هست', MOTION_EXAMPLES.length === 24, `${MOTION_EXAMPLES.length} رکورد`);
 
 const ids = motionPresets.map((preset) => preset.id);
 add('شناسه‌ی نمونه‌ها یکتاست', new Set(ids).size === ids.length, `${new Set(ids).size}/${ids.length}`);

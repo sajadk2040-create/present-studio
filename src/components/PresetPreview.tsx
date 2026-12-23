@@ -61,18 +61,28 @@ export function PresetPreview({ preset, base, onClose, onInsert }: PresetPreview
     return index < 0 ? Math.max(0, spans.length - 1) : index;
   }, [spans, time]);
 
-  /* اندازهٔ بوم با عرضِ کادر هم‌گام می‌شود */
+  /*
+   * اندازهٔ بوم (۲٫۷٫۰): هم عرضِ کادر و هم **سقفِ ارتفاع** را می‌شمارد.
+   * ایرادِ کاربر: «اندازهٔ تصویر خیلی بزرگ‌تر از محتواست». دلیلش این بود که
+   * ارتفاع فقط از عرض می‌آمد، پس قالبِ ۹:۱۶ تا ۱۵۰۰ پیکسل قد می‌کشید و پنجره
+   * را می‌ترکاند. حالا از هر دو سو محدود می‌شود و بوم وسط‌چین می‌نشیند.
+   */
   useEffect(() => {
     const box = boxRef.current;
-    if (!box || typeof ResizeObserver === 'undefined') return;
+    if (!box) return;
     const measure = () => {
-      const width = box.clientWidth || 720;
+      const maxH = Math.max(240, Math.min(window.innerHeight * 0.56, 560));
+      const width = Math.max(200, Math.min(box.clientWidth || 720, Math.round(maxH * ratio)));
       setSize({ w: width, h: Math.round(width / ratio) });
     };
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    return () => observer.disconnect();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(box);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, [ratio]);
 
   /* حلقهٔ پخش: هر فریم با رندررِ اصلی کشیده می‌شود */
@@ -164,7 +174,12 @@ export function PresetPreview({ preset, base, onClose, onInsert }: PresetPreview
 
         <div className="modal-body preset-preview-body">
           <div className="preset-preview-frame" ref={boxRef}>
-            <canvas ref={canvasRef} className="preset-preview-canvas" aria-hidden="true" />
+            <canvas
+              ref={canvasRef}
+              className="preset-preview-canvas"
+              style={size.w ? { width: `${size.w}px`, height: `${size.h}px` } : undefined}
+              aria-hidden="true"
+            />
           </div>
 
           <div className="preset-preview-bar">

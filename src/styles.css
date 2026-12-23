@@ -407,7 +407,13 @@ button {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--sidebar-w, 372px) minmax(0, 1fr);
+  /*
+   * ستونِ سوم (۲٫۷٫۰): دستگیرهٔ باز/بسته‌کردنِ پنل ستونِ خودش را دارد.
+   * خواستهٔ کاربر: «دکمهٔ جمع‌کردنِ پنل روی قسمت‌های دیگر می‌افتد». قبلاً
+   * position:absolute بود و روی بوم/نوارِ زمان می‌نشست؛ حالا یک ستونِ ۲۴ پیکسلی
+   * بینِ پنل و صحنه است، پس هیچ‌وقت روی محتوا نمی‌افتد.
+   */
+  grid-template-columns: var(--sidebar-w, 372px) 24px minmax(0, 1fr);
   /* باز/جمع‌شدنِ پنل، نرم و فقط روی همین ستون (۲٫۰٫۶۱) */
   transition: grid-template-columns 0.18s ease;
   --sidebar-w: 372px;
@@ -1045,14 +1051,15 @@ html[dir='rtl'] .timeline-playhead {
 
 /* فلشِ چسبیده به لبهٔ پنل: تنها کلیدِ باز/بسته (۲٫۰٫۶۱) */
 .panel-handle {
-  position: absolute;
+  /* ستونِ خودش را دارد؛ فقط وسطِ همان ستون می‌نشیند (۲٫۷٫۰) */
+  position: relative;
   z-index: 45;
-  top: 44%;
-  inset-inline-start: clamp(0px, calc(var(--sidebar-w) - 12px), calc(100% - 12px));
-  transform: translateY(-50%);
+  order: -1;
+  align-self: center;
+  justify-self: center;
   display: grid;
   place-items: center;
-  width: 26px;
+  width: 22px;
   height: 52px;
   padding: 0;
   border: 1px solid var(--border-strong);
@@ -1060,10 +1067,7 @@ html[dir='rtl'] .timeline-playhead {
   background: rgba(11, 17, 27, 0.94);
   color: var(--muted);
   cursor: pointer;
-  transition:
-    inset-inline-start 0.18s ease,
-    color 0.15s ease,
-    background 0.15s ease;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
   backdrop-filter: blur(10px);
   box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.9);
 }
@@ -1120,7 +1124,7 @@ html[dir='rtl'] .timeline-playhead {
 }
 
 .sidebar {
-  order: -1;
+  order: -2;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -2805,7 +2809,7 @@ kbd {
 @media (max-width: 1180px) {
   .workspace {
     --sidebar-w: 330px;
-    grid-template-columns: var(--sidebar-w, 330px) minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-w, 330px) 24px minmax(0, 1fr);
   }
 
   .brand-text span,
@@ -11436,7 +11440,10 @@ body.is-scene-dragging * {
 }
 
 .preset-preview-frame {
+  display: flex;
+  justify-content: center;
   overflow: hidden;
+  padding: 6px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: #05070c;
@@ -11444,8 +11451,8 @@ body.is-scene-dragging * {
 
 .preset-preview-canvas {
   display: block;
-  width: 100%;
-  height: auto;
+  max-width: 100%;
+  border-radius: 10px;
 }
 
 .preset-preview-bar {
@@ -11529,4 +11536,47 @@ body.is-scene-dragging * {
   background: transparent;
   color: var(--muted);
   font-size: var(--fs-md);
+}
+
+/* ---------- کیتِ حرکتِ هر آیتم (۲٫۷٫۰) ---------- */
+
+.motion-kit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.motion-kit-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.motion-kit-preset {
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-align: start;
+}
+
+.motion-kit-preset:hover {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+  color: var(--text);
+}
+
+.motion-kit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.16);
 }

@@ -30,7 +30,8 @@
     "tts:assets": "node scripts/model-asset-check.mjs",
     "tts:chain": "node scripts/speech-chain-check.mjs",
     "motion:check": "node scripts/motion-library-check.mjs",
-    "motion:sheet": "node scripts/motion-review-sheet.mjs"
+    "motion:sheet": "node scripts/motion-review-sheet.mjs",
+    "kit:check": "node scripts/anim-kit-check.mjs"
   },
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",

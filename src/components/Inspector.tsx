@@ -211,6 +211,8 @@ import {
   KIND_LABEL,
   IconButton,
 } from './primitives';
+import { MotionKitEditor } from './MotionKitEditor';
+import { DEFAULT_TITLE_HIGHLIGHT, HIGHLIGHT_DIR_LABELS, HIGHLIGHT_LIMITS } from '../lib/animKit';
 import { sceneCaps } from '../lib/sceneCaps';
 import {
   DEFAULT_ZOOM_FLOW,
@@ -622,6 +624,16 @@ export function Inspector({
       })()}
         </>
       ) : null}
+
+      {/*
+        «کیتِ حرکت» (۲٫۷٫۰): ورود، بازشدن، بسته‌شدن و خروجِ هر آیتم — همان
+        toolkit‌ای که کاربر خواست، برای هر آیتمِ این صحنه و نه فقط کارت‌های شاخص.
+      */}
+      <div className="divider" />
+      <div className="panel-title small">
+        <SparkIcon size={15} /> کیتِ حرکتِ هر آیتم
+      </div>
+      <MotionKitEditor scene={scene} onPatch={patch} />
 
       {caps.choreo ? (
         <>
@@ -2973,6 +2985,129 @@ function StatsFields({
                 onChange(next);
               }}
             />
+            {/*
+              هایلایتِ عنوانِ کارت (۲٫۷٫۰): رنگ، ضخامت، گردی، جهت و زمان‌بندی.
+              خواستهٔ کاربر: «هایلایت‌ها هم قابلِ تنظیم باشند؛ از کدام جهت، چه
+              رنگی، گردیِ گوشه‌ها چقدر».
+            */}
+            <Toggle
+              label="نوارِ هایلایتِ عنوان"
+              hint="پشتِ عنوانِ همین کارت، نوارِ رنگی کشیده می‌شود"
+              checked={Boolean(stat.titleHighlight)}
+              onChange={(on) => {
+                const next = [...scene.stats];
+                next[index] = {
+                  ...stat,
+                  titleHighlight: on ? { ...DEFAULT_TITLE_HIGHLIGHT } : null,
+                };
+                onChange(next);
+              }}
+            />
+            {stat.titleHighlight ? (
+              <>
+                <Field label="جهتِ نوار">
+                  <Select
+                    value={stat.titleHighlight.dir}
+                    onChange={(event) => {
+                      const next = [...scene.stats];
+                      next[index] = {
+                        ...stat,
+                        titleHighlight: {
+                          ...stat.titleHighlight!,
+                          dir: event.target.value as 'start' | 'end' | 'center',
+                        },
+                      };
+                      onChange(next);
+                    }}
+                  >
+                    {(['end', 'start', 'center'] as const).map((dir) => (
+                      <option key={dir} value={dir}>
+                        {HIGHLIGHT_DIR_LABELS[dir]}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="رنگِ نوار" hint="خالی = رنگِ لهجهٔ صحنه">
+                  <input
+                    className="input"
+                    type="color"
+                    value={stat.titleHighlight.color || scene.accent || '#38e8c8'}
+                    onChange={(event) => {
+                      const next = [...scene.stats];
+                      next[index] = {
+                        ...stat,
+                        titleHighlight: { ...stat.titleHighlight!, color: event.target.value },
+                      };
+                      onChange(next);
+                    }}
+                  />
+                </Field>
+                <Slider
+                  label="گردیِ گوشهٔ نوار"
+                  value={Math.round(stat.titleHighlight.radius)}
+                  min={HIGHLIGHT_LIMITS.radius.min}
+                  max={HIGHLIGHT_LIMITS.radius.max}
+                  step={HIGHLIGHT_LIMITS.radius.step}
+                  format={(value) => `${toFa(Math.round(value))} پیکسل`}
+                  onChange={(value) => {
+                    const next = [...scene.stats];
+                    next[index] = {
+                      ...stat,
+                      titleHighlight: { ...stat.titleHighlight!, radius: Math.round(value) },
+                    };
+                    onChange(next);
+                  }}
+                />
+                <Slider
+                  label="ضخامتِ نوار"
+                  value={Math.round(stat.titleHighlight.thickness * 100)}
+                  min={HIGHLIGHT_LIMITS.thickness.min * 100}
+                  max={HIGHLIGHT_LIMITS.thickness.max * 100}
+                  step={HIGHLIGHT_LIMITS.thickness.step * 100}
+                  format={(value) => `${toFa(Math.round(value))}٪`}
+                  onChange={(value) => {
+                    const next = [...scene.stats];
+                    next[index] = {
+                      ...stat,
+                      titleHighlight: { ...stat.titleHighlight!, thickness: value / 100 },
+                    };
+                    onChange(next);
+                  }}
+                />
+                <Slider
+                  label="مکث قبل از نوار"
+                  value={Math.round(stat.titleHighlight.delay * 100)}
+                  min={HIGHLIGHT_LIMITS.delay.min * 100}
+                  max={HIGHLIGHT_LIMITS.delay.max * 100}
+                  step={HIGHLIGHT_LIMITS.delay.step * 100}
+                  format={(value) => `${toFa((value / 100).toFixed(2)).replace('.', '٫')} ثانیه`}
+                  onChange={(value) => {
+                    const next = [...scene.stats];
+                    next[index] = {
+                      ...stat,
+                      titleHighlight: { ...stat.titleHighlight!, delay: value / 100 },
+                    };
+                    onChange(next);
+                  }}
+                />
+                <Slider
+                  label="مدتِ کشیده‌شدن"
+                  value={Math.round(stat.titleHighlight.duration * 100)}
+                  min={HIGHLIGHT_LIMITS.duration.min * 100}
+                  max={HIGHLIGHT_LIMITS.duration.max * 100}
+                  step={HIGHLIGHT_LIMITS.duration.step * 100}
+                  format={(value) => `${toFa((value / 100).toFixed(2)).replace('.', '٫')} ثانیه`}
+                  onChange={(value) => {
+                    const next = [...scene.stats];
+                    next[index] = {
+                      ...stat,
+                      titleHighlight: { ...stat.titleHighlight!, duration: value / 100 },
+                    };
+                    onChange(next);
+                  }}
+                />
+              </>
+            ) : null}
             <Slider
               label="اندازهٔ همین کارت"
               value={Math.round((stat.scale ?? 1) * 100)}
