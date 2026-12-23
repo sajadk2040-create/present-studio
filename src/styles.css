@@ -11580,3 +11580,87 @@ body.is-scene-dragging * {
   border-radius: 12px;
   background: rgba(0, 0, 0, 0.16);
 }
+
+/* ---------- پشتهٔ افکت (۲٫۸٫۰) ---------- */
+
+.fx-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fx-layer {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+}
+
+.fx-layer.is-open {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.fx-layer-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+}
+
+.fx-layer-order {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.fx-layer-title {
+  flex: 1;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: start;
+}
+
+.fx-layer-act {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1;
+}
+
+.fx-layer-act:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.fx-layer-act:disabled {
+  opacity: 0.35;
+}
+
+.fx-layer-act.is-remove:hover {
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--border));
+  color: var(--danger);
+}
+
+.fx-layer .motion-kit-grid {
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.motion-kit-preset.is-add {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  color: var(--text);
+}

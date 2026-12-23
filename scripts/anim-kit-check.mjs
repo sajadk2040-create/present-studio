@@ -17,9 +17,16 @@ import { pathToFileURL } from 'node:url';
 const dir = await mkdtemp(path.join(tmpdir(), 'anim-kit-'));
 const entry = path.join(dir, 'entry.ts');
 const outfile = path.join(dir, 'bundle.mjs');
-await writeFile(entry, `export * from ${JSON.stringify(path.resolve('src/lib/animKit.ts'))};`);
+await writeFile(
+  entry,
+  [
+    `export * from ${JSON.stringify(path.resolve('src/lib/animKit.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/fxStack.ts'))};`,
+  ].join('\n'),
+);
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
 const kit = await import(pathToFileURL(outfile).href);
+const fx = kit;
 await rm(dir, { recursive: true, force: true });
 
 const checks = [];
@@ -113,6 +120,71 @@ add(
   'خلاصهٔ کیت برای پنل خواناست',
   kit.kitSummary(drawer).includes('ورود') && kit.kitSummary(drawer).includes('باز') && kit.kitSummary(null).includes('بدون'),
   kit.kitSummary(drawer),
+);
+
+/* ---------- ۷. پشتهٔ افکت (۲٫۸٫۰) ---------- */
+const fadeIn = { ...kit.DEFAULT_FX_LAYER, id: 'a', order: 0, kind: 'fade', mode: 'in', start: 0, duration: 1, amount: 1 };
+const zoomIn = { ...kit.DEFAULT_FX_LAYER, id: 'b', order: 1, kind: 'zoom', mode: 'in', start: 0, duration: 1, amount: 1 };
+const blurOut = { ...kit.DEFAULT_FX_LAYER, id: 'c', order: 2, kind: 'blur', mode: 'out', start: 2, duration: 1, amount: 1 };
+
+add(
+  'افکتِ «محوِ ورود» از صفر شروع می‌شود و کامل می‌شود',
+  fx.composeFx([fadeIn], 0).alpha < 0.01 && near(fx.composeFx([fadeIn], 1).alpha, 1),
+  `alpha: ${fx.composeFx([fadeIn], 0).alpha.toFixed(2)} → ${fx.composeFx([fadeIn], 1).alpha.toFixed(2)}`,
+);
+
+const stacked = fx.composeFx([fadeIn, zoomIn], 0.5);
+add(
+  'چند افکت روی هم سوار می‌شوند (هر تعداد)',
+  stacked.alpha < 1 && stacked.scale < 1 && stacked.alpha > 0.4,
+  `alpha=${stacked.alpha.toFixed(2)} · scale=${stacked.scale.toFixed(2)}`,
+);
+
+add(
+  'افکتِ «بلورِ خروج» در پایان شدید می‌شود',
+  fx.composeFx([blurOut], 0.5).blur < 0.5 && fx.composeFx([blurOut], 3).blur > 8,
+  `blur: ${fx.composeFx([blurOut], 0.5).blur.toFixed(1)} → ${fx.composeFx([blurOut], 3).blur.toFixed(1)}px`,
+);
+
+const kb = [ { ...kit.DEFAULT_FX_LAYER, id: 'k', order: 0, kind: 'kenburns', mode: 'in', start: 0, duration: 4, amount: 0.8 } ];
+add(
+  'زومِ آرام (کن‌برنز) در کلِ مدت یکنواخت بزرگ می‌شود',
+  near(fx.composeFx(kb, 0, 6).scale, 1) && fx.composeFx(kb, 6, 6).scale > 1.09,
+  `scale: ${fx.composeFx(kb, 0, 6).scale.toFixed(2)} → ${fx.composeFx(kb, 6, 6).scale.toFixed(2)}`,
+);
+
+const order = fx.normalizeFxMap({
+  'item:0': [
+    { id: 'x', kind: 'fade', order: 5, start: 0, duration: 1, amount: 1, mode: 'in', dir: 'down', easing: 'smooth' },
+    { id: 'y', kind: 'zoom', order: 1, start: 0, duration: 1, amount: 1, mode: 'in', dir: 'down', easing: 'smooth' },
+  ],
+});
+add(
+  'ترتیبِ افکت‌ها در ذخیره و بازخوانی حفظ می‌شود',
+  order && order['item:0'][0].id === 'y' && order['item:0'][1].id === 'x',
+  order ? order['item:0'].map((layer) => `${layer.id}:${layer.order}`).join(' · ') : 'null',
+);
+
+add(
+  'افکتِ نامعتبر دور ریخته می‌شود',
+  fx.normalizeFxMap({ 'scene': [{ kind: 'nope' }, null] }) === null &&
+    fx.normalizeFxMap({ 'scene': [{ id: 'z', kind: 'blur', duration: 99, amount: 5 }] })['scene'][0].duration <= 6,
+);
+
+const scene0 = { fx: null };
+const added = fx.withFxLayer(scene0, 'item:1', { ...fadeIn, id: 'q', order: 0 });
+const moved = fx.moveFxLayer(fx.withFxLayer(added, 'item:1', { ...zoomIn, id: 'r', order: 1 }), 'item:1', 'r', -1);
+const removed = fx.removeFxLayer(moved, 'item:1', 'q');
+add(
+  'افزودن، جابه‌جایی و حذفِ افکت روی همان قسمت کار می‌کند',
+  added.fx['item:1'].length === 1 && moved.fx['item:1'][0].id === 'r' && removed.fx['item:1'].length === 1 && !removed.fx['item:0'],
+  `${moved.fx['item:1'].map((layer) => layer.id).join(',')}`,
+);
+
+add(
+  'خلاصهٔ پشته برای پنل خواناست',
+  fx.fxSummary([fadeIn, zoomIn]).includes('محو') && fx.fxSummary([]).includes('بدون'),
+  fx.fxSummary([fadeIn, zoomIn]),
 );
 
 const failed = checks.filter((check) => !check.ok);

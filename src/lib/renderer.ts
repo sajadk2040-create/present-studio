@@ -83,6 +83,7 @@ import {
   type ZoomState,
 } from './zoomFlow';
 import { itemKitAt, kitPoseAt, titleHighlightBand, titleHighlightProgress } from './animKit';
+import { fxPoseFor } from './fxStack';
 import {
   itemEnterAt,
   itemExitAt,
@@ -2761,6 +2762,27 @@ export class StageRenderer {
         ctx.translate(-STAGE_W / 2, -STAGE_H / 2);
       }
     }
+    /**
+     * پشتهٔ افکتِ «کلِ صحنه» (۲٫۸٫۰): هر تعداد افکت با ترتیبِ دلخواه روی همان
+     * صحنه — محو، بلور، زوم، چرخش، کن‌برنز… . اگر هیچ افکتی تعریف نشده باشد
+     * هیچ تبدیلی اعمال نمی‌شود، پس خروجیِ پروژه‌های قدیمی همان می‌ماند.
+     */
+    const sceneFx = fxPoseFor(span.scene, 'scene', local, span.duration);
+    const sceneFxTransform =
+      sceneFx.dx !== 0 || sceneFx.dy !== 0 || Math.abs(sceneFx.scale - 1) > 0.001 || sceneFx.rotate !== 0;
+    const sceneFxOn = sceneFx.alpha < 0.999 || sceneFx.blur > 0.05 || sceneFxTransform;
+    if (sceneFxOn) {
+      ctx.save();
+      ctx.globalAlpha *= sceneFx.alpha;
+      if (sceneFx.blur > 0.05) ctx.filter = `blur(${sceneFx.blur.toFixed(2)}px)`;
+      if (sceneFxTransform) {
+        ctx.translate(STAGE_W / 2 + sceneFx.dx, STAGE_H / 2 + sceneFx.dy);
+        ctx.rotate(sceneFx.rotate);
+        ctx.scale(sceneFx.scale, sceneFx.scale);
+        ctx.translate(-STAGE_W / 2, -STAGE_H / 2);
+      }
+    }
+
     switch (span.scene.kind) {
       case 'map': {
         /*
@@ -2839,6 +2861,7 @@ export class StageRenderer {
       default:
         break;
     }
+    if (sceneFxOn) ctx.restore();
     if (animOn) ctx.restore();
     if (bodyShift) ctx.restore();
     if (scaleBody) this.uiScaleDepth -= 1;
@@ -3097,7 +3120,7 @@ export class StageRenderer {
     appear: number,
     fade: number,
     local: number,
-  ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean } {
+  ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean; blur: number } {
     const from = sceneItemStart(scene, index);
     return this.itemFxPose(scene, index, appear, fade, local, from, this.itemEndAt(scene, index, from));
   }
@@ -3110,7 +3133,7 @@ export class StageRenderer {
     local = 0,
     from = 0,
     end = 0,
-  ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean } {
+  ): OverlayPose & { active: boolean; hasEnter: boolean; hasExit: boolean; blur: number } {
     const enter = itemEnterAt(scene, index);
     const exit = itemExitAt(scene, index);
     /**
@@ -3120,33 +3143,60 @@ export class StageRenderer {
      */
     const kit = itemKitAt(scene, index);
     const neutral: OverlayPose = { alpha: 1, dx: 0, dy: 0, scale: 1, squash: 1 };
+    /** پشتهٔ افکتِ همین آیتم (۲٫۸٫۰) — روی کیت یا افکتِ قدیمی سوار می‌شود */
+    const stackPose = fxPoseFor(scene, `item:${index}`, local, Math.max(from + 0.1, end || scene.duration || local));
+    const stackOn =
+      stackPose.alpha < 0.999 ||
+      stackPose.blur > 0.05 ||
+      stackPose.dx !== 0 ||
+      stackPose.dy !== 0 ||
+      Math.abs(stackPose.scale - 1) > 0.001 ||
+      Math.abs(stackPose.squash - 1) > 0.001;
+    const mergeStack = (pose: OverlayPose) =>
+      stackOn
+        ? {
+            alpha: pose.alpha * stackPose.alpha,
+            dx: pose.dx + stackPose.dx,
+            dy: pose.dy + stackPose.dy,
+            scale: pose.scale * stackPose.scale,
+            squash: pose.squash * stackPose.squash,
+            blur: stackPose.blur,
+          }
+        : { ...pose, blur: 0 };
     if (kit) {
       const pose = kitPoseAt(kit, local, from, Math.max(from + 0.1, end || scene.duration || local));
-      if (!pose.active) return { ...neutral, active: false, hasEnter: false, hasExit: false };
-      return {
+      const merged = mergeStack({
         alpha: pose.alpha,
         dx: pose.dx,
         dy: pose.dy,
         scale: pose.scale,
         squash: pose.squash,
+      });
+      return {
+        ...merged,
         active: true,
         hasEnter: Boolean(kit.enter),
         hasExit: Boolean(kit.exit),
       };
     }
     if (!enter && !exit) {
-      return { ...neutral, active: false, hasEnter: false, hasExit: false };
+      if (stackOn) {
+        return { ...mergeStack(neutral), active: true, hasEnter: false, hasExit: false };
+      }
+      return { ...neutral, blur: 0, active: false, hasEnter: false, hasExit: false };
     }
     const t = clamp(appear, 0, 1);
     const out = clamp(1 - fade, 0, 1);
     const a = enter ? overlayEnterPose(enter, t, true) : neutral;
     const b = exit ? overlayExitPose(exit, out, true) : neutral;
     return {
-      alpha: a.alpha * b.alpha,
-      dx: a.dx + b.dx,
-      dy: a.dy + b.dy,
-      scale: a.scale * b.scale,
-      squash: a.squash * b.squash,
+      ...mergeStack({
+        alpha: a.alpha * b.alpha,
+        dx: a.dx + b.dx,
+        dy: a.dy + b.dy,
+        scale: a.scale * b.scale,
+        squash: a.squash * b.squash,
+      }),
       active: true,
       hasEnter: Boolean(enter),
       hasExit: Boolean(exit),
@@ -11924,6 +11974,8 @@ export class StageRenderer {
       // هاور روی یک مورد: نوار پشت سطر روشن می‌شود و شماره پررنگ
       ctx.save();
       ctx.globalAlpha *= exitAlpha * (fx.hasExit ? 1 : durationFade) * fx.alpha;
+      /* بلورِ پشتهٔ افکت (۲٫۸٫۰) — با save/restore خودِ آیتم برمی‌گردد */
+      if (fx.blur > 0.05) ctx.filter = `blur(${fx.blur.toFixed(2)}px)`;
       if (rowScale !== 1) this.scaleAbout(STAGE_W / 2, y + 20, rowScale);
       if (fx.scale !== 1 || fx.squash !== 1) {
         // مرکزِ همان کادرِ سطر، تا «ترکیدن/چرخش» از مرکز خودش باز شود
@@ -13029,6 +13081,8 @@ export class StageRenderer {
       const hovered = this.hovering(x, y + lift, grid.w, grid.h);
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : fade) * fx.alpha;
+      /* بلورِ پشتهٔ افکت (۲٫۸٫۰) — با save/restore خودِ آیتم برمی‌گردد */
+      if (fx.blur > 0.05) ctx.filter = `blur(${fx.blur.toFixed(2)}px)`;
       // کارت فعال کمی بزرگ‌تر می‌شود تا فوکس فقط به بلور وابسته نباشد
       const bump = still ? 1 : 1 + 0.028 * active;
       this.scaleAbout(
@@ -13490,6 +13544,8 @@ export class StageRenderer {
       const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : durationFade) * fx.alpha;
+      /* بلورِ پشتهٔ افکت (۲٫۸٫۰) — با save/restore خودِ آیتم برمی‌گردد */
+      if (fx.blur > 0.05) ctx.filter = `blur(${fx.blur.toFixed(2)}px)`;
       this.scaleAbout(
         x + cardW / 2,
         y + cardH / 2 + lift,
@@ -13730,6 +13786,8 @@ export class StageRenderer {
       const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : durationFade) * fx.alpha * fadeOut;
+      /* بلورِ پشتهٔ افکت (۲٫۸٫۰) — با save/restore خودِ آیتم برمی‌گردد */
+      if (fx.blur > 0.05) ctx.filter = `blur(${fx.blur.toFixed(2)}px)`;
       this.scaleAbout(
         x + cardW / 2,
         y + cardHNow / 2 + lift,

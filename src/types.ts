@@ -558,6 +558,38 @@ export interface StatItem {
   } | null;
 }
 
+/** ---------- پشتهٔ افکت (۲٫۸٫۰) ---------- */
+
+/** انواعِ افکتی که می‌شود به هر قسمت اضافه کرد — هر تعداد و به هر ترتیب */
+export type FxKind =
+  | 'fade'
+  | 'blur'
+  | 'zoom'
+  | 'slide'
+  | 'rotate'
+  | 'unfold'
+  | 'pop'
+  | 'kenburns';
+
+/** جهتِ حرکت/ورود برای افکت‌های جابه‌جاشونده */
+export type FxMode = 'in' | 'out';
+export type FxEasing = 'linear' | 'smooth' | 'snappy' | 'dramatic' | 'gentle';
+
+export interface FxLayer {
+  id: string;
+  kind: FxKind;
+  /** ترتیب در پشته (۰ = اول) */
+  order: number;
+  /** شروع نسبت به ابتدای نمایشِ همان قسمت (ثانیه) */
+  start: number;
+  duration: number;
+  /** شدت (۰ تا ۱) */
+  amount: number;
+  mode: FxMode;
+  dir: KitDir;
+  easing: FxEasing;
+}
+
 /** مرحله‌های «کیتِ حرکت» (۲٫۷٫۰) */
 export type KitEnterFx = 'fade' | 'slide' | 'rise' | 'pop' | 'zoom' | 'flip';
 export type KitExitFx = 'fade' | 'slide' | 'shrink' | 'drop';
@@ -792,6 +824,11 @@ export interface BaseScene {
    * می‌خوانند تا عددِ تنظیمات و عددِ اجرا یکی باشد.
    */
   itemKit?: (ItemKit | null)[] | null;
+  /**
+   * پشتهٔ افکت (۲٫۸٫۰): برای هر «قسمت» هر تعداد افکت با ترتیبِ دلخواه.
+   * کلیدها: `scene` (کلِ صحنه)، `item:0`، `item:1`، … (کارت/ردیف/ستون).
+   */
+  fx?: Record<string, FxLayer[]> | null;
   itemAnim?: (OverlayAnim | null)[] | null;
   itemExit?: (OverlayExit | null)[] | null;
   /**

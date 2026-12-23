@@ -212,6 +212,7 @@ import {
   IconButton,
 } from './primitives';
 import { MotionKitEditor } from './MotionKitEditor';
+import { FxStackEditor } from './FxStackEditor';
 import { DEFAULT_TITLE_HIGHLIGHT, HIGHLIGHT_DIR_LABELS, HIGHLIGHT_LIMITS } from '../lib/animKit';
 import { sceneCaps } from '../lib/sceneCaps';
 import {
@@ -634,6 +635,10 @@ export function Inspector({
         <SparkIcon size={15} /> کیتِ حرکتِ هر آیتم
       </div>
       <MotionKitEditor scene={scene} onPatch={patch} />
+      <div className="panel-title small">
+        <SparkIcon size={15} /> پشتهٔ افکت (هر تعداد، با ترتیب)
+      </div>
+      <FxStackEditor scene={scene} onPatch={patch} />
 
       {caps.choreo ? (
         <>
