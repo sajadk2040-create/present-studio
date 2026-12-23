@@ -30,6 +30,8 @@ import {
 import { MEDIA_STYLE_LIMITS, mediaFrameStyle, withMediaStyle } from '../lib/mediaStyle';
 import { LookClipBar } from './LookClipBar';
 import type { LookPasteMode, LookSnapshot } from '../lib/lookClip';
+import { fxLayersFor, fxSummary } from '../lib/fxStack';
+import type { FxLayer } from '../types';
 import { toFa } from '../lib/timeline';
 import type { Scene } from '../types';
 
@@ -41,6 +43,7 @@ export function SelectionInspector({
   look = null,
   onCopyLook,
   onPasteLook,
+  onPreviewFx,
 }: {
   scene: Scene;
   context: SelectionContext;
@@ -51,10 +54,19 @@ export function SelectionInspector({
   look?: LookSnapshot | null;
   onCopyLook?: () => void;
   onPasteLook?: (mode: LookPasteMode) => void;
+  /** پیش‌نمایشِ انیمیشن‌ها روی بوم (۲٫۱۹٫۰) */
+  onPreviewFx?: (layers: FxLayer[], target: string) => void;
 }) {
   const groups = context.groups;
   const [group, setGroup] = useState<SelectionGroup>(groups[0]);
   const [fxTarget, setFxTarget] = useState(context.key);
+  /**
+   * پنلِ انیمیشن‌ها بسته شروع می‌شود (۲٫۱۹٫۰): خواستهٔ کاربر «برای جلوگیری از
+   * شلوغیِ پنل، انیمیشن‌ها با زدنِ + باز شود». بالای دکمه، خلاصهٔ همین مورد
+   * (چند انیمیشن، چه چیزی) و دکمهٔ «پیش‌نمایشِ همه» هست، پس لازم نیست باز باشد
+   * تا بدانی چه داری.
+   */
+  const [fxOpen, setFxOpen] = useState(false);
   const active = groups.includes(group) ? group : groups[0];
   const textTarget = useMemo(
     () => (context.textTargetId ? textTargetAt(scene, context.textTargetId) : null),
@@ -66,6 +78,8 @@ export function SelectionInspector({
   const hasTextStyle = isStyleablePart(styleKey);
   const textStyle = partStyleOf(scene.partStyle, styleKey);
   const patch = (partial: Partial<Scene>) => onChange({ ...scene, ...partial } as Scene);
+  /** انیمیشن‌های همین هدف (۲٫۱۹٫۰) — برای خلاصهٔ بالای دکمهٔ + */
+  const fxLayers = fxLayersFor(scene, fxTarget);
   const index = context.itemIndex;
 
   /** فیلدهای ظاهرِ متن — هم برای متن‌های صحنه، هم برای کادرِ زیرنویس */
@@ -243,13 +257,50 @@ export function SelectionInspector({
               </button>
             </div>
           ) : null}
-          <FxStackEditor
-            key={fxTarget}
-            scene={scene}
-            onPatch={patch}
-            initialTarget={fxTarget}
-            stageSelection={[]}
-          />
+          {/*
+            شلوغیِ پنل (۲٫۱۹٫۰): فقط خلاصه + دو دکمه. فهرستِ لایه‌ها و کیت‌ها با
+            «+ انیمیشن» باز می‌شود و همان‌جا هم می‌شود پیش‌نمایشش کرد.
+          */}
+          <div className="sel-insp-style-head">
+            <span className="field-label">انیمیشن‌های {fxTargetLabel(fxTarget)}</span>
+            <span className="field-hint">{fxSummary(fxLayers)}</span>
+          </div>
+          <div className="sel-insp-split">
+            <button
+              type="button"
+              className="sel-insp-chip"
+              disabled={!fxLayers.length || !onPreviewFx}
+              onClick={() => onPreviewFx?.(fxLayers, fxTarget)}
+              title="همهٔ انیمیشن‌های همین مورد، پشتِ سرِ هم، روی بوم"
+            >
+              ▶ پیش‌نمایشِ همه
+            </button>
+            <button
+              type="button"
+              className={`sel-insp-chip${fxOpen ? ' is-active' : ''}`}
+              onClick={() => setFxOpen((value) => !value)}
+              aria-expanded={fxOpen}
+            >
+              {fxOpen ? 'بستن' : fxLayers.length ? `+ انیمیشن (${toFa(fxLayers.length)})` : '+ انیمیشن'}
+            </button>
+          </div>
+          {fxOpen ? (
+            <FxStackEditor
+              key={fxTarget}
+              scene={scene}
+              onPatch={patch}
+              initialTarget={fxTarget}
+              stageSelection={[]}
+              lockTarget
+              onPreview={onPreviewFx}
+            />
+          ) : (
+            <p className="field-hint">
+              {fxLayers.length
+                ? 'برای دیدن، مرتب‌کردن یا پیش‌نمایشِ تک‌تکِ انیمیشن‌ها، «+ انیمیشن» را بزن.'
+                : 'این مورد هنوز انیمیشن ندارد؛ با «+ انیمیشن» از کتابخانه یکی انتخاب کن — قبل از انتخاب هم می‌شود پیش‌نمایشش کرد.'}
+            </p>
+          )}
         </div>
       ) : null}
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { NarrationSettings, Project, Scene, SceneKind } from './types';
+import type { FxLayer, NarrationSettings, Project, Scene, SceneKind } from './types';
 import { createDemoProject } from './data/demo';
 import {
   DEFAULT_SCENE_TEMPLATES,
@@ -1321,6 +1321,48 @@ export default function App() {
     storeLook(look);
     showToast(`ظاهرِ «${selectionCtx.label}» کپی شد — هر جا خواستی بچسبانش.`);
   }, [selectedScene, selectionCtx, storeLook, showToast]);
+
+  /**
+   * پیش‌نمایشِ انیمیشن (۲٫۱۹٫۰): همان لایه‌ها با همان زمان‌بندی روی بوم پخش
+   * می‌شوند. رندرر فقط برای همان هدف پشتهٔ پیش‌نمایش را می‌خواند، پس بقیهٔ
+   * انیمیشن‌ها مزاحمِ دیدنِ این یکی نیستند.
+   */
+  const fxPreviewTimer = useRef<number | null>(null);
+  const previewFx = useCallback(
+    (target: string, layers: FxLayer[]) => {
+      const renderer = rendererRef.current;
+      if (!renderer) return;
+      if (!layers.length) {
+        showToast('این مورد هنوز انیمیشنی ندارد؛ از «+ انیمیشن» یکی اضافه کن.');
+        return;
+      }
+      if (fxPreviewTimer.current) window.clearTimeout(fxPreviewTimer.current);
+      if (player.playing) player.pause();
+      const first = Math.min(...layers.map((layer) => layer.start));
+      const from = Math.max(0, first - 0.2);
+      const lastEnd = Math.max(...layers.map((layer) => layer.start + layer.duration));
+      const sceneStart = spans[selectedIndex]?.start ?? 0;
+      renderer.setFxPreview({ target, layers });
+      player.seek(Math.min(player.total, sceneStart + from));
+      player.play();
+      const ms = Math.min(6000, Math.max(1100, (lastEnd - from + 0.45) * 1000));
+      fxPreviewTimer.current = window.setTimeout(() => {
+        renderer.setFxPreview(null);
+        player.pause();
+        fxPreviewTimer.current = null;
+      }, ms);
+    },
+    [player, spans, selectedIndex, showToast],
+  );
+
+  /** پیش‌نمایش نباید بعد از بستنِ برنامه/عوض‌شدنِ صحنه آویزان بماند */
+  useEffect(
+    () => () => {
+      if (fxPreviewTimer.current) window.clearTimeout(fxPreviewTimer.current);
+      rendererRef.current?.setFxPreview(null);
+    },
+    [],
+  );
 
   const pasteSelectionLook = useCallback(
     (mode: LookPasteMode) => {
@@ -3782,6 +3824,7 @@ export default function App() {
                     look={lookClip}
                     onCopyLook={copySelectionLook}
                     onPasteLook={pasteSelectionLook}
+                    onPreviewFx={(layers, target) => previewFx(target, layers)}
                   />
                 )
               ) : (

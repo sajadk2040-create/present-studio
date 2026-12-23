@@ -24,6 +24,7 @@ import {
   FX_MODE_LABELS,
   fxLayersFor,
   fxSummary,
+  normalizeFxLayer,
   moveFxLayer,
   newFxId,
   removeFxLayer,
@@ -39,6 +40,7 @@ import {
   applyKitToTargets,
   countByTag,
   filterFxKits,
+  kitLayers,
   makeUserKit,
   readUserKits,
   writeUserKits,
@@ -59,13 +61,15 @@ import { sceneHasImage } from '../lib/mediaStyle';
 import { KIT_DIRS, KIT_DIR_LABELS } from '../lib/animKit';
 import { OVERLAY_LABEL } from '../lib/overlays';
 import { toFa } from '../lib/timeline';
-import type { FxKind, Scene } from '../types';
+import type { FxKind, FxLayer, Scene } from '../types';
 
 export function FxStackEditor({
   scene,
   onPatch,
   stageSelection = [],
   initialTarget,
+  onPreview,
+  lockTarget = false,
 }: {
   scene: Scene;
   onPatch: (patch: Partial<Scene>) => void;
@@ -73,6 +77,14 @@ export function FxStackEditor({
   stageSelection?: string[];
   /** هدفِ اولیه — پنلِ «تنظیماتِ انتخاب» با همین باز می‌شود (۲٫۱۳٫۰) */
   initialTarget?: string;
+  /**
+   * پیش‌نمایش روی بوم (۲٫۱۹٫۰). پنل فقط فهرستِ لایه‌ها را می‌دهد و App همان
+   * چند لایه را با زمان‌بندیِ خودش پخش می‌کند؛ پس پیش‌نمایش دقیقاً همان رندرِ
+   * واقعی است، نه یک انیمیشنِ تقلیدی.
+   */
+  onPreview?: (layers: FxLayer[], target: string) => void;
+  /** در پنلِ انتخاب، فقط همین مورد هدف است؛ فهرستِ بلندِ هدف‌ها پنهان می‌شود */
+  lockTarget?: boolean;
 }) {
   const items = useMemo(
     () => sceneLayers(scene).filter((layer) => layer.kind === 'item'),
@@ -124,6 +136,12 @@ export function FxStackEditor({
     setOpen(null);
   };
 
+  /** لایه‌های یک کیت به‌شکلِ آمادهٔ پیش‌نمایش (با شناسه و ترتیب) */
+  const kitPreviewLayers = (kit: FxKit): FxLayer[] =>
+    kitLayers(kit)
+      .map((layer, index) => normalizeFxLayer({ ...layer, id: newFxId() }, index))
+      .filter((layer): layer is FxLayer => layer !== null);
+
   const saveKit = () => {
     const kit = makeUserKit(kitName, layers);
     if (!kit) return;
@@ -143,10 +161,24 @@ export function FxStackEditor({
   return (
     <div className="motion-kit">
       <div className="card-look-head">
-        <span className="field-label">پشتهٔ افکت</span>
+        <span className="field-label">
+          {lockTarget ? `انیمیشن‌های ${fxTargetLabel(target)}` : 'پشتهٔ افکت'}
+        </span>
         <span className="field-hint">{fxSummary(layers)}</span>
+        {onPreview ? (
+          <button
+            type="button"
+            className="sel-insp-chip"
+            disabled={!layers.length}
+            onClick={() => onPreview(layers, target)}
+            title="همهٔ انیمیشن‌های همین مورد، پشتِ سرِ هم، روی بوم"
+          >
+            ▶ پیش‌نمایشِ همه
+          </button>
+        ) : null}
       </div>
 
+      {!lockTarget ? (
       <Field label="روی کدام قسمت؟" hint="کلِ صحنه، هر آیتم، یا هر المانِ رویدادی (کالاوت، حلقه، چت…)">
         <Select value={target} onChange={(event) => setTarget(event.target.value)}>
           <optgroup label="صحنه">
@@ -207,8 +239,9 @@ export function FxStackEditor({
           ) : null}
         </Select>
       </Field>
+      ) : null}
 
-      {pickedTarget ? (
+      {!lockTarget && pickedTarget ? (
         <button
           type="button"
           className="fx-pick"
@@ -220,18 +253,18 @@ export function FxStackEditor({
             ? `هدفِ فعلی: ${fxTargetLabel(pickedTarget)}`
             : `انتخاب‌شده روی بوم: ${fxTargetLabel(pickedTarget)} — این را هدف کن`}
         </button>
-      ) : (
+      ) : !lockTarget ? (
         <p className="field-hint">
           روی بوم هر چیزی را که کلیک کنی (عنوان، زیرعنوان، کارت) این‌جا می‌آید و با یک
           کلیک هدفِ پشته می‌شود.
         </p>
-      )}
+      ) : null}
 
       {/*
         یک گام دقیق‌تر (۲٫۱۲٫۰): همان کارتی که روی بوم انتخاب شده، «متنش» هم هدف
         شود — تا هایلایت پشتِ حروف بنشیند، نه پشتِ کلِ کادر.
       */}
-      {pickedTarget && /^item:\d+$/.test(pickedTarget) && titleTextTargets ? (
+      {!lockTarget && pickedTarget && /^item:\d+$/.test(pickedTarget) && titleTextTargets ? (
         <button
           type="button"
           className="fx-pick"
@@ -320,6 +353,17 @@ export function FxStackEditor({
                 </span>
               </span>
             </button>
+            {onPreview ? (
+              <button
+                type="button"
+                className="fx-kit-preview"
+                onClick={() => onPreview(kitPreviewLayers(kit), target)}
+                aria-label={`پیش‌نمایشِ کیتِ ${kit.name}`}
+                title="بدونِ درج: همین کیت یک‌بار روی موردِ انتخاب‌شده اجرا می‌شود"
+              >
+                ▶
+              </button>
+            ) : null}
             {userKits.some((mine) => mine.id === kit.id) ? (
               <button
                 type="button"
@@ -392,6 +436,17 @@ export function FxStackEditor({
                 >
                   {FX_KIND_LABELS[layer.kind]} · {layer.mode === 'in' ? 'ورود' : 'خروج'}
                 </button>
+                {onPreview ? (
+                  <button
+                    type="button"
+                    className="fx-layer-act fx-layer-play"
+                    onClick={() => onPreview([layer], target)}
+                    aria-label={`پیش‌نمایشِ ${FX_KIND_LABELS[layer.kind]}`}
+                    title="فقط همین انیمیشن، روی بوم"
+                  >
+                    ▶
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="fx-layer-act"

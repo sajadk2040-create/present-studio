@@ -774,6 +774,47 @@ add(
   'null · نسخهٔ ناشناس → null',
 );
 
+/* ---------- ۱۹. پیش‌نمایشِ تک‌انیمیشن (۲٫۱۹٫۰) ---------- */
+const previewStack = kit.applyKitToTargets(
+  kit.applyKitToTargets(narrated, ['item:0'], kit.BUILTIN_FX_KITS[0], 'append'),
+  ['item:0'],
+  kit.BUILTIN_FX_KITS[1],
+  'append',
+);
+const stackAll = kit.fxLayersFor(previewStack, 'item:0');
+const onlyFirst = stackAll.filter((layer) => layer.id === stackAll[0]?.id);
+const probe = Math.max(...stackAll.map((layer) => layer.start)) + 0.12;
+const poseAll = kit.composeFx(stackAll, probe);
+const poseOne = kit.composeFx(onlyFirst, probe);
+add(
+  'پیش‌نمایشِ یک انیمیشن فقط همان لایه را می‌خواند (نه کلِ پشته)',
+  stackAll.length > 1 &&
+    onlyFirst.length === 1 &&
+    JSON.stringify(poseAll) !== JSON.stringify(poseOne),
+  `کل ${stackAll.length} لایه vs تک لایه · t=${probe.toFixed(2)}`,
+);
+
+const kitAsLayers = kit
+  .kitLayers(kit.BUILTIN_FX_KITS[0])
+  .map((layer, index) => kit.normalizeFxLayer({ ...layer, id: `preview-${index}` }, index))
+  .filter(Boolean);
+add(
+  'کیت پیش از درج هم قابلِ پیش‌نمایش است (لایه‌هایش معتبر می‌شوند)',
+  kitAsLayers.length === kit.BUILTIN_FX_KITS[0].layers.length &&
+    kitAsLayers.every((layer) => typeof layer.id === 'string'),
+  `${kit.BUILTIN_FX_KITS[0].name} → ${kitAsLayers.length} لایه`,
+);
+
+add(
+  'شدت/زمانِ پیش‌نمایش از خودِ لایه می‌آید (تک‌لایه = همان انیمیشنِ واقعی)',
+  (() => {
+    const layer = stackAll[0];
+    const pose = kit.composeFx([layer], layer.start + layer.duration / 2);
+    return Number.isFinite(pose.alpha) && layer.duration > 0;
+  })(),
+  'α متناهی',
+);
+
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) {
   console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);

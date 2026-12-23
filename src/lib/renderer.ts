@@ -30,6 +30,7 @@ import type {
   TravelMode,
   LayoutCell,
   LayoutState,
+  FxLayer,
   OrgScene,
 } from '../types';
 import { orgBoxes, orgDepths, scaleRect, type OrgBox } from './org';
@@ -83,7 +84,7 @@ import {
   type ZoomState,
 } from './zoomFlow';
 import { itemKitAt, kitPoseAt, titleHighlightBand, titleHighlightProgress } from './animKit';
-import { fxPoseFor, NEUTRAL_FX, type FxBand, type FxPose } from './fxStack';
+import { composeFx, fxPoseFor, NEUTRAL_FX, type FxBand, type FxPose } from './fxStack';
 import { itemTitleKey } from './fxParts';
 import { partStyleOf } from './partStyle';
 import { mediaFrameStyle } from './mediaStyle';
@@ -1440,6 +1441,35 @@ export class StageRenderer {
    * (گالری، تصویرِ شاخص، رسانهٔ شبکهٔ اجتماعی و کلیپ) — بدونِ تکرارِ منطق.
    */
   private mediaFrame = { radius: 22, blur: 0, dim: 0 };
+
+  /** پیش‌نمایشِ یک/چند انیمیشن روی بوم؛ `null` یعنی برگشتن به حالتِ عادی */
+  setFxPreview(preview: { target: string; layers: FxLayer[] } | null): void {
+    this.fxPreview = preview && preview.layers.length ? preview : null;
+  }
+
+  /**
+   * همان `fxPoseFor`، ولی اگر پیش‌نمایشی برای همین هدف فعال باشد، پشتهٔ
+   * پیش‌نمایش را می‌خواند. همهٔ جای‌های رندرر از همین رد می‌شوند، پس «پیش‌نمایشِ
+   * تک‌انیمیشن» دقیقاً همان مسیرِ رندرِ واقعی را طی می‌کند.
+   */
+  private fxPose(
+    scene: { fx?: Record<string, FxLayer[]> | null },
+    target: string,
+    local: number,
+    end = 0,
+  ): FxPose {
+    const preview = this.fxPreview;
+    if (preview && preview.target === target) {
+      return composeFx(preview.layers, local, end);
+    }
+    return fxPoseFor(scene, target, local, end);
+  }
+  /**
+   * «پیش‌نمایشِ یک انیمیشن» (۲٫۱۹٫۰): وقتی پنل می‌خواهد فقط یک لایه — یا فقط
+   * همان چیزی که هنوز اضافه نشده — را نشان دهد، پشتهٔ افکتِ همین هدف با این
+   * فهرست جایگزین می‌شود. `null` = همان پشتهٔ واقعیِ صحنه.
+   */
+  private fxPreview: { target: string; layers: FxLayer[] } | null = null;
   /** حس حرکت و گوشه‌های گرد این پروژه (از تنظیمات پروژه) */
   private motion: MotionSettings = normalizeMotion(null);
   /** شخصیت کارت شیشه‌ای همین پوسته (از ۱٫۷۸٫۰) */
@@ -2776,7 +2806,7 @@ export class StageRenderer {
      * صحنه — محو، بلور، زوم، چرخش، کن‌برنز… . اگر هیچ افکتی تعریف نشده باشد
      * هیچ تبدیلی اعمال نمی‌شود، پس خروجیِ پروژه‌های قدیمی همان می‌ماند.
      */
-    const sceneFx = fxPoseFor(span.scene, 'scene', local, span.duration);
+    const sceneFx = this.fxPose(span.scene, 'scene', local, span.duration);
     /** ظاهرِ تصویر/رسانهٔ همین صحنه/پنجره (۲٫۱۶٫۰) */
     this.mediaFrame = mediaFrameStyle(span.scene.mediaStyle);
     const sceneFxTransform =
@@ -3283,7 +3313,7 @@ export class StageRenderer {
     const kit = itemKitAt(scene, index);
     const neutral: OverlayPose = { alpha: 1, dx: 0, dy: 0, scale: 1, squash: 1 };
     /** پشتهٔ افکتِ همین آیتم (۲٫۸٫۰) — روی کیت یا افکتِ قدیمی سوار می‌شود */
-    const stackPose = fxPoseFor(scene, `item:${index}`, local, Math.max(from + 0.1, end || scene.duration || local));
+    const stackPose = this.fxPose(scene, `item:${index}`, local, Math.max(from + 0.1, end || scene.duration || local));
     const stackOn =
       stackPose.alpha < 0.999 ||
       stackPose.blur > 0.05 ||
@@ -4198,7 +4228,7 @@ export class StageRenderer {
       const headingSize = Math.round(44 * (headingStyle.scale ?? 1));
       const headingWeight = headingStyle.weight ?? 800;
       const headingColor = headingStyle.color || (lightMap ? '#0b1220' : pal.ink);
-      const headingBand = fxPoseFor(scene, 'heading', this.localTime).band;
+      const headingBand = this.fxPose(scene, 'heading', this.localTime).band;
       if (headingBand) {
         this.drawTextBand(
           headingBand,
@@ -4268,7 +4298,7 @@ export class StageRenderer {
       const subtitleWeight = subtitleStyle.weight ?? 400;
       const subtitleColor =
         subtitleStyle.color || (lightMap ? 'rgba(11,18,32,0.78)' : pal.inkDim);
-      const subtitleBand = fxPoseFor(scene, 'subtitle', this.localTime).band;
+      const subtitleBand = this.fxPose(scene, 'subtitle', this.localTime).band;
       if (subtitleBand) {
         this.drawTextBand(
           subtitleBand,
@@ -10710,7 +10740,7 @@ export class StageRenderer {
        * نوارهای هایلایتِ ردیفِ جدول (۲٫۱۲٫۰): یکی پشتِ کلِ ردیف و یکی دقیقاً
        * پشتِ خانهٔ اول (متنِ عنوانِ همان ردیف) — همان دو کلیدی که پنل نشان می‌دهد.
        */
-      const rowBoxBand = fxPoseFor(scene, `item:${rowIndex}`, local).band;
+      const rowBoxBand = this.fxPose(scene, `item:${rowIndex}`, local).band;
       if (rowBoxBand) {
         this.drawFxBand(rowBoxBand, { x: cardX + 2, y: y + 2, w: cardW - 4, h: rowH - 4 }, accent);
       }
@@ -10719,7 +10749,7 @@ export class StageRenderer {
       const cellSize = Math.round(23 * (cellStyle.scale ?? 1));
       const cellWeight = cellStyle.weight ?? (hovered ? 700 : 600);
       const cellColor = cellStyle.color || pal.ink;
-      const rowTitleBand = fxPoseFor(scene, itemTitleKey(rowIndex), local).band;
+      const rowTitleBand = this.fxPose(scene, itemTitleKey(rowIndex), local).band;
       row.forEach((cell, colIndex) => {
         if (!cell) return;
         if (colIndex === 0 && rowTitleBand) {
@@ -12277,7 +12307,7 @@ export class StageRenderer {
       const rowTextWeight = rowTextStyle.weight ?? (emphasized ? 700 : 500);
       const rowTextColor = rowTextStyle.color || (emphasized ? accent : pal.ink);
       /* نوارِ هایلایتِ «متنِ همین ردیف» (۲٫۱۱٫۰) — هم‌قد و هم‌عرضِ خودِ متن */
-      const rowTitleBand = fxPoseFor(scene, itemTitleKey(index), local).band;
+      const rowTitleBand = this.fxPose(scene, itemTitleKey(index), local).band;
       if (rowTitleBand) {
         this.drawParagraphBand(
           rowTitleBand,
@@ -12619,7 +12649,7 @@ export class StageRenderer {
        * (`overlay:<id>`)، پس کال‌اوت و حلقه و چت هم مثلِ کارت‌ها هر تعداد افکت
        * و هر ترتیبی می‌گیرند.
        */
-      const stack = fxPoseFor(scene, `overlay:${item.id}`, local - start, visible);
+      const stack = this.fxPose(scene, `overlay:${item.id}`, local - start, visible);
       this.drawOverlayItem(item, this.ease(t), pal, accent, {
         alpha: opacity,
         exit,
@@ -13879,7 +13909,7 @@ export class StageRenderer {
       const statTextSize = Math.round(18 * (statTextStyle.scale ?? 1));
       const statTextWeight = statTextStyle.weight ?? 600;
       const statTextColor = statTextStyle.color || pal.inkDim;
-      const statLabelBand = fxPoseFor(scene, itemTitleKey(index), local).band;
+      const statLabelBand = this.fxPose(scene, itemTitleKey(index), local).band;
       if (statLabelBand) {
         this.drawTextBand(
           statLabelBand,
@@ -14257,7 +14287,7 @@ export class StageRenderer {
       const cardTextWeight = cardTextStyle.weight ?? 600;
       const cardTextColor = cardTextStyle.color || pal.inkDim;
       /* عنوانِ همین کارت (۲٫۱۱٫۰): نوار هم‌قدِ متن، نه کادرِ ثابت */
-      const cardTitleBand = fxPoseFor(scene, itemTitleKey(index), local).band;
+      const cardTitleBand = this.fxPose(scene, itemTitleKey(index), local).band;
       if (cardTitleBand) {
         this.drawTextBand(
           cardTitleBand,
@@ -14948,7 +14978,7 @@ export class StageRenderer {
     const captionSize = Math.round(size * (captionStylePart.scale ?? 1));
     const captionWeight = captionStylePart.weight ?? 500;
     const captionColor = captionStylePart.color || pal.ink;
-    const captionBand = fxPoseFor(scene, 'caption', local).band;
+    const captionBand = this.fxPose(scene, 'caption', local).band;
     if (captionBand) {
       this.drawParagraphBand(
         captionBand,

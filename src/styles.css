@@ -11993,6 +11993,31 @@ body.is-scene-dragging * {
   background: rgba(0, 0, 0, 0.14);
 }
 
+.fx-layer-play {
+  color: color-mix(in srgb, var(--accent) 70%, var(--text));
+}
+
+.fx-kit-preview {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.fx-kit-preview:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.fx-kit-preview:disabled {
+  opacity: 0.4;
+}
+
 .sel-insp-look {
   padding: 6px 0;
   border-bottom: 1px solid var(--border);
