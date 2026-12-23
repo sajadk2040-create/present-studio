@@ -58,6 +58,8 @@ import {
   supportsItemTitleText,
 } from '../lib/fxParts';
 import { sceneHasImage } from '../lib/mediaStyle';
+import { describeLook } from '../lib/lookClip';
+import type { LookKit } from '../lib/lookKits';
 import { FxLayerTrack } from './FxLayerTrack';
 import { FxStackTimeline } from './FxStackTimeline';
 import { fxTrackSpan } from '../lib/fxTrack';
@@ -84,6 +86,10 @@ export function FxStackEditor({
   onCaptureFrames,
   chosenSide = null,
   onKeepSide,
+  lookKits = [],
+  onSaveLookKit,
+  onApplyLookKit,
+  onDeleteLookKit,
   lockTarget = false,
 }: {
   scene: Scene;
@@ -108,6 +114,11 @@ export function FxStackEditor({
   /** طرفی که کاربر «نگه داشت» (۲٫۲۵٫۰) */
   chosenSide?: 'before' | 'after' | null;
   onKeepSide?: (target: string, side: 'before' | 'after') => void;
+  /** کیت‌های ظاهر: حالتِ نام‌دار (افکت + استایل + قاب) — ۲٫۲۶٫۰ */
+  lookKits?: LookKit[];
+  onSaveLookKit?: (target: string, name: string) => void;
+  onApplyLookKit?: (target: string, kit: LookKit) => void;
+  onDeleteLookKit?: (id: string) => void;
   /** در پنلِ انتخاب، فقط همین مورد هدف است؛ فهرستِ بلندِ هدف‌ها پنهان می‌شود */
   lockTarget?: boolean;
 }) {
@@ -124,6 +135,8 @@ export function FxStackEditor({
   const [savedName, setSavedName] = useState('');
   /** نمای هم‌زمانِ همهٔ نوارها روی یک محور (۲٫۲۱٫۰) */
   const [timelineOpen, setTimelineOpen] = useState(false);
+  /** نامِ کیتِ ظاهر که در حالِ ساخته‌شدن است (۲٫۲۶٫۰) */
+  const [lookKitName, setLookKitName] = useState('');
   /** آخرین کیتی که درج شد؛ دکمهٔ «روی بقیهٔ آیتم‌ها» همین را پخش می‌کند */
   const [activeKit, setActiveKit] = useState<FxKit>(BUILTIN_FX_KITS[0]);
   const layers = fxLayersFor(scene, target);
@@ -310,6 +323,71 @@ export function FxStackEditor({
               <figcaption className="fx-frame-time">{describeKeyframe(frame.time)}</figcaption>
             </figure>
           ))}
+        </div>
+      ) : null}
+
+      {onSaveLookKit ? (
+        <div className="fx-look-kits">
+          <div className="card-look-head">
+            <span className="field-label">کیت‌های ظاهر</span>
+            <span className="field-hint">
+              {toFa(lookKits.length)} کیت — افکت + استایل + قاب، با یک نام
+            </span>
+          </div>
+          <div className="fx-kit-save">
+            <input
+              className="input"
+              type="text"
+              placeholder="نامِ کیتِ ظاهر… مثلاً «کارتِ طلایی»"
+              value={lookKitName}
+              maxLength={40}
+              onChange={(event) => setLookKitName(event.target.value)}
+            />
+            <button
+              type="button"
+              className="fx-kit-save-btn"
+              disabled={!lookKitName.trim()}
+              onClick={() => {
+                onSaveLookKit(target, lookKitName);
+                setLookKitName('');
+              }}
+              title="حالتِ فعلیِ همین قسمت — افکت‌ها، اندازه/رنگ/وزن و قابِ تصویر — ذخیره می‌شود"
+            >
+              ذخیرهٔ این حالت
+            </button>
+          </div>
+          {lookKits.length ? (
+            <div className="sel-insp-split">
+              {lookKits.map((kit) => (
+                <span key={kit.id} className="fx-look-kit">
+                  <button
+                    type="button"
+                    className="sel-insp-chip"
+                    title={describeLook(kit.look)}
+                    onClick={() => onApplyLookKit?.(target, kit)}
+                  >
+                    {kit.name}
+                  </button>
+                  {onDeleteLookKit ? (
+                    <button
+                      type="button"
+                      className="fx-kit-del-inline"
+                      onClick={() => onDeleteLookKit(kit.id)}
+                      aria-label={`حذفِ کیتِ ظاهرِ ${kit.name}`}
+                      title="حذف از کتابخانه"
+                    >
+                      ✕
+                    </button>
+                  ) : null}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="field-hint">
+              هر ظاهری که پسندیدی، همین‌جا نام‌دار کن تا در صحنه‌های دیگر هم با یک
+              کلیک درج شود.
+            </p>
+          )}
         </div>
       ) : null}
 

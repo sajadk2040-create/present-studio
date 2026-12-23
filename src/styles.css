@@ -11993,6 +11993,36 @@ body.is-scene-dragging * {
   background: rgba(0, 0, 0, 0.14);
 }
 
+.fx-look-kits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.fx-look-kit {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.fx-kit-del-inline {
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.fx-kit-del-inline:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.fx-kit-del-inline:disabled {
+  opacity: 0.4;
+}
+
 .fx-compare {
   display: flex;
   flex-direction: column;

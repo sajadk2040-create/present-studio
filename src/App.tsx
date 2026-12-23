@@ -136,8 +136,18 @@ import { toFa } from './lib/timeline';
 import { selectionContext } from './lib/selectionContext';
 import { revealForLayer, targetStartTime } from './lib/layerTargets';
 import { keyframeTimes, type Keyframe } from './lib/keyframes';
+import {
+  makeLookKit,
+  readLookKits,
+  removeLookKit,
+  styleKeyForTarget,
+  upsertLookKit,
+  writeLookKits,
+  type LookKit,
+} from './lib/lookKits';
 import { fxTrackSpan } from './lib/fxTrack';
 import { fxLayersFor } from './lib/fxStack';
+import { fxTargetLabel } from './lib/fxParts';
 import {
   applyLook,
   applySceneLook,
@@ -1437,6 +1447,57 @@ export default function App() {
       }
     },
     [selectedScene, spans, selectedIndex, project, showToast],
+  );
+
+  /**
+   * «کیتِ ظاهر» (۲٫۲۶٫۰): حالتِ فعلیِ همین قسمت با یک نام در کتابخانه ذخیره
+   * می‌شود و بعداً روی هر قسمتی با یک کلیک می‌نشیند.
+   */
+  const [lookKits, setLookKits] = useState<LookKit[]>(() => readLookKits());
+  const commitLookKits = useCallback((next: LookKit[]) => {
+    setLookKits(next);
+    writeLookKits(next);
+  }, []);
+
+  const saveLookKit = useCallback(
+    (target: string, name: string) => {
+      if (!selectedScene) return;
+      const styleKey = styleKeyForTarget(selectedScene, target);
+      const look = captureLook(selectedScene, target, styleKey, fxTargetLabel(target));
+      const kit = makeLookKit(name, look);
+      if (!kit) {
+        showToast('این قسمت ظاهرِ جدا ندارد؛ چیزی برای ذخیره نیست.');
+        return;
+      }
+      commitLookKits(upsertLookKit(lookKits, kit));
+      showToast(`«${kit.name}» در کیت‌های ظاهر ذخیره شد.`);
+    },
+    [selectedScene, lookKits, commitLookKits, showToast],
+  );
+
+  const applyLookKit = useCallback(
+    (target: string, kit: LookKit) => {
+      if (!selectedScene) return;
+      const styleKey = styleKeyForTarget(selectedScene, target);
+      updateScene(
+        applyLook(
+          selectedScene,
+          { keys: [target], styleKeys: styleKey ? [styleKey] : [], media: target === 'media' },
+          kit.look,
+          'replace',
+        ),
+      );
+      showToast(`«${kit.name}» روی ${fxTargetLabel(target)} نشست.`);
+    },
+    [selectedScene, updateScene, showToast],
+  );
+
+  const deleteLookKit = useCallback(
+    (id: string) => {
+      commitLookKits(removeLookKit(lookKits, id));
+      showToast('کیت از کتابخانه حذف شد.');
+    },
+    [lookKits, commitLookKits, showToast],
   );
 
   /**
@@ -3937,6 +3998,10 @@ export default function App() {
                     onCaptureFrames={captureKeyframes}
                     chosenFrameSide={chosenSide}
                     onKeepFrames={keepFrameSide}
+                    lookKits={lookKits}
+                    onSaveLookKit={saveLookKit}
+                    onApplyLookKit={applyLookKit}
+                    onDeleteLookKit={deleteLookKit}
                   />
                 )
               ) : (

@@ -32,6 +32,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/lookClip.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxTrack.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/keyframes.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/lookKits.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -1051,6 +1052,45 @@ add(
     return cleared.fx == null && cleared.partStyle == null && cleared.mediaStyle == null;
   })(),
   'fx/partStyle/mediaStyle = null',
+);
+
+/* ---------- ۲۶. کیتِ ظاهر (۲٫۲۶٫۰) ---------- */
+const goldKit = kit.makeLookKit('کارتِ طلایی', look, 1000);
+add(
+  'از یک حالت، کیتِ ظاهرِ نام‌دار ساخته می‌شود (با شناسه و زمان)',
+  goldKit && goldKit.name === 'کارتِ طلایی' && goldKit.look.partStyle.scale === 1.25 && goldKit.at === 1000,
+  goldKit ? `${goldKit.name} · ${kit.describeLook(goldKit.look)}` : 'null',
+);
+
+add(
+  'کیتِ بی‌نام یا خالی ساخته نمی‌شود',
+  kit.makeLookKit('   ', look) === null && kit.makeLookKit('خالی', kit.captureLook(narrated, 'heading', 'heading')) === null,
+  'نامِ خالی → null · ظاهرِ خالی → null',
+);
+
+const kitList = kit.upsertLookKit(kit.upsertLookKit([], goldKit), { ...goldKit, id: 'look-2', at: 2000 });
+const replacedKit = kit.upsertLookKit(kitList, { ...goldKit, id: 'look-3', at: 3000 });
+add(
+  'کیتِ هم‌نام جایگزین می‌شود (فهرست پر از تکرار نمی‌شود)',
+  kitList.length === 1 && replacedKit.length === 1 && replacedKit[0].at === 3000,
+  '۱ کیت پس از دو ذخیره با همان نام',
+);
+
+add(
+  'حذف و سالم‌سازیِ کتابخانه درست کار می‌کند',
+  kit.removeLookKit(replacedKit, 'look-3').length === 0 &&
+    kit.normalizeLookKits([{ name: 'الف', look, at: 5 }, { name: '', look }, { bad: true }]).length === 1 &&
+    kit.normalizeLookKits('خراب').length === 0,
+  'حذف → ۰ · نامعتبر‌ها دور ریخته می‌شوند',
+);
+
+add(
+  'کلیدِ استایلِ هر هدف درست انتخاب می‌شود (کارت ← متنش)',
+  kit.styleKeyForTarget({ kind: 'bullets' }, 'item:2') === 'item:2:title' &&
+    kit.styleKeyForTarget({ kind: 'heading' }, 'caption') === 'caption' &&
+    kit.styleKeyForTarget({ kind: 'bullets' }, 'scene') === null &&
+    kit.styleKeyForTarget({ kind: 'spatial' }, 'item:1') === null,
+  'item:2 → item:2:title · caption → caption',
 );
 
 const failed = checks.filter((check) => !check.ok);

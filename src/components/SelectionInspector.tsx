@@ -33,6 +33,7 @@ import type { LookPasteMode, LookSnapshot } from '../lib/lookClip';
 import { fxLayersFor, fxSummary } from '../lib/fxStack';
 import type { FxLayer } from '../types';
 import type { Keyframe } from '../lib/keyframes';
+import type { LookKit } from '../lib/lookKits';
 import { toFa } from '../lib/timeline';
 import type { Scene } from '../types';
 
@@ -51,6 +52,10 @@ export function SelectionInspector({
   onCaptureFrames,
   chosenFrameSide = {},
   onKeepFrames,
+  lookKits = [],
+  onSaveLookKit,
+  onApplyLookKit,
+  onDeleteLookKit,
 }: {
   scene: Scene;
   context: SelectionContext;
@@ -73,6 +78,11 @@ export function SelectionInspector({
   /** کدام طرف برای هر هدف انتخاب/نگه داشته شده (۲٫۲۵٫۰) */
   chosenFrameSide?: Record<string, 'before' | 'after'>;
   onKeepFrames?: (target: string, side: 'before' | 'after') => void;
+  /** کیت‌های ظاهر (۲٫۲۶٫۰) */
+  lookKits?: LookKit[];
+  onSaveLookKit?: (target: string, name: string) => void;
+  onApplyLookKit?: (target: string, kit: LookKit) => void;
+  onDeleteLookKit?: (id: string) => void;
 }) {
   const groups = context.groups;
   const [group, setGroup] = useState<SelectionGroup>(groups[0]);
@@ -316,6 +326,10 @@ export function SelectionInspector({
               onCaptureFrames={onCaptureFrames}
               chosenSide={chosenFrameSide[fxTarget] ?? null}
               onKeepSide={onKeepFrames}
+              lookKits={lookKits}
+              onSaveLookKit={onSaveLookKit}
+              onApplyLookKit={onApplyLookKit}
+              onDeleteLookKit={onDeleteLookKit}
             />
           ) : (
             <p className="field-hint">
