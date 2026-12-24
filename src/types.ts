@@ -45,6 +45,200 @@ export interface MediaItem {
   kind?: 'image' | 'video';
 }
 
+/* ------------------------------------------------------------------ */
+/* Card Builder / Motion Editor                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * `x/y/width/height` نسبت به قاب صحنه (برای بلوک، نسبت به خودِ کارت)
+ * نرمال‌اند؛ بنابراین یک قالب در ۹:۱۶، ۱:۱ و ۱۶:۹ بدون کپیِ داده‌های
+ * تصویری قابل استفاده است. ابعاد منطقیِ خروجی جداگانه محاسبه می‌شوند.
+ */
+export type CardAspect = AspectId | 'custom';
+
+export interface CardPoint {
+  x: number;
+  y: number;
+}
+
+export interface CardVec3 {
+  /** x/y نسبت به عرض/ارتفاع هدف؛ z نسبت به ضلع کوچک‌تر قاب. */
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface CardRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type CardAxis = 'x' | 'y' | 'z' | 'custom';
+
+/**
+ * ترانسفورم سه‌بعدی یک کارت یا بلوک.
+ *
+ * `euler`: سه زاویهٔ مستقل X/Y/Z؛ `axis`: یک زاویه حول محور انتخابی یا
+ * بردار دلخواه. `pivot.x/y` نسبت به کادر هدف و `pivot.z` نسبت به ضلع
+ * کوچک‌تر قاب است. `perspective` فاصلهٔ دوربین در همان واحد است؛ صفر یعنی
+ * ارتوگرافیک.
+ */
+export interface CardTransform3D {
+  mode: 'euler' | 'axis';
+  x: number;
+  y: number;
+  z: number;
+  axis: CardAxis;
+  angle: number;
+  axisVector: CardVec3;
+  pivot: CardVec3;
+  perspective: number;
+  /** جابه‌جایی در عمق، نسبت به ضلع کوچک‌تر قاب */
+  depth: number;
+  scale: number;
+}
+
+export type CardShapeKind = 'rect' | 'ellipse' | 'line' | 'triangle' | 'polygon';
+
+export interface CardShapeSpec {
+  kind: CardShapeKind;
+  /** نقطه‌های normalized برای polygon و مورف؛ در شکل‌های آماده اختیاری */
+  points?: CardPoint[];
+}
+
+/** نتیجهٔ مورفِ ناممکن: رندرر دو شکل را crossfade می‌کند. */
+export interface CardShapeCrossfade {
+  kind: 'crossfade';
+  from: CardShapeSpec;
+  to: CardShapeSpec;
+  amount: number;
+}
+
+export type CardShapeValue = CardShapeSpec | CardShapeCrossfade;
+
+export type CardBlockKind = 'icon' | 'title' | 'text' | 'image' | 'shape';
+
+export interface CardBlock {
+  /** شناسهٔ پایدار؛ جابه‌جایی بلوک این مقدار را عوض نمی‌کند */
+  id: string;
+  kind: CardBlockKind;
+  /** جای و اندازه نسبت به کارت */
+  rect: CardRect;
+  color: string;
+  opacity: number;
+  /** شعاع گوشه نسبت به ضلع کوچک‌تر بلوک (۰ تا ۰٫۵) */
+  radius: number;
+  shape: CardShapeValue;
+  transform: CardTransform3D;
+  text?: string;
+  /** فقط ارجاع به MediaItem؛ src/data URL در بلوک ذخیره نمی‌شود */
+  mediaId?: string | null;
+  icon?: GlyphName;
+  fontSize?: number;
+  weight?: number;
+}
+
+export interface CardFrame extends CardRect {
+  aspect: CardAspect;
+}
+
+/** حالتِ ذخیره‌شدهٔ بسته یا بازِ یک کارت */
+export interface CardVisualState {
+  frame: CardFrame;
+  color: string;
+  opacity: number;
+  /** شفافیت محتوای داخل کارت؛ بدنه می‌تواند در حالت بسته دیده شود */
+  contentOpacity: number;
+  radius: number;
+  shape: CardShapeValue;
+  transform: CardTransform3D;
+}
+
+export interface BuilderCard {
+  id: string;
+  templateId?: string;
+  name: string;
+  initial: 'closed' | 'open';
+  closed: CardVisualState;
+  open: CardVisualState;
+  blocks: CardBlock[];
+}
+
+export type CardMotionProperty =
+  | 'rect'
+  | 'position'
+  | 'color'
+  | 'opacity'
+  | 'contentOpacity'
+  | 'radius'
+  | 'shape'
+  | 'transform'
+  | 'scale'
+  | 'z';
+
+export type CardMotionEasing =
+  | 'linear'
+  | 'easeIn'
+  | 'easeOut'
+  | 'easeInOut'
+  | 'smooth'
+  | 'gentle'
+  | 'snappy'
+  | 'dramatic';
+
+export type CardMotionValue =
+  | CardRect
+  | CardPoint
+  | CardVec3
+  | CardTransform3D
+  | CardShapeValue
+  | string
+  | number;
+
+export interface CardMotionKeyframe {
+  id: string;
+  /** مکان نسبی روی بازهٔ track: ۰ تا ۱ */
+  at: number;
+  value: CardMotionValue;
+  /** easingِ بازهٔ بعد از این keyframe؛ خالی = easingِ خودِ track */
+  easing?: CardMotionEasing;
+}
+
+export interface CardMotionTrack {
+  id: string;
+  target: 'card' | 'block';
+  /** شناسهٔ پایدار کارت یا بلوک */
+  targetId: string;
+  property: CardMotionProperty;
+  /** ثانیه از آغاز صحنه */
+  start: number;
+  /** ثانیه */
+  duration: number;
+  easing: CardMotionEasing;
+  keys: CardMotionKeyframe[];
+}
+
+export interface CardBuilderData {
+  version: 1;
+  cards: BuilderCard[];
+  tracks: CardMotionTrack[];
+  /** اندازهٔ قابِ دلخواه؛ فقط وقتی `aspect: 'custom'` استفاده شود. */
+  customAspect?: { width: number; height: number };
+}
+
+/** قالبِ قابلِ reuse؛ شامل recipeهای موشنِ همان کارت است */
+export interface CardTemplate {
+  id: string;
+  name: string;
+  savedAt: number;
+  card: BuilderCard;
+  tracks: CardMotionTrack[];
+  /** dimensions برای قالب با aspect: 'custom'؛ در قالب‌های آماده اختیاری. */
+  customAspect?: { width: number; height: number };
+}
+
 export type TravelMode = 'road' | 'rail' | 'air';
 
 export interface MapSceneData {
@@ -679,6 +873,11 @@ export interface ItemKit {
 export interface BaseScene {
   id: string;
   kind: SceneKind;
+  /**
+   * کارتِ ساخته‌شده در Card Builder که روی همین صحنه نمایش داده می‌شود.
+   * خالی یعنی صحنهٔ معمولی؛ شناسهٔ کارت در `project.cardBuilder` نگه داشته می‌شود.
+   */
+  cardBuilderId?: string;
   /** انیمیشن آماده‌ی ورود صحنه (از ۱٫۸۶٫۰). خالی = همان رفتار قبلی. */
   enter?: SceneAnim | null;
   /** انیمیشن آماده‌ی خروج صحنه. خالی = همان رفتار قبلی. */
@@ -1326,6 +1525,10 @@ export interface Project {
    * در پیش‌نمایش هم همان قاب نشان داده می‌شود.
    */
   aspect?: AspectId;
+  /** کارت‌ها، بلوک‌ها و ترک‌های قابلِ reuse در Card Builder. */
+  cardBuilder?: CardBuilderData;
+  /** قالب‌های ذخیره‌شده؛ شامل recipeهای موشنِ همان کارت. */
+  cardTemplates?: CardTemplate[];
   /**
    * حس حرکت و گوشه‌های گرد کل ارائه.
    * خالی = پیش‌فرض («نرم» و گوشه‌های معمول)؛ پروژه‌های قدیمی هم بدون آن کار می‌کنند.

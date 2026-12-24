@@ -74,6 +74,8 @@ import {
 } from './overlays';
 import { normalizePunch } from './punch';
 import { cardChoreo, hasCardChoreo, partExitFactor } from './cardChoreo';
+import { cardForScene, renderCardFrame } from './cardRenderer';
+import { aspectSize } from './cardMotion';
 import { STAT_PART_ORDER } from './cardParts';
 import {
   normalizeZoomFlow,
@@ -3038,6 +3040,28 @@ export class StageRenderer {
     this.drawFocusDim(span.scene, pal, alpha, local, span.duration);
     // المان‌های رویدادی بعد از فوکس می‌آیند تا روی پس‌زمینه‌ی بلور هم تیز بمانند
     this.drawOverlays(span.scene, local, alpha, pal, sceneAccent);
+
+    /** Card Builder: همان مدل و sampleMotion را روی کلِ خروجی می‌کشد. */
+    const builder = cardForScene(project, span.scene.id);
+    if (builder) {
+      // نسبتِ خودِ کارت مبنای قاب است؛ اگر با نسبت پروژه فرق داشته باشد،
+      // به‌جای کشیدگی، با preserveAspectRatio در مرکز قاب می‌نشیند.
+      const cardAspect = (builder.card.initial === 'open' ? builder.card.open : builder.card.closed).frame.aspect;
+      const logical = aspectSize(cardAspect, project.cardBuilder?.customAspect);
+      const cardScale = Math.min(cw / logical.width, ch / logical.height);
+      const cardX = (cw - logical.width * cardScale) / 2;
+      const cardY = (ch - logical.height * cardScale) / 2;
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      ctx.setTransform(cardScale, 0, 0, cardScale, cardX, cardY);
+      renderCardFrame(ctx, builder.card, builder.tracks, project.media ?? [], local, logical, {
+        background: false,
+        accent: sceneAccent,
+        theme: project.theme,
+        imageFor: (item) => this.imageFor(item),
+      });
+      ctx.restore();
+    }
 
     // نوارهای بالای قاب (برند و شماره‌ی صحنه) — در قاب تمام‌قد به لبه‌ی بالا
     ctx.setTransform(k, 0, 0, k, offsetX, frame.topY);
