@@ -14,7 +14,7 @@
  * - همهٔ عددها روی گامِ رسمیِ ۰٫۰۵ می‌نشینند (همان `snapFx`) تا با نوارِ
  *   تایم‌لاین و پنل یکی باشند.
  */
-import type { FxLayer } from '../types';
+import type { FxLayer, Project } from '../types';
 import { FX_LIMITS } from './fxStack';
 import { snapFx } from './fxTrack';
 
@@ -112,4 +112,59 @@ export function describeAutoSchedule(result: AutoScheduleResult, toFaText: (valu
   const each = result.layers.length > 1 ? ` · هر ${seconds(result.step)}` : '';
   const how = result.mode === 'beat' ? 'روی ضرب' : 'هموار';
   return `${toFaText(result.layers.length)} انیمیشن، ${how}${each} · تا ${seconds(result.lastStart)}`;
+}
+
+export interface AutoProjectResult {
+  /** پروژهٔ تازه؛ اگر انیمیشنی نبود، همان ورودی برمی‌گردد */
+  project: Project;
+  /** چند صحنه واقعاً چیده شد */
+  scenes: number;
+  /** چند لایه زمان‌بندی شد */
+  layers: number;
+  /** حالتی که واقعاً اعمال شد (اگر bpm نبود، «هموار») */
+  mode: AutoMode;
+}
+
+/**
+ * چیدمانِ خودکار برای **همهٔ صحنه‌ها** (۲٫۳۸٫۰).
+ *
+ * همان منطقِ تک‌پشته، ولی صحنه‌به‌صحنه: هر صحنه با طولِ خودش چیده می‌شود، پس
+ * صحنهٔ ۴ ثانیه‌ای و ۱۲ ثانیه‌ای هر کدام ریتمِ خودشان را می‌گیرند. صحنه‌هایی
+ * که انیمیشن ندارند دست نمی‌خورند و بقیهٔ فیلدهای پروژه هم دست‌نخورده‌اند.
+ */
+export function autoScheduleProject(
+  project: Project,
+  options: { mode: AutoMode; bpm?: number | null; beatsPerStep?: number; fill?: number },
+): AutoProjectResult {
+  let scenes = 0;
+  let layers = 0;
+  let mode: AutoMode = options.mode;
+  const nextScenes = project.scenes.map((scene) => {
+    const map = scene.fx;
+    if (!map) return scene;
+    const keys = Object.keys(map).filter((key) => (map[key]?.length ?? 0) > 0);
+    if (!keys.length) return scene;
+    const scheduled: Record<string, FxLayer[]> = { ...map };
+    let touched = 0;
+    for (const key of keys) {
+      const result = autoScheduleFx(map[key], {
+        sceneDuration: scene.duration,
+        mode: options.mode,
+        bpm: options.bpm,
+        beatsPerStep: options.beatsPerStep,
+        fill: options.fill,
+      });
+      if (!result.layers.length) continue;
+      scheduled[key] = result.layers;
+      touched += result.layers.length;
+      /** حالتِ واقعیِ اولین صحنه مرجع است؛ بقیه هم با همان سنجیده می‌شوند */
+      if (scenes === 0) mode = result.mode;
+    }
+    if (!touched) return scene;
+    scenes += 1;
+    layers += touched;
+    return { ...scene, fx: scheduled };
+  });
+  if (!scenes) return { project, scenes: 0, layers: 0, mode };
+  return { project: { ...project, scenes: nextScenes }, scenes, layers, mode };
 }

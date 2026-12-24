@@ -1393,6 +1393,95 @@ add(
   'panel/bg/chrome روشن، متن تیره',
 );
 
+/* ---------- ۳۸. چیدمانِ خودکارِ همهٔ صحنه‌ها (۲٫۳۸٫۰) ---------- */
+const multiLayer = (order) => ({
+  id: `multi-${order}`,
+  kind: 'fade',
+  order,
+  start: 0,
+  duration: 0.6,
+  amount: 0.8,
+  mode: 'in',
+  dir: 'up',
+  easing: 'smooth',
+});
+const multiSceneProject = {
+  title: 'چند صحنه',
+  subtitle: '',
+  brand: '',
+  theme: 'midnight',
+  accent: '#38e8c8',
+  scenes: [
+    { id: 's1', kind: 'title', duration: 4, fx: { scene: [multiLayer(0), multiLayer(1), multiLayer(2)] } },
+    { id: 's2', kind: 'bullets', duration: 8, fx: { 'item:0': [multiLayer(0), multiLayer(1)] } },
+    { id: 's3', kind: 'quote', duration: 6 },
+    { id: 's4', kind: 'stats', duration: 3, fx: { scene: [] } },
+  ],
+  media: [],
+  markers: [],
+};
+
+add(
+  'هر صحنه با طولِ خودش چیده می‌شود (نه با طولِ صحنهٔ اول)',
+  (() => {
+    const out = kit.autoScheduleProject(multiSceneProject, { mode: 'even' });
+    const first = out.project.scenes[0].fx.scene;
+    const second = out.project.scenes[1].fx['item:0'];
+    return (
+      out.scenes === 2 &&
+      out.layers === 5 &&
+      first[1].start < second[1].start &&
+      second[1].start <= 8 * kit.AUTO_FILL + 0.051
+    );
+  })(),
+  '۴ ثانیه و ۸ ثانیه',
+);
+
+add(
+  'صحنهٔ بی‌انیمیشن و پشتهٔ خالی دست نمی‌خورند',
+  (() => {
+    const out = kit.autoScheduleProject(multiSceneProject, { mode: 'even' });
+    return (
+      out.project.scenes[2].fx === undefined &&
+      JSON.stringify(out.project.scenes[3].fx) === JSON.stringify({ scene: [] })
+    );
+  })(),
+  'صحنهٔ ۳ و ۴',
+);
+
+add(
+  'بدونِ bpm همه‌جا «هموار» می‌شود و بقیهٔ پروژه دست‌نخورده می‌ماند',
+  (() => {
+    const out = kit.autoScheduleProject(multiSceneProject, { mode: 'beat', bpm: null });
+    return (
+      out.mode === 'even' &&
+      out.project.title === multiSceneProject.title &&
+      out.project.scenes.length === multiSceneProject.scenes.length
+    );
+  })(),
+  'حالتِ even · عنوان و تعدادِ صحنه',
+);
+
+add(
+  'روی ضرب، گامِ همهٔ صحنه‌ها از همان bpm می‌آید',
+  (() => {
+    const out = kit.autoScheduleProject(multiSceneProject, { mode: 'beat', bpm: 120 });
+    const starts = out.project.scenes[0].fx.scene.map((layer) => layer.start);
+    return out.mode === 'beat' && near(starts[1] - starts[0], 0.5);
+  })(),
+  'گام ۰٫۵',
+);
+
+add(
+  'پروژهٔ بی‌انیمیشن: همان پروژه برمی‌گردد و پیامِ «چیزی نیست»',
+  (() => {
+    const empty = { ...multiSceneProject, scenes: [{ id: 'x', kind: 'title', duration: 5 }] };
+    const out = kit.autoScheduleProject(empty, { mode: 'even' });
+    return out.scenes === 0 && out.layers === 0 && out.project === empty;
+  })(),
+  'بدونِ تغییر',
+);
+
 /* ---------- ۳۶. تضادِ رنگ و پوستهٔ رابط (۲٫۳۶٫۰) ---------- */
 add(
   'همهٔ پوسته‌ها: متن روی زمینه حداقل ۷:۱ (AAA برای متنِ بزرگ)',

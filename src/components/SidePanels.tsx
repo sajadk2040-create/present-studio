@@ -1248,6 +1248,7 @@ export function ProjectPanel({
   onPreviewStyle,
   shellMode = 'auto',
   onShellMode,
+  onAutoSchedule,
 }: {
   project: Project;
   onChange: (patch: Partial<Project>) => void;
@@ -1268,6 +1269,8 @@ export function ProjectPanel({
   /** پوستهٔ قابِ برنامه (۲٫۳۶٫۰) */
   shellMode?: ShellMode;
   onShellMode?: (mode: ShellMode) => void;
+  /** چیدمانِ خودکارِ انیمیشن‌های همهٔ صحنه‌ها (۲٫۳۸٫۰) */
+  onAutoSchedule?: (mode: 'even' | 'beat') => void;
 }) {
   const [styleName, setStyleName] = useState('');
   /** کدام کیت‌های ظاهر با این سبک بروند (۲٫۳۰٫۰) */
@@ -1347,6 +1350,42 @@ export function ProjectPanel({
         checked={project.watermark}
         onChange={(watermark) => onChange({ watermark })}
       />
+
+      <div className="divider" />
+      {onAutoSchedule ? (
+        <>
+          <div className="panel-title small">
+            <SparkIcon size={15} /> چیدمانِ انیمیشن‌ها
+          </div>
+          <p className="field-hint">
+            شروعِ همهٔ انیمیشن‌های همهٔ صحنه‌ها یک‌جا روی طولِ همان صحنه پخش می‌شود؛
+            محتوا دست‌نخورده می‌ماند و با Ctrl+Z برمی‌گردد.
+          </p>
+          <div className="fx-auto">
+            <button
+              type="button"
+              className="fx-kit-mode-btn"
+              onClick={() => onAutoSchedule('even')}
+              title="انیمیشن‌های هر صحنه، یکنواخت روی ۸۵٪ طولِ همان صحنه"
+            >
+              هموار روی همهٔ صحنه‌ها
+            </button>
+            <button
+              type="button"
+              className="fx-kit-mode-btn"
+              disabled={!project.beats?.bpm}
+              onClick={() => onAutoSchedule('beat')}
+              title={
+                project.beats?.bpm
+                  ? `روی ضربِ ${toFa(Math.round(project.beats.bpm))} ضرب در دقیقه`
+                  : 'ضربِ موسیقی روشن نیست؛ از تایم‌لاین ← ریتم روشنش کن'
+              }
+            >
+              روی ضرب
+            </button>
+          </div>
+        </>
+      ) : null}
 
       <div className="divider" />
       <div className="panel-title small">

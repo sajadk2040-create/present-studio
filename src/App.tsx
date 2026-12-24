@@ -107,6 +107,7 @@ import { PresenterPanel } from './components/PresenterPanel';
 import { CoverModal } from './components/CoverModal';
 import { StylePreview } from './components/StylePreview';
 import { readShellMode, shellTokens, writeShellMode, type ShellMode } from './lib/shellTheme';
+import { autoScheduleProject } from './lib/fxAuto';
 import { presenterState, upcomingScenes } from './lib/presenter';
 import { auditProject, qualityToText } from './lib/quality';
 import {
@@ -1573,6 +1574,27 @@ export default function App() {
       );
     },
     [project, projectStyles, lookKits, commitProjectStyles, showToast],
+  );
+
+  /** چیدمانِ خودکارِ همهٔ صحنه‌ها با یک کلیک (۲٫۳۸٫۰) */
+  const scheduleAllScenes = useCallback(
+    (mode: 'even' | 'beat') => {
+      const result = autoScheduleProject(project, {
+        mode,
+        bpm: project.beats?.bpm ?? null,
+      });
+      if (!result.scenes) {
+        showToast('هیچ صحنه‌ای انیمیشن ندارد؛ اول از پنلِ انیمیشن یکی اضافه کن.');
+        return;
+      }
+      setProject(result.project);
+      showToast(
+        `${toFa(result.scenes)} صحنه · ${toFa(result.layers)} انیمیشن، ${
+          result.mode === 'beat' ? 'روی ضرب' : 'هموار'
+        } چیده شد.`,
+      );
+    },
+    [project, showToast],
   );
 
   const useProjectStyle = useCallback(
@@ -4219,6 +4241,7 @@ export default function App() {
                 onDeleteStyle={(id) => commitProjectStyles(removeProjectStyle(projectStyles, id))}
                 shellMode={shellMode}
                 onShellMode={setShellMode}
+                onAutoSchedule={scheduleAllScenes}
               />
             ) : null}
 
