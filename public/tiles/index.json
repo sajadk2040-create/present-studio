@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-12T08:20:04.929Z",
+  "generatedAt": "2026-12-24T12:04:21.865Z",
   "source": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   "attribution": "© OpenStreetMap contributors",
   "minZoom": 10,
