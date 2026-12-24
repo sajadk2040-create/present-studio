@@ -105,6 +105,7 @@ import { ExportModal } from './components/ExportModal';
 import { QualityModal } from './components/QualityModal';
 import { PresenterPanel } from './components/PresenterPanel';
 import { CoverModal } from './components/CoverModal';
+import { StylePreview } from './components/StylePreview';
 import { presenterState, upcomingScenes } from './lib/presenter';
 import { auditProject, qualityToText } from './lib/quality';
 import {
@@ -269,6 +270,8 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
+  /** سبکی که پیش‌نمایش می‌شود (۲٫۳۳٫۰)؛ پروژه تا «اعمال» دست نمی‌خورد */
+  const [stylePreview, setStylePreview] = useState<ProjectStyle | null>(null);
   /** حالت تمرین: خاموش، داخل برنامه، یا در پنجره‌ی دوم */
   const [presenter, setPresenter] = useState<'off' | 'inline' | 'window'>('off');
   const [presenterWin, setPresenterWin] = useState<Window | null>(null);
@@ -4193,6 +4196,7 @@ export default function App() {
                 lookKits={lookKits}
                 onSaveStyle={saveProjectStyle}
                 onApplyStyle={useProjectStyle}
+                onPreviewStyle={setStylePreview}
                 onDeleteStyle={(id) => commitProjectStyles(removeProjectStyle(projectStyles, id))}
               />
             ) : null}
@@ -4257,6 +4261,19 @@ export default function App() {
           <ChartIcon size={15} />
           {toast}
         </div>
+      ) : null}
+
+      {stylePreview ? (
+        <StylePreview
+          style={stylePreview}
+          project={project}
+          startTime={spans[selectedIndex]?.start ?? 0}
+          onClose={() => setStylePreview(null)}
+          onApply={() => {
+            useProjectStyle(stylePreview);
+            setStylePreview(null);
+          }}
+        />
       ) : null}
 
       <CoverModal

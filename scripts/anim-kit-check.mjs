@@ -1299,6 +1299,47 @@ add(
   'دورِ کاملِ سبک',
 );
 
+/* ---------- ۳۳. پیش‌نمایشِ سبک پیش از اعمال (۲٫۳۳٫۰) ---------- */
+add(
+  'پیش‌نمایش فقط لایهٔ ظاهر را عوض می‌کند، نه محتوا',
+  (() => {
+    const style = kit.captureProjectStyle(styleProject, 'پیش‌نمایش', 85, []);
+    const shown = kit.applyProjectStyle(styleProject, style);
+    const appearance = ['theme', 'accent', 'aspect', 'watermark', 'showProgress', 'caption', 'motion'];
+    const changed = Object.keys({ ...styleProject, ...shown }).filter(
+      (key) => JSON.stringify(styleProject[key]) !== JSON.stringify(shown[key]),
+    );
+    return changed.every((key) => appearance.includes(key));
+  })(),
+  'فقط theme/accent/aspect/watermark/showProgress/caption/motion',
+);
+
+add(
+  'متن، صحنه‌ها و رسانه در پیش‌نمایش دست‌نخورده می‌مانند',
+  (() => {
+    const style = kit.captureProjectStyle(styleProject, 'بی‌آسیب', 86, []);
+    const shown = kit.applyProjectStyle(styleProject, style);
+    return (
+      JSON.stringify(shown.scenes) === JSON.stringify(styleProject.scenes) &&
+      JSON.stringify(shown.media) === JSON.stringify(styleProject.media) &&
+      shown.title === styleProject.title &&
+      shown.subtitle === styleProject.subtitle
+    );
+  })(),
+  'صحنه/رسانه/عنوان یکسان',
+);
+
+add(
+  'اعمالِ سبک روی پروژهٔ اصلی همان نتیجهٔ پیش‌نمایش است (تصمیم یک‌جاست)',
+  (() => {
+    const style = kit.captureProjectStyle(styleProject, 'یک‌جا', 87, []);
+    const shown = kit.applyProjectStyle(styleProject, style);
+    const applied = kit.applyProjectStyle(styleProject, kit.normalizeProjectStyle(style));
+    return JSON.stringify(shown) === JSON.stringify(applied);
+  })(),
+  'پیش‌نمایش = اعمال',
+);
+
 /* ---------- ۳۱. دوبار کلیک روی متنِ درست (۲٫۳۱٫۰) ---------- */
 const titleSceneLike = { title: 'عنوانِ بزرگ', subtitle: 'زیرعنوان' };
 add(

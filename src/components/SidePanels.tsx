@@ -1244,6 +1244,7 @@ export function ProjectPanel({
   onSaveStyle,
   onApplyStyle,
   onDeleteStyle,
+  onPreviewStyle,
 }: {
   project: Project;
   onChange: (patch: Partial<Project>) => void;
@@ -1259,6 +1260,8 @@ export function ProjectPanel({
   onSaveStyle?: (name: string, kitIds?: string[]) => void;
   onApplyStyle?: (style: ProjectStyle) => void;
   onDeleteStyle?: (id: string) => void;
+  /** پیش‌نمایشِ سبک پیش از اعمال (۲٫۳۳٫۰) */
+  onPreviewStyle?: (style: ProjectStyle) => void;
 }) {
   const [styleName, setStyleName] = useState('');
   /** کدام کیت‌های ظاهر با این سبک بروند (۲٫۳۰٫۰) */
@@ -1392,10 +1395,21 @@ export function ProjectPanel({
             <div className="sel-insp-split">
               {styles.map((style) => (
                 <span key={style.id} className="fx-look-kit">
+                  {onPreviewStyle ? (
+                    <button
+                      type="button"
+                      className="style-preview-btn"
+                      onClick={() => onPreviewStyle(style)}
+                      aria-label={`پیش‌نمایشِ سبکِ ${style.name}`}
+                      title="پیش‌نمایش پیش از اعمال — هیچ‌چیز عوض نمی‌شود"
+                    >
+                      ▶
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="sel-insp-chip"
-                    title={describeProjectStyle(style)}
+                    title={`${describeProjectStyle(style)} — کلیک = اعمال`}
                     onClick={() => onApplyStyle?.(style)}
                   >
                     {style.name}
@@ -1417,7 +1431,7 @@ export function ProjectPanel({
           ) : (
             <p className="field-hint">
               سبک فقط ظاهرِ سراسری را عوض می‌کند؛ متن، صحنه‌ها و رسانه دست‌نخورده
-              می‌مانند.
+              می‌مانند. برای دیدنِ نتیجه پیش از اعمال، ▶ کنارِ نامِ سبک را بزن.
             </p>
           )}
         </>
