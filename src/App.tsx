@@ -2258,14 +2258,30 @@ export default function App() {
 
   const deleteScene = useCallback(
     (id: string) => {
+      const deletedIndex = project.scenes.findIndex((scene) => scene.id === id);
+      if (deletedIndex < 0 || project.scenes.length <= 1) return;
+      const remaining = project.scenes.filter((scene) => scene.id !== id);
       setProject((current) => {
         if (current.scenes.length <= 1) return current;
         const scenes = current.scenes.filter((scene) => scene.id !== id);
         return { ...current, scenes };
       });
+      if (selectedId === id) {
+        const nextIndex = Math.min(deletedIndex, remaining.length - 1);
+        const next = remaining[nextIndex];
+        if (next) {
+          const nextSpan = sceneSpans({ ...project, scenes: remaining })[nextIndex];
+          setSelectedId(next.id);
+          if (nextSpan) {
+            // spanهای پروژهٔ جدید را حساب می‌کنیم تا بعد از حذف، نشانگر دقیقاً
+            // روی شروعِ صحنهٔ انتخاب‌شده بماند؛ نه روی زمانِ قدیمیِ آن.
+            player.seek(nextSpan.start + 0.02);
+          }
+        }
+      }
       showToast('صحنه حذف شد.');
     },
-    [showToast],
+    [project.scenes, selectedId, showToast, player.seek],
   );
 
   const duplicateSceneById = useCallback(

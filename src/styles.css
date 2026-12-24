@@ -1829,6 +1829,10 @@ html[dir='rtl'] .timeline-playhead {
   opacity: 1;
 }
 
+.scene-actions-visible {
+  opacity: 1;
+}
+
 /* ---------------- بازرس ---------------- */
 
 .inspector-head {
