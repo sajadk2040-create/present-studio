@@ -18,6 +18,7 @@
     "tts:lan": "python tools/chatterbox/server.py --lan",
     "build:fa-tts": "vite build --config packages/fa-tts/vite.config.ts && tsc -p packages/fa-tts/tsconfig.build.json",
     "ui:audit": "node scripts/ui-audit.mjs",
+    "shell:audit": "node scripts/shell-audit.mjs",
     "tour:check": "node scripts/tour-check.mjs",
     "tts:check": "node scripts/tts-check.mjs",
     "tts:state": "node scripts/tts-state-check.mjs",

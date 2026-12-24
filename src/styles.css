@@ -3514,7 +3514,7 @@ kbd {
 
 .stop-time-badge {
   font-size: var(--fs-xs);
-  color: #9fe8d6;
+  color: var(--accent);
   border: 1px solid var(--accent-a45);
   border-radius: 999px;
   padding: 1px 7px;
@@ -3530,7 +3530,7 @@ kbd {
 }
 
 .stop-plan-summary.is-on {
-  color: #9fe8d6;
+  color: var(--accent);
   border-right-color: var(--accent-a70);
 }
 
@@ -4186,7 +4186,7 @@ kbd {
 
 .map-quick-chip.is-active {
   border-color: var(--accent-a50);
-  color: #38e8c8;
+  color: var(--accent);
   background: var(--accent-a10);
 }
 
@@ -8950,7 +8950,7 @@ input[type='time'] {
 
 .layer-editor-badge.is-custom {
   border-color: var(--accent-a50);
-  color: #38e8c8;
+  color: var(--accent);
 }
 
 .layer-editor-grid {
@@ -9011,7 +9011,7 @@ input[type='time'] {
 }
 
 .link-btn.is-on {
-  color: #38e8c8;
+  color: var(--accent);
 }
 
 /* ---------------- تایم‌لاین آیتم‌های همان صحنه (۲٫۰٫۰) ---------------- */
