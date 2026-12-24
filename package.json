@@ -23,6 +23,7 @@
     "shell:audit": "node scripts/shell-audit.mjs",
     "tour:check": "node scripts/tour-check.mjs",
     "ci:lint": "node scripts/ci-lint.mjs",
+    "ci:guard": "node scripts/ci-guard-check.mjs",
     "tts:check": "node scripts/tts-check.mjs",
     "tts:state": "node scripts/tts-state-check.mjs",
     "tts:narration": "node scripts/tts-narration-check.mjs",

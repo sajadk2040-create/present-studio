@@ -44,3 +44,11 @@ jobs:
 
       - name: بیلد
         run: npm run build
+
+      # اطلاعی، نه بازدارنده: توکنِ خودکارِ گیت‌هاب دسترسیِ «Administration»
+      # ندارد، پس فقط می‌گوید دروازهٔ main روشن است یا کارِ دستی مانده.
+      - name: وضعیتِ دروازهٔ main (اطلاعی)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npm run ci:guard -- --summary
