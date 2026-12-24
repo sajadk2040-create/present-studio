@@ -366,6 +366,85 @@ add(
     recoloredBuilder.tracks.length === 1,
 );
 
+/* ۸. migrationِ کارت‌های ذخیره‌شده با رنگِ پیش‌فرضِ نسخهٔ قدیمی */
+const legacyThemeCard = {
+  id: 'legacy-theme-card', name: 'کارت ذخیره‌شده', initial: 'closed',
+  open: { color: '#172554', frame: { x: 0.1, y: 0.12, width: 0.8, height: 0.76, aspect: 'wide' }, radius: 0.04 },
+  closed: { color: '#0f172a', frame: { x: 0.1, y: 0.3936, width: 0.8, height: 0.18, aspect: 'wide' }, contentOpacity: 0.2, radius: 0.04 },
+  blocks: [
+    { id: 'legacy-title', kind: 'title', color: '#ffffff', text: 'عنوان ذخیره‌شده', rect: { x: 0.25, y: 0.09, width: 0.67, height: 0.15 } },
+    { id: 'legacy-text', kind: 'text', color: '#ffffff', text: 'متن ذخیره‌شده', rect: { x: 0.07, y: 0.34, width: 0.86, height: 0.42 } },
+    { id: 'legacy-shape', kind: 'shape', color: '#38e8c8', rect: { x: 0.07, y: 0.08, width: 0.3, height: 0.3 } },
+  ],
+};
+const customThemeCard = {
+  ...legacyThemeCard,
+  id: 'custom-theme-card', name: 'کارت سفارشی',
+  open: { ...legacyThemeCard.open, color: '#102030' },
+  closed: { ...legacyThemeCard.closed, color: '#203040' },
+  blocks: legacyThemeCard.blocks.map((block) => ({ ...block, id: `custom-${block.id}`, color: '#abcdef' })),
+};
+const legacyColorTrack = {
+  id: 'legacy-color-track', target: 'block', targetId: 'legacy-text', property: 'color', start: 2, duration: 3, easing: 'linear',
+  keys: [
+    { id: 'legacy-color-a', at: 0, value: '#ffffff' },
+    { id: 'legacy-color-b', at: 1, value: '#38e8c8' },
+  ],
+};
+const legacyRectTrack = {
+  id: 'legacy-rect-track', target: 'card', targetId: 'legacy-theme-card', property: 'rect', start: 4, duration: 5, easing: 'linear',
+  keys: [{ id: 'legacy-rect-a', at: 0, value: legacyThemeCard.closed.frame }, { id: 'legacy-rect-b', at: 1, value: legacyThemeCard.open.frame }],
+};
+const customColorTrack = {
+  id: 'custom-color-track', target: 'block', targetId: 'custom-legacy-text', property: 'color', start: 7, duration: 2, easing: 'linear',
+  keys: [{ id: 'custom-color-a', at: 0, value: '#abcdef' }, { id: 'custom-color-b', at: 1, value: '#123456' }],
+};
+const migratedThemeProject = model.normalizeProject(
+  {
+    ...fallback,
+    theme: 'sand', accent: '#a9743a',
+    cardBuilder: { version: 1, cards: [legacyThemeCard, customThemeCard], tracks: [legacyColorTrack, legacyRectTrack, customColorTrack] },
+    cardTemplates: [{ id: 'legacy-theme-template', name: 'قالب ذخیره‌شده', savedAt: 1, card: legacyThemeCard, tracks: [legacyColorTrack] }],
+  },
+  fallback,
+);
+const migratedPalette = model.cardThemePalette('sand', '#a9743a');
+const migratedLegacy = migratedThemeProject.cardBuilder.cards.find((entry) => entry.id === 'legacy-theme-card');
+const migratedCustom = migratedThemeProject.cardBuilder.cards.find((entry) => entry.id === 'custom-theme-card');
+add(
+  'بارگذاری پروژه رنگِ پیش‌فرضِ کارت قدیمی و بلوک‌های متن/شکل را با پالت فعال بازرنگ می‌کند',
+  migratedLegacy?.open.color === migratedPalette.surface &&
+    migratedLegacy?.closed.color === migratedPalette.closedSurface &&
+    migratedLegacy?.blocks.find((block) => block.kind === 'text')?.color === migratedPalette.ink &&
+    migratedLegacy?.blocks.find((block) => block.kind === 'shape')?.color === migratedPalette.accent,
+  JSON.stringify({ open: migratedLegacy?.open.color, text: migratedLegacy?.blocks[1].color, palette: migratedPalette }),
+);
+add(
+  'migration کارت سفارشی و رنگ keyframeهای آن را دست‌نخورده نگه می‌دارد',
+  migratedCustom?.open.color === '#102030' && migratedCustom?.closed.color === '#203040' &&
+    migratedCustom?.blocks.every((block) => block.color === '#abcdef') &&
+    migratedThemeProject.cardBuilder.tracks.find((track) => track.id === 'custom-color-track')?.keys[0].value === '#abcdef',
+);
+add(
+  'migration شناسه، محتوا، هندسه و زمان‌بندی ترک‌ها و keyframeها را حفظ می‌کند',
+  migratedLegacy?.id === 'legacy-theme-card' &&
+    migratedLegacy?.blocks[1].text === 'متن ذخیره‌شده' &&
+    JSON.stringify(migratedLegacy?.blocks[1].rect) === JSON.stringify(legacyThemeCard.blocks[1].rect) &&
+    migratedThemeProject.cardBuilder.tracks.find((track) => track.id === 'legacy-color-track')?.start === 2 &&
+    migratedThemeProject.cardBuilder.tracks.find((track) => track.id === 'legacy-color-track')?.duration === 3 &&
+    migratedThemeProject.cardBuilder.tracks.find((track) => track.id === 'legacy-color-track')?.keys[0].id === 'legacy-color-a' &&
+    migratedThemeProject.cardBuilder.tracks.find((track) => track.id === 'legacy-color-track')?.keys[1].at === 1 &&
+    migratedThemeProject.cardBuilder.tracks.find((track) => track.id === 'legacy-rect-track')?.keys[1].value.width === 0.8 &&
+    migratedThemeProject.cardBuilder.tracks.find((track) => track.id === 'legacy-color-track')?.keys[0].value === migratedPalette.ink &&
+    migratedThemeProject.cardTemplates?.[0].card.open.color === migratedPalette.surface,
+);
+const migratedAgain = model.normalizeProject(migratedThemeProject, fallback);
+add(
+  'migration در بارگذاری مجدد پایدار و تکرارشونده است',
+  migratedAgain.cardBuilder.cards.find((entry) => entry.id === 'legacy-theme-card')?.open.color === migratedPalette.surface &&
+    migratedAgain.cardBuilder.cards.find((entry) => entry.id === 'custom-theme-card')?.open.color === '#102030',
+);
+
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);
 console.log(`\n${checks.length - failed.length}/${checks.length} بررسیِ Card Motion سبز`);

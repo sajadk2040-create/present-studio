@@ -6,11 +6,20 @@
  * این تابع pure است و فقط رنگ‌ها را می‌سازد؛ متن، هندسه، رسانه، ترک‌ها و
  * keyframeهای غیررنگی دست‌نخورده می‌مانند.
  */
-import type { FxLayer, PartStyle, Project, Scene, ThemeId } from '../types';
+import type {
+  BuilderCard,
+  CardBuilderData,
+  FxLayer,
+  PartStyle,
+  Project,
+  Scene,
+  ThemeId,
+} from '../types';
 import {
   cardThemePalette,
   recolorCard,
   recolorCardBuilder,
+  tracksForCard,
   type CardThemePalette,
 } from './cardMotion';
 import { themeSpec } from './themes';
@@ -119,6 +128,70 @@ function recolorCaption(caption: Project['caption'], palette: CardThemePalette):
       ...keyword,
       color: harmony[(index + 3) % harmony.length] ?? palette.accent,
     })),
+  };
+}
+
+function colorKey(value: string | undefined): string {
+  return value?.trim().toLowerCase() ?? '';
+}
+
+/**
+ * امضای کاملِ کارتِ پیش‌فرضِ نسخه‌های قبل. فقط همین کارت‌ها در بارگذاری
+ * پروژه migration می‌شوند؛ رنگ‌های سفارشی کاربر دست‌نخورده می‌مانند.
+ */
+export function isLegacyDefaultCard(card: BuilderCard): boolean {
+  // امضای exactِ defaultCard در نسخهٔ قبل Card Builder؛ هر رنگِ سفارشیِ
+  // بدنه یا بلوک، کارت را از این migration خارج می‌کند.
+  if (colorKey(card.open?.color) !== '#172554' || colorKey(card.closed?.color) !== '#0f172a') {
+    return false;
+  }
+  return card.blocks.every((block) => {
+    const expected =
+      block.kind === 'image' || block.kind === 'shape' ? '#38e8c8' : '#ffffff';
+    return colorKey(block.color) === expected;
+  });
+}
+
+function recolorLegacyBuilder(data: CardBuilderData, palette: CardThemePalette): CardBuilderData {
+  const legacyCards = data.cards.filter(isLegacyDefaultCard);
+  if (!legacyCards.length) return data;
+  const cardsById = new Map<string, BuilderCard>();
+  const tracksById = new Map<string, CardBuilderData['tracks'][number]>();
+  for (const card of legacyCards) {
+    const tracks = tracksForCard(data, card.id);
+    const recolored = recolorCard(card, tracks, palette);
+    cardsById.set(card.id, recolored.card);
+    for (const track of recolored.tracks) tracksById.set(track.id, track);
+  }
+  return {
+    ...data,
+    cards: data.cards.map((card) => cardsById.get(card.id) ?? card),
+    tracks: data.tracks.map((track) => tracksById.get(track.id) ?? track),
+  };
+}
+
+/**
+ * migrationِ بارگذاری: کارت‌های پیش‌فرضِ قدیمی با پوستهٔ ذخیره‌شدهٔ پروژه
+ * هماهنگ می‌شوند، اما کارت‌های custom و محتوای آن‌ها دست‌نخورده می‌مانند.
+ */
+export function migrateLegacyCardTheme(project: Project): Project {
+  const hasLegacyCard =
+    project.cardBuilder?.cards.some(isLegacyDefaultCard) ||
+    project.cardTemplates?.some((template) => isLegacyDefaultCard(template.card));
+  if (!hasLegacyCard) return project;
+  const palette = cardThemePalette(project.theme, project.accent);
+  const cardBuilder = project.cardBuilder
+    ? recolorLegacyBuilder(project.cardBuilder, palette)
+    : project.cardBuilder;
+  const cardTemplates = project.cardTemplates?.map((template) => {
+    if (!isLegacyDefaultCard(template.card)) return template;
+    const recolored = recolorCard(template.card, template.tracks, palette);
+    return { ...template, card: recolored.card, tracks: recolored.tracks };
+  });
+  return {
+    ...project,
+    ...(project.cardBuilder ? { cardBuilder } : {}),
+    ...(project.cardTemplates ? { cardTemplates } : {}),
   };
 }
 

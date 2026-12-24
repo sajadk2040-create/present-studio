@@ -42,6 +42,7 @@ import type {
 import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeCardChoreo } from './cardChoreo';
 import { normalizeCardBuilder, normalizeCardTemplates } from './cardMotion';
+import { migrateLegacyCardTheme } from './projectTheme';
 import { normalizeChoreo, normalizeSceneAnim } from './anim';
 import {
   ITEM_TIMING_MAX,
@@ -1332,7 +1333,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
       }
     });
 
-  return {
+  const normalized = {
     ...fallback,
     ...input,
     version: 2,
@@ -1371,6 +1372,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
       : [],
     scenes: normalizedScenes.length ? normalizedScenes : fallback.scenes,
   } as Project;
+  return migrateLegacyCardTheme(normalized);
 }
 
 /**
