@@ -102,6 +102,28 @@ const polygonTrack = model.normalizeTrack({
 const polygon = model.sampleMotion(polygonTrack, 0.5);
 add('مورف polygon با نقاط متناظر interpolate می‌شود', polygon.kind === 'polygon' && near(polygon.points[0].x, 0.5) && near(polygon.points[2].y, 1), JSON.stringify(polygon));
 
+const freshShapeBlock = model.defaultBlock('shape', 0);
+add('بلوک شکل تازه مستطیل است نه اینکه همیشه دایره ساخته شود', freshShapeBlock.shape.kind === 'rect');
+const normalizedCorners = model.normalizeShape({ kind: 'rect', cornerRadii: [0.1, -0.2, 0.3, -0.4] });
+add(
+  'گردی و چمفر چهار گوشه مستقل در مدل شکل ذخیره می‌شوند',
+  JSON.stringify(normalizedCorners.cornerRadii) === JSON.stringify([0.1, -0.2, 0.3, -0.4]),
+  JSON.stringify(normalizedCorners),
+);
+const cornerShapeTrack = model.normalizeTrack({
+  property: 'shape', easing: 'linear',
+  keys: [
+    { at: 0, value: { kind: 'rect', cornerRadii: [0, 0, 0, 0] } },
+    { at: 1, value: { kind: 'rect', cornerRadii: [0.2, -0.2, 0.2, -0.2] } },
+  ],
+});
+const cornerShapeMiddle = model.sampleMotion(cornerShapeTrack, 0.5);
+add(
+  'انیمیشن shape مقادیر گردی و چمفر هر گوشه را interpolate می‌کند',
+  cornerShapeMiddle.kind === 'rect' && JSON.stringify(cornerShapeMiddle.cornerRadii) === JSON.stringify([0.1, -0.1, 0.1, -0.1]),
+  JSON.stringify(cornerShapeMiddle),
+);
+
 /* ۴. حالت بسته به باز روی کارت و بلوک */
 const card = model.defaultCard('wide', 'آزمون');
 card.id = 'card-test';
@@ -263,6 +285,32 @@ add(
   'direct resize keeps the opposite edge fixed',
   near(directResized.x, 0.1) && near(directResized.y, 0.1) && near(directResized.width, 0.9) && near(directResized.height, 0.85) && near(directWest.x, 0.05) && near(directWest.width, 0.85),
   JSON.stringify({ directResized, directWest }),
+);
+const cornerQuad = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+const cornerInward = model.cornerRadiusFromDrag(0, { x: 10, y: 10 }, { x: 30, y: 30 }, cornerQuad, 'nw');
+const cornerOutward = model.cornerRadiusFromDrag(0, { x: 10, y: 10 }, { x: -10, y: -10 }, cornerQuad, 'nw');
+add(
+  'drag به داخل گوشه گردی و به خارج چمفر می‌سازد',
+  cornerInward > 0 && cornerOutward < 0,
+  JSON.stringify({ cornerInward, cornerOutward }),
+);
+const cornerEdited = model.withCornerRadius(model.withCornerRadius({ kind: 'rect' }, 0.04, 'nw', 0.3), 0.04, 'se', -0.2);
+add(
+  'هر دستهٔ گوشه فقط همان گوشه را عوض می‌کند',
+  cornerEdited.kind === 'rect' && JSON.stringify(cornerEdited.cornerRadii) === JSON.stringify([0.3, 0.04, -0.2, 0.04]),
+  JSON.stringify(cornerEdited),
+);
+const uniformCorners = model.withUniformCornerRadii(cornerEdited, 0.1);
+add(
+  'گردی یکنواخت overrideهای گوشه را یکسان می‌کند',
+  uniformCorners.kind === 'rect' && JSON.stringify(uniformCorners.cornerRadii) === JSON.stringify([0.1, 0.1, 0.1, 0.1]),
+  JSON.stringify(uniformCorners),
+);
+const cornerHandle = model.cornerHandlePoint(cornerQuad, 'nw', 20);
+add(
+  'دستهٔ دایره‌ای گوشه داخل چهار گوش و جدا از دستگیرهٔ resize است',
+  cornerHandle.x > 0 && cornerHandle.y > 0 && cornerHandle.x < 50 && cornerHandle.y < 50,
+  JSON.stringify(cornerHandle),
 );
 const directBase = model.applyDirectValue({
   card: directCard,

@@ -13124,6 +13124,22 @@ body.is-scene-dragging * {
 
 .card-canvas-rotate-handle:active { cursor: grabbing; }
 
+.card-canvas-corner-handle {
+  fill: var(--chrome-solid);
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  cursor: grab;
+  pointer-events: all;
+  touch-action: none;
+}
+
+.card-canvas-corner-handle:hover,
+.card-canvas-corner-handle:active {
+  fill: var(--accent-soft);
+  cursor: grabbing;
+}
+
 .card-canvas-inline-text {
   position: absolute;
   z-index: 7;

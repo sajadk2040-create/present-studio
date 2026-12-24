@@ -102,10 +102,18 @@ export interface CardTransform3D {
 
 export type CardShapeKind = 'rect' | 'ellipse' | 'line' | 'triangle' | 'polygon';
 
+/**
+ * چهار گوشه در ترتیب nw، ne، se، sw. مقادیر normalized نسبت به ضلع
+ * کوچک‌تر قاب هستند: مثبت = گردی، صفر = گوشهٔ تیز و منفی = چمفر.
+ */
+export type CardCornerRadii = [number, number, number, number];
+
 export interface CardShapeSpec {
   kind: CardShapeKind;
   /** نقطه‌های normalized برای polygon و مورف؛ در شکل‌های آماده اختیاری */
   points?: CardPoint[];
+  /** overrideِ اختیاریِ گردی/چمفرِ هر گوشه؛ نبودن آن یعنی radius یکنواخت. */
+  cornerRadii?: CardCornerRadii;
 }
 
 /** نتیجهٔ مورفِ ناممکن: رندرر دو شکل را crossfade می‌کند. */

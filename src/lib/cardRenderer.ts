@@ -10,6 +10,7 @@ import type {
   BuilderCard,
   CardBlock,
   CardBuilderData,
+  CardCornerRadii,
   CardFrame,
   CardMotionTrack,
   CardShapeSpec,
@@ -91,26 +92,53 @@ function surface(width: number, height: number): Surface | null {
   return { canvas, ctx, width: w, height: h };
 }
 
-function roundedPath(
+/**
+ * مسیر مستطیل با چهار گوشهٔ مستقل. مقدار مثبت quadratic round و مقدار
+ * منفی خطِ chamfer می‌سازد؛ عددِ واحد برای سازگاری با پروژه‌های قدیمی است.
+ */
+function cornerPath(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   width: number,
   height: number,
-  radius: number,
+  radius: number | readonly number[],
 ): void {
-  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  const limit = Math.max(0, Math.min(width, height) / 2);
+  const values = typeof radius === 'number' ? [radius, radius, radius, radius] : radius;
+  const [nw, ne, se, sw] = [0, 1, 2, 3].map((index) =>
+    Math.max(-limit, Math.min(limit, values[index] ?? 0)),
+  ) as CardCornerRadii;
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + width - r, y);
-  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
-  ctx.lineTo(x + width, y + height - r);
-  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-  ctx.lineTo(x + r, y + height);
-  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.moveTo(x + nw, y);
+  ctx.lineTo(x + width - ne, y);
+  if (ne > 0) ctx.quadraticCurveTo(x + width, y, x + width, y + ne);
+  else if (ne < 0) ctx.lineTo(x + width, y - ne);
+  else ctx.lineTo(x + width, y);
+  ctx.lineTo(x + width, y + height - se);
+  if (se > 0) ctx.quadraticCurveTo(x + width, y + height, x + width - se, y + height);
+  else if (se < 0) ctx.lineTo(x + width - se, y + height);
+  else ctx.lineTo(x + width, y + height);
+  ctx.lineTo(x + sw, y + height);
+  if (sw > 0) ctx.quadraticCurveTo(x, y + height, x, y + height - sw);
+  else if (sw < 0) ctx.lineTo(x, y + height + sw);
+  else ctx.lineTo(x, y + height);
+  ctx.lineTo(x, y + nw);
+  if (nw > 0) ctx.quadraticCurveTo(x, y, x + nw, y);
+  else if (nw < 0) ctx.lineTo(x + nw, y);
+  else ctx.lineTo(x, y);
   ctx.closePath();
+}
+
+function pixelCornerRadii(
+  shape: CardShapeSpec,
+  radius: number,
+  width: number,
+  height: number,
+): number | CardCornerRadii {
+  if (!shape.cornerRadii) return radius;
+  const size = Math.min(width, height);
+  return shape.cornerRadii.map((value) => value * size) as CardCornerRadii;
 }
 
 function polygonPath(ctx: CanvasRenderingContext2D, points: Array<{ x: number; y: number }>, width: number, height: number): void {
@@ -159,7 +187,7 @@ function traceShape(
       break;
     case 'rect':
     default:
-      roundedPath(ctx, 0, 0, width, height, radius);
+      cornerPath(ctx, 0, 0, width, height, pixelCornerRadii(shape, radius, width, height));
       break;
   }
 }
@@ -205,7 +233,7 @@ function clipShape(ctx: CanvasRenderingContext2D, shape: CardShapeValue, width: 
     : shape;
   // یک خط باز مسیرِ clip نیست؛ برای محتوای داخلِ چنین شکلی از کادرِ
   // مستطیلی استفاده می‌کنیم تا متن/تصویر به‌طور کامل ناپدید نشود.
-  if (spec.kind === 'line') roundedPath(ctx, 0, 0, width, height, radius);
+  if (spec.kind === 'line') cornerPath(ctx, 0, 0, width, height, pixelCornerRadii(spec, radius, width, height));
   else traceShape(ctx, spec, width, height, radius);
   ctx.clip();
 }

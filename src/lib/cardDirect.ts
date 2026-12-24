@@ -9,6 +9,7 @@
 import type {
   BuilderCard,
   CardBlock,
+  CardCornerRadii,
   CardMotionProperty,
   CardMotionTrack,
   CardMotionValue,
@@ -28,6 +29,8 @@ import {
   normalizeVisualState,
   projectCardPoint,
   projectCardRect,
+  uniformCornerRadii,
+  withUniformCornerRadii,
   updateBlock,
   updateCard,
   type CardFrameSize,
@@ -36,7 +39,8 @@ import {
 
 export type CardEditTarget = { kind: 'card' | 'block'; id: string };
 export type CardHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
-export type CardDirectMode = 'move' | 'resize' | 'rotate';
+export type CardCornerHandle = 'nw' | 'ne' | 'se' | 'sw';
+export type CardDirectMode = 'move' | 'resize' | 'rotate' | 'corner';
 
 export interface CardQuadPoint {
   x: number;
@@ -57,6 +61,7 @@ export interface DirectEditResult {
 }
 
 const HANDLES: readonly CardHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+export const CARD_CORNER_HANDLES: readonly CardCornerHandle[] = ['nw', 'ne', 'se', 'sw'];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -202,6 +207,103 @@ export function handlesForSelection(): readonly CardHandle[] {
   return HANDLES;
 }
 
+/** نقطهٔ هر دستگیرهٔ resize روی چهار گوش projected. */
+export function cardHandlePoint(
+  quad: readonly CardQuadPoint[],
+  handle: CardHandle,
+): CardQuadPoint {
+  if (quad.length < 4) return { x: 0, y: 0 };
+  if (handle === 'nw') return quad[0];
+  if (handle === 'ne') return quad[1];
+  if (handle === 'se') return quad[2];
+  if (handle === 'sw') return quad[3];
+  const edge = handle === 'n'
+    ? [quad[0], quad[1]]
+    : handle === 'e'
+      ? [quad[1], quad[2]]
+      : handle === 's'
+        ? [quad[2], quad[3]]
+        : [quad[3], quad[0]];
+  return { x: (edge[0].x + edge[1].x) / 2, y: (edge[0].y + edge[1].y) / 2 };
+}
+
+/**
+ * دستهٔ دایره‌ای گوشه کمی داخل چهار گوش قرار می‌گیرد تا با دستهٔ مربعی
+ * resize همان نقطه تداخل نکند. offset در مختصات logical frame است.
+ */
+export function cornerHandlePoint(
+  quad: readonly CardQuadPoint[],
+  handle: CardCornerHandle,
+  offset = 18,
+): CardQuadPoint {
+  if (quad.length < 4) return { x: 0, y: 0 };
+  const corner = cardHandlePoint(quad, handle);
+  const center = quad.reduce(
+    (sum, point) => ({ x: sum.x + point.x / quad.length, y: sum.y + point.y / quad.length }),
+    { x: 0, y: 0 },
+  );
+  const dx = center.x - corner.x;
+  const dy = center.y - corner.y;
+  const distance = Math.hypot(dx, dy);
+  if (distance < 0.001) return corner;
+  const inset = Math.min(Math.max(0, offset), distance * 0.35);
+  return { x: corner.x + (dx / distance) * inset, y: corner.y + (dy / distance) * inset };
+}
+
+/**
+ * projectionِ drag روی جهتِ درونِ همان گوشه. مثبت = گردی و منفی = چمفر.
+ * این تابع pure است و برای آزمون‌های هندسی هم قابل استفاده است.
+ */
+export function cornerRadiusFromDrag(
+  startRadius: number,
+  start: CardQuadPoint,
+  current: CardQuadPoint,
+  quad: readonly CardQuadPoint[],
+  handle: CardCornerHandle,
+): number {
+  if (quad.length < 4) return clamp(startRadius, -0.5, 0.5);
+  const corner = cardHandlePoint(quad, handle);
+  const center = quad.reduce(
+    (sum, point) => ({ x: sum.x + point.x / quad.length, y: sum.y + point.y / quad.length }),
+    { x: 0, y: 0 },
+  );
+  const dx = center.x - corner.x;
+  const dy = center.y - corner.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 0.001) return clamp(startRadius, -0.5, 0.5);
+  const inwardX = dx / length;
+  const inwardY = dy / length;
+  const inwardDistance = (current.x - start.x) * inwardX + (current.y - start.y) * inwardY;
+  const bounds = quadBounds(quad);
+  const size = Math.max(1, Math.min(bounds.width, bounds.height));
+  return clamp(startRadius + inwardDistance / size, -0.5, 0.5);
+}
+
+/** مقدارِ همان گوشه؛ اگر override نباشد از radius یکنواخت می‌آید. */
+export function cornerRadiusAt(
+  shape: CardShapeValue,
+  radius: number,
+  handle: CardCornerHandle,
+): number {
+  const spec = shape.kind === 'crossfade' ? shape.to : shape;
+  const index = CARD_CORNER_HANDLES.indexOf(handle);
+  return spec.cornerRadii?.[index] ?? uniformCornerRadii(radius)[index];
+}
+
+/** فقط همان گوشه را عوض می‌کند و points/kind و سه گوشهٔ دیگر را حفظ می‌کند. */
+export function withCornerRadius(
+  shape: CardShapeValue,
+  radius: number,
+  handle: CardCornerHandle,
+  value: number,
+): CardShapeValue {
+  const spec = shape.kind === 'crossfade' ? shape.to : shape;
+  const corners: CardCornerRadii = spec.cornerRadii ? [...spec.cornerRadii] : uniformCornerRadii(radius);
+  const index = CARD_CORNER_HANDLES.indexOf(handle);
+  corners[index] = clamp(value, -0.5, 0.5);
+  return { ...spec, cornerRadii: corners };
+}
+
 /** نقطهٔ دستهٔ چرخش؛ بیرون از لبهٔ بالای چهار گوش و عمود بر آن. */
 export function rotateHandlePoint(quad: readonly CardQuadPoint[], offset = 34): CardQuadPoint {
   if (quad.length < 2) return { x: 0, y: -offset };
@@ -316,6 +418,7 @@ export function directPropertyFor(
 ): CardMotionProperty {
   if (mode === 'resize') return 'rect';
   if (mode === 'rotate') return 'transform';
+  if (mode === 'corner') return 'shape';
   const track = latestTrack(tracks, target, ['position', 'rect'], time);
   return track?.property ?? 'position';
 }
@@ -400,7 +503,10 @@ function patchVisualState(
       if (numeric(value) !== null) next.contentOpacity = clamp(numeric(value) ?? 0, 0, 1);
       break;
     case 'radius':
-      if (numeric(value) !== null) next.radius = clamp(numeric(value) ?? 0, 0, 0.5);
+      if (numeric(value) !== null) {
+        next.radius = clamp(numeric(value) ?? 0, 0, 0.5);
+        next.shape = withUniformCornerRadii(next.shape, next.radius);
+      }
       break;
     case 'shape':
       if (isShapeValue(value)) next.shape = clone(value);
@@ -442,7 +548,11 @@ function patchBlock(
       if (numeric(value) !== null) patch.opacity = clamp(numeric(value) ?? 0, 0, 1);
       break;
     case 'radius':
-      if (numeric(value) !== null) patch.radius = clamp(numeric(value) ?? 0, 0, 0.5);
+      if (numeric(value) !== null) {
+        const radius = clamp(numeric(value) ?? 0, 0, 0.5);
+        patch.radius = radius;
+        patch.shape = withUniformCornerRadii(block.shape, radius);
+      }
       break;
     case 'shape':
       if (isShapeValue(value)) patch.shape = clone(value);

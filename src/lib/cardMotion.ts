@@ -13,6 +13,7 @@ import type {
   CardBlock,
   CardBlockKind,
   CardBuilderData,
+  CardCornerRadii,
   CardMotionEasing,
   CardMotionKeyframe,
   CardMotionProperty,
@@ -231,6 +232,39 @@ export function defaultTransform(): CardTransform3D {
   return normalizeTransform({});
 }
 
+/** چهار مقدار گوشه را با محدودهٔ signedِ گردی/چمفر سالم‌سازی می‌کند. */
+export function normalizeCornerRadii(
+  value: unknown,
+  fallback?: CardCornerRadii,
+): CardCornerRadii | undefined {
+  if (!Array.isArray(value) || value.length !== 4) {
+    return fallback ? [...fallback] : undefined;
+  }
+  return value.map((entry, index) =>
+    number(entry, fallback?.[index] ?? 0, -0.5, 0.5),
+  ) as CardCornerRadii;
+}
+
+/** radiusِ موجود پروژه‌ها را به چهار گوشهٔ یکسان تبدیل می‌کند. */
+export function uniformCornerRadii(radius: number): CardCornerRadii {
+  const value = number(radius, 0, 0, 0.5);
+  return [value, value, value, value];
+}
+
+/**
+ * اگر radius یکنواخت تغییر کند، overrideهای گوشه را هم یکسان می‌کند تا
+ * اسلایدر «گردی یکنواخت» دوباره اثرگذار باشد.
+ */
+export function withUniformCornerRadii(shape: CardShapeValue, radius: number): CardShapeValue {
+  const corners = uniformCornerRadii(radius);
+  const update = (spec: CardShapeSpec): CardShapeSpec =>
+    spec.cornerRadii ? { ...spec, cornerRadii: [...corners] } : spec;
+  if (shape.kind === 'crossfade') {
+    return { ...shape, from: update(shape.from), to: update(shape.to) };
+  }
+  return update(shape);
+}
+
 export function normalizeShape(value: unknown, fallback?: CardShapeSpec): CardShapeSpec {
   const raw = object(value);
   const kind = CARD_SHAPE_KINDS.includes(text(raw.kind) as CardShapeKind)
@@ -241,7 +275,12 @@ export function normalizeShape(value: unknown, fallback?: CardShapeSpec): CardSh
     : fallback?.points
       ? clone(fallback.points)
       : undefined;
-  return points?.length ? { kind, points } : { kind };
+  const cornerRadii = normalizeCornerRadii(raw.cornerRadii, fallback?.cornerRadii);
+  return {
+    kind,
+    ...(points?.length ? { points } : {}),
+    ...(cornerRadii ? { cornerRadii } : {}),
+  };
 }
 
 export function normalizeShapeValue(
@@ -359,7 +398,7 @@ export function defaultBlock(
       text: kind === 'title' ? 'عنوان کارت' : kind === 'text' ? 'توضیح کوتاه و editable' : '',
       icon: 'star',
       color: kind === 'title' || kind === 'text' ? palette.ink : palette.accent,
-      shape: { kind: kind === 'shape' ? 'ellipse' : 'rect' },
+      shape: { kind: 'rect' },
     },
     index,
   );
@@ -743,9 +782,21 @@ function interpolateShape(a: CardShapeValue, b: CardShapeValue, t: number): Card
   if (a.kind !== b.kind) return { kind: 'crossfade', from: a, to: b, amount: t };
   const ap = a.points ?? [];
   const bp = b.points ?? [];
-  if (!ap.length && !bp.length) return { kind: a.kind };
+  const ac = a.cornerRadii;
+  const bc = b.cornerRadii;
+  const cornerRadii = ac || bc
+    ? (ac ?? bc)!.map((value, index) =>
+        value + ((bc ?? ac)![index] - value) * t,
+      ) as CardCornerRadii
+    : undefined;
+  const withCorners = (shape: CardShapeSpec, points?: CardPoint[]): CardShapeSpec => ({
+    ...shape,
+    ...(points ? { points } : {}),
+    ...(cornerRadii ? { cornerRadii } : {}),
+  });
+  if (!ap.length && !bp.length) return withCorners(a);
   const count = Math.max(ap.length, bp.length);
-  if (count < 3) return t < 0.5 ? a : b;
+  if (count < 3) return withCorners(t < 0.5 ? a : b);
   const sample = (points: CardPoint[], index: number): CardPoint => {
     if (!points.length) return { x: 0.5, y: 0.5 };
     const position = (index / count) * points.length;
@@ -753,12 +804,12 @@ function interpolateShape(a: CardShapeValue, b: CardShapeValue, t: number): Card
     const next = (base + 1) % points.length;
     return interpolatePoint(points[base], points[next], position - Math.floor(position));
   };
-  return {
-    kind: a.kind,
-    points: Array.from({ length: count }, (_, index) =>
+  return withCorners(
+    { kind: a.kind },
+    Array.from({ length: count }, (_, index) =>
       interpolatePoint(sample(ap, index), sample(bp, index), t),
     ),
-  };
+  );
 }
 
 /** میان‌یابیِ نوع‌محور؛ شکل‌های ناسازگار با crossfade جابه‌جا می‌شوند. */
@@ -845,9 +896,13 @@ function applyCardValue(current: CardVisualState, property: CardMotionProperty, 
     case 'contentOpacity':
       if (typeof value === 'number') next.contentOpacity = clamp01(value);
       break;
-    case 'radius':
-      if (typeof value === 'number') next.radius = clamp(value, 0, 0.5);
+    case 'radius': {
+      if (typeof value === 'number') {
+        next.radius = clamp(value, 0, 0.5);
+        next.shape = withUniformCornerRadii(next.shape, next.radius);
+      }
       break;
+    }
     case 'shape':
       if (isShape(value)) next.shape = value;
       break;
@@ -885,9 +940,13 @@ function applyBlockValue(block: CardBlock, property: CardMotionProperty, value: 
     case 'contentOpacity':
       if (typeof value === 'number') next.opacity = clamp01(value);
       break;
-    case 'radius':
-      if (typeof value === 'number') next.radius = clamp(value, 0, 0.5);
+    case 'radius': {
+      if (typeof value === 'number') {
+        next.radius = clamp(value, 0, 0.5);
+        next.shape = withUniformCornerRadii(next.shape, next.radius);
+      }
       break;
+    }
     case 'shape':
       if (isShape(value)) next.shape = value;
       break;
@@ -1422,8 +1481,8 @@ export function trackLabel(track: CardMotionTrack): string {
     color: 'رنگ',
     opacity: 'شفافیت',
     contentOpacity: 'شفافیت محتوا',
-    radius: 'گردی',
-    shape: 'مورف شکل',
+    radius: 'گردی یکنواخت',
+    shape: 'شکل / گوشه‌ها',
     transform: 'چرخش سه‌بعدی',
     scale: 'مقیاس',
     z: 'عمق',

@@ -59,8 +59,13 @@ import {
   type SampledCard,
 } from '../lib/cardMotion';
 import {
+  CARD_CORNER_HANDLES,
   applyDirectValue,
+  cardHandlePoint as handlePoint,
   cardTargetQuad,
+  cornerHandlePoint,
+  cornerRadiusAt,
+  cornerRadiusFromDrag,
   directPropertyFor,
   handlesForSelection,
   pickCardTarget,
@@ -69,6 +74,8 @@ import {
   rotateCardTransform,
   rotateHandlePoint,
   valueAtTarget,
+  withCornerRadius,
+  type CardCornerHandle,
   type CardDirectMode,
   type CardEditTarget,
   type CardHandle,
@@ -110,8 +117,8 @@ const PROPERTY_LABELS: Record<CardMotionProperty, string> = {
   color: 'رنگ',
   opacity: 'شفافیت',
   contentOpacity: 'شفافیت محتوا',
-  radius: 'گردی',
-  shape: 'شکل / مورف',
+  radius: 'گردی یکنواخت',
+  shape: 'شکل / گوشه‌ها',
   transform: 'چرخش سه‌بعدی',
   scale: 'مقیاس',
   z: 'عمق',
@@ -187,17 +194,25 @@ function ColorControl({ label, value, onChange }: { label: string; value: string
   );
 }
 
-function ShapeSelect({ value, onChange }: { value: CardShapeValue; onChange: (value: CardShapeValue) => void }) {
+function ShapeSelect({
+  value,
+  onChange,
+  label = 'شکل',
+}: {
+  value: CardShapeValue;
+  onChange: (value: CardShapeValue) => void;
+  label?: string;
+}) {
   const kind = value.kind === 'crossfade' ? value.to.kind : value.kind;
   return (
     <Select
       value={kind}
       onChange={(event) => onChange(normalizeShapeValue({ kind: event.target.value as CardShapeKind }))}
-      aria-label="شکل"
+      aria-label={label}
     >
       {CARD_SHAPE_KINDS.map((shape) => (
         <option key={shape} value={shape}>
-          {shape === 'rect' ? 'مستطیل گرد' : shape === 'ellipse' ? 'بیضی' : shape === 'line' ? 'خط' : shape === 'triangle' ? 'مثلث' : 'چندضلعی'}
+          {shape === 'rect' ? 'مستطیل' : shape === 'ellipse' ? 'بیضی / دایره' : shape === 'line' ? 'خط' : shape === 'triangle' ? 'مثلث' : 'چندضلعی'}
         </option>
       ))}
     </Select>
@@ -279,17 +294,12 @@ interface TimelineDrag {
   moved: boolean;
 }
 
-function handlePoint(quad: readonly CardQuadPoint[], handle: CardHandle): CardQuadPoint {
-  if (handle === 'nw') return quad[0];
-  if (handle === 'ne') return quad[1];
-  if (handle === 'se') return quad[2];
-  if (handle === 'sw') return quad[3];
-  const edge = handle === 'n' ? [quad[0], quad[1]] : handle === 'e' ? [quad[1], quad[2]] : handle === 's' ? [quad[2], quad[3]] : [quad[3], quad[0]];
-  return { x: (edge[0].x + edge[1].x) / 2, y: (edge[0].y + edge[1].y) / 2 };
-}
-
 function isRect(value: CardMotionValue | null): value is CardRect {
   return typeof value === 'object' && value !== null && 'width' in value && 'height' in value;
+}
+
+function isShape(value: CardMotionValue | null): value is CardShapeValue {
+  return typeof value === 'object' && value !== null && 'kind' in value;
 }
 
 function isTransform(value: CardMotionValue | null): value is CardTransform3D {
@@ -910,6 +920,21 @@ export function CardBuilderPanel({
           const delta = normalizedDelta(drag, dx, dy);
           value = resizeCardRect(base, drag.handle, delta.x, delta.y);
           property = 'rect';
+        } else if (drag.mode === 'corner' && drag.handle && isShape(base)) {
+          const radius = valueAtTarget(drag.sampled, drag.target, 'radius');
+          if (typeof radius === 'number') {
+            const corner = drag.handle as CardCornerHandle;
+            const startRadius = cornerRadiusAt(base, radius, corner);
+            const nextRadius = cornerRadiusFromDrag(
+              startRadius,
+              drag.start,
+              current,
+              drag.quad,
+              corner,
+            );
+            value = withCornerRadius(base, radius, corner, nextRadius);
+            property = 'shape';
+          }
         }
       }
       if (value === null) return;
@@ -1154,6 +1179,13 @@ export function CardBuilderPanel({
         <div className="card-canvas-add-blocks" aria-label="افزودن بلوک">
           {CARD_BLOCK_KINDS.map((kind) => <button key={kind} type="button" className="chip-btn" disabled={!card} onClick={() => addBlockToCard(kind)}><PlusIcon size={12} />{blockLabel(kind)}</button>)}
         </div>
+        {selectedBlock?.kind === 'shape' ? (
+          <ShapeSelect
+            label="نوع شکل بلوک"
+            value={currentShape}
+            onChange={(shape) => patchVisual('shape', shape)}
+          />
+        ) : null}
         <Select value={aspect} onChange={(event) => applyAspect(event.target.value as CardAspect)} aria-label="نسبت قاب کارت">
           {(Object.keys(ASPECT_LABELS) as CardAspect[]).map((entry) => <option key={entry} value={entry}>{ASPECT_LABELS[entry]}</option>)}
         </Select>
@@ -1206,6 +1238,23 @@ export function CardBuilderPanel({
                       ><title>تغییرِ اندازه با {handle}</title></rect>
                     );
                   })}
+                  {(currentShape.kind === 'rect' || (currentShape.kind === 'crossfade' && currentShape.to.kind === 'rect'))
+                    ? CARD_CORNER_HANDLES.map((handle) => {
+                        const point = cornerHandlePoint(targetQuad, handle, handleSize * 1.5);
+                        return (
+                          <circle
+                            key={`corner-${handle}`}
+                            className={`card-canvas-corner-handle is-${handle}`}
+                            cx={point.x}
+                            cy={point.y}
+                            r={handleSize * 0.55}
+                            role="button"
+                            aria-label={`گوشه ${handle}: کشیدن به داخل برای گردی و به بیرون برای چمفر`}
+                            onPointerDown={(event) => beginCanvasDrag('corner', selectedTarget, handle, event)}
+                          ><title>گردی (داخل) یا چمفر (خارج)</title></circle>
+                        );
+                      })
+                    : null}
                   <circle
                     className="card-canvas-rotate-handle"
                     cx={rotateHandlePoint(targetQuad).x}
@@ -1287,7 +1336,7 @@ export function CardBuilderPanel({
                     <ColorControl label="رنگ" value={currentColor} onChange={(color) => patchVisual('color', color)} />
                     <Slider label="شفافیت" value={currentOpacity} min={0} max={1} step={0.01} onChange={(opacity) => patchVisual('opacity', opacity)} format={(value) => `${toFa(Math.round(value * 100))}٪`} />
                     {selectedTarget.kind === 'card' ? <Slider label="شفافیت محتوا" value={currentContentOpacity} min={0} max={1} step={0.01} onChange={(contentOpacity) => patchVisual('contentOpacity', contentOpacity)} format={(value) => `${toFa(Math.round(value * 100))}٪`} /> : null}
-                    <Slider label="گردی" value={currentRadius} min={0} max={0.5} step={0.01} onChange={(radius) => patchVisual('radius', radius)} format={(value) => `${toFa(Math.round(value * 100))}٪`} />
+                    <Slider label="گردی یکنواخت" value={currentRadius} min={0} max={0.5} step={0.01} onChange={(radius) => patchVisual('radius', radius)} format={(value) => `${toFa(Math.round(value * 100))}٪`} />
                     <Field label="شکل"><ShapeSelect value={currentShape} onChange={(shape) => patchVisual('shape', shape)} /></Field>
                     {selectedBlock && (selectedBlock.kind === 'title' || selectedBlock.kind === 'text') ? (
                       <div className="card-builder-grid">
@@ -1315,7 +1364,7 @@ export function CardBuilderPanel({
         <button type="button" className="icon-btn" aria-label={playing ? 'توقف' : 'پخش'} disabled={!card} onClick={() => setPlaying((value) => !value)}>{playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}</button>
         <input className="range" type="range" min={0} max={duration} step={0.05} value={Math.min(time, duration)} onChange={(event) => { setPlaying(false); setTime(Number(event.target.value)); }} aria-label="زمان پیش‌نمایش کارت" />
         <span dir="ltr">{toFa(time.toFixed(2))} / {toFa(duration.toFixed(2))}</span>
-        <span className="card-canvas-hint">کلیک = انتخاب · درگ = جابه‌جایی · دستگیره‌ها = اندازه/چرخش · دوبار کلیک = متن/تصویر</span>
+        <span className="card-canvas-hint">کلیک = انتخاب · دستگیره‌های مربعی = اندازه · دایره‌های گوشه = گردی/چمفر · چرخش = دستهٔ بالای بوم</span>
       </div>
 
       <div className="card-canvas-motion" ref={timelineRef}>
