@@ -101,6 +101,7 @@ import { buildSceneTemplate, type SceneTemplateId } from './lib/sceneTemplates';
 import type { BoardScene, OverlayKind, WidgetKind } from './types';
 import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
+import { CardBuilderPanel } from './components/CardBuilderPanel';
 import { ExportModal } from './components/ExportModal';
 import { QualityModal } from './components/QualityModal';
 import { PresenterPanel } from './components/PresenterPanel';
@@ -182,6 +183,7 @@ import type { FocusScene, MapScene, MediaItem } from './types';
 import { KIND_LABEL, KindIcon } from './components/primitives';
 import {
   ChartIcon,
+  CubeIcon,
   DownloadIcon,
   HelpIcon,
   ListIcon,
@@ -208,12 +210,13 @@ const DEFAULT_FOCUS_BLUR = {
   follow: 'auto' as const,
 };
 
-type Tab = 'scenes' | 'elements' | 'scene' | 'project' | 'narration';
+type Tab = 'scenes' | 'elements' | 'scene' | 'cards' | 'project' | 'narration';
 
 const TAB_ICONS: Record<Tab, typeof MapIcon> = {
   scenes: ListIcon,
   elements: ChartIcon,
   scene: TypeIcon,
+  cards: CubeIcon,
   project: FileIcon,
   narration: MicIcon,
 };
@@ -222,6 +225,7 @@ const TAB_LABELS: Record<Tab, string> = {
   scenes: 'صحنه‌ها',
   elements: 'المان‌ها',
   scene: 'صحنه',
+  cards: 'کارت‌ها',
   project: 'پروژه',
   narration: 'نریشن',
 };
@@ -959,6 +963,27 @@ export default function App() {
       };
     });
   }, []);
+
+  /** کارتِ Builder را روی صحنهٔ انتخابی می‌نشاند و نشانگر را به آغاز همان صحنه می‌برد. */
+  const useCardInScene = useCallback(
+    (cardId: string) => {
+      const sceneId = selectedIdRef.current;
+      const span = spans.find((entry) => entry.scene.id === sceneId);
+      if (!span) return;
+      player.pause();
+      setProject((current) => ({
+        ...current,
+        scenes: current.scenes.map((scene) =>
+          scene.id === sceneId ? { ...scene, cardBuilderId: cardId } : scene,
+        ),
+      }));
+      player.seek(span.start);
+      setTab('scene');
+      setPanelOpen(true);
+      showToast('کارت روی صحنهٔ فعلی نمایش داده شد؛ برای ویرایش دوباره به تب کارت‌ها برو.');
+    },
+    [player, showToast, spans],
+  );
 
   /**
    * الگوهای چیدمان (۱٫۹۹٫۶ / ۱٫۹۹٫۷): فهرست نام‌دار برای هر نوع صحنه که حالا
@@ -4244,6 +4269,19 @@ export default function App() {
                 }}
               />
               )
+            ) : null}
+
+            {tab === 'cards' ? (
+              <CardBuilderPanel
+                project={project}
+                selectedScene={selectedScene}
+                onChangeProject={updateProject}
+                onChangeScene={updateScene}
+                onUseInScene={useCardInScene}
+                onExportJson={exportJson}
+                onImportJson={importJson}
+                onNotify={showToast}
+              />
             ) : null}
 
             {tab === 'project' ? (

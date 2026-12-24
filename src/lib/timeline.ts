@@ -41,6 +41,7 @@ import type {
 } from '../types';
 import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeCardChoreo } from './cardChoreo';
+import { normalizeCardBuilder, normalizeCardTemplates } from './cardMotion';
 import { normalizeChoreo, normalizeSceneAnim } from './anim';
 import {
   ITEM_TIMING_MAX,
@@ -865,6 +866,9 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
       const base = {
         id: scene.id || newId(kind),
         kind,
+        ...(typeof scene.cardBuilderId === 'string' && scene.cardBuilderId
+          ? { cardBuilderId: scene.cardBuilderId }
+          : {}),
         title: scene.title ?? '',
         subtitle: scene.subtitle ?? '',
         narration: scene.narration ?? '',
@@ -1351,6 +1355,12 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
     layoutPresets: normalizeLayoutPresets(input.layoutPresets),
     // الگوی پیش‌فرض هر نوع صحنه (۱٫۹۹٫۱۴)
     layoutDefaults: normalizeLayoutDefaults(input.layoutDefaults),
+    ...(input.cardBuilder || fallback.cardBuilder
+      ? { cardBuilder: normalizeCardBuilder(input.cardBuilder ?? fallback.cardBuilder) }
+      : {}),
+    ...(input.cardTemplates || fallback.cardTemplates
+      ? { cardTemplates: normalizeCardTemplates(input.cardTemplates ?? fallback.cardTemplates) }
+      : {}),
     narration: normalizeNarration(input.narration, fallback.narration),
     // حس حرکت و گوشه‌ها: مقدار نامعتبر یا پروژه‌ی قدیمی به پیش‌فرض برمی‌گردد
     motion: normalizeMotion(input.motion),

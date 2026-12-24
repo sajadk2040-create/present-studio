@@ -1198,7 +1198,7 @@ html[dir='rtl'] .timeline-playhead {
 
 .tabs {
   display: grid;
-  /* پنج تب داریم؛ با auto-fit هیچ‌کدام به سطرِ دوم نمی‌افتد (۲٫۰٫۵۸) */
+  /* تب‌ها با auto-fit در عرض پنل جا می‌گیرند. */
   grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
   gap: 4px;
   padding: 10px;
@@ -12487,4 +12487,430 @@ body.is-scene-dragging * {
 
 .fx-pick:disabled {
   opacity: 0.6;
+}
+
+/* ---------- Card Builder / Motion Editor ---------- */
+
+.card-builder-panel {
+  gap: 10px;
+}
+
+.card-builder-panel .panel-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.card-builder-actions,
+.card-builder-aspect-row,
+.card-preview-controls,
+.card-builder-subhead,
+.card-keyframes-head,
+.card-motion-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.card-builder-actions .soft-btn,
+.card-builder-aspect-row .soft-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.card-builder-card-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px 28px;
+  gap: 5px;
+}
+
+.card-builder-aspect-row > .select {
+  flex: 1;
+  min-width: 120px;
+}
+
+.card-builder-grid,
+.card-transform-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.card-transform-grid:has(.range) {
+  grid-template-columns: 1fr;
+}
+
+.card-transform-editor,
+.card-state-editor,
+.card-block-editor,
+.card-track-editor,
+.card-keyframe {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-sunk);
+}
+
+.card-transform-editor.is-compact {
+  padding: 7px;
+}
+
+.card-transform-head,
+.card-keyframes-head,
+.card-builder-subhead {
+  justify-content: space-between;
+}
+
+.card-builder-subhead {
+  margin-top: 4px;
+}
+
+.card-builder-subhead > span,
+.card-builder-subhead > strong {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.card-color-control {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+
+.card-color-control input[type='color'] {
+  width: 34px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-1);
+}
+
+.card-vector-inputs,
+.card-pivot-inputs {
+  display: flex;
+  gap: 5px;
+  align-items: end;
+}
+
+.card-vector-inputs .input,
+.card-pivot-inputs .input {
+  width: 58px;
+  min-width: 0;
+  padding: 4px;
+}
+
+.card-pivot-inputs label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--faint);
+  font-size: var(--fs-xs);
+}
+
+.card-preview-wrap {
+  display: flex;
+  justify-content: center;
+  min-height: 130px;
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-soft);
+}
+
+.card-builder-canvas {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow, #000) 22%, transparent);
+}
+
+.card-preview-controls {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  flex-wrap: nowrap;
+}
+
+.card-preview-controls .range {
+  min-width: 0;
+}
+
+.card-preview-controls > span {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.card-builder-section-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunk);
+}
+
+.card-builder-section-tabs button {
+  padding: 6px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.card-builder-section-tabs button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-1);
+}
+
+.card-builder-section-tabs button:disabled {
+  opacity: 0.4;
+}
+
+.card-builder-section-tabs button.is-active {
+  border-color: var(--accent-a28);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.card-builder-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  color: var(--muted);
+  text-align: center;
+  font-size: var(--fs-sm);
+}
+
+.card-block-add,
+.card-recipe-list,
+.card-template-list,
+.card-motion-example-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.card-block-add {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.card-block-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 230px;
+  overflow-y: auto;
+}
+
+.card-block-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(4, 25px);
+  gap: 3px;
+  align-items: center;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunk);
+}
+
+.card-block-row.is-active {
+  border-color: var(--accent-a28);
+  background: var(--accent-soft);
+}
+
+.card-block-select {
+  min-width: 0;
+  padding: 3px 5px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  font-size: var(--fs-xs);
+}
+
+.card-block-select small {
+  display: block;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-block-row .icon-btn {
+  width: 25px;
+  height: 25px;
+}
+
+.card-motion-picker > .select {
+  flex: 1;
+  min-width: 0;
+}
+
+.card-keyframe {
+  gap: 7px;
+  padding: 7px;
+}
+
+.card-keyframe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.card-motion-timeline {
+  position: relative;
+  min-height: 70px;
+  margin-top: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunk);
+}
+
+.card-motion-timeline-head {
+  position: absolute;
+  inset: 5px 8px auto;
+  display: flex;
+  justify-content: space-between;
+  color: var(--faint);
+  font-size: var(--fs-xs);
+  direction: ltr;
+}
+
+.card-motion-bar {
+  position: absolute;
+  height: 23px;
+  min-width: 20px;
+  padding: 3px 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-1);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-motion-bar:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.card-motion-bar:disabled {
+  opacity: 0.4;
+}
+
+.card-motion-bar.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.card-motion-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.card-recipe {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunk);
+  color: var(--text);
+  text-align: start;
+}
+
+.card-recipe:hover:not(:disabled) {
+  border-color: var(--accent-a28);
+  background: var(--accent-soft);
+}
+
+.card-recipe:disabled {
+  opacity: 0.4;
+}
+
+.card-recipe span,
+.card-recipe small,
+.card-template-row span,
+.card-motion-example span,
+.card-motion-example small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.card-template-row,
+.card-motion-example {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunk);
+}
+
+.card-template-row > div,
+.card-motion-example > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.card-template-row strong,
+.card-motion-example strong {
+  font-size: var(--fs-sm);
+}
+
+.card-motion-example small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .card-builder-grid,
+  .card-transform-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .card-block-row {
+    grid-template-columns: minmax(0, 1fr) repeat(4, 23px);
+  }
+
+  .card-builder-canvas {
+    max-height: 340px;
+  }
 }
