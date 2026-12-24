@@ -3079,9 +3079,10 @@ export default function App() {
           player.seek(player.total);
           break;
         case 'Delete':
-          // در Card Canvas حذف صحنه انجام نمی‌شود؛ حذف بلوک کارت از دکمهٔ
-          // اختصاصی همان ویرایشگر انجام می‌شود.
-          if (event.defaultPrevented || tab === 'cards' || present) break;
+        case 'Backspace':
+          // در Card Canvas حذف صحنه انجام نمی‌شود؛ Delete/Backspace روی
+          // هدف انتخابی کارت توسط همان ویرایشگر مدیریت می‌شود.
+          if (event.defaultPrevented || event.repeat || tab === 'cards' || present) break;
           event.preventDefault();
           deleteScene(selectedId);
           break;

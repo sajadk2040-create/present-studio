@@ -13026,6 +13026,10 @@ body.is-scene-dragging * {
   flex: none;
 }
 
+.card-canvas-context-menu {
+  z-index: 100;
+}
+
 .card-canvas-initial {
   display: inline-flex;
   align-items: center;

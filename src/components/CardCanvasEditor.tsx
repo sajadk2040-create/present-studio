@@ -6,6 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   BuilderCard,
   CardAspect,
@@ -358,6 +359,7 @@ export function CardBuilderPanel({
   const [playing, setPlaying] = useState(false);
   const [revision, setRevision] = useState(0);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [cardMenu, setCardMenu] = useState<{ target: CardEditTarget; x: number; y: number } | null>(null);
   const [editingText, setEditingText] = useState<{ cardId: string; blockId: string; initial: string; value: string } | null>(null);
   const [userKits] = useState(() => readUserKits());
   const fxKits = useMemo(() => [...BUILTIN_FX_KITS, ...userKits], [userKits]);
@@ -398,6 +400,20 @@ export function CardBuilderPanel({
       setSelectedKeyId('');
     }
   }, [card, selectedTarget.kind, selectedTarget.id]);
+
+  useEffect(() => {
+    if (!cardMenu) return;
+    const close = () => setCardMenu(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [cardMenu]);
 
   const selectedBlock = selectedTarget.kind === 'block'
     ? card?.blocks.find((block) => block.id === selectedTarget.id) ?? null
@@ -488,6 +504,19 @@ export function CardBuilderPanel({
     setEditingText(null);
   };
 
+  const openCardMenu = (target: CardEditTarget, x: number, y: number) => {
+    setSelectedTarget(target);
+    setSelectedTrackId('');
+    setSelectedKeyId('');
+    setCardMenu({ target, x, y });
+  };
+
+  const railContextMenu = (event: React.MouseEvent<HTMLElement>, target: CardEditTarget) => {
+    event.preventDefault();
+    event.stopPropagation();
+    openCardMenu(target, event.clientX, event.clientY);
+  };
+
   const addCard = () => {
     const next = defaultCard(aspect, 'کارت تازه', palette);
     commitData({ ...data, cards: [...data.cards, next] });
@@ -563,13 +592,44 @@ export function CardBuilderPanel({
     if (added) setSelectedTarget({ kind: 'block', id: added.id });
   };
 
-  const removeSelectedBlock = () => {
-    if (!card || !selectedBlock) return;
-    commitCard(deleteBlock(card, selectedBlock.id), selectedTracks.filter((track) => track.targetId !== selectedBlock.id));
-    setSelectedTarget({ kind: 'card', id: card.id });
+  const removeBlockById = (blockId: string) => {
+    if (!card || !card.blocks.some((block) => block.id === blockId)) return;
+    commitCard(deleteBlock(card, blockId), selectedTracks.filter((track) => track.targetId !== blockId));
+    if (selectedTarget.kind === 'block' && selectedTarget.id === blockId) {
+      setSelectedTarget({ kind: 'card', id: card.id });
+    }
     setSelectedTrackId('');
     setSelectedKeyId('');
   };
+
+  const removeSelectedBlock = () => {
+    if (selectedBlock) removeBlockById(selectedBlock.id);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.key !== 'Delete' && event.key !== 'Backspace') || event.defaultPrevented || event.repeat) return;
+      const element = event.target as HTMLElement | null;
+      if (element && typeof element.tagName === 'string') {
+        const tag = element.tagName.toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || element.isContentEditable) return;
+      }
+      if (cardMenu || selectedTrack || selectedKey) return;
+      if (selectedBlock) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        removeSelectedBlock();
+        return;
+      }
+      if (selectedTarget.kind === 'card' && card) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        removeSelectedCard();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cardMenu, selectedBlock, selectedTrack, selectedKey, selectedTarget, card, removeSelectedBlock, removeSelectedCard]);
 
   const reorderSelectedBlock = (direction: -1 | 1) => {
     if (!card || !selectedBlock) return;
@@ -976,6 +1036,15 @@ export function CardBuilderPanel({
     beginCanvasDrag('move', picked, undefined, event);
   };
 
+  const onCanvasContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!card || !sampled) return;
+    const point = pointerPoint(event.clientX, event.clientY);
+    const picked = point ? pickCardTarget(sampled, logicalFrame, point) : null;
+    openCardMenu(picked ?? { kind: 'card', id: card.id }, event.clientX, event.clientY);
+  };
+
   const onCanvasDoubleClick = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!card || !sampled) return;
     event.preventDefault();
@@ -1204,8 +1273,8 @@ export function CardBuilderPanel({
       {card ? (
         <div className="card-canvas-block-rail" aria-label="انتخاب کارت یا بلوک">
           <span>انتخاب:</span>
-          <button type="button" className={`chip-btn${selectedTarget.kind === 'card' ? ' is-active' : ''}`} onClick={() => { setSelectedTarget({ kind: 'card', id: card.id }); setSelectedTrackId(''); setSelectedKeyId(''); }}>کارت</button>
-          {card.blocks.map((block, index) => <button key={block.id} type="button" className={`chip-btn${selectedTarget.kind === 'block' && selectedTarget.id === block.id ? ' is-active' : ''}`} title={block.id} onClick={() => { setSelectedTarget({ kind: 'block', id: block.id }); setSelectedTrackId(''); setSelectedKeyId(''); }}>{toFa(index + 1)} · {blockLabel(block.kind)}</button>)}
+          <button type="button" className={`chip-btn${selectedTarget.kind === 'card' ? ' is-active' : ''}`} onClick={() => { setSelectedTarget({ kind: 'card', id: card.id }); setSelectedTrackId(''); setSelectedKeyId(''); }} onContextMenu={(event) => railContextMenu(event, { kind: 'card', id: card.id })}>کارت</button>
+          {card.blocks.map((block, index) => <button key={block.id} type="button" className={`chip-btn${selectedTarget.kind === 'block' && selectedTarget.id === block.id ? ' is-active' : ''}`} title={block.id} onClick={() => { setSelectedTarget({ kind: 'block', id: block.id }); setSelectedTrackId(''); setSelectedKeyId(''); }} onContextMenu={(event) => railContextMenu(event, { kind: 'block', id: block.id })}>{toFa(index + 1)} · {blockLabel(block.kind)}</button>)}
           {selectedBlock ? (
             <button type="button" className="soft-btn card-canvas-delete-block" aria-label="حذف بلوک" title="حذف بلوک انتخابی" onClick={removeSelectedBlock}>
               <TrashIcon size={13} /> حذف بلوک
@@ -1223,6 +1292,7 @@ export function CardBuilderPanel({
               style={frameStyle}
               onPointerDown={onCanvasPointerDown}
               onDoubleClick={onCanvasDoubleClick}
+              onContextMenu={onCanvasContextMenu}
             >
               <canvas ref={canvasRef} className="card-canvas-canvas" aria-label="بوم مستقیم ویرایش کارت" />
               {!playing && targetQuad && targetQuad.length === 4 ? (
@@ -1470,6 +1540,32 @@ export function CardBuilderPanel({
         </div>
       </details>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void uploadImage(file); }} />
+      {cardMenu ? createPortal(
+        <div
+          className="scene-menu card-canvas-context-menu"
+          style={{ top: `${cardMenu.y}px`, left: `${cardMenu.x}px` }}
+          role="menu"
+          aria-label="عملیات کارت"
+          onPointerDown={(event) => event.stopPropagation()}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="is-danger"
+            onClick={() => {
+              if (!cardMenu) return;
+              const target = cardMenu.target;
+              if (target.kind === 'block') removeBlockById(target.id);
+              else if (card?.id === target.id) removeSelectedCard();
+              setCardMenu(null);
+            }}
+          >
+            <TrashIcon size={13} /> {cardMenu.target.kind === 'block' ? 'حذف بلوک' : 'حذف کارت'}
+          </button>
+        </div>,
+        document.body,
+      ) : null}
     </section>
   );
 }
