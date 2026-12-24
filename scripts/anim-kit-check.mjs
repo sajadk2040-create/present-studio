@@ -1299,6 +1299,50 @@ add(
   'دورِ کاملِ سبک',
 );
 
+/* ---------- ۳۴. ناحیهٔ کلیکِ نمودار با زومِ پنل (۲٫۳۴٫۰) ---------- */
+add(
+  'ناحیهٔ نمودار حولِ مرکزِ پنل بزرگ می‌شود، نه حولِ مرکزِ خودش',
+  (() => {
+    const pivot = { x: 800, y: 460 };
+    const row = { x: 100, y: 300, w: 400, h: 60 };
+    const scaled = kit.scaleBoxAbout(row, 0.9, pivot);
+    const expectedX = pivot.x + (row.x - pivot.x) * 0.9;
+    return (
+      Math.abs(scaled.x - expectedX) < 0.001 &&
+      Math.abs(scaled.y - (pivot.y + (row.y - pivot.y) * 0.9)) < 0.001
+    );
+  })(),
+  'p’ = pivot + (p − pivot) × s',
+);
+
+add(
+  'با زومِ ۰٫۹، کلیک روی جای دیده‌شده همان ردیف را می‌دهد (نه همسایه را)',
+  (() => {
+    const pivot = { x: 800, y: 460 };
+    const rows = [
+      { id: 'item-0', x: 100, y: 280, w: 500, h: 60 },
+      { id: 'item-1', x: 100, y: 346, w: 500, h: 60 },
+      { id: 'item-2', x: 100, y: 412, w: 500, h: 60 },
+    ].map((box) => ({ ...box, ...kit.scaleBoxAbout(box, 0.9, pivot) }));
+    const seen = (index) => ({
+      x: pivot.x + (rows[index].x + rows[index].w / 2 - pivot.x) * 0.9,
+      y: pivot.y + (rows[index].y + rows[index].h / 2 - pivot.y) * 0.9,
+    });
+    return rows.every((row, index) => kit.pickHit(rows, seen(index))?.id === row.id);
+  })(),
+  'سه ردیف، هر سه درست',
+);
+
+add(
+  'بدونِ زوم (s=۱) ناحیه‌ها تغییر نمی‌کنند',
+  (() => {
+    const box = { x: 12, y: 34, w: 56, h: 78 };
+    const same = kit.scaleBoxAbout(box, 1, { x: 0, y: 0 });
+    return ['x', 'y', 'w', 'h'].every((key) => Math.abs(same[key] - box[key]) < 0.001);
+  })(),
+  'همان کادر',
+);
+
 /* ---------- ۳۳. پیش‌نمایشِ سبک پیش از اعمال (۲٫۳۳٫۰) ---------- */
 add(
   'پیش‌نمایش فقط لایهٔ ظاهر را عوض می‌کند، نه محتوا',

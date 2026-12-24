@@ -88,7 +88,7 @@ import { composeFx, fxPoseFor, NEUTRAL_FX, type FxBand, type FxPose } from './fx
 import { itemTitleKey } from './fxParts';
 import { partStyleOf } from './partStyle';
 import { mediaFrameStyle } from './mediaStyle';
-import { pickHit, type HitBox } from './hitPick';
+import { pickHit, scaleBoxAbout, type HitBox } from './hitPick';
 import {
   itemEnterAt,
   itemExitAt,
@@ -2225,6 +2225,50 @@ export class StageRenderer {
   }
 
   /**
+   * ناحیهٔ کلیک با بزرگ‌نمایی **حولِ یک نقطهٔ دلخواه** (۲٫۳۴٫۰).
+   *
+   * صحنه‌ها با `scaleAbout` حولِ مرکزِ پنل بزرگ می‌شوند، نه حولِ مرکزِ خودِ
+   * ناحیه؛ اگر همان ضریب حولِ مرکزِ ناحیه اعمال شود، ردیف‌های دور از مرکز با
+   * جای واقعی‌شان فرق می‌کنند. این تابع همان تبدیلِ بوم را روی کادر تکرار
+   * می‌کند: p' = pivot + (p - pivot) * scale.
+   */
+  private scaledAboutHit(
+    id: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    scale: number,
+    pivotX: number,
+    pivotY: number,
+  ): HitBox {
+    const box = scaleBoxAbout({ x, y, w, h }, scale, { x: pivotX, y: pivotY });
+    return { id, ...box };
+  }
+
+  /**
+   * ثبتِ ناحیه با ضریبِ زوم حولِ مرکزِ پنل (برای کارت‌های نمودار که با
+   * `scaleAbout` بزرگ می‌شوند). کوتاه‌نویسیِ `scaledAboutHit` + `markHit`.
+   */
+  private markPanelHit(
+    id: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    scale: number,
+    pivotX: number,
+    pivotY: number,
+  ): void {
+    if (!(w > 0) || !(h > 0)) return;
+    if (!(scale > 0) || Math.abs(scale - 1) < 0.001) {
+      this.markHit(id, x, y, w, h);
+      return;
+    }
+    this.hits.push(this.scaledAboutHit(id, x, y, w, h, scale, pivotX, pivotY));
+  }
+
+  /**
    * شناسهٔ المانی که نقطهٔ صفحه داخلش است، به‌جز یک شناسه (۲٫۱٫۴):
    * برای «انداختنِ کارت روی کارت» و عوض‌کردنِ ترتیب نمایش استفاده می‌شود.
    */
@@ -2235,7 +2279,11 @@ export class StageRenderer {
     for (let i = this.hits.length - 1; i >= 0; i -= 1) {
       const hit = this.hits[i];
       if (exclude && hit.id === exclude) continue;
-      const point = hit.id === 'heading' || hit.id === 'subtitle' ? scene : model;
+      /**
+       * همهٔ ناحیه‌ها در فضای مدل سنجیده می‌شوند (۲٫۳۴٫۰)؛ پیش‌تر عنوان با
+       * مختصاتِ خامِ صحنه سنجیده می‌شد و با زوم، ناحیه‌اش جابه‌جا می‌شد.
+       */
+      const point = model;
       if (
         point.x >= hit.x &&
         point.x <= hit.x + hit.w &&
@@ -8343,13 +8391,14 @@ export class StageRenderer {
     const panelY = 226;
     const panelW = STAGE_W - panelX * 2;
     const panelH = 660 - panelY;
-    // زوم کارت نمودار: کل پنل حول مرکز خودش باز/بسته می‌شود
+    /**
+     * زوم کارت نمودار: کل پنل حول مرکز خودش باز/بسته می‌شود. همین ضریب در
+     * ثبتِ ناحیه‌های کلیک هم به کار می‌رود (۲٫۳۴٫۰) تا کلیک با آنچه دیده
+     * می‌شود جور باشد.
+     */
+    const panelScale = this.cardScale(this.ease(clamp(local / 0.5)), this.cardsStill(scene));
     ctx.save();
-    this.scaleAbout(
-      panelX + panelW / 2,
-      panelY + panelH / 2,
-      this.cardScale(this.ease(clamp(local / 0.5)), this.cardsStill(scene)),
-    );
+    this.scaleAbout(panelX + panelW / 2, panelY + panelH / 2, panelScale);
     ctx.save();
     ctx.globalAlpha *= alpha;
     drawGlassPanel(ctx, panelX, panelY, panelW, panelH, pal, accent, this.glass);
@@ -8463,6 +8512,8 @@ export class StageRenderer {
           accent,
           { align: 'center', size: 13.5 },
         );
+        /** هر ردیفِ راهنمای دونات: انتخاب و ویرایشِ همان مورد (۲٫۳۴٫۰) */
+        this.markPanelHit(`item-${i}`, legendX, chipTop, legendW, rowH - 8, panelScale, panelX + panelW / 2, panelY + panelH / 2);
       });
       ctx.restore();
       ctx.restore();
@@ -8543,6 +8594,8 @@ export class StageRenderer {
           color: pal.inkDim,
           align: 'center',
         });
+        /** نقطهٔ خط: یک کادرِ کوچک دورِ همان نقطه (۲٫۳۴٫۰) */
+        this.markPanelHit(`item-${i}`, point.x - 34, point.y - 30, 68, 60, panelScale, panelX + panelW / 2, panelY + panelH / 2);
         if (scene.chart.showValues) {
           ctx.save();
           ctx.beginPath();
@@ -8570,25 +8623,25 @@ export class StageRenderer {
     }
 
     if (kind === 'pie') {
-      this.drawPieChart(items, values, inner, pal, accent, alpha, u, unit);
+      this.drawPieChart(items, values, inner, pal, accent, alpha, u, unit, panelScale);
       ctx.restore();
       return;
     }
 
     if (kind === 'share') {
-      this.drawShareChart(items, values, inner, pal, accent, alpha, u, unit);
+      this.drawShareChart(items, values, inner, pal, accent, alpha, u, unit, panelScale);
       ctx.restore();
       return;
     }
 
     if (kind === 'people') {
-      this.drawPeopleChart(items, values, maxValue, inner, pal, accent, alpha, u, unit);
+      this.drawPeopleChart(items, values, maxValue, inner, pal, accent, alpha, u, unit, panelScale);
       ctx.restore();
       return;
     }
 
     if (kind === 'route') {
-      this.drawRouteChart(items, values, inner, pal, accent, alpha, u, unit);
+      this.drawRouteChart(items, values, inner, pal, accent, alpha, u, unit, panelScale);
       ctx.restore();
       return;
     }
@@ -8597,14 +8650,12 @@ export class StageRenderer {
     const rowH = Math.min(74, inner.h / Math.max(items.length, 1));
     const labelWidth = 170;
     const barMax = inner.w - labelWidth - 130;
-    /** مقیاسِ پنلِ نمودار، برای همان ناحیهٔ کلیکی که دیده می‌شود (۲٫۳۲٫۰) */
-    const chartScale = this.cardScale(this.ease(clamp(local / 0.5)), this.cardsStill(scene));
     ctx.save();
     ctx.globalAlpha *= alpha;
     items.forEach((item, i) => {
       const y = inner.y + i * rowH + rowH * 0.16;
       /** هر ردیفِ نمودار هم انتخاب/ویرایشِ خودش را دارد (۲٫۳۲٫۰) */
-      this.markScaledHit(`item-${i}`, inner.x, y - 6, inner.w, rowH - 4, chartScale);
+      this.markPanelHit(`item-${i}`, inner.x, y - 6, inner.w, rowH - 4, panelScale, panelX + panelW / 2, panelY + panelH / 2);
       const barH = rowH * 0.42;
       const value = rhythm ? countUp(values[i] ?? 0, u, 0.06 + i * 0.07, 0.5) : values[i] ?? 0;
       /**
@@ -10081,6 +10132,8 @@ export class StageRenderer {
     alpha: number,
     u: number,
     unit: string,
+    /** ضریبِ زومِ پنل، برای ثبتِ ناحیهٔ کلیک در همان جای دیده‌شده */
+    scale = 1,
   ): void {
     const ctx = this.ctx;
     const total = values.reduce((sum, value) => sum + value, 0);
@@ -10155,6 +10208,8 @@ export class StageRenderer {
       if (item.trend) {
         this.drawTrendMark(ctx, item.trend, legendX + 150, y + 13, 18, pal, accent);
       }
+      /** ردیفِ راهنمای دایره: همان مورد انتخاب/ویرایش می‌شود (۲٫۳۴٫۰) */
+      this.markPanelHit(`item-${index}`, legendX, y + 2, legendW, rowH - 4, scale, inner.x + inner.w / 2, inner.y + inner.h / 2);
     });
     ctx.restore();
   }
@@ -10169,6 +10224,8 @@ export class StageRenderer {
     alpha: number,
     u: number,
     unit: string,
+    /** ضریبِ زومِ پنل، برای ثبتِ ناحیهٔ کلیک در همان جای دیده‌شده */
+    scale = 1,
   ): void {
     const ctx = this.ctx;
     const percentages = sharePercentages(values);
@@ -10279,6 +10336,10 @@ export class StageRenderer {
       if (item.trend) {
         this.drawTrendMark(ctx, item.trend, inner.x + chipW * 0.54, midY - 6, 18, pal, accent);
       }
+      /** ردیفِ نوارِ سهم: ناحیهٔ کلیکِ همان مورد (۲٫۳۴٫۰) */
+      if (appear > 0.5) {
+        this.markPanelHit(`item-${index}`, inner.x, chipTop, chipW, chipH, scale, inner.x + inner.w / 2, inner.y + inner.h / 2);
+      }
       ctx.restore();
     });
     ctx.restore();
@@ -10295,6 +10356,8 @@ export class StageRenderer {
     alpha: number,
     u: number,
     unit: string,
+    /** ضریبِ زومِ پنل، برای ثبتِ ناحیهٔ کلیک در همان جای دیده‌شده */
+    scale = 1,
   ): void {
     const ctx = this.ctx;
     const rows = items.slice(0, 5);
@@ -10343,6 +10406,10 @@ export class StageRenderer {
       if (item.trend) {
         this.drawTrendMark(ctx, item.trend, inner.x + 258, cy - 2, 20, pal, accent);
       }
+      /** ردیفِ آدمک‌ها: ناحیهٔ کلیکِ همان مورد (۲٫۳۴٫۰) */
+      if (appear > 0.5) {
+        this.markPanelHit(`item-${rowIndex}`, inner.x, cy - rowH / 2, inner.w, rowH, scale, inner.x + inner.w / 2, inner.y + inner.h / 2);
+      }
       ctx.restore();
     });
     ctx.restore();
@@ -10358,6 +10425,8 @@ export class StageRenderer {
     alpha: number,
     u: number,
     unit: string,
+    /** ضریبِ زومِ پنل، برای ثبتِ ناحیهٔ کلیک در همان جای دیده‌شده */
+    scale = 1,
   ): void {
     const ctx = this.ctx;
     const stops = Math.min(6, Math.max(2, items.length));
@@ -10427,6 +10496,9 @@ export class StageRenderer {
           align: 'center',
         },
       );
+      /** ایستگاهِ مسیر: کادری دورِ برچسب و عددِ همان ایستگاه (۲٫۳۴٫۰) */
+      const stopW = Math.max(120, trackW / stops - 16);
+      this.markPanelHit(`item-${index}`, cx - stopW / 2, trackY - 70, stopW, 150, scale, inner.x + inner.w / 2, inner.y + inner.h / 2);
       ctx.restore();
     });
 
