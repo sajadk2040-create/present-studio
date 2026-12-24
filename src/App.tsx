@@ -3078,6 +3078,13 @@ export default function App() {
           event.preventDefault();
           player.seek(player.total);
           break;
+        case 'Delete':
+          // در Card Canvas حذف صحنه انجام نمی‌شود؛ حذف بلوک کارت از دکمهٔ
+          // اختصاصی همان ویرایشگر انجام می‌شود.
+          if (event.defaultPrevented || tab === 'cards' || present) break;
+          event.preventDefault();
+          deleteScene(selectedId);
+          break;
         case 'f':
         case 'F':
           event.preventDefault();
@@ -3105,7 +3112,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [player, project.narration.enabled, toggleFullscreen, toggleNarrationAudio]);
+  }, [player, project.narration.enabled, toggleFullscreen, toggleNarrationAudio, deleteScene, selectedId, tab, present]);
 
   /* ---------- فایل ---------- */
   const exportJson = useCallback(() => {

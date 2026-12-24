@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Scene, SceneKind, SceneSpan } from '../types';
 import { toFa } from '../lib/timeline';
 import { CopyIcon, FileIcon, PlusIcon, SparkIcon, TrashIcon } from './icons';
-import { IconButton, KIND_LABEL, KindIcon } from './primitives';
+import { KIND_LABEL, KindIcon } from './primitives';
 import { SceneKindThumb } from './SceneKindThumb';
 
 const ADD_KINDS: SceneKind[] = [
@@ -320,7 +320,7 @@ export function SceneList({
                     onOpen(index);
                   }
                 }}
-                title="بکش تا جایش عوض شود · راست‌کلیک: کپی و حذف"
+                title="بکش تا جایش عوض شود · راست‌کلیک: کپی و حذف · Delete: حذف"
               >
                 {/*
                   تامبنیلِ همان صحنه (۲٫۰٫۵۹): اگر رندرِ کوچک آماده باشد همان
@@ -339,23 +339,6 @@ export function SceneList({
                   <span className="scene-meta">
                     {toFa((span?.duration ?? scene.duration).toFixed(1)).replace('.', '٫')} ثانیه
                   </span>
-                </span>
-                <span
-                  className="scene-actions scene-actions-visible"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => event.stopPropagation()}
-                  onDoubleClick={(event) => event.stopPropagation()}
-                  onContextMenu={(event) => event.stopPropagation()}
-                  onKeyDown={(event) => event.stopPropagation()}
-                >
-                  <IconButton
-                    label={`حذف صحنه ${scene.title || KIND_LABEL[scene.kind]}`}
-                    variant="danger"
-                    disabled={scenes.length <= 1}
-                    onClick={() => onDelete(scene.id)}
-                  >
-                    <TrashIcon size={14} />
-                  </IconButton>
                 </span>
                 <span className="scene-grip" aria-hidden="true">
                   ⠿

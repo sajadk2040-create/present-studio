@@ -1206,6 +1206,11 @@ export function CardBuilderPanel({
           <span>انتخاب:</span>
           <button type="button" className={`chip-btn${selectedTarget.kind === 'card' ? ' is-active' : ''}`} onClick={() => { setSelectedTarget({ kind: 'card', id: card.id }); setSelectedTrackId(''); setSelectedKeyId(''); }}>کارت</button>
           {card.blocks.map((block, index) => <button key={block.id} type="button" className={`chip-btn${selectedTarget.kind === 'block' && selectedTarget.id === block.id ? ' is-active' : ''}`} title={block.id} onClick={() => { setSelectedTarget({ kind: 'block', id: block.id }); setSelectedTrackId(''); setSelectedKeyId(''); }}>{toFa(index + 1)} · {blockLabel(block.kind)}</button>)}
+          {selectedBlock ? (
+            <button type="button" className="soft-btn card-canvas-delete-block" aria-label="حذف بلوک" title="حذف بلوک انتخابی" onClick={removeSelectedBlock}>
+              <TrashIcon size={13} /> حذف بلوک
+            </button>
+          ) : null}
         </div>
       ) : null}
 

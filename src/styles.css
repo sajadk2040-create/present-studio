@@ -1829,10 +1829,6 @@ html[dir='rtl'] .timeline-playhead {
   opacity: 1;
 }
 
-.scene-actions-visible {
-  opacity: 1;
-}
-
 /* ---------------- بازرس ---------------- */
 
 .inspector-head {
@@ -13025,7 +13021,8 @@ body.is-scene-dragging * {
   font-size: var(--fs-xs);
 }
 
-.card-canvas-block-rail > .chip-btn {
+.card-canvas-block-rail > .chip-btn,
+.card-canvas-block-rail > .soft-btn {
   flex: none;
 }
 
