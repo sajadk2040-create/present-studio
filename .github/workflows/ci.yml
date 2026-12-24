@@ -32,7 +32,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # همان نسخه‌ای که توسعه با آن اجرا می‌شود (package.json: >=20.19)
+          node-version: 22
           cache: npm
 
       - name: نصبِ وابستگی‌ها
