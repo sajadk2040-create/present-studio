@@ -2,8 +2,9 @@
 
 CI از ۲٫۴۲٫۰ روی هر push اجرا می‌شود (`ci / check`). ولی تا وقتی این بررسی
 **required** نشود، گیت‌هاب اجازه می‌دهد شاخهٔ قرمز هم مرج شود. این تنظیم یک
-کارِ یک‌بارهٔ صاحبِ مخزن است و از API ممکن نیست (توکنِ برنامه‌ها دسترسیِ
-«Administration» ندارد)؛ پس چهار قدمِ زیر در رابطِ گیت‌هاب:
+کارِ یک‌بارهٔ صاحبِ مخزن است. با توکنِ صاحبِ مخزن از API هم قابلِ اصلاح است
+(`--fix` در ۲٫۴۶٫۰)؛ توکنِ برنامه‌ها و توکنِ خودکارِ CI معمولاً دسترسیِ
+«Administration» ندارند و فقط می‌توانند وضعیت را گزارش کنند. چهار قدمِ دستی:
 
 1. `Settings` مخزن → `Branches` (یا `Rules` → `Rulesets` در رابطِ تازه).
 2. روی شاخهٔ `main` یک rule بساز: **Add branch protection rule** (نام:
@@ -22,6 +23,30 @@ CI از ۲٫۴۲٫۰ روی هر push اجرا می‌شود (`ci / check`). و�
 npm run ci:guard            # وضعیتِ کامل
 npm run ci:guard -- --summary   # یک خط، مناسبِ لاگ
 npm run ci:guard -- --strict    # خاموش = کدِ ۱، نادانسته = کدِ ۲
+npm run ci:guard -- --fix       # افزودنِ check به دروازه (فقط با توکنِ صاحبِ مخزن)
+```
+
+### اصلاحِ خودکار (۲٫۴۶٫۰)
+
+```bash
+npm run ci:guard -- --fix
+# یا برای لاگ:
+npm run ci:guard -- --fix --summary
+```
+
+`--fix` اگر دروازه از قبل روشن باشد هیچ درخواستی برای نوشتن نمی‌فرستد. اگر
+`check` اجباری نباشد، آن را به `required_status_checks`ِ موجود اضافه می‌کند و
+سایر محافظ‌های branch (pull request review، restrictions، enforce_admins و…)
+را حفظ می‌کند. اگر وضعیت از ruleset باشد، ruleِ لازمِ همان ruleset به‌روز می‌شود.
+اگر محافظی وجود نداشته باشد، یک branch protectionِ کمینه با `check` ساخته می‌شود.
+
+این دستور **فقط دستی** است و در workflowِ CI اجرا نمی‌شود. برای تغییر واقعی،
+توکن باید دسترسیِ *Administration* داشته باشد؛ با توکنِ برنامه یا CI نتیجهٔ
+`unknown` و کدِ ۲ می‌دهد و هیچ تنظیمی تغییر نمی‌کند. با `--fix`، حالتِ معلومِ
+خاموش که اصلاح نشود کدِ ۱ می‌دهد. آزمونِ آفلاینِ همین مسیر:
+
+```bash
+npm run ci:guard:test
 ```
 
 سه حالت: **روشن** (چکِ `check` اجباری است)، **خاموش** (محافظ هست ولی `check`
@@ -32,20 +57,18 @@ npm run ci:guard -- --strict    # خاموش = کدِ ۱، نادانسته = ک
 GH_TOKEN=$(gh auth token) npm run ci:guard
 ```
 
-## اگر با دستور می‌خواهی (با توکنِ خودت، نه توکنِ برنامه)
+## اگر `--fix` در دسترس نیست
+
+توکنِ صاحبِ مخزن را با این دستور بگذار:
 
 ```bash
-gh api -X PUT repos/sajadk2040-create/present-studio/branches/main/protection \
-  -H "Accept: application/vnd.github+json" \
-  -f "required_status_checks[strict]=false" \
-  -f "required_status_checks[contexts][]=check" \
-  -f "enforce_admins=false" \
-  -f "restrictions=" \
-  -f "required_pull_request_reviews="
+GH_TOKEN=$(gh auth token) npm run ci:guard -- --fix
 ```
 
-> `enforce_admins=false` یعنی خودت در موارد اضطراری می‌توانی رد شوی؛ اگر
-> می‌خواهی حتی برای خودت هم اجباری باشد، `true` بگذار.
+اگر دسترسیِ Administration نداشته باشد، `--fix` فقط توضیح می‌دهد و هیچ PUT یا
+تغییری انجام نمی‌شود. برای fallback، همان چهار قدمِ دستیِ بالا کافی است؛ از
+PUTِ قدیمی که `restrictions` و `required_pull_request_reviews` را خالی می‌کند
+استفاده نکن، چون ممکن است محافظ‌های دیگری را هم خاموش کند.
 
 ## چرا این کار لازم است؟
 
