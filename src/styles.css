@@ -12098,6 +12098,81 @@ body.is-scene-dragging * {
   background: var(--panel-soft, rgba(255, 255, 255, 0.03));
 }
 
+/* ردیفِ انتخابِ پوستهٔ قاب (۲٫۳۶٫۰) */
+.shell-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+/**
+ * پوستهٔ روشنِ قاب (۲٫۳۶٫۰)
+ *
+ * متغیرهای اصلی از `shellTheme.ts` روی :root می‌نشینند؛ این بلوک فقط
+ * سطح‌هایی را می‌پوشاند که رنگِ تیره‌شان ثابت مانده بود و در قابِ روشن
+ * متنِ تیره را ناخوانا می‌کردند (ورودی‌ها، فهرست‌ها، منوها).
+ * بومِ صحنه و قابِ پیش‌نمایش‌ها عمداً تیره می‌مانند — همان «میزِ کار» است.
+ */
+[data-shell='light'] .select option,
+[data-shell='light'] .select optgroup,
+[data-shell='light'] .city-menu,
+[data-shell='light'] .import-textarea,
+[data-shell='light'] .import-select,
+[data-shell='light'] .presenter-notes-input,
+[data-shell='light'] .region-picker,
+[data-shell='light'] .trail-pad,
+[data-shell='light'] .layer-editor-field input,
+[data-shell='light'] .layer-editor-field textarea {
+  background: var(--panel);
+  color: var(--text);
+}
+
+[data-shell='light'] .stage-frame {
+  background: var(--stage-mat);
+}
+
+[data-shell='light'] .stage-hint,
+[data-shell='light'] .stage-layout-btn,
+[data-shell='light'] .layout-bar,
+[data-shell='light'] .layout-grip,
+[data-shell='light'] .layout-hint,
+[data-shell='light'] .stage-aspect {
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+[data-shell='light'] .stage-overlay,
+[data-shell='light'] .stage-prep {
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--text);
+}
+
+[data-shell='light'] .style-preview-flag {
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--text);
+}
+
+[data-shell='light'] .presenter-window {
+  background: var(--panel);
+  color: var(--text);
+}
+
+[data-shell='light'] input,
+[data-shell='light'] textarea,
+[data-shell='light'] select {
+  color: var(--text);
+}
+
+[data-shell='light'] .scene-thumb,
+[data-shell='light'] .preset-thumb,
+[data-shell='light'] .element-preview,
+[data-shell='light'] .preset-preview-frame {
+  background: #0b1118;
+}
+
 .fx-compare {
   display: flex;
   flex-direction: column;

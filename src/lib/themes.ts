@@ -282,6 +282,68 @@ export const THEMES: ThemeSpec[] = [
     accent: '#2fd6a5',
     accents: ['#2fd6a5', '#e6c877', '#7fd4ff', '#a3e635', '#ffb86b', '#c4b5fd'],
   },
+
+  /* ---------------- افزودهٔ ۲٫۳۶٫۰: تنوعِ بیشتر در هر چهار خانواده ---------------- */
+  {
+    id: 'nebula',
+    label: 'سحابی',
+    group: 'dark',
+    dark: true,
+    bg: ['#0a0618', '#211148'],
+    ink: '#f2ecff',
+    accent: '#c084fc',
+    accents: ['#c084fc', '#7dd3fc', '#f0abfc', '#fcd34d', '#6ee7b7', '#fda4af'],
+  },
+  {
+    id: 'carbon',
+    label: 'کربنی',
+    group: 'dark',
+    dark: true,
+    bg: ['#0c0d10', '#1b1d24'],
+    ink: '#f5f5f7',
+    accent: '#ff9f43',
+    accents: ['#ff9f43', '#8fd694', '#7cc6ff', '#ffd166', '#f78da7', '#c7d2fe'],
+  },
+  {
+    id: 'linen',
+    label: 'کتانی',
+    group: 'light',
+    dark: false,
+    bg: ['#fbf7f0', '#efe7db'],
+    ink: '#2a2018',
+    accent: '#b4602f',
+    accents: ['#b4602f', '#8a6a3d', '#3f7a63', '#7a5aa6', '#a33a52', '#2f6f94'],
+  },
+  {
+    id: 'arctic',
+    label: 'یخی',
+    group: 'light',
+    dark: false,
+    bg: ['#f4f9fd', '#e2edf8'],
+    ink: '#14283c',
+    accent: '#1d7fb8',
+    accents: ['#1d7fb8', '#0f8f8a', '#6b4fbb', '#b03a6a', '#2f7d4f', '#a76b16'],
+  },
+  {
+    id: 'seafoam',
+    label: 'کفِ دریا',
+    group: 'pastel',
+    dark: false,
+    bg: ['#eefbf7', '#d8f0ea'],
+    ink: '#173a34',
+    accent: '#0f8f7a',
+    accents: ['#0f8f7a', '#2f7fb8', '#7a5aa6', '#a8762a', '#b04a6a', '#3d8a4a'],
+  },
+  {
+    id: 'copper',
+    label: 'مسی',
+    group: 'luxe',
+    dark: true,
+    bg: ['#120a07', '#2a140c'],
+    ink: '#fbeade',
+    accent: '#e08a4c',
+    accents: ['#e08a4c', '#f3c98b', '#8fb8a8', '#c98a8a', '#9aa7ff', '#ecd9c4'],
+  },
 ];
 
 export const THEME_GROUPS: Array<{ id: ThemeGroup; label: string; hint: string }> = [
@@ -411,10 +473,23 @@ export function isDarkTheme(id: ThemeId | string | undefined): boolean {
   return themeSpec(id).dark;
 }
 
-/** رنگ‌های لهجه‌ی هماهنگ با پوسته (همیشه حداقل یک رنگ دارد) */
+/**
+ * رنگ‌های لهجه‌ی هماهنگ با پوسته (همیشه حداقل یک رنگ دارد).
+ *
+ * از ۲٫۳۶٫۰ هر رنگ با **زمینهٔ همان پوسته** سنجیده و در صورتِ نیاز با همان
+ * فامیلی تیره/روشن می‌شود؛ پس هیچ لهجهٔ پیشنهادی‌ای روی بومِ روشن محو نمی‌شود
+ * و کاربر رنگی انتخاب نمی‌کند که بعداً مجبور شود دستی درستش کند.
+ */
 export function themeAccents(id: ThemeId | string | undefined): string[] {
   const spec = themeSpec(id);
-  return spec.accents.length ? spec.accents : [spec.accent];
+  const list = spec.accents.length ? spec.accents : [spec.accent];
+  const answers = list.map((accent) => readableOn(spec.bg[0], accent, 3));
+  return [...new Set(answers)];
+}
+
+/** آیا رنگِ لهجه روی همین پوسته خواناست؟ (برای نشان‌دادن در گالری) */
+export function accentReadability(id: ThemeId | string | undefined, accent: string): number {
+  return contrastRatio(accent, themeSpec(id).bg[0]);
 }
 
 /* ---------------- ریاضیات رنگ ---------------- */

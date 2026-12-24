@@ -106,6 +106,7 @@ import { QualityModal } from './components/QualityModal';
 import { PresenterPanel } from './components/PresenterPanel';
 import { CoverModal } from './components/CoverModal';
 import { StylePreview } from './components/StylePreview';
+import { readShellMode, shellTokens, writeShellMode, type ShellMode } from './lib/shellTheme';
 import { presenterState, upcomingScenes } from './lib/presenter';
 import { auditProject, qualityToText } from './lib/quality';
 import {
@@ -272,6 +273,8 @@ export default function App() {
   const [coverOpen, setCoverOpen] = useState(false);
   /** سبکی که پیش‌نمایش می‌شود (۲٫۳۳٫۰)؛ پروژه تا «اعمال» دست نمی‌خورد */
   const [stylePreview, setStylePreview] = useState<ProjectStyle | null>(null);
+  /** پوستهٔ قابِ برنامه (۲٫۳۶٫۰): خودکار با پوستهٔ پروژه، یا دستِ کاربر */
+  const [shellMode, setShellMode] = useState<ShellMode>(() => readShellMode());
   /** حالت تمرین: خاموش، داخل برنامه، یا در پنجره‌ی دوم */
   const [presenter, setPresenter] = useState<'off' | 'inline' | 'window'>('off');
   const [presenterWin, setPresenterWin] = useState<Window | null>(null);
@@ -737,6 +740,21 @@ export default function App() {
   useEffect(() => {
     rendererRef.current?.invalidate();
   }, [project]);
+
+  /**
+   * قابِ برنامه هم‌رنگِ پوستهٔ پروژه می‌شود (۲٫۳۶٫۰): تیره‌ها → قابِ تیره،
+   * روشن/پاستیلی‌ها → قابِ روشن، و لهجهٔ رابط از لهجهٔ پروژه با تضادِ کنترل‌شده.
+   */
+  useEffect(() => {
+    const tokens = shellTokens(project.theme, project.accent, shellMode);
+    const root = document.documentElement;
+    for (const [name, value] of Object.entries(tokens.vars)) {
+      root.style.setProperty(name, value);
+    }
+    root.dataset.shell = tokens.dark ? 'dark' : 'light';
+    writeShellMode(shellMode);
+  }, [project.theme, project.accent, shellMode]);
+
 
   /* ---------- ذخیره‌ی خودکار ---------- */
   useEffect(() => {
@@ -4199,6 +4217,8 @@ export default function App() {
                 onApplyStyle={useProjectStyle}
                 onPreviewStyle={setStylePreview}
                 onDeleteStyle={(id) => commitProjectStyles(removeProjectStyle(projectStyles, id))}
+                shellMode={shellMode}
+                onShellMode={setShellMode}
               />
             ) : null}
 

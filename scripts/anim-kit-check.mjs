@@ -38,6 +38,9 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/textPick.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/hitPick.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxAuto.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/contrast.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/shellTheme.ts'))};`,
+    `export { THEMES, THEME_GROUPS, themeAccents, themeSpec, glassStyleFor } from ${JSON.stringify(path.resolve('src/lib/themes.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -1298,6 +1301,98 @@ add(
     return roundTrip[0].lookKits?.[0].name === 'کارتِ طلایی';
   })(),
   'دورِ کاملِ سبک',
+);
+
+/* ---------- ۳۶. تضادِ رنگ و پوستهٔ رابط (۲٫۳۶٫۰) ---------- */
+add(
+  'همهٔ پوسته‌ها: متن روی زمینه حداقل ۷:۱ (AAA برای متنِ بزرگ)',
+  (() => {
+    const weak = kit.THEMES.filter((theme) => kit.contrastRatio(theme.ink, theme.bg[0]) < 7);
+    return weak.length === 0;
+  })(),
+  `${kit.THEMES.length} پوسته`,
+);
+
+add(
+  'همهٔ لهجه‌های پیشنهادی روی زمینهٔ خودشان حداقل ۳:۱',
+  (() => {
+    const weak = [];
+    for (const theme of kit.THEMES) {
+      for (const accent of kit.themeAccents(theme.id)) {
+        if (kit.contrastRatio(accent, theme.bg[0]) < 3 - 0.001) weak.push(`${theme.id}:${accent}`);
+      }
+    }
+    return weak.length === 0;
+  })(),
+  'هیچ لهجهٔ محوی پیشنهاد نمی‌شود',
+);
+
+add(
+  'لهجهٔ نعناییِ روشن روی نقشهٔ روشن تا حدِ خوانایی تیره می‌شود',
+  (() => {
+    const fixed = kit.ensureContrast('#7fffd4', '#eef2f6', 3.6);
+    return kit.contrastRatio(fixed, '#eef2f6') >= 3.6 - 0.001;
+  })(),
+  'نسبت ≥ ۳٫۶',
+);
+
+add(
+  'لهجهٔ تیره روی نقشهٔ تیره روشن می‌شود (برعکسش هم کار می‌کند)',
+  (() => {
+    const fixed = kit.ensureContrast('#1c2b3a', '#0b1016', 3);
+    return kit.contrastRatio(fixed, '#0b1016') >= 3 - 0.001;
+  })(),
+  'نسبت ≥ ۳',
+);
+
+add(
+  'غلافِ خط روی زمینهٔ روشن تیره است و روی تیره روشن',
+  (() => {
+    const light = kit.casingFor('#f2f5fa', 0.6);
+    const dark = kit.casingFor('#0b1016', 0.6);
+    return kit.luminance(light) < 0.2 && kit.luminance(dark) > 0.6;
+  })(),
+  'کاورِ متضاد',
+);
+
+add(
+  'پوستهٔ رابط: روشن‌ها قابِ روشن و تیره‌ها قابِ تیره می‌گیرند',
+  (() => {
+    const lightTheme = kit.THEMES.find((theme) => !theme.dark);
+    const darkTheme = kit.THEMES.find((theme) => theme.dark);
+    const a = kit.shellTokens(lightTheme.id, lightTheme.accent, 'auto');
+    const b = kit.shellTokens(darkTheme.id, darkTheme.accent, 'auto');
+    return a.dark === false && b.dark === true;
+  })(),
+  'خودکار با پوسته',
+);
+
+add(
+  'متنِ رابط روی هر دو قاب خواناست (≥ ۴٫۵)',
+  (() => {
+    return kit.THEMES.every((theme) => {
+      const tokens = kit.shellTokens(theme.id, theme.accent, 'auto');
+      return kit.contrastRatio(tokens.vars['--text'], tokens.vars['--bg']) >= 4.5;
+    });
+  })(),
+  'هر دو حالت',
+);
+
+add(
+  'لهجهٔ رابط روی هر دو قاب حداقل ۳:۱ می‌ماند',
+  (() => {
+    return kit.THEMES.every((theme) => {
+      const tokens = kit.shellTokens(theme.id, theme.accent, 'auto');
+      return kit.contrastRatio(tokens.vars['--accent'], tokens.vars['--panel']) >= 3 - 0.001;
+    });
+  })(),
+  'دکمه‌ها و برچسب‌ها',
+);
+
+add(
+  'حالتِ دستیِ «همیشه تیره/روشن» بر پوسته مقدم است',
+  kit.shellIsDark('paper', 'dark') === true && kit.shellIsDark('midnight', 'light') === false,
+  'paper+dark · midnight+light',
 );
 
 /* ---------- ۳۵. چیدمانِ خودکارِ پشته (۲٫۳۵٫۰) ---------- */

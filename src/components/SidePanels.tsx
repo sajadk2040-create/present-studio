@@ -44,6 +44,7 @@ import {
 import { diagnoseVoice, type VoiceFixId } from '../lib/voiceDiagnosis';
 import { CaptionStyleEditor } from './CaptionStyleEditor';
 import { normalizeCaptionStyle, type CaptionStyle } from '../lib/caption';
+import { SHELL_MODE_LABELS, type ShellMode } from '../lib/shellTheme';
 import {
   Field,
   Segmented,
@@ -1245,6 +1246,8 @@ export function ProjectPanel({
   onApplyStyle,
   onDeleteStyle,
   onPreviewStyle,
+  shellMode = 'auto',
+  onShellMode,
 }: {
   project: Project;
   onChange: (patch: Partial<Project>) => void;
@@ -1262,6 +1265,9 @@ export function ProjectPanel({
   onDeleteStyle?: (id: string) => void;
   /** پیش‌نمایشِ سبک پیش از اعمال (۲٫۳۳٫۰) */
   onPreviewStyle?: (style: ProjectStyle) => void;
+  /** پوستهٔ قابِ برنامه (۲٫۳۶٫۰) */
+  shellMode?: ShellMode;
+  onShellMode?: (mode: ShellMode) => void;
 }) {
   const [styleName, setStyleName] = useState('');
   /** کدام کیت‌های ظاهر با این سبک بروند (۲٫۳۰٫۰) */
@@ -1306,6 +1312,30 @@ export function ProjectPanel({
         }}
         onAccent={(accent) => onChange({ accent })}
       />
+
+      {onShellMode ? (
+        <div className="shell-mode-row" role="group" aria-label="پوستهٔ قابِ برنامه">
+          <span className="field-hint">پوستهٔ برنامه:</span>
+          {(['auto', 'dark', 'light'] as ShellMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={`fx-kit-mode-btn${shellMode === mode ? ' is-active' : ''}`}
+              aria-pressed={shellMode === mode}
+              onClick={() => onShellMode(mode)}
+              title={
+                mode === 'auto'
+                  ? 'قابِ برنامه با پوستهٔ پروژه هم‌رنگ می‌شود'
+                  : mode === 'dark'
+                    ? 'قابِ برنامه همیشه تیره بماند'
+                    : 'قابِ برنامه همیشه روشن بماند'
+              }
+            >
+              {SHELL_MODE_LABELS[mode]}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <Toggle
         label="نوار پیشرفت پایین صحنه"

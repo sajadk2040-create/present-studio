@@ -1249,7 +1249,13 @@ export type ThemeId =
   | 'rose'
   | 'navy'
   | 'champagne'
-  | 'emerald';
+  | 'emerald'
+  | 'nebula'
+  | 'carbon'
+  | 'linen'
+  | 'arctic'
+  | 'seafoam'
+  | 'copper';
 
 /** نشانگر روی نوار زمان (از ۱٫۸۴٫۰) */
 export interface Marker {

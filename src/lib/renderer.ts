@@ -89,6 +89,7 @@ import { itemTitleKey } from './fxParts';
 import { partStyleOf } from './partStyle';
 import { mediaFrameStyle } from './mediaStyle';
 import { pickHit, scaleBoxAbout, type HitBox } from './hitPick';
+import { casingFor, ensureContrast, isLightColor, readableInk } from './contrast';
 import {
   itemEnterAt,
   itemExitAt,
@@ -3809,6 +3810,16 @@ export class StageRenderer {
       y: (p.y - camera.y) * scale + STAGE_H / 2,
     });
 
+    /**
+     * رنگِ خوانا روی همین زمینه (۲٫۳۶٫۰): لهجهٔ پوسته‌های روشن روی نقشهٔ روشن
+     * محو می‌شد. این‌جا همان لهجه با همان فامیلی تیره‌تر می‌شود تا نسبتِ تضاد
+     * به حدِ خوانایی برسد؛ روی نقشهٔ تیره هم برعکسش.
+     */
+    const base = pal.mapBase || (pal.dark ? '#0b1016' : '#f2f4f7');
+    const routeInk = ensureContrast(pal.accent, base, this.mapIsLight ? 3.6 : 3);
+    const routeCase = casingFor(base, this.mapIsLight ? 0.66 : 0.55);
+    const routeInner = readableInk(routeInk);
+
     ctx.save();
     ctx.globalAlpha *= alpha;
     ctx.lineCap = 'round';
@@ -3821,8 +3832,8 @@ export class StageRenderer {
         if (i === 0) ctx.moveTo(s.x, s.y);
         else ctx.lineTo(s.x, s.y);
       });
-      // روی نقشه‌ی روشن، خطِ مقصد با رنگ سبز روشن دیده نمی‌شود
-      ctx.strokeStyle = this.mapIsLight ? 'rgba(6,14,24,0.5)' : hexToRgba(pal.accent, 0.36);
+      // خطِ مقصد (بخشِ نرفته) با همان رنگِ خوانا، کم‌رنگ‌تر
+      ctx.strokeStyle = hexToRgba(routeInk, this.mapIsLight ? 0.6 : 0.36);
       ctx.lineWidth = this.mapIsLight ? 2.6 : 2;
       ctx.setLineDash([6, 8]);
       ctx.stroke();
@@ -3837,22 +3848,20 @@ export class StageRenderer {
         if (i === 0) ctx.moveTo(s.x, s.y);
         else ctx.lineTo(s.x, s.y);
       });
-      // روی نقشه‌ی روشن، خط سبز روشن گم می‌شود؛ یک کاور تیره زیر هاله
-      // دور خط می‌کشد تا در حین حرکت هم کاملاً خوانا باشد.
-      if (this.mapIsLight) {
-        ctx.strokeStyle = 'rgba(4,10,18,0.55)';
-        ctx.lineWidth = 14;
-        ctx.stroke();
-      }
+      // غلافِ دورِ خط، از جنسِ زمینه (روی روشن تیره، روی تیره روشن) تا خط در
+      // حرکت هم روی هر بافتِ نقشه خوانا بماند.
+      ctx.strokeStyle = routeCase;
+      ctx.lineWidth = this.mapIsLight ? 13 : 11;
+      ctx.stroke();
 
       const lineStyle = style.line ?? 'glow';
       const widthScale = Math.min(2, Math.max(0.6, style.width ?? 1));
 
       if (lineStyle === 'glow') {
         // هاله‌ی نرم زیر خط
-        ctx.strokeStyle = hexToRgba(pal.accent, 0.28);
+        ctx.strokeStyle = hexToRgba(routeInk, 0.3);
         ctx.lineWidth = 9 * widthScale;
-        ctx.shadowColor = hexToRgba(pal.accent, 0.55);
+        ctx.shadowColor = hexToRgba(routeInk, 0.55);
         ctx.shadowBlur = 22 * widthScale;
         ctx.stroke();
         ctx.shadowBlur = 0;
@@ -3862,14 +3871,14 @@ export class StageRenderer {
       const end = toScreen(traveled[traveled.length - 1]);
       if (lineStyle === 'dashed') ctx.setLineDash([14 * widthScale, 10 * widthScale]);
       if (lineStyle === 'solid') {
-        ctx.strokeStyle = pal.accent;
+        ctx.strokeStyle = routeInk;
         ctx.lineWidth = (this.mapIsLight ? 4.6 : 3.6) * widthScale;
         ctx.stroke();
       } else {
         const grad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
         // روی نقشه‌ی روشن خط پررنگ‌تر و تیره‌تر می‌شود تا در حرکت گم نشود
-        grad.addColorStop(0, hexToRgba(pal.accent, this.mapIsLight ? 0.7 : 0.35));
-        grad.addColorStop(1, pal.accent);
+        grad.addColorStop(0, hexToRgba(routeInk, this.mapIsLight ? 0.8 : 0.35));
+        grad.addColorStop(1, routeInk);
         ctx.strokeStyle = grad;
         ctx.lineWidth = (this.mapIsLight ? 4.6 : 3.6) * widthScale;
         ctx.stroke();
@@ -3877,8 +3886,12 @@ export class StageRenderer {
       }
 
       if (lineStyle !== 'solid') {
-        ctx.strokeStyle = this.mapIsLight ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.5)';
-        ctx.lineWidth = (this.mapIsLight ? 1.4 : 1) * widthScale;
+        /**
+         * رگهٔ روشنِ داخل خط (۲٫۳۶٫۰): پیش‌تر روی نقشهٔ روشن هم سفید بود —
+         * سفید روی سفید. حالا رنگش از خودِ خط گرفته می‌شود.
+         */
+        ctx.strokeStyle = hexToRgba(routeInner, this.mapIsLight ? 0.8 : 0.5);
+        ctx.lineWidth = (this.mapIsLight ? 1.6 : 1) * widthScale;
         ctx.stroke();
       }
 
@@ -6619,20 +6632,17 @@ export class StageRenderer {
         : { x: center.x + (toCenter.x - center.x) * clamp(travel),
             y: center.y + (toCenter.y - center.y) * clamp(travel) };
       const dot = this.projectToScreen(markerWorld, camera);
-      // رنگ مسیر (۲٫۰٫۱۵): پیش‌فرض رنگ تأکید پروژه؛ کاربر می‌تواند عوض کند
-      const routeColor = (scene.focus.routeColor ?? '').trim() || accent;
       /**
-       * «غلاف» بر اساس روشناییِ خودِ رنگ مسیر انتخاب می‌شود: مسیر سفید/روشن
-       * روی نقشه‌ی روشن گم می‌شود، پس غلافش تیره می‌شود.
+       * رنگ مسیر (۲٫۰٫۱۵): پیش‌فرض رنگ تأکید پروژه؛ کاربر می‌تواند عوض کند.
+       *
+       * از ۲٫۳۶٫۰ رنگ با **زمینهٔ همان نقشه** سنجیده می‌شود: روی نقشهٔ روشن
+       * تیره‌تر و روی تیره روشن‌تر می‌شود تا مسیر هرگز محو نشود.
        */
-      const routeLight = (() => {
-        const hex = routeColor.replace('#', '');
-        if (hex.length !== 6) return false;
-        const red = parseInt(hex.slice(0, 2), 16);
-        const green = parseInt(hex.slice(2, 4), 16);
-        const blue = parseInt(hex.slice(4, 6), 16);
-        return 0.299 * red + 0.587 * green + 0.114 * blue > 180;
-      })();
+      const routeBase = scenePal.mapBase || (scenePal.dark ? '#0b1016' : '#f2f4f7');
+      const wanted = (scene.focus.routeColor ?? '').trim() || accent;
+      const routeColor = ensureContrast(wanted, routeBase, this.mapIsLight ? 3.8 : 3);
+      const routeCase = casingFor(routeBase, this.mapIsLight ? 0.62 : 0.5);
+      const routeLight = isLightColor(routeColor);
       ctx.save();
       ctx.globalAlpha *= alpha;
       ctx.lineCap = 'round';
@@ -6652,11 +6662,7 @@ export class StageRenderer {
       const widthScale = clamp(scene.focus.routeWidth ?? 1, 0.6, 2);
       strokePath();
       ctx.lineWidth = 11 * widthScale;
-      ctx.strokeStyle = routeLight
-        ? 'rgba(6,10,16,0.6)'
-        : this.mapIsLight
-          ? 'rgba(255,255,255,0.75)'
-          : 'rgba(4,7,12,0.55)';
+      ctx.strokeStyle = routeCase;
       ctx.stroke();
       ctx.setLineDash([7, 9]);
       ctx.lineDashOffset = -local * 26;
