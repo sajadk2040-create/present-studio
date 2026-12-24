@@ -1,0 +1,45 @@
+# دروازهٔ کیفیت روی هر push و pull request (۲٫۴۲٫۰)
+#
+# سه چیز را می‌سنجد که تا حالا فقط دستی اجرا می‌شدند:
+#   ۱. تایپ‌ها و بیلدِ کامل (که خودش `prebuild` را هم اجرا می‌کند)
+#   ۲. بازرس‌ها: اندازه‌ها (ui:audit) و پوستهٔ همهٔ صفحه‌ها (shell:audit)
+#   ۳. آزمون‌های کیتِ انیمیشن، کتابخانهٔ موشن و تور
+#
+# عمداً هیچ Secret و سرویس بیرونی لازم ندارد: همه‌ی بررسی‌ها بی‌مرورگر و
+# آفلاین‌اند، پس روی forkها هم بدونِ تنظیمِ اضافه سبز/قرمز می‌شوند.
+name: ci
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+# اجرای تازه، اجرای قبلیِ همان شاخه را کنار می‌گذارد (بی‌دلیل صف نمی‌شود)
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: نصبِ وابستگی‌ها
+        run: npm ci
+
+      - name: بازرس‌ها و آزمون‌ها
+        run: npm run check
+
+      - name: بیلد
+        run: npm run build
