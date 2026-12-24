@@ -4061,6 +4061,7 @@ export default function App() {
                   />
                 ) : (
                   <SelectionInspector
+                    bpm={project.beats?.bpm ?? null}
                     scene={selectedScene}
                     context={selectionCtx}
                     onChange={updateScene}

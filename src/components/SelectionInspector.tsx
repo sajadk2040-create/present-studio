@@ -61,6 +61,7 @@ export function SelectionInspector({
   projectStyles = [],
   onImportProjectStyles,
   onNotify,
+  bpm = null,
 }: {
   scene: Scene;
   context: SelectionContext;
@@ -93,6 +94,8 @@ export function SelectionInspector({
   projectStyles?: ProjectStyle[];
   onImportProjectStyles?: (styles: ProjectStyle[]) => void;
   onNotify?: (message: string) => void;
+  /** ضربِ موسیقی برای چیدمانِ خودکارِ انیمیشن‌ها (۲٫۳۵٫۰) */
+  bpm?: number | null;
 }) {
   const groups = context.groups;
   const [group, setGroup] = useState<SelectionGroup>(groups[0]);
@@ -343,6 +346,7 @@ export function SelectionInspector({
               onImportLookKits={onImportLookKits}
               projectStyles={projectStyles}
               onImportProjectStyles={onImportProjectStyles}
+              bpm={bpm}
               onNotify={onNotify}
             />
           ) : (

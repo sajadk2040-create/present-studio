@@ -37,6 +37,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/projectStyle.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/textPick.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/hitPick.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/fxAuto.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -1297,6 +1298,98 @@ add(
     return roundTrip[0].lookKits?.[0].name === 'کارتِ طلایی';
   })(),
   'دورِ کاملِ سبک',
+);
+
+/* ---------- ۳۵. چیدمانِ خودکارِ پشته (۲٫۳۵٫۰) ---------- */
+const autoLayer = (order) => ({
+  id: `auto-${order}`,
+  kind: 'fade',
+  order,
+  start: 0,
+  duration: 0.6,
+  amount: 0.8,
+  mode: 'in',
+  dir: 'up',
+  easing: 'smooth',
+});
+const autoStack = [autoLayer(0), autoLayer(1), autoLayer(2), autoLayer(3)];
+
+add(
+  'چیدمانِ هموار: شروع‌ها یکنواخت روی طولِ کلیپ پخش می‌شوند',
+  (() => {
+    const out = kit.autoScheduleFx(autoStack, { sceneDuration: 4, mode: 'even' });
+    const starts = out.layers.map((layer) => layer.start);
+    return (
+      starts.length === 4 &&
+      starts.every((value, index) => index === 0 || value > starts[index - 1]) &&
+      out.lastStart <= 4 * kit.AUTO_FILL + 0.051 &&
+      out.mode === 'even'
+    );
+  })(),
+  '۴ لایه، صعودی و داخلِ ۸۵٪ کلیپ',
+);
+
+add(
+  'چیدمانِ روی ضرب: گامِ ضرب با bpm می‌خواند (۱۲۰ → ۰٫۵ ثانیه)',
+  (() => {
+    const out = kit.autoScheduleFx(autoStack.slice(0, 3), {
+      sceneDuration: 4,
+      mode: 'beat',
+      bpm: 120,
+    });
+    return out.mode === 'beat' && near(out.step, 0.5) && near(out.layers[1].start, 0.5);
+  })(),
+  'گام ۰٫۵',
+);
+
+add(
+  'بدونِ bpm، «روی ضرب» بی‌صدا به «هموار» برمی‌گردد (نه پشتهٔ خراب)',
+  (() => {
+    const out = kit.autoScheduleFx(autoStack, { sceneDuration: 6, mode: 'beat', bpm: 0 });
+    return out.mode === 'even' && out.layers.length === 4;
+  })(),
+  'حالتِ even',
+);
+
+add(
+  'اگر ضرب‌ها جا نشوند، گام جمع می‌شود تا همه داخلِ کلیپ بمانند',
+  (() => {
+    const many = Array.from({ length: 8 }, (_, index) => autoLayer(index));
+    const out = kit.autoScheduleFx(many, { sceneDuration: 2, mode: 'beat', bpm: 60 });
+    return out.mode === 'even' && out.lastStart <= 2 + 0.051;
+  })(),
+  '۸ لایه در ۲ ثانیه',
+);
+
+add(
+  'چیدمان فقط start/duration را عوض می‌کند؛ نوع، شدت، جهت و ترتیب می‌مانند',
+  (() => {
+    const out = kit.autoScheduleFx(autoStack, { sceneDuration: 4, mode: 'even' });
+    return out.layers.every((layer, index) => {
+      const before = autoStack[index];
+      return (
+        layer.id === before.id &&
+        layer.kind === before.kind &&
+        layer.order === before.order &&
+        layer.easing === before.easing &&
+        layer.amount === before.amount &&
+        layer.dir === before.dir
+      );
+    });
+  })(),
+  'فقط زمان‌ها',
+);
+
+add(
+  'مدتِ هر لایه از انتهای کلیپ رد نمی‌شود',
+  (() => {
+    const out = kit.autoScheduleFx(
+      [{ ...autoLayer(0), start: 0, duration: 4 }, { ...autoLayer(1), duration: 4 }],
+      { sceneDuration: 3, mode: 'even' },
+    );
+    return out.layers.every((layer) => layer.start + layer.duration <= 3 + 0.001);
+  })(),
+  'پایان ≤ طولِ کلیپ',
 );
 
 /* ---------- ۳۴. ناحیهٔ کلیکِ نمودار با زومِ پنل (۲٫۳۴٫۰) ---------- */

@@ -12086,6 +12086,18 @@ body.is-scene-dragging * {
   opacity: 0.4;
 }
 
+/* ردیفِ چیدمانِ خودکارِ انیمیشن‌ها (۲٫۳۵٫۰) */
+.fx-auto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-soft, rgba(255, 255, 255, 0.03));
+}
+
 .fx-compare {
   display: flex;
   flex-direction: column;

@@ -65,6 +65,7 @@ import { buildBundle, bundleFileName, mergeByName, parseBundle } from '../lib/ki
 import { FxLayerTrack } from './FxLayerTrack';
 import { FxStackTimeline } from './FxStackTimeline';
 import { fxTrackSpan } from '../lib/fxTrack';
+import { autoScheduleFx, describeAutoSchedule, type AutoMode } from '../lib/fxAuto';
 import {
   describeKeyframe,
   pairCompleteness,
@@ -97,6 +98,7 @@ export function FxStackEditor({
   onImportProjectStyles,
   onNotify,
   lockTarget = false,
+  bpm = null,
 }: {
   scene: Scene;
   onPatch: (patch: Partial<Scene>) => void;
@@ -134,6 +136,8 @@ export function FxStackEditor({
   onNotify?: (message: string) => void;
   /** در پنلِ انتخاب، فقط همین مورد هدف است؛ فهرستِ بلندِ هدف‌ها پنهان می‌شود */
   lockTarget?: boolean;
+  /** ضربِ موسیقی برای «چیدمانِ روی ضرب» (۲٫۳۵٫۰) */
+  bpm?: number | null;
 }) {
   const items = useMemo(
     () => sceneLayers(scene).filter((layer) => layer.kind === 'item'),
@@ -150,6 +154,9 @@ export function FxStackEditor({
   const [timelineOpen, setTimelineOpen] = useState(false);
   /** نامِ کیتِ ظاهر که در حالِ ساخته‌شدن است (۲٫۲۶٫۰) */
   const [lookKitName, setLookKitName] = useState('');
+  /** ردیفِ «چیدمانِ خودکار» فقط بعد از زدنِ دکمه باز می‌شود (۲٫۳۵٫۰) */
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [autoMode, setAutoMode] = useState<AutoMode>('even');
   /** آخرین کیتی که درج شد؛ دکمهٔ «روی بقیهٔ آیتم‌ها» همین را پخش می‌کند */
   const [activeKit, setActiveKit] = useState<FxKit>(BUILTIN_FX_KITS[0]);
   const layers = fxLayersFor(scene, target);
@@ -313,7 +320,68 @@ export function FxStackEditor({
         >
           نمای هم‌زمان
         </button>
+        <button
+          type="button"
+          className={`sel-insp-chip${autoOpen ? ' is-active' : ''}`}
+          disabled={layers.length < 2}
+          aria-expanded={autoOpen}
+          onClick={() => setAutoOpen((value) => !value)}
+          title={
+            layers.length < 2
+              ? 'برای چیدن، حداقل دو انیمیشن لازم است'
+              : 'شروعِ لایه‌ها را روی طولِ کلیپ پخش کن — دستی عدد گذاشتن لازم نیست'
+          }
+        >
+          ⏱ چیدمانِ خودکار
+        </button>
       </div>
+
+      {autoOpen && layers.length ? (
+        <div className="fx-auto" role="group" aria-label="چیدمانِ خودکارِ انیمیشن‌ها">
+          <span className="field-hint">پخش روی طولِ کلیپ:</span>
+          <button
+            type="button"
+            className={`fx-kit-mode-btn${autoMode === 'even' ? ' is-active' : ''}`}
+            aria-pressed={autoMode === 'even'}
+            onClick={() => setAutoMode('even')}
+            title="لایه‌ها یکنواخت روی کلِ کلیپ پخش می‌شوند"
+          >
+            هموار
+          </button>
+          <button
+            type="button"
+            className={`fx-kit-mode-btn${autoMode === 'beat' ? ' is-active' : ''}`}
+            aria-pressed={autoMode === 'beat'}
+            disabled={!bpm}
+            onClick={() => setAutoMode('beat')}
+            title={
+              bpm
+                ? `شروع‌ها روی ضربِ ${toFa(Math.round(bpm))} ضرب در دقیقه می‌نشینند`
+                : 'ضربِ موسیقی روشن نیست؛ از تایم‌لاین ← ریتم روشنش کن'
+            }
+          >
+            روی ضرب
+          </button>
+          <button
+            type="button"
+            className="sel-insp-chip is-active"
+            onClick={() => {
+              const result = autoScheduleFx(layers, {
+                sceneDuration: scene.duration,
+                mode: autoMode,
+                bpm,
+              });
+              if (!result.layers.length) return;
+              onPatch({ fx: { ...(scene.fx ?? {}), [target]: result.layers } });
+              onNotify?.(describeAutoSchedule(result, (value) => toFa(value)));
+              setAutoOpen(false);
+            }}
+            title="همین حالا اعمال می‌شود؛ با Ctrl+Z برمی‌گردد"
+          >
+            بچین
+          </button>
+        </div>
+      ) : null}
 
       {baselineFrames.length && frames.length ? (
         <div className="fx-compare" aria-label="مقایسهٔ قبل و بعد">
