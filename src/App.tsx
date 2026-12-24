@@ -754,7 +754,21 @@ export default function App() {
     }
     root.dataset.shell = tokens.dark ? 'dark' : 'light';
     writeShellMode(shellMode);
-  }, [project.theme, project.accent, shellMode]);
+    /**
+     * پنجرهٔ «صفحهٔ دوم» (حالتِ تمرین) استایل‌ها را کپی می‌کند ولی متغیرهای
+     * درون‌خطی را نه؛ نتیجه: آن پنجره تیره می‌ماند. حالا همان توکن‌ها به آن
+     * هم می‌روند (۲٫۳۹٫۰).
+     */
+    try {
+      if (presenterWin && !presenterWin.closed) {
+        const doc = presenterWin.document;
+        doc.documentElement.style.cssText = root.style.cssText;
+        doc.documentElement.dataset.shell = root.dataset.shell ?? 'dark';
+      }
+    } catch {
+      /* پنجرهٔ بسته‌شده نباید چیزی را بشکند */
+    }
+  }, [project.theme, project.accent, shellMode, presenterWin]);
 
 
   /* ---------- ذخیره‌ی خودکار ---------- */
@@ -1297,6 +1311,14 @@ export default function App() {
     // استایل‌های همین برنامه (فایل یا استایل درون‌خطی dev) کپی می‌شوند
     for (const node of Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))) {
       win.document.head.appendChild(node.cloneNode(true));
+    }
+    /** متغیرهای قاب به پنجرهٔ دوم هم می‌روند، نه فقط فایلِ استایل */
+    try {
+      win.document.documentElement.style.cssText = document.documentElement.style.cssText;
+      win.document.documentElement.dataset.shell =
+        document.documentElement.dataset.shell ?? 'dark';
+    } catch {
+      /* دسترسی به پنجره ممکن نیست؛ همان پیش‌فرضِ تیره می‌ماند */
     }
     win.document.body.className = 'presenter-window';
     win.addEventListener('beforeunload', () => {

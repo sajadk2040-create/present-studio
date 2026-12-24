@@ -1320,31 +1320,61 @@ const CHROME_SELECTORS = [
   '.modal', '.toast', '.scene-menu', '.city-menu', '.panel-handle',
   '.fx-kit', '.fx-layer', '.sel-insp-style', '.preset-search', '.preset-card-rename',
   '.motion-kit-grid', '.import-textarea', '.import-select', '.presenter-window',
+  /* حالتِ تمرین (۲٫۳۹٫۰): کلِ صفحهٔ تمرین هم باید با پوسته عوض شود */
+  '.presenter', '.presenter-main', '.presenter-clock', '.presenter-bar',
+  '.presenter-next', '.presenter-upcoming', '.presenter-btn', '.presenter-side',
+  '.presenter-notes', '.presenter-counter',
 ];
 
+/** سطح‌هایی که عمداً تیره/روی بوم می‌مانند و رنگِ ثابت‌شان درست است */
+const STAGE_SURFACES = ['.stage-', '.picker-', '.media-thumb', '.preset-thumb', '.scene-thumb', '.kind-thumb', '.cover-', '.element-preview', '.preset-preview-frame', '.style-preview-flag'];
+
 add(
-  'هیچ سطحِ قاب رنگِ تیرهٔ ثابت ندارد (همه از توکن می‌آیند)',
+  'هیچ سطحِ قاب رنگِ ثابت ندارد (همه از توکن می‌آیند)',
   (() => {
     const guilty = [];
     for (const rule of cssRules) {
       const selector = rule.selector.replace(/\s+/g, ' ');
-      const isChrome = CHROME_SELECTORS.some((part) => selector.split(',').some((one) => one.trim().startsWith(part)));
+      const parts = selector.split(',').map((one) => one.trim());
+      /** شبه‌عنصرها (دستگیرهٔ کشیدن و…) عمداً سفیدِ یکدست‌اند */
+      if (selector.includes('::')) continue;
+      const isChrome = CHROME_SELECTORS.some((part) => parts.some((one) => one.startsWith(part)));
       if (!isChrome) continue;
       for (const decl of rule.body.split(';')) {
         const [propRaw, ...rest] = decl.split(':');
         if (!rest.length) continue;
-        const prop = propRaw.trim();
+        if (propRaw.trim() !== 'background') continue;
         const value = rest.join(':').trim();
-        if (prop !== 'background') continue;
-        if (value.includes('var(--')) continue;
-        if (/rgba?\((?:\d|1\d|2\d)\s*,/.test(value) || /#0[0-9a-f]{2,5}/.test(value)) {
-          guilty.push(`${selector} → ${value}`);
-        }
+        if (value.includes('var(--') || value === 'transparent' || value === 'none') continue;
+        guilty.push(`${selector} → ${value}`);
       }
     }
     return guilty.length === 0;
   })(),
-  'نوار/ستون/منو/ورودی',
+  'نوار/ستون/منو/ورودی/تمرین',
+);
+
+add(
+  'بیرونِ بوم، هیچ «سطحِ سفیدِ نیمه‌شفاف» نمانده (روی قابِ روشن محو می‌شد)',
+  (() => {
+    const guilty = [];
+    for (const rule of cssRules) {
+      const selector = rule.selector.replace(/\s+/g, ' ');
+      const parts = selector.split(',').map((one) => one.trim());
+      if (parts.some((one) => STAGE_SURFACES.some((part) => one.startsWith(part)))) continue;
+      for (const decl of rule.body.split(';')) {
+        const [propRaw, ...rest] = decl.split(':');
+        if (!rest.length) continue;
+        if (propRaw.trim() !== 'background') continue;
+        const value = rest.join(':').trim();
+        /** مقدارِ پشتیبانِ داخل var(...) اشکالی ندارد؛ فقط رنگِ خالص مهم است */
+        if (value.includes('var(--')) continue;
+        if (/rgba\(255, 255, 255, 0\.0[0-9]+\)/.test(value)) guilty.push(`${selector} → ${value}`);
+      }
+    }
+    return guilty.length === 0;
+  })(),
+  'همه با var(--surface-*)',
 );
 
 add(

@@ -42,6 +42,10 @@
   --chrome-solid-2: #080d14;
   --field-bg: rgba(0, 0, 0, 0.25);
   --surface-sunk: rgba(0, 0, 0, 0.14);
+  /* سه پلهٔ سطحِ روشن: جای rgba(255,255,255,0.02…0.07)های ثابت (۲٫۳۹٫۰) */
+  --surface-1: rgba(255, 255, 255, 0.025);
+  --surface-2: rgba(255, 255, 255, 0.045);
+  --surface-3: rgba(255, 255, 255, 0.075);
   --scrim: rgba(3, 6, 11, 0.72);
   --glow-a: var(--accent-a08);
   --stage-mat: #05080f;
@@ -235,7 +239,7 @@ button {
 .project-title:focus {
   outline: none;
   border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
 }
 
 .save-state {
@@ -308,7 +312,7 @@ button {
 .icon-text-btn:hover {
   color: var(--text);
   border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
 }
 
 .icon-text-btn.is-active {
@@ -338,7 +342,7 @@ button {
 
 .icon-btn:hover:not(:disabled) {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
   border-color: var(--border);
 }
 
@@ -383,7 +387,7 @@ button {
   font-size: var(--fs-md);
   font-weight: 500;
   color: var(--text);
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
   transition: all 0.15s ease;
@@ -391,7 +395,7 @@ button {
 
 .soft-btn:hover {
   border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
 }
 
 .soft-btn.danger {
@@ -437,7 +441,7 @@ button {
   border-radius: 8px;
   font-size: var(--fs-sm);
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   border: 1px solid var(--border);
   transition: all 0.15s ease;
 }
@@ -834,7 +838,7 @@ button {
   gap: 2px;
   padding: 3px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   border: 1px solid var(--border);
 }
 
@@ -1025,7 +1029,7 @@ input[type='range']::-moz-range-thumb {
   padding: 7px 9px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   text-align: start;
   overflow: hidden;
   transition: border-color 0.15s ease, background 0.15s ease;
@@ -1033,7 +1037,7 @@ input[type='range']::-moz-range-thumb {
 
 .timeline-block:hover {
   border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
 }
 
 .timeline-block.is-selected {
@@ -1052,7 +1056,7 @@ input[type='range']::-moz-range-thumb {
   height: 22px;
   flex: 0 0 auto;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
   color: var(--muted);
 }
 
@@ -1217,7 +1221,7 @@ html[dir='rtl'] .timeline-playhead {
 
 .tab:hover {
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
 }
 
 .tab.is-active {
@@ -1334,7 +1338,7 @@ html[dir='rtl'] .timeline-playhead {
   padding: 8px 11px;
   font-size: var(--fs-md);
   color: var(--text);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
   transition: border-color 0.15s ease, background 0.15s ease;
@@ -1351,7 +1355,7 @@ html[dir='rtl'] .timeline-playhead {
 .select:focus {
   outline: none;
   border-color: var(--accent-a50);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
 }
 
 .textarea {
@@ -1631,7 +1635,7 @@ html[dir='rtl'] .timeline-playhead {
   margin-top: 1px;
   border-radius: 99px;
   border: 1px solid var(--border-strong);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
   transition: all 0.18s ease;
 }
 
@@ -1670,7 +1674,7 @@ html[dir='rtl'] .timeline-playhead {
   gap: 3px;
   padding: 3px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
   border: 1px solid var(--border);
 }
 
@@ -1733,13 +1737,13 @@ html[dir='rtl'] .timeline-playhead {
   padding: 9px 10px;
   border-radius: 12px;
   border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .scene-row:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-2);
   border-color: var(--border);
 }
 
@@ -1757,7 +1761,7 @@ html[dir='rtl'] .timeline-playhead {
   border-radius: 10px;
   border: 1px solid var(--border);
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
 }
 
 .kind-map {
@@ -1833,7 +1837,7 @@ html[dir='rtl'] .timeline-playhead {
   gap: 10px;
   padding: 9px 10px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   border: 1px solid var(--border);
 }
 
@@ -1893,7 +1897,7 @@ html[dir='rtl'] .timeline-playhead {
   height: 22px;
   flex: 0 0 auto;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   font-size: var(--fs-xs);
   color: var(--muted);
@@ -1905,7 +1909,7 @@ html[dir='rtl'] .timeline-playhead {
   gap: 7px;
   padding: 10px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
   border: 1px solid var(--border);
 }
 
@@ -1951,7 +1955,7 @@ html[dir='rtl'] .timeline-playhead {
 .part-row {
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
   overflow: hidden;
 }
 
@@ -1973,7 +1977,7 @@ html[dir='rtl'] .timeline-playhead {
   min-width: 18px;
   height: 18px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
   color: var(--muted);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
@@ -2021,7 +2025,7 @@ html[dir='rtl'] .timeline-playhead {
   padding: 11px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2177,7 +2181,7 @@ html[dir='rtl'] .timeline-playhead {
   padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   font-size: var(--fs-xs);
   color: var(--muted);
   transition: all 0.15s ease;
@@ -2240,7 +2244,7 @@ html[dir='rtl'] .timeline-playhead {
   overflow: hidden;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   cursor: pointer;
   transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -2334,7 +2338,7 @@ html[dir='rtl'] .timeline-playhead {
   padding: 5px 9px 5px 7px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   font-size: var(--fs-xs);
   color: var(--muted);
   transition: all 0.15s ease;
@@ -2441,7 +2445,7 @@ html[dir='rtl'] .timeline-playhead {
   padding: 14px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
 }
 
 .export-section-head {
@@ -2480,7 +2484,7 @@ html[dir='rtl'] .timeline-playhead {
   padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
 }
 
 .quality-score-value {
@@ -2538,7 +2542,7 @@ html[dir='rtl'] .timeline-playhead {
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .quality-level {
@@ -2693,7 +2697,7 @@ html[dir='rtl'] .timeline-playhead {
   padding: 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   color: var(--muted);
   text-align: start;
   transition: all 0.15s ease;
@@ -2781,7 +2785,7 @@ kbd {
   padding: 1px 6px;
   border-radius: 6px;
   border: 1px solid var(--border-strong);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-2);
   font-family: inherit;
   font-size: var(--fs-xs);
   text-align: center;
@@ -2999,7 +3003,7 @@ kbd {
   font-family: inherit;
   text-align: right;
   color: var(--text);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
   transition: border-color 0.15s ease, background 0.15s ease;
@@ -3011,7 +3015,7 @@ kbd {
 
 .city-picker.is-open .city-trigger {
   border-color: var(--accent-a50);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
 }
 
 .city-trigger-text {
@@ -3130,7 +3134,7 @@ kbd {
 }
 
 .city-option.is-cursor {
-  background: rgba(255, 255, 255, 0.055);
+  background: var(--surface-3);
 }
 
 .city-option.is-selected {
@@ -3161,7 +3165,7 @@ kbd {
   font-size: var(--fs-sm);
   line-height: 1.7;
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: 10px;
 }
@@ -3305,7 +3309,7 @@ kbd {
   padding: 3px 6px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
 }
 
 .picker-zoom-value {
@@ -3877,7 +3881,7 @@ kbd {
   padding: 14px;
   border-radius: 16px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .server-url-row {
@@ -3900,7 +3904,7 @@ kbd {
   font-size: var(--fs-sm);
   padding: 1px 5px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
 }
 
 /* ---------------- وضعیت نقشه‌ی خیابانی ---------------- */
@@ -3948,7 +3952,7 @@ kbd {
   margin: 0;
   padding: 14px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   font-size: var(--fs-sm);
   white-space: pre-wrap;
@@ -3993,7 +3997,7 @@ kbd {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 10px 12px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
   font-size: var(--fs-sm);
   color: var(--muted);
 }
@@ -4014,7 +4018,7 @@ kbd {
   font-size: var(--fs-xs);
   padding: 1px 5px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
 }
 
 .picker-badge-sub {
@@ -4149,7 +4153,7 @@ kbd {
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .map-quick-label {
@@ -4452,7 +4456,7 @@ kbd {
   padding: 8px 6px;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   color: var(--muted);
   font-family: inherit;
   font-size: var(--fs-sm);
@@ -4496,7 +4500,7 @@ kbd {
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .segmented-item {
@@ -4566,7 +4570,7 @@ kbd {
   padding: 6px 8px;
   border-inline-start: 2px solid var(--accent);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
 }
 
 /* دکمه‌ی توقف خواندن و راهنمای انتخاب متن */
@@ -4668,7 +4672,7 @@ kbd {
   padding: 3px 8px;
   border-radius: 999px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
   font-size: var(--fs-sm);
 }
 .callout-frame-x {
@@ -4694,7 +4698,7 @@ kbd {
   padding: 8px 10px;
   border-radius: 12px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -4824,7 +4828,7 @@ kbd {
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
   cursor: pointer;
 }
 
@@ -5027,7 +5031,7 @@ kbd {
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .jrange-fields {
@@ -5129,7 +5133,7 @@ kbd {
 }
 
 .jrange-day:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--surface-3);
 }
 
 .jrange-day.is-empty {
@@ -5267,7 +5271,7 @@ kbd {
   padding: 9px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   color: var(--text);
   font-size: var(--fs-md);
 }
@@ -5321,7 +5325,7 @@ kbd {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
   text-align: right;
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
 }
@@ -6094,7 +6098,7 @@ kbd {
   height: 4px;
   border-radius: 99px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
 }
 
 .quality-meter-part {
@@ -6196,7 +6200,7 @@ kbd {
   flex-direction: column;
   gap: 14px;
   padding: 18px 20px 22px;
-  background: radial-gradient(120% 90% at 100% 0%, #0d1a28 0%, #070d15 60%);
+  background: radial-gradient(120% 90% at 100% 0%, var(--chrome-solid) 0%, var(--chrome-deep) 60%);
   overflow: auto;
 }
 
@@ -6252,7 +6256,7 @@ kbd {
   padding: 16px;
   border-radius: 16px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.028);
+  background: var(--surface-2);
 }
 
 .presenter-counter {
@@ -6304,7 +6308,7 @@ kbd {
   padding: 9px 11px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-2);
 }
 
 .presenter-clock span {
@@ -6329,7 +6333,7 @@ kbd {
 .presenter-bar {
   height: 6px;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--surface-3);
   overflow: hidden;
 }
 
@@ -6341,7 +6345,7 @@ kbd {
 }
 
 .presenter-bar.is-total span {
-  background: rgba(74, 168, 255, 0.75);
+  background: var(--accent-a75);
 }
 
 .presenter-bar-caption {
@@ -6457,7 +6461,7 @@ kbd {
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-2);
   color: var(--text);
   font-family: inherit;
   text-align: start;
@@ -6502,7 +6506,7 @@ kbd {
   padding: 6px 9px;
   border-radius: 10px;
   border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-2);
   color: var(--muted);
   font-family: inherit;
   font-size: var(--fs-sm);
@@ -6602,7 +6606,7 @@ kbd {
   padding: 3px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
 }
 
 .seg-btn {
@@ -6747,7 +6751,7 @@ kbd {
   padding: 11px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .table-editor-head {
@@ -6902,7 +6906,7 @@ kbd {
 .quality-row:hover {
   transform: translateX(-2px);
   border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
 }
 
 .export-tile:hover {
@@ -6918,7 +6922,7 @@ kbd {
 }
 
 .table-editor-row:hover {
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--surface-2);
 }
 
 .table-editor-row.is-emphasized:hover {
@@ -6980,7 +6984,7 @@ textarea:focus-visible,
   padding: 10px 11px 12px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.022);
+  background: var(--surface-1);
 }
 
 .news-editor-head {
@@ -7022,7 +7026,7 @@ textarea:focus-visible,
   padding: 9px 10px 10px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   transition: border-color 0.16s var(--ease-ui), background-color 0.16s var(--ease-ui);
 }
 
@@ -7075,7 +7079,7 @@ textarea:focus-visible,
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   color: var(--ink);
   cursor: pointer;
   transition:
@@ -7120,7 +7124,7 @@ textarea:focus-visible,
   padding: 10px 11px 12px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.022);
+  background: var(--surface-1);
 }
 
 .clip-editor-head {
@@ -7158,7 +7162,7 @@ textarea:focus-visible,
   padding: 8px 9px 9px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   transition: border-color 0.16s var(--ease-ui), background-color 0.16s var(--ease-ui);
 }
 
@@ -7206,7 +7210,7 @@ textarea:focus-visible,
   padding: 10px 11px 12px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.022);
+  background: var(--surface-1);
 }
 
 .spatial-editor-head {
@@ -7237,7 +7241,7 @@ textarea:focus-visible,
   padding: 7px 8px 8px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   transition: border-color 0.16s var(--ease-ui), background-color 0.16s var(--ease-ui);
 }
 
@@ -7250,7 +7254,7 @@ textarea:focus-visible,
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 6px 9px 8px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .spatial-item-place summary {
@@ -7289,7 +7293,7 @@ textarea:focus-visible,
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 9px 11px 11px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .spatial-advanced > summary {
@@ -7458,7 +7462,7 @@ textarea:focus-visible,
 .stt-hint code {
   padding: 1px 4px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
   font-size: var(--fs-2xs);
 }
 
@@ -8250,7 +8254,7 @@ input[type='time'] {
   padding: 7px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   cursor: grab;
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
 }
@@ -8340,7 +8344,7 @@ input[type='time'] {
   padding: 9px 10px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
 }
 
 .board-row-head {
@@ -8483,7 +8487,7 @@ input[type='time'] {
   padding: 4px 8px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   color: var(--text);
   font-size: var(--fs-sm);
 }
@@ -8506,7 +8510,7 @@ input[type='time'] {
   padding: 8px 10px;
   border-radius: 10px;
   border: 1px dashed var(--border);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .scene-presets-form input[type='text'],
@@ -8571,7 +8575,7 @@ input[type='time'] {
   padding: 3px 7px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   color: var(--text);
   font-size: var(--fs-sm);
 }
@@ -8609,7 +8613,7 @@ input[type='time'] {
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .preset-card.is-active {
@@ -8701,7 +8705,7 @@ input[type='time'] {
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   color: var(--muted);
   font-size: var(--fs-xs);
   line-height: 1;
@@ -8818,7 +8822,7 @@ input[type='time'] {
   position: relative;
   height: 22px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--surface-2);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
   overflow: hidden;
   touch-action: none;
@@ -8851,7 +8855,7 @@ input[type='time'] {
 
 .scene-layer-row.is-locked .scene-layer-bar {
   cursor: default;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--surface-3);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
@@ -8908,7 +8912,7 @@ input[type='time'] {
 .layer-editor {
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   padding: 8px 10px 10px;
   display: flex;
   flex-direction: column;
@@ -9016,7 +9020,7 @@ input[type='time'] {
   gap: 2px;
   padding: 2px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
   border: 1px solid var(--border);
 }
 
@@ -9185,7 +9189,7 @@ input[type='time'] {
   flex: 0 0 auto;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
 }
 
 .timeline-scene-row.is-selected {
@@ -9359,7 +9363,7 @@ input[type='time'] {
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-2);
   color: var(--muted);
   font-size: var(--fs-sm);
   line-height: 1;
@@ -9629,7 +9633,7 @@ input[type='time'] {
   margin-bottom: 6px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   cursor: ew-resize;
   /* کشیدنِ افقی روی خط‌کش = جابه‌جاییِ زمان، پس اسکرولِ لمسی این‌جا خاموش است */
   touch-action: none;
@@ -9809,7 +9813,7 @@ input[type='time'] {
   padding: 2px 4px;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
 }
 
 .schedule-row.is-selected {
@@ -9868,7 +9872,7 @@ input[type='time'] {
   place-items: center;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
   color: var(--muted);
   font-size: var(--fs-2xs);
   line-height: 1;
@@ -9883,7 +9887,7 @@ input[type='time'] {
   position: relative;
   height: 20px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   overflow: hidden;
 }
 
@@ -9907,7 +9911,7 @@ input[type='time'] {
 
 .schedule-bar.is-fixed {
   border-color: var(--border);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
   cursor: default;
 }
 
@@ -9997,7 +10001,7 @@ input[type='time'] {
   padding: 3px 6px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
   color: var(--text);
   font-size: var(--fs-2xs);
   text-align: center;
@@ -10033,7 +10037,7 @@ input[type='time'] {
   height: 22px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   cursor: ew-resize;
   touch-action: none;
   overflow: hidden;
@@ -10084,7 +10088,7 @@ input[type='time'] {
   padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
 }
 
 .timeline-zoom-slider input {
@@ -10200,7 +10204,7 @@ input[type='time'] {
   padding: 9px 10px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.028);
+  background: var(--surface-1);
 }
 
 .overlay-card-head {
@@ -10317,7 +10321,7 @@ input[type='time'] {
   padding: 8px 10px 10px;
   border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
 }
 
 .schedule-editor-head {
@@ -10353,7 +10357,7 @@ input[type='time'] {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
 }
 
 .zoom-stop-head {
@@ -10375,7 +10379,7 @@ input[type='time'] {
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 2px 10px;
-  background: rgba(255, 255, 255, 0.018);
+  background: var(--surface-1);
 }
 
 .panel-fold > summary {
@@ -10449,7 +10453,7 @@ input[type='time'] {
   padding: 7px 10px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   color: var(--muted);
   font-family: inherit;
   font-size: var(--fs-sm);
@@ -10489,7 +10493,7 @@ input[type='time'] {
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.015);
+  background: var(--surface-1);
 }
 
 .add-grid {
@@ -10505,7 +10509,7 @@ input[type='time'] {
   padding: 5px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
   color: var(--muted);
   font-family: inherit;
   font-size: var(--fs-2xs);
@@ -10673,7 +10677,7 @@ input[type='time'] {
   position: relative;
   height: 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-2);
   overflow: hidden;
 }
 
@@ -10698,7 +10702,7 @@ input[type='time'] {
   padding: 2px 4px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
   color: var(--text);
   font-family: inherit;
   font-size: var(--fs-2xs);
@@ -10822,7 +10826,7 @@ input[type='time'] {
 }
 
 .scene-menu button:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
 }
 
 .scene-menu button.is-danger {
@@ -10919,7 +10923,7 @@ body.is-scene-dragging * {
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
 }
 
 .align-bar-title {
@@ -10935,7 +10939,7 @@ body.is-scene-dragging * {
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-1);
 }
 
 .card-look-head {
@@ -10967,7 +10971,7 @@ body.is-scene-dragging * {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
 }
 
 .schedule-inline-head {
@@ -11230,7 +11234,7 @@ body.is-scene-dragging * {
 .preset-card[disabled]:hover {
   transform: none;
   border-color: var(--border);
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--surface-1);
 }
 
 .preset-badge-soft {
@@ -11389,7 +11393,7 @@ body.is-scene-dragging * {
   padding: 1px 7px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
   font-size: var(--fs-xs);
   color: var(--muted);
   line-height: 1.7;
@@ -11402,7 +11406,7 @@ body.is-scene-dragging * {
 .preset-video {
   padding: 0 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-3);
   color: var(--faint);
   font-size: var(--fs-xs);
   direction: ltr;
@@ -11620,7 +11624,7 @@ body.is-scene-dragging * {
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .motion-kit-presets {
@@ -11920,7 +11924,7 @@ body.is-scene-dragging * {
   padding: 10px;
   border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-1);
 }
 
 .sel-insp-head {
@@ -12150,7 +12154,7 @@ body.is-scene-dragging * {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--panel-soft, rgba(255, 255, 255, 0.03));
+  background: var(--surface-1);
 }
 
 /* ردیفِ انتخابِ پوستهٔ قاب (۲٫۳۶٫۰) */

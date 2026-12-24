@@ -102,8 +102,9 @@ export function shellTokens(
         '--chrome-solid-2': '#080d14',
         '--field-bg': 'rgba(0, 0, 0, 0.25)',
         '--surface-sunk': 'rgba(0, 0, 0, 0.14)',
-        '--surface-2': 'rgba(255, 255, 255, 0.04)',
-        '--surface-3': 'rgba(255, 255, 255, 0.07)',
+        '--surface-1': 'rgba(255, 255, 255, 0.025)',
+        '--surface-2': 'rgba(255, 255, 255, 0.045)',
+        '--surface-3': 'rgba(255, 255, 255, 0.075)',
         '--scrim': 'rgba(3, 6, 11, 0.72)',
         '--glow-a': tint(uiAccent, 0.08),
         '--glow-b': tint(uiAccent, 0.05),
@@ -140,8 +141,9 @@ export function shellTokens(
          * روی قابِ روشن، «سطحِ روشن‌تر» باید تیره‌تر از زمینه باشد؛ وگرنه
          * کارت‌ها محو می‌شوند و متنِ داخلشان خوانا نمی‌ماند.
          */
-        '--surface-2': 'rgba(15, 23, 42, 0.05)',
-        '--surface-3': 'rgba(15, 23, 42, 0.09)',
+        '--surface-1': 'rgba(15, 23, 42, 0.03)',
+        '--surface-2': 'rgba(15, 23, 42, 0.06)',
+        '--surface-3': 'rgba(15, 23, 42, 0.1)',
         '--scrim': 'rgba(15, 23, 42, 0.45)',
         '--glow-a': tint(uiAccent, 0.07),
         '--glow-b': tint(uiAccent, 0.05),
