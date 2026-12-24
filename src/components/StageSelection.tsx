@@ -1,0 +1,117 @@
+/**
+ * کادرِ انتخابِ المانِ روی بوم (۲٫۰٫۶۰، دستگیره‌های تغییرِ اندازه ۲٫۱٫۳).
+ *
+ * خواستهٔ کاربر: «با انتخاب هر المان خطوط و دایره‌هایی اطرافش ظاهر می‌شود که با
+ * آن‌ها المان جابه‌جا می‌شود؛ در حالی که منطقاً باید با این دایره‌ها تغییرِ اندازه
+ * انجام شود.» پس دستگیره‌ها حالا **کلیک‌پذیر**اند و کشیدنِ هر کدام، بزرگیِ همان
+ * المان را عوض می‌کند (نسبی، حولِ مرکزِ کادر)؛ کشیدنِ خودِ المان همچنان جابه‌جایی
+ * است.
+ */
+export interface StageSelectionBox {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /**
+   * دستگیره‌ی تغییرِ اندازه داشته باشد؟ (۲٫۱٫۶) عنوان و زیرعنوان فقط انتخاب و
+   * جابه‌جا می‌شوند، نه بزرگ/کوچک؛ پس کادرشان دستگیره ندارد.
+   */
+  resizable?: boolean;
+}
+
+const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
+export type SelectionHandle = (typeof HANDLES)[number];
+
+/** نسبت‌های افقی/عمودیِ هر دستگیره به مرکز؛ برای حسابِ تغییرِ اندازه */
+const HANDLE_SIGN: Record<SelectionHandle, { x: number; y: number }> = {
+  nw: { x: -1, y: -1 },
+  n: { x: 0, y: -1 },
+  ne: { x: 1, y: -1 },
+  e: { x: 1, y: 0 },
+  se: { x: 1, y: 1 },
+  s: { x: 0, y: 1 },
+  sw: { x: -1, y: 1 },
+  w: { x: -1, y: 0 },
+};
+
+/** مقیاسِ مختصاتِ صحنه؛ رندرر همه‌ی کادرها را در ۱۶۰۰×۹۰۰ می‌دهد */
+const STAGE_W = 1600;
+const STAGE_H = 900;
+
+export function StageSelection({
+  boxes,
+  onResize,
+}: {
+  boxes: StageSelectionBox[];
+  /** تغییرِ اندازهٔ المان؛ `factor` نسبت به شروعِ کشیدن و `done` در رهاکردن */
+  onResize?: (id: string, factor: number, done: boolean) => void;
+}) {
+  if (boxes.length === 0) return null;
+  return (
+    <div className="stage-selection">
+      {boxes.map((box) => {
+        /**
+         * کشیدنِ دستگیره = تغییرِ اندازه (نه جابه‌جایی). مرکزِ کادر ثابت
+         * می‌ماند و فاکتورِ بزرگ‌نمایی از نسبتِ فاصلهٔ اشاره‌گر به همان مرکز
+         * حساب می‌شود؛ برای گوشه‌ها میانگینِ دو محور گرفته می‌شود.
+         */
+        const beginResize = (
+          handle: SelectionHandle,
+          event: React.PointerEvent<HTMLSpanElement>,
+        ) => {
+          if (!onResize) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const boxEl = event.currentTarget.parentElement as HTMLElement | null;
+          const rect = boxEl?.getBoundingClientRect();
+          if (!rect || !rect.width || !rect.height) return;
+          const sign = HANDLE_SIGN[handle];
+          const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+          const halfX = sign.x ? Math.max(12, rect.width / 2) : 0;
+          const halfY = sign.y ? Math.max(12, rect.height / 2) : 0;
+          const move = (moveEvent: PointerEvent) => {
+            const dx = (moveEvent.clientX - center.x) * sign.x;
+            const dy = (moveEvent.clientY - center.y) * sign.y;
+            const ratios: number[] = [];
+            if (halfX) ratios.push(dx / halfX);
+            if (halfY) ratios.push(dy / halfY);
+            const ratio = ratios.reduce((sum, value) => sum + value, 0) / Math.max(1, ratios.length);
+            const factor = Math.min(3, Math.max(0.3, ratio));
+            onResize(box.id, Number(factor.toFixed(3)), false);
+          };
+          const end = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', end);
+            window.removeEventListener('pointercancel', end);
+            onResize(box.id, 1, true);
+          };
+          window.addEventListener('pointermove', move);
+          window.addEventListener('pointerup', end);
+          window.addEventListener('pointercancel', end);
+        };
+        return (
+          <div
+            key={box.id}
+            className={`stage-selection-box${box.resizable === false ? ' is-plain' : ''}`}
+            style={{
+              left: `${(box.x / STAGE_W) * 100}%`,
+              top: `${(box.y / STAGE_H) * 100}%`,
+              width: `${(box.w / STAGE_W) * 100}%`,
+              height: `${(box.h / STAGE_H) * 100}%`,
+            }}
+          >
+            {(box.resizable === false ? [] : HANDLES).map((handle) => (
+              <span
+                key={handle}
+                className={`stage-selection-handle is-${handle}`}
+                role="presentation"
+                onPointerDown={(event) => beginResize(handle, event)}
+              />
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

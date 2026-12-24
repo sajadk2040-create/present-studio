@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="پریزنتیشن استودیو">
+  <rect width="192" height="192" rx="42" fill="#070a10"/>
+  <rect x="34" y="44" width="124" height="80" rx="12" fill="none" stroke="#4fd1c5" stroke-width="7"/>
+  <path d="M96 124v18M70 152h52" stroke="#4fd1c5" stroke-width="7" stroke-linecap="round"/>
+  <path d="M62 78h30M62 96h68M62 60h68" stroke="#7c9cf5" stroke-width="7" stroke-linecap="round"/>
+</svg>

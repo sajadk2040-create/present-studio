@@ -1,0 +1,56 @@
+{
+  "name": "present-studio",
+  "private": true,
+  "version": "0.4.0",
+  "type": "module",
+  "description": "استودیوی ساخت گزارش و ارائه ویدیویی فارسی با نقشه تعاملی و نریشن",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "prebuild": "node scripts/shell-audit.mjs && node scripts/ui-audit.mjs",
+    "build": "tsc -b && vite build",
+    "check": "npm run typecheck && npm run ui:audit && npm run shell:audit && npm run kit:check && npm run motion:check && npm run tour:check",
+    "preview": "vite preview --host 0.0.0.0",
+    "map:build": "node scripts/build-map.mjs",
+    "tiles:build": "node scripts/build-city-tiles.mjs",
+    "typecheck": "tsc -b",
+    "tts": "python tools/chatterbox/server.py",
+    "tts:lan": "python tools/chatterbox/server.py --lan",
+    "build:fa-tts": "vite build --config packages/fa-tts/vite.config.ts && tsc -p packages/fa-tts/tsconfig.build.json",
+    "ui:audit": "node scripts/ui-audit.mjs",
+    "shell:audit": "node scripts/shell-audit.mjs",
+    "tour:check": "node scripts/tour-check.mjs",
+    "tts:check": "node scripts/tts-check.mjs",
+    "tts:state": "node scripts/tts-state-check.mjs",
+    "tts:narration": "node scripts/tts-narration-check.mjs",
+    "tts:engine": "node scripts/narration-engine-check.mjs",
+    "lex:check": "node scripts/lexicon-check.mjs",
+    "tts:phonem": "node scripts/phonem-audit.mjs",
+    "tts:quality": "node scripts/voice-quality-check.mjs",
+    "tts:text": "node scripts/speech-text-check.mjs",
+    "tts:assets": "node scripts/model-asset-check.mjs",
+    "tts:chain": "node scripts/speech-chain-check.mjs",
+    "motion:check": "node scripts/motion-library-check.mjs",
+    "motion:sheet": "node scripts/motion-review-sheet.mjs",
+    "kit:check": "node scripts/anim-kit-check.mjs"
+  },
+  "dependencies": {
+    "@diffusionstudio/vits-web": "^1.0.3",
+    "@fontsource/vazirmatn": "^5.3.1",
+    "fflate": "^0.8.4",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@diffusionstudio/piper-wasm": "^1.0.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^5.0.0",
+    "iran-geojson": "^1.0.0",
+    "typescript": "^5.6.3",
+    "vite": "^7.1.0"
+  }
+}

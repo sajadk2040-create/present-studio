@@ -1,0 +1,37 @@
+# «سبز نشده، مرج نشود» — قدم‌های تنظیمِ دروازه روی گیت‌هاب
+
+CI از ۲٫۴۲٫۰ روی هر push اجرا می‌شود (`ci / check`). ولی تا وقتی این بررسی
+**required** نشود، گیت‌هاب اجازه می‌دهد شاخهٔ قرمز هم مرج شود. این تنظیم یک
+کارِ یک‌بارهٔ صاحبِ مخزن است و از API ممکن نیست (توکنِ برنامه‌ها دسترسیِ
+«Administration» ندارد)؛ پس چهار قدمِ زیر در رابطِ گیت‌هاب:
+
+1. `Settings` مخزن → `Branches` (یا `Rules` → `Rulesets` در رابطِ تازه).
+2. روی شاخهٔ `main` یک rule بساز: **Add branch protection rule** (نام:
+   `ci-guard`). الگو: `main`.
+3. تیکِ **Require status checks to pass before merging** را بزن و در جست‌وجو
+   `check` را انتخاب کن (همان jobِ workflowِ `ci`). اگر خواستی
+   «Require branches to be up to date» را هم روشن کن.
+4. `Create` / `Save`. از این پس دکمهٔ سبزِ Merge تا وقتی `ci / check` سبز نشود
+   غیرفعال می‌ماند.
+
+## اگر با دستور می‌خواهی (با توکنِ خودت، نه توکنِ برنامه)
+
+```bash
+gh api -X PUT repos/sajadk2040-create/present-studio/branches/main/protection \
+  -H "Accept: application/vnd.github+json" \
+  -f "required_status_checks[strict]=false" \
+  -f "required_status_checks[contexts][]=check" \
+  -f "enforce_admins=false" \
+  -f "restrictions=" \
+  -f "required_pull_request_reviews="
+```
+
+> `enforce_admins=false` یعنی خودت در موارد اضطراری می‌توانی رد شوی؛ اگر
+> می‌خواهی حتی برای خودت هم اجباری باشد، `true` بگذار.
+
+## چرا این کار لازم است؟
+
+سه ایرادِ اخیر (کلیک روی عنصرِ اشتباه، نصفه‌روشن شدنِ پوسته، تمرینِ تیره) هر سه
+از یک جنس بودند: چیزی که فقط با چشم دیده می‌شد. از ۲٫۴۰٫۰ آن‌ها آزمون دارند و
+از ۲٫۴۲٫۰ روی گیت‌هاب هم اجرا می‌شوند؛ قدمِ آخر این است که نتیجه‌شان واقعاً
+جلوی merge را بگیرد.

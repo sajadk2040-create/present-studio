@@ -1,0 +1,23 @@
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+.vite
+*.log
+coverage
+*.tsbuildinfo
+data-src
+
+# خروجی بسته‌ی مستقل گفتار (packages/fa-tts)
+packages/*/dist
+
+# پیش‌نمایش‌های موقت رندر (بازبینی چشمی، نه دارایی پروژه)
+.preview-*.png
+
+# فریم‌های اثبات رندر (بازبینی چشمی)
+proof/
+
+# دارایی‌های اجراییِ مدل گفتار (ORT و فونمایزر) — از node_modules کپی می‌شوند
+# با `npm run tts:assets` و پیش از dev/build خودکار ساخته می‌شوند.
+public/model-assets/
