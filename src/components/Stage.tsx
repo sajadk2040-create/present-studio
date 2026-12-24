@@ -6,6 +6,7 @@ import type { LayoutBlock, Offset, SceneLayout } from '../lib/layout';
 import { aspectDef, type AspectId } from '../lib/aspect';
 import { pinchMetrics, pinchZoomDelta } from '../lib/mapView';
 import { toFa } from '../lib/timeline';
+import type { StageDirectBox, StageDirectHandle } from '../lib/stageDirect';
 
 interface StageProps {
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -59,7 +60,13 @@ interface StageProps {
    * تغییرِ اندازهٔ المان با دستگیره‌های کادرِ انتخاب (۲٫۱٫۳): `factor` نسبت به
    * شروعِ کشیدن است و `done` یعنی رها شد.
    */
-  onResizeItem?: (id: string, factor: number, done: boolean) => void;
+  onResizeItem?: (
+    id: string,
+    factor: number,
+    done: boolean,
+    handle?: StageDirectHandle,
+    box?: StageDirectBox,
+  ) => void;
   /**
    * آماده‌سازی نقشه پیش از پخش (۲٫۰٫۳۶): تا کامل نشدن، پخش شروع نمی‌شود و
    * همین قاب نوارِ پیشرفت را نشان می‌دهد.

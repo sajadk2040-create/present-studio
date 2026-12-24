@@ -14,6 +14,7 @@ import { CloseIcon } from './icons';
 import { StageRenderer } from '../lib/renderer';
 import { sceneSpans, totalDuration, toFa } from '../lib/timeline';
 import { aspectDef, normalizeAspect } from '../lib/aspect';
+import { applyProjectTheme } from '../lib/projectTheme';
 import type { Preset } from '../lib/presets';
 import type { Project } from '../types';
 
@@ -39,8 +40,8 @@ export function PresetPreview({ preset, base, onClose, onInsert }: PresetPreview
   const ratio = aspectDef(aspect).ratio;
 
   /** پروژهٔ موقتِ پیش‌نمایش: همان صحنه‌های قالب + پوسته و لهجهٔ همان سبک */
-  const project = useMemo<Project>(
-    () => ({
+  const project = useMemo<Project>(() => {
+    const next: Project = {
       ...base,
       scenes: preset.build(),
       aspect,
@@ -50,9 +51,11 @@ export function PresetPreview({ preset, base, onClose, onInsert }: PresetPreview
       beats: undefined,
       markers: [],
       watermark: false,
-    }),
-    [base, preset, aspect],
-  );
+    };
+    return preset.theme || preset.accent
+      ? applyProjectTheme(next, next.theme, preset.accent)
+      : next;
+  }, [base, preset, aspect]);
 
   const spans = useMemo(() => sceneSpans(project), [project]);
   const total = useMemo(() => Math.max(0.5, totalDuration(spans)), [spans]);

@@ -75,19 +75,18 @@ export function withItemScale(scene: Scene, index: number, scale: number): Scene
   return { ...scene, itemScale: list.some((entry) => entry !== null) ? list : null };
 }
 
-/** ثبت/پاک‌کردن جابه‌جایی دستی یک آیتم */
-export function withLayerOffset(
+/** ثبت/پاک‌کردن جابه‌جایی دستی یک آیتم با شناسهٔ عددی‌اش. */
+export function withItemOffset(
   scene: Scene,
-  layer: SceneLayer,
+  itemIndex: number,
   offset: { x: number; y: number } | null,
 ): Scene {
-  if (layer.kind !== 'item') return scene;
-  const count = Math.max(layer.index + 1, itemCount(scene), 1);
+  const count = Math.max(itemIndex + 1, itemCount(scene), 1);
   const list: ({ x: number; y: number } | null)[] = Array.from({ length: count }, (_, index) => {
     const entry = scene.itemOffset?.[index];
     return entry && Number.isFinite(entry.x) && Number.isFinite(entry.y) ? entry : null;
   });
-  list[layer.index] = offset
+  list[itemIndex] = offset
     ? {
         x: Math.round(Math.min(ITEM_OFFSET_LIMITS.x, Math.max(-ITEM_OFFSET_LIMITS.x, offset.x))),
         y: Math.round(
@@ -95,11 +94,20 @@ export function withLayerOffset(
         ),
       }
     : null;
-  const next = {
+  return {
     ...scene,
     itemOffset: list.some((entry) => entry !== null) ? list : null,
   } as Scene;
-  return next;
+}
+
+/** ثبت/پاک‌کردن جابه‌جایی دستی یک آیتم */
+export function withLayerOffset(
+  scene: Scene,
+  layer: SceneLayer,
+  offset: { x: number; y: number } | null,
+): Scene {
+  if (layer.kind !== 'item') return scene;
+  return withItemOffset(scene, layer.index, offset);
 }
 
 /** نرمال‌سازی جابه‌جایی آیتم‌ها هنگام بازخوانی پروژه */

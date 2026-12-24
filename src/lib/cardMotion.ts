@@ -30,6 +30,13 @@ import type {
   GlyphName,
   MediaItem,
 } from '../types';
+import {
+  accentHarmony,
+  buildPalette,
+  luminance,
+  mixHex,
+  readableOn,
+} from './themes';
 
 export const CARD_BUILDER_VERSION = 1 as const;
 export const CARD_ASPECTS: readonly CardAspect[] = ['wide', 'vertical', 'square', 'custom'];
@@ -80,6 +87,31 @@ const DEFAULT_RECT: CardRect = { x: 0.1, y: 0.1, width: 0.8, height: 0.8 };
 const DEFAULT_FRAME: CardRect = { x: 0.08, y: 0.08, width: 0.84, height: 0.84 };
 /** وقتی کاربر نسبت دلخواه را انتخاب می‌کند ولی هنوز عددی وارد نکرده است. */
 export const DEFAULT_CUSTOM_ASPECT = { width: 1200, height: 900 };
+
+/**
+ * پالتِ مخصوصِ کارت‌ها. بدنه از رنگِ زمینهٔ همان پوسته ساخته می‌شود، نه از
+ * رنگِ ثابت navy؛ مرکب هم برای خوانایی روی همین سطح سنجیده می‌شود.
+ */
+export interface CardThemePalette {
+  surface: string;
+  closedSurface: string;
+  ink: string;
+  accent: string;
+  harmony: string[];
+}
+
+export function cardThemePalette(theme?: string, accent?: string): CardThemePalette {
+  const palette = buildPalette(theme, accent);
+  const surface = mixHex(palette.bgTo, palette.ink, palette.dark ? 0.14 : 0.06);
+  const closedSurface = mixHex(surface, palette.bgFrom, palette.dark ? 0.3 : 0.12);
+  return {
+    surface,
+    closedSurface,
+    ink: readableOn(surface, palette.ink, 4.5),
+    accent: palette.accent,
+    harmony: accentHarmony(palette.accent, 6).map((color) => readableOn(palette.bgTo, color, 3)),
+  };
+}
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -307,7 +339,11 @@ export function normalizeBlock(value: unknown, index = 0): CardBlock {
   };
 }
 
-export function defaultBlock(kind: CardBlockKind, index = 0): CardBlock {
+export function defaultBlock(
+  kind: CardBlockKind,
+  index = 0,
+  palette: CardThemePalette = cardThemePalette(),
+): CardBlock {
   const positions: Record<CardBlockKind, CardRect> = {
     icon: { x: 0.06, y: 0.08, width: 0.14, height: 0.18 },
     title: { x: 0.25, y: 0.09, width: 0.67, height: 0.15 },
@@ -322,7 +358,7 @@ export function defaultBlock(kind: CardBlockKind, index = 0): CardBlock {
       rect: positions[kind],
       text: kind === 'title' ? 'عنوان کارت' : kind === 'text' ? 'توضیح کوتاه و editable' : '',
       icon: 'star',
-      color: kind === 'image' || kind === 'shape' ? '#38e8c8' : '#ffffff',
+      color: kind === 'title' || kind === 'text' ? palette.ink : palette.accent,
       shape: { kind: kind === 'shape' ? 'ellipse' : 'rect' },
     },
     index,
@@ -368,7 +404,11 @@ export function normalizeCard(value: unknown, index = 0): BuilderCard {
   };
 }
 
-export function defaultCard(aspect: CardAspect = 'wide', name = 'کارت تازه'): BuilderCard {
+export function defaultCard(
+  aspect: CardAspect = 'wide',
+  name = 'کارت تازه',
+  palette: CardThemePalette = cardThemePalette(),
+): BuilderCard {
   const frame: CardRect = aspect === 'vertical'
     ? { x: 0.1, y: 0.08, width: 0.8, height: 0.84 }
     : aspect === 'square'
@@ -376,12 +416,12 @@ export function defaultCard(aspect: CardAspect = 'wide', name = 'کارت تاز
       : { x: 0.1, y: 0.12, width: 0.8, height: 0.76 };
   const open = normalizeVisualState({
     frame: { ...frame, aspect },
-    color: '#172554',
+    color: palette.surface,
     radius: 0.04,
   });
   const closed = normalizeVisualState({
     frame: { ...frame, y: frame.y + frame.height * 0.36, height: Math.min(frame.height, 0.18) },
-    color: '#0f172a',
+    color: palette.closedSurface,
     contentOpacity: 0.2,
     radius: 0.04,
   }, open);
@@ -391,7 +431,7 @@ export function defaultCard(aspect: CardAspect = 'wide', name = 'کارت تاز
     initial: 'closed',
     closed,
     open,
-    blocks: [defaultBlock('title', 0), defaultBlock('text', 1), defaultBlock('shape', 2)],
+    blocks: [defaultBlock('title', 0, palette), defaultBlock('text', 1, palette), defaultBlock('shape', 2, palette)],
   };
   // حالت بسته فقط بدنه/عنوان را نشان می‌دهد؛ محتوای اضافه در پیش‌نمایش کم‌رنگ است.
   card.blocks.forEach((block) => {
@@ -895,8 +935,12 @@ export function sampleCard(card: BuilderCard, tracks: readonly CardMotionTrack[]
 
 /* ------------------------------ عملیات ویرایش و قالب ------------------------------ */
 
-export function addBlock(card: BuilderCard, kind: CardBlockKind): BuilderCard {
-  return { ...card, blocks: [...card.blocks, defaultBlock(kind, card.blocks.length)] };
+export function addBlock(
+  card: BuilderCard,
+  kind: CardBlockKind,
+  palette: CardThemePalette = cardThemePalette(),
+): BuilderCard {
+  return { ...card, blocks: [...card.blocks, defaultBlock(kind, card.blocks.length, palette)] };
 }
 
 export function duplicateBlock(card: BuilderCard, blockId: string): BuilderCard {
@@ -952,9 +996,90 @@ export function adaptCardToAspect(card: BuilderCard, aspect: CardAspect): Builde
   return next;
 }
 
+function neutralOrDarkColor(value: string): boolean {
+  const clean = value.replace('#', '').trim();
+  if (!/^[0-9a-f]{3}$/i.test(clean) && !/^[0-9a-f]{6}$/i.test(clean)) return true;
+  const full = clean.length === 3 ? clean.split('').map((part) => part + part).join('') : clean;
+  const numberValue = Number.parseInt(full, 16);
+  const rgb = [(numberValue >> 16) & 255, (numberValue >> 8) & 255, numberValue & 255];
+  return Math.max(...rgb) - Math.min(...rgb) < 28 || luminance(value) < 0.28;
+}
+
+function recolorTextColor(value: string, palette: CardThemePalette): string {
+  return neutralOrDarkColor(value)
+    ? palette.ink
+    : readableOn(palette.surface, palette.accent, 3);
+}
+
+function recolorSurfaceColor(value: string, palette: CardThemePalette): string {
+  // رنگِ انیمیشن بدنه هم در همان خانوادهٔ سطحِ پوسته می‌ماند؛ روشناییِ
+  // keyframeها حفظ می‌شود تا انیمیشن رنگ از بین نرود.
+  return mixHex(palette.closedSurface, palette.surface, clamp01(luminance(value)));
+}
+
+function recolorTrack(
+  track: CardMotionTrack,
+  card: BuilderCard | undefined,
+  palette: CardThemePalette,
+): CardMotionTrack {
+  if (track.property !== 'color') return clone(track);
+  const block = track.target === 'block'
+    ? card?.blocks.find((entry) => entry.id === track.targetId)
+    : undefined;
+  const recolor = (value: string): string => {
+    if (track.target === 'card') return recolorSurfaceColor(value, palette);
+    if (!block || block.kind === 'title' || block.kind === 'text') {
+      return recolorTextColor(value, palette);
+    }
+    return palette.accent;
+  };
+  return {
+    ...clone(track),
+    keys: track.keys.map((key) => ({
+      ...key,
+      value: typeof key.value === 'string' ? recolor(key.value) : key.value,
+    })),
+  };
+}
+
+/** بازرنگِ کارت بدون تغییر شناسه، هندسه، محتوا یا زمان‌بندی. */
+export function recolorCard(
+  card: BuilderCard,
+  tracks: readonly CardMotionTrack[],
+  palette: CardThemePalette,
+): { card: BuilderCard; tracks: CardMotionTrack[] } {
+  const next = clone(card);
+  next.open = { ...next.open, color: palette.surface };
+  next.closed = { ...next.closed, color: palette.closedSurface };
+  next.blocks = next.blocks.map((block) => ({
+    ...block,
+    color: block.kind === 'title' || block.kind === 'text' ? palette.ink : palette.accent,
+  }));
+  return {
+    card: next,
+    tracks: tracks.map((track) => recolorTrack(track, next, palette)),
+  };
+}
+
+/** همهٔ کارت‌ها و ترک‌های یک پروژهٔ Card Builder با یک پالت. */
+export function recolorCardBuilder(
+  data: CardBuilderData,
+  palette: CardThemePalette,
+): CardBuilderData {
+  const cards = data.cards.map((card) => recolorCard(card, [], palette).card);
+  const tracks = data.tracks.map((track) => {
+    const card = track.target === 'card'
+      ? cards.find((entry) => entry.id === track.targetId)
+      : cards.find((entry) => entry.blocks.some((block) => block.id === track.targetId));
+    return recolorTrack(track, card, palette);
+  });
+  return { ...data, cards, tracks };
+}
+
 export function instantiateTemplate(
   template: CardTemplate,
   aspect?: CardAspect,
+  palette?: CardThemePalette,
 ): { card: BuilderCard; tracks: CardMotionTrack[]; customAspect?: { width: number; height: number } } {
   const selectedAspect = aspect ?? template.card.open.frame.aspect;
   const card = adaptCardToAspect(clone(template.card), selectedAspect);
@@ -975,9 +1100,10 @@ export function instantiateTemplate(
     id: cardId('track'),
     targetId: track.target === 'card' ? card.id : blockIds.get(track.targetId) ?? track.targetId,
   }));
+  const recolored = palette ? recolorCard(card, tracks, palette) : { card, tracks };
   return {
-    card,
-    tracks,
+    card: recolored.card,
+    tracks: recolored.tracks,
     customAspect:
       selectedAspect === 'custom'
         ? clone(template.customAspect ?? DEFAULT_CUSTOM_ASPECT)

@@ -1,0 +1,510 @@
+/**
+ * هندسه و اعمالِ ویرایشِ مستقیمِ Card Builder.
+ *
+ * این فایل مثل `cardMotion` به DOM وابسته نیست. رندررِ بوم فقط مختصاتِ
+ * projected را می‌دهد؛ همین توابع تشخیص کلیک، دستگیرهٔ تغییرِ اندازه و
+ * نوشتنِ مقدار روی base/keyframe را انجام می‌دهند. بنابراین رفتارِ ویرایشِ
+ * مستقیم با مدلِ ذخیره‌شده و خروجی یکی است.
+ */
+import type {
+  BuilderCard,
+  CardBlock,
+  CardMotionProperty,
+  CardMotionTrack,
+  CardMotionValue,
+  CardRect,
+  CardShapeValue,
+  CardTransform3D,
+  CardVec3,
+  CardVisualState,
+} from '../types';
+import {
+  cardId,
+  clamp,
+  clone,
+  normalizeRect,
+  normalizeTransform,
+  normalizeTrack,
+  normalizeVisualState,
+  projectCardPoint,
+  projectCardRect,
+  updateBlock,
+  updateCard,
+  type CardFrameSize,
+  type SampledCard,
+} from './cardMotion';
+
+export type CardEditTarget = { kind: 'card' | 'block'; id: string };
+export type CardHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+export type CardDirectMode = 'move' | 'resize' | 'rotate';
+
+export interface CardQuadPoint {
+  x: number;
+  y: number;
+}
+
+export interface CardQuadBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface DirectEditResult {
+  card: BuilderCard;
+  tracks: CardMotionTrack[];
+  keyId?: string;
+}
+
+const HANDLES: readonly CardHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isRectValue(value: CardMotionValue): value is CardRect {
+  return isObject(value) && typeof value.width === 'number' && typeof value.height === 'number';
+}
+
+function isPointValue(value: CardMotionValue): value is { x: number; y: number } {
+  return isObject(value) && typeof value.x === 'number' && typeof value.y === 'number' && !('width' in value);
+}
+
+function isTransformValue(value: CardMotionValue): value is CardTransform3D {
+  return isObject(value) && 'perspective' in value && 'pivot' in value;
+}
+
+function isShapeValue(value: CardMotionValue): value is CardShapeValue {
+  return isObject(value) && typeof value.kind === 'string';
+}
+
+function numeric(value: CardMotionValue): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** چهار گوشِ projectedِ کارت یا بلوک در مختصاتِ logical frame. */
+export function cardTargetQuad(
+  sampled: SampledCard,
+  target: CardEditTarget,
+  frame: CardFrameSize,
+): CardQuadPoint[] | null {
+  const current = sampled.current;
+  if (target.kind === 'card') {
+    if (target.id !== sampled.id) return null;
+    return projectCardRect(
+      {
+        x: current.frame.x,
+        y: current.frame.y,
+        width: current.frame.width,
+        height: current.frame.height,
+      },
+      current.transform,
+      frame,
+    );
+  }
+  const block = sampled.blocks.find((entry) => entry.id === target.id);
+  if (!block) return null;
+  const cardWidth = Math.max(1, current.frame.width * frame.width);
+  const cardHeight = Math.max(1, current.frame.height * frame.height);
+  // بلوک ابتدا در سطحِ خودِ کارت projected می‌شود؛ سپس همان تبدیلِ کارت
+  // روی چهار گوشش اعمال می‌شود تا با `renderCardFrame` کاملاً هم‌راستا باشد.
+  const localQuad = projectCardRect(block.rect, block.transform, {
+    width: cardWidth,
+    height: cardHeight,
+  });
+  // `projectCardPoint` expects the rect in normalized frame units, while
+  // `point` is relative to the card surface in pixels. Passing a pixel rect
+  // here would multiply the origin/width by the frame size a second time.
+  // The block's projected z is already rasterized into that surface; the
+  // card transform sees a flat point with z=0.
+  const cardRect = {
+    x: current.frame.x,
+    y: current.frame.y,
+    width: current.frame.width,
+    height: current.frame.height,
+  };
+  return localQuad.map((point) => projectCardPoint({ x: point.x, y: point.y, z: 0 }, cardRect, current.transform, frame));
+}
+
+export function quadBounds(quad: readonly CardQuadPoint[]): CardQuadBounds {
+  if (!quad.length) return { x: 0, y: 0, width: 0, height: 0 };
+  const xs = quad.map((point) => point.x);
+  const ys = quad.map((point) => point.y);
+  const left = Math.min(...xs);
+  const right = Math.max(...xs);
+  const top = Math.min(...ys);
+  const bottom = Math.max(...ys);
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** ray-casting؛ برای چهار گوشِ چرخیده هم درست کار می‌کند. */
+export function pointInQuad(point: CardQuadPoint, quad: readonly CardQuadPoint[]): boolean {
+  if (quad.length < 3) return false;
+  let inside = false;
+  for (let index = 0, previous = quad.length - 1; index < quad.length; previous = index, index += 1) {
+    const a = quad[index];
+    const b = quad[previous];
+    const crosses = a.y > point.y !== b.y > point.y;
+    if (crosses && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/** انتخابِ.topmost بلوک؛ اگر روی بلوک نباشد، بدنهٔ کارت انتخاب می‌شود. */
+export function pickCardTarget(
+  sampled: SampledCard,
+  frame: CardFrameSize,
+  point: CardQuadPoint,
+): CardEditTarget | null {
+  const cardTarget = { kind: 'card', id: sampled.id } as const;
+  const cardQuad = cardTargetQuad(sampled, cardTarget, frame);
+  if (!cardQuad || !pointInQuad(point, cardQuad)) return null;
+  for (let index = sampled.blocks.length - 1; index >= 0; index -= 1) {
+    const block = sampled.blocks[index];
+    const target = { kind: 'block', id: block.id } as const;
+    const quad = cardTargetQuad(sampled, target, frame);
+    if (quad && pointInQuad(point, quad)) return target;
+  }
+  return cardTarget;
+}
+
+/** تغییرِ اندازه با ثابت ماندنِ لبهٔ مقابل؛ مقادیر normalized هستند. */
+export function resizeCardRect(
+  rect: CardRect,
+  handle: CardHandle,
+  dx: number,
+  dy: number,
+): CardRect {
+  let left = rect.x;
+  let top = rect.y;
+  let right = rect.x + rect.width;
+  let bottom = rect.y + rect.height;
+  if (handle.includes('w')) left += dx;
+  if (handle.includes('e')) right += dx;
+  if (handle.includes('n')) top += dy;
+  if (handle.includes('s')) bottom += dy;
+  const min = 0.01;
+  if (right - left < min) {
+    if (handle.includes('w')) left = right - min;
+    else right = left + min;
+  }
+  if (bottom - top < min) {
+    if (handle.includes('n')) top = bottom - min;
+    else bottom = top + min;
+  }
+  return normalizeRect(
+    { x: left, y: top, width: right - left, height: bottom - top },
+    rect,
+  );
+}
+
+export function handlesForSelection(): readonly CardHandle[] {
+  return HANDLES;
+}
+
+/** نقطهٔ دستهٔ چرخش؛ بیرون از لبهٔ بالای چهار گوش و عمود بر آن. */
+export function rotateHandlePoint(quad: readonly CardQuadPoint[], offset = 34): CardQuadPoint {
+  if (quad.length < 2) return { x: 0, y: -offset };
+  const a = quad[0];
+  const b = quad[1];
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  return {
+    x: (a.x + b.x) / 2 + ((b.y - a.y) / length) * offset,
+    y: (a.y + b.y) / 2 - ((b.x - a.x) / length) * offset,
+  };
+}
+
+/** چرخشِ صفحه با دستهٔ روی بوم؛ بقیهٔ پارامترهای 3D حفظ می‌شوند. */
+export function rotateCardTransform(transform: CardTransform3D, degrees: number): CardTransform3D {
+  if (transform.mode === 'axis') {
+    return normalizeTransform(
+      {
+        ...transform,
+        axis: 'custom',
+        axisVector: { x: 0, y: 0, z: 1 } satisfies CardVec3,
+        angle: transform.angle + degrees,
+      },
+      transform,
+    );
+  }
+  return normalizeTransform({ ...transform, mode: 'euler', z: transform.z + degrees }, transform);
+}
+
+/** مقدارِ sampledِ هدف؛ مبنای درگ روی همان چیزی است که کاربر می‌بیند. */
+export function valueAtTarget(
+  sampled: SampledCard,
+  target: CardEditTarget,
+  property: CardMotionProperty,
+): CardMotionValue | null {
+  if (target.kind === 'card') {
+    const current = sampled.current;
+    switch (property) {
+      case 'rect':
+        return clone(current.frame);
+      case 'position':
+        return { x: current.frame.x, y: current.frame.y };
+      case 'color':
+        return current.color;
+      case 'opacity':
+        return current.opacity;
+      case 'contentOpacity':
+        return current.contentOpacity;
+      case 'radius':
+        return current.radius;
+      case 'shape':
+        return clone(current.shape);
+      case 'transform':
+        return clone(current.transform);
+      case 'scale':
+        return current.transform.scale;
+      case 'z':
+        return current.transform.depth;
+      default:
+        return null;
+    }
+  }
+  const block = sampled.blocks.find((entry) => entry.id === target.id);
+  if (!block) return null;
+  switch (property) {
+    case 'rect':
+      return clone(block.rect);
+    case 'position':
+      return { x: block.rect.x, y: block.rect.y };
+    case 'color':
+      return block.color;
+    case 'opacity':
+    case 'contentOpacity':
+      return block.opacity;
+    case 'radius':
+      return block.radius;
+    case 'shape':
+      return clone(block.shape);
+    case 'transform':
+      return clone(block.transform);
+    case 'scale':
+      return block.transform.scale;
+    case 'z':
+      return block.transform.depth;
+    default:
+      return null;
+  }
+}
+
+function latestTrack(
+  tracks: readonly CardMotionTrack[],
+  target: CardEditTarget,
+  properties: readonly CardMotionProperty[],
+  time: number,
+): CardMotionTrack | undefined {
+  return tracks
+    .filter(
+      (track) =>
+        track.target === target.kind &&
+        track.targetId === target.id &&
+        properties.includes(track.property) &&
+        time >= track.start,
+    )
+    .sort((a, b) => b.start - a.start)[0];
+}
+
+/** property مناسب برای درگ؛ اگر ترکِ فعال باشد همان keyframe ویرایش می‌شود. */
+export function directPropertyFor(
+  target: CardEditTarget,
+  tracks: readonly CardMotionTrack[],
+  time: number,
+  mode: CardDirectMode,
+): CardMotionProperty {
+  if (mode === 'resize') return 'rect';
+  if (mode === 'rotate') return 'transform';
+  const track = latestTrack(tracks, target, ['position', 'rect'], time);
+  return track?.property ?? 'position';
+}
+
+/**
+ * نوشتنِ یک مقدار روی نزدیک‌ترین keyframe یا ساختِ keyframe در زمانِ فعلی.
+ * `keyId` در طولِ یک درگ ثابت می‌ماند تا هر pointermove یک keyframe تازه نسازد.
+ */
+export function upsertTrackKey(
+  track: CardMotionTrack,
+  time: number,
+  value: CardMotionValue,
+  keyId?: string,
+  index = 0,
+): { track: CardMotionTrack; keyId: string } {
+  const at = clamp(track.duration > 0 ? (time - track.start) / track.duration : 0, 0, 1);
+  const keys = track.keys.map((key) => ({ ...key, value: clone(key.value) }));
+  let id = keyId;
+  let keyIndex = id ? keys.findIndex((key) => key.id === id) : -1;
+  if (keyIndex < 0 && !id) {
+    let distance = Number.POSITIVE_INFINITY;
+    keys.forEach((key, cursor) => {
+      const nextDistance = Math.abs(key.at - at);
+      if (nextDistance < distance) {
+        distance = nextDistance;
+        keyIndex = cursor;
+        id = key.id;
+      }
+    });
+    // بین دو keyframe، یک کلیدِ میانی می‌سازیم تا مقدارِ لحظهٔ درگ دقیق باشد.
+    if (distance > 0.08) {
+      keyIndex = -1;
+      id = undefined;
+    }
+  }
+  if (keyIndex < 0 && id) {
+    const atIndex = keys.findIndex((key) => Math.abs(key.at - at) < 0.0001);
+    if (atIndex >= 0) {
+      keyIndex = atIndex;
+      id = keys[atIndex].id;
+    }
+  }
+  if (keyIndex >= 0 && id) {
+    keys[keyIndex] = { ...keys[keyIndex], at, value: clone(value) };
+  } else {
+    if (!id) id = cardId('key');
+    keys.push({ id, at, value: clone(value) });
+  }
+  keys.sort((a, b) => a.at - b.at);
+  const next = normalizeTrack({ ...track, keys }, index);
+  return { track: next, keyId: next.keys.find((key) => key.id === id)?.id ?? id ?? '' };
+}
+
+function patchVisualState(
+  state: CardVisualState,
+  property: CardMotionProperty,
+  value: CardMotionValue,
+): CardVisualState {
+  const next: CardVisualState = {
+    ...state,
+    frame: { ...state.frame },
+    transform: {
+      ...state.transform,
+      pivot: { ...state.transform.pivot },
+      axisVector: { ...state.transform.axisVector },
+    },
+  };
+  switch (property) {
+    case 'rect':
+      if (isRectValue(value)) next.frame = { ...next.frame, ...normalizeRect(value, next.frame) };
+      break;
+    case 'position':
+      if (isPointValue(value)) next.frame = { ...next.frame, x: value.x, y: value.y };
+      break;
+    case 'color':
+      if (typeof value === 'string') next.color = value;
+      break;
+    case 'opacity':
+      if (numeric(value) !== null) next.opacity = clamp(numeric(value) ?? 0, 0, 1);
+      break;
+    case 'contentOpacity':
+      if (numeric(value) !== null) next.contentOpacity = clamp(numeric(value) ?? 0, 0, 1);
+      break;
+    case 'radius':
+      if (numeric(value) !== null) next.radius = clamp(numeric(value) ?? 0, 0, 0.5);
+      break;
+    case 'shape':
+      if (isShapeValue(value)) next.shape = clone(value);
+      break;
+    case 'transform':
+      if (isTransformValue(value)) next.transform = normalizeTransform(value, next.transform);
+      break;
+    case 'scale':
+      if (numeric(value) !== null) next.transform.scale = clamp(numeric(value) ?? 1, 0.05, 8);
+      break;
+    case 'z':
+      if (numeric(value) !== null) next.transform.depth = clamp(numeric(value) ?? 0, -20, 20);
+      break;
+    default:
+      break;
+  }
+  return normalizeVisualState(next, state);
+}
+
+function patchBlock(
+  card: BuilderCard,
+  block: CardBlock,
+  property: CardMotionProperty,
+  value: CardMotionValue,
+): BuilderCard {
+  const patch: Partial<CardBlock> = {};
+  switch (property) {
+    case 'rect':
+      if (isRectValue(value)) patch.rect = normalizeRect(value, block.rect);
+      break;
+    case 'position':
+      if (isPointValue(value)) patch.rect = { ...block.rect, x: value.x, y: value.y };
+      break;
+    case 'color':
+      if (typeof value === 'string') patch.color = value;
+      break;
+    case 'opacity':
+    case 'contentOpacity':
+      if (numeric(value) !== null) patch.opacity = clamp(numeric(value) ?? 0, 0, 1);
+      break;
+    case 'radius':
+      if (numeric(value) !== null) patch.radius = clamp(numeric(value) ?? 0, 0, 0.5);
+      break;
+    case 'shape':
+      if (isShapeValue(value)) patch.shape = clone(value);
+      break;
+    case 'transform':
+      if (isTransformValue(value)) patch.transform = normalizeTransform(value, block.transform);
+      break;
+    case 'scale':
+      if (numeric(value) !== null) patch.transform = { ...block.transform, scale: clamp(numeric(value) ?? 1, 0.05, 8) };
+      break;
+    case 'z':
+      if (numeric(value) !== null) patch.transform = { ...block.transform, depth: clamp(numeric(value) ?? 0, -20, 20) };
+      break;
+    default:
+      break;
+  }
+  return updateBlock(card, block.id, patch);
+}
+
+/**
+ * اعمالِ مقدارِ مستقیم روی base یا track. اگر ترکِ مربوطه شروع شده باشد،
+ * مقدار روی keyframe نوشته می‌شود؛ در غیر این صورت روی حالت بسته/باز یا بلوک.
+ */
+export function applyDirectValue({
+  card,
+  tracks,
+  target,
+  property,
+  value,
+  state,
+  time,
+  keyId,
+}: {
+  card: BuilderCard;
+  tracks: readonly CardMotionTrack[];
+  target: CardEditTarget;
+  property: CardMotionProperty;
+  value: CardMotionValue;
+  state: 'closed' | 'open';
+  time: number;
+  keyId?: string;
+}): DirectEditResult {
+  const track = latestTrack(tracks, target, [property], time);
+  if (track) {
+    const index = tracks.findIndex((entry) => entry.id === track.id);
+    const updated = upsertTrackKey(track, time, value, keyId, Math.max(0, index));
+    return {
+      card: clone(card),
+      tracks: tracks.map((entry) => (entry.id === track.id ? updated.track : entry)),
+      keyId: updated.keyId,
+    };
+  }
+  if (target.kind === 'block') {
+    const block = card.blocks.find((entry) => entry.id === target.id);
+    if (!block) return { card, tracks: [...tracks] };
+    return { card: patchBlock(card, block, property, value), tracks: [...tracks] };
+  }
+  if (target.id !== card.id) return { card, tracks: [...tracks] };
+  const current = card[state];
+  const next = patchVisualState(current, property, value);
+  return {
+    card: updateCard(card, state === 'closed' ? { closed: next } : { open: next }),
+    tracks: [...tracks],
+  };
+}

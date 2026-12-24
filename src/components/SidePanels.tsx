@@ -1307,11 +1307,9 @@ export function ProjectPanel({
         value={project.theme}
         accent={project.accent}
         onTheme={(theme) => {
-          // رنگ لهجه اگر دست‌نخورده (همان پیش‌فرض پوسته‌ی قبلی) باشد، با پوسته
-          // عوض می‌شود؛ وگرنه انتخاب دستی کاربر حفظ می‌شود. (۱٫۹۷٫۰)
-          const previous = themeSpec(project.theme).accent.toLowerCase();
-          const custom = project.accent && project.accent.toLowerCase() !== previous;
-          onChange(custom ? { theme } : { theme, accent: themeSpec(theme).accent });
+          // با انتخابِ پوسته، لهجهٔ قبلی هم نباید به‌عنوان override بماند؛
+          // همهٔ صحنه‌ها و کارت‌ها با پالتِ همین پوسته بازرنگ می‌شوند.
+          onChange({ theme, accent: themeSpec(theme).accent });
         }}
         onAccent={(accent) => onChange({ accent })}
       />
