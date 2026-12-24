@@ -1803,6 +1803,24 @@ export class StageRenderer {
     this.provinces = provinces;
   }
 
+  /**
+   * وصل‌کردن همین رندرر به canvas تازه‌ای که React پس از mount ساخته است.
+   * با ساخت رندرر جدید، listenerهای tileCache و کش‌های تصویر از دست می‌رفتند؛
+   * این روش فقط context و مرجع canvas را جابه‌جا می‌کند.
+   */
+  attachCanvas(canvas: HTMLCanvasElement): void {
+    if (this.canvas === canvas) return;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) throw new Error('Canvas 2D در دسترس نیست');
+    this.drainState();
+    this.canvas = canvas;
+    this.ctx = ctx;
+    this.stateDepth = 0;
+    this.countedCtx = null;
+    this.trackState(ctx);
+    this.revision += 1;
+  }
+
   resize(cssWidth: number, cssHeight: number, dpr = 1): void {
     const width = Math.max(320, Math.round(cssWidth * dpr));
     const height = Math.max(180, Math.round(cssHeight * dpr));
@@ -12392,7 +12410,10 @@ export class StageRenderer {
       ctx.globalAlpha *= exitAlpha * (fx.hasExit ? 1 : durationFade) * fx.alpha;
       /* بلورِ پشتهٔ افکت (۲٫۸٫۰) — با save/restore خودِ آیتم برمی‌گردد */
       if (fx.blur > 0.05) ctx.filter = `blur(${fx.blur.toFixed(2)}px)`;
-      if (rowScale !== 1) this.scaleAbout(STAGE_W / 2, y + 20, rowScale);
+      // Match `markScaledHit` below: scale about this row's own centre,
+      // before the manual offset translation.  Scaling about the stage centre
+      // made the visible row and its selection box drift apart.
+      if (rowScale !== 1) this.scaleAbout(150 + (STAGE_W - 320) / 2, y + 20 - slide, rowScale);
       if (fx.scale !== 1 || fx.squash !== 1) {
         // مرکزِ همان کادرِ سطر، تا «ترکیدن/چرخش» از مرکز خودش باز شود
         this.scaleAboutXY(

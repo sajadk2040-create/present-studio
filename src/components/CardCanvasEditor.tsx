@@ -1,0 +1,1446 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import type {
+  BuilderCard,
+  CardAspect,
+  CardBlock,
+  CardBlockKind,
+  CardBuilderData,
+  CardMotionEasing,
+  CardMotionProperty,
+  CardMotionTrack,
+  CardMotionValue,
+  CardRect,
+  CardShapeKind,
+  CardShapeValue,
+  CardTemplate,
+  CardTransform3D,
+  Project,
+  Scene,
+} from '../types';
+import {
+  CARD_BLOCK_KINDS,
+  CARD_GLYPHS,
+  CARD_MOTION_EASINGS,
+  CARD_MOTION_PROPERTIES,
+  CARD_SHAPE_KINDS,
+  addBlock,
+  adaptCardToAspect,
+  blockLabel,
+  cardId,
+  cardThemePalette,
+  clamp,
+  clone,
+  defaultCard,
+  deleteBlock,
+  duplicateBlock,
+  instantiateTemplate,
+  moveBlock,
+  newTrack,
+  normalizeCardBuilder,
+  normalizeMotionValue,
+  normalizeRect,
+  normalizeShapeValue,
+  normalizeTrack,
+  normalizeTransform,
+  removeCard,
+  saveTemplate as makeTemplate,
+  sampleCard,
+  sampleMotion,
+  tracksForCard,
+  updateBlock as updateBlockModel,
+  updateCard as updateCardModel,
+  type SampledCard,
+} from '../lib/cardMotion';
+import {
+  applyDirectValue,
+  cardTargetQuad,
+  directPropertyFor,
+  handlesForSelection,
+  pickCardTarget,
+  quadBounds,
+  resizeCardRect,
+  rotateCardTransform,
+  rotateHandlePoint,
+  valueAtTarget,
+  type CardDirectMode,
+  type CardEditTarget,
+  type CardHandle,
+  type CardQuadPoint,
+} from '../lib/cardDirect';
+import { cardFrameSize, renderCardFrame } from '../lib/cardRenderer';
+import { BUILTIN_FX_KITS, readUserKits } from '../lib/fxKits';
+import {
+  CARD_RECIPES,
+  exampleRecipe,
+  recipeForMotionExample,
+  tracksForCardRecipe,
+  tracksFromFxKit,
+  type CardRecipeId,
+} from '../lib/cardRecipes';
+import { MOTION_EXAMPLES } from '../lib/motionLibrary';
+import { fileToMedia } from '../lib/media';
+import { normalizeMotion } from '../lib/motion';
+import { toFa } from '../lib/timeline';
+import { Field, Segmented, Select, Slider, TextInput } from './primitives';
+import { CardTransformEditor } from './CardTransformEditor';
+import {
+  CopyIcon,
+  CubeIcon,
+  DownloadIcon,
+  DownIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  TrashIcon,
+  UpIcon,
+} from './icons';
+
+const EMPTY_DATA: CardBuilderData = { version: 1, cards: [], tracks: [] };
+
+const PROPERTY_LABELS: Record<CardMotionProperty, string> = {
+  rect: 'جای و اندازه',
+  position: 'جابه‌جایی',
+  color: 'رنگ',
+  opacity: 'شفافیت',
+  contentOpacity: 'شفافیت محتوا',
+  radius: 'گردی',
+  shape: 'شکل / مورف',
+  transform: 'چرخش سه‌بعدی',
+  scale: 'مقیاس',
+  z: 'عمق',
+};
+
+const EASING_LABELS: Record<CardMotionEasing, string> = {
+  linear: 'خطی',
+  easeIn: 'آهسته → سریع',
+  easeOut: 'سریع → آهسته',
+  easeInOut: 'easeInOut',
+  smooth: 'نرم',
+  gentle: 'آرام',
+  snappy: 'تند',
+  dramatic: 'سینمایی',
+};
+
+const ASPECT_LABELS: Record<CardAspect, string> = {
+  wide: '۱۶:۹ افقی',
+  vertical: '۹:۱۶ عمودی',
+  square: '۱:۱ مربع',
+  custom: 'دلخواه',
+};
+
+function NumberControl({
+  label,
+  value,
+  onChange,
+  min = -100,
+  max = 100,
+  step = 1,
+  percent = false,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  percent?: boolean;
+}) {
+  const shown = percent ? value * 100 : value;
+  return (
+    <Field label={label}>
+      <TextInput
+        type="number"
+        dir="ltr"
+        min={percent ? min * 100 : min}
+        max={percent ? max * 100 : max}
+        step={percent ? step * 100 : step}
+        value={Number(shown.toFixed(3))}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          if (Number.isFinite(next)) onChange(percent ? next / 100 : next);
+        }}
+      />
+    </Field>
+  );
+}
+
+function ColorControl({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <Field label={label}>
+      <div className="card-color-control">
+        <input
+          type="color"
+          value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'}
+          onChange={(event) => onChange(event.target.value)}
+          aria-label={label}
+        />
+        <TextInput value={value} onChange={(event) => onChange(event.target.value)} dir="ltr" />
+      </div>
+    </Field>
+  );
+}
+
+function ShapeSelect({ value, onChange }: { value: CardShapeValue; onChange: (value: CardShapeValue) => void }) {
+  const kind = value.kind === 'crossfade' ? value.to.kind : value.kind;
+  return (
+    <Select
+      value={kind}
+      onChange={(event) => onChange(normalizeShapeValue({ kind: event.target.value as CardShapeKind }))}
+      aria-label="شکل"
+    >
+      {CARD_SHAPE_KINDS.map((shape) => (
+        <option key={shape} value={shape}>
+          {shape === 'rect' ? 'مستطیل گرد' : shape === 'ellipse' ? 'بیضی' : shape === 'line' ? 'خط' : shape === 'triangle' ? 'مثلث' : 'چندضلعی'}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+function MotionValueEditor({
+  property,
+  value,
+  onChange,
+}: {
+  property: CardMotionProperty;
+  value: CardMotionValue;
+  onChange: (value: CardMotionValue) => void;
+}) {
+  if (property === 'rect') {
+    const rect = normalizeRect(value);
+    return (
+      <div className="card-builder-grid">
+        <NumberControl label="X (%)" percent value={rect.x} onChange={(x) => onChange({ ...rect, x })} />
+        <NumberControl label="Y (%)" percent value={rect.y} onChange={(y) => onChange({ ...rect, y })} />
+        <NumberControl label="عرض (%)" percent min={0.01} max={4} value={rect.width} onChange={(width) => onChange({ ...rect, width })} />
+        <NumberControl label="ارتفاع (%)" percent min={0.01} max={4} value={rect.height} onChange={(height) => onChange({ ...rect, height })} />
+      </div>
+    );
+  }
+  if (property === 'position') {
+    const point = typeof value === 'object' && value && 'x' in value ? value : { x: 0, y: 0 };
+    return (
+      <div className="card-builder-grid">
+        <NumberControl label="X (%)" percent value={point.x} onChange={(x) => onChange({ ...point, x })} />
+        <NumberControl label="Y (%)" percent value={point.y} onChange={(y) => onChange({ ...point, y })} />
+      </div>
+    );
+  }
+  if (property === 'transform') return <CardTransformEditor compact value={normalizeTransform(value)} onChange={onChange} />;
+  if (property === 'shape') return <ShapeSelect value={normalizeShapeValue(value)} onChange={onChange} />;
+  if (property === 'color') return <ColorControl label="رنگ keyframe" value={typeof value === 'string' ? value : '#ffffff'} onChange={onChange} />;
+  const numeric = typeof value === 'number' ? value : 0;
+  const isOpacity = property === 'opacity' || property === 'contentOpacity';
+  return (
+    <Slider
+      label={PROPERTY_LABELS[property]}
+      value={numeric}
+      min={property === 'scale' ? 0.05 : property === 'z' ? -20 : 0}
+      max={property === 'scale' ? 8 : property === 'z' ? 20 : isOpacity ? 1 : 0.5}
+      step={property === 'scale' || property === 'z' ? 0.05 : 0.01}
+      onChange={onChange}
+      format={(next) => (isOpacity ? `${toFa(Math.round(next * 100))}٪` : next.toFixed(2))}
+    />
+  );
+}
+
+interface CanvasDrag {
+  mode: CardDirectMode;
+  target: CardEditTarget;
+  handle?: CardHandle;
+  start: CardQuadPoint;
+  startClient: CardQuadPoint;
+  card: BuilderCard;
+  tracks: CardMotionTrack[];
+  sampled: SampledCard;
+  property: CardMotionProperty;
+  state: 'closed' | 'open';
+  quad: CardQuadPoint[];
+  keyId?: string;
+  moved: boolean;
+}
+
+interface TimelineDrag {
+  track: CardMotionTrack;
+  card: BuilderCard;
+  tracks: CardMotionTrack[];
+  mode: 'move' | 'start' | 'end' | 'key';
+  keyId?: string;
+  startX: number;
+  width: number;
+  duration: number;
+  moved: boolean;
+}
+
+function handlePoint(quad: readonly CardQuadPoint[], handle: CardHandle): CardQuadPoint {
+  if (handle === 'nw') return quad[0];
+  if (handle === 'ne') return quad[1];
+  if (handle === 'se') return quad[2];
+  if (handle === 'sw') return quad[3];
+  const edge = handle === 'n' ? [quad[0], quad[1]] : handle === 'e' ? [quad[1], quad[2]] : handle === 's' ? [quad[2], quad[3]] : [quad[3], quad[0]];
+  return { x: (edge[0].x + edge[1].x) / 2, y: (edge[0].y + edge[1].y) / 2 };
+}
+
+function isRect(value: CardMotionValue | null): value is CardRect {
+  return typeof value === 'object' && value !== null && 'width' in value && 'height' in value;
+}
+
+function isTransform(value: CardMotionValue | null): value is CardTransform3D {
+  return typeof value === 'object' && value !== null && 'perspective' in value && 'pivot' in value;
+}
+
+function targetFromTrack(track: CardMotionTrack, card: BuilderCard): CardEditTarget {
+  return track.target === 'block'
+    ? { kind: 'block', id: track.targetId }
+    : { kind: 'card', id: track.targetId || card.id };
+}
+
+export interface CardBuilderPanelProps {
+  project: Project;
+  selectedScene: Scene | null;
+  onChangeProject: (patch: Partial<Project>) => void;
+  onChangeScene: (scene: Scene) => void;
+  onUseInScene: (cardId: string) => void;
+  onExportJson: () => void;
+  onImportJson: () => void;
+  onNotify: (message: string) => void;
+  onClose?: () => void;
+}
+
+/**
+ * Canvas-first Card Builder. انتخاب، جابه‌جایی، تغییرِ اندازه، چرخش و متن
+ * روی خودِ بوم انجام می‌شود؛ تایم‌لاین هم با ماوس ترک و keyframe را جابه‌جا می‌کند.
+ * هیچ تبدیلِ خودکارِ mp4 به کد در این مسیر وجود ندارد.
+ */
+export function CardBuilderPanel({
+  project,
+  selectedScene,
+  onChangeProject,
+  onChangeScene,
+  onUseInScene,
+  onExportJson,
+  onImportJson,
+  onNotify,
+  onClose,
+}: CardBuilderPanelProps) {
+  const data = project.cardBuilder ?? EMPTY_DATA;
+  const palette = useMemo(
+    () => cardThemePalette(project.theme, project.accent),
+    [project.theme, project.accent],
+  );
+  const [selectedCardId, setSelectedCardId] = useState(() => data.cards[0]?.id ?? '');
+  const [selectedTarget, setSelectedTarget] = useState<CardEditTarget>(() => ({
+    kind: 'card',
+    id: data.cards[0]?.id ?? '',
+  }));
+  const [selectedTrackId, setSelectedTrackId] = useState('');
+  const [selectedKeyId, setSelectedKeyId] = useState('');
+  const [editState, setEditState] = useState<'closed' | 'open'>('open');
+  const [aspect, setAspect] = useState<CardAspect>('wide');
+  const [time, setTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [editingText, setEditingText] = useState<{ cardId: string; blockId: string; initial: string; value: string } | null>(null);
+  const [userKits] = useState(() => readUserKits());
+  const fxKits = useMemo(() => [...BUILTIN_FX_KITS, ...userKits], [userKits]);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const pendingImageRef = useRef<{ cardId: string; blockId: string } | null>(null);
+  const canvasDragRef = useRef<CanvasDrag | null>(null);
+  const timelineDragRef = useRef<TimelineDrag | null>(null);
+  const suppressTimelineClickRef = useRef(false);
+  const [stageSize, setStageSize] = useState({ width: 960, height: 540 });
+
+  useEffect(() => {
+    if (!data.cards.some((entry) => entry.id === selectedCardId)) {
+      const next = data.cards[0]?.id ?? '';
+      setSelectedCardId(next);
+      setSelectedTarget({ kind: 'card', id: next });
+    }
+  }, [data.cards, selectedCardId]);
+
+  const card = data.cards.find((entry) => entry.id === selectedCardId) ?? data.cards[0] ?? null;
+
+  useEffect(() => {
+    if (!card) return;
+    setAspect(card.open.frame.aspect);
+    setEditState(card.initial);
+    setSelectedTarget({ kind: 'card', id: card.id });
+    setSelectedTrackId('');
+    setSelectedKeyId('');
+    setEditingText(null);
+  }, [card?.id]);
+
+  useEffect(() => {
+    if (card && selectedTarget.kind === 'block' && !card.blocks.some((block) => block.id === selectedTarget.id)) {
+      setSelectedTarget({ kind: 'card', id: card.id });
+      setSelectedKeyId('');
+    }
+  }, [card, selectedTarget.kind, selectedTarget.id]);
+
+  const selectedBlock = selectedTarget.kind === 'block'
+    ? card?.blocks.find((block) => block.id === selectedTarget.id) ?? null
+    : null;
+  const editingBlock = editingText && card?.id === editingText.cardId
+    ? card.blocks.find((block) => block.id === editingText.blockId) ?? null
+    : null;
+  const selectedTracks = useMemo(() => (card ? tracksForCard(data, card.id) : []), [data, card]);
+  const selectedTrack = selectedTracks.find((track) => track.id === selectedTrackId) ?? null;
+  const selectedKey = selectedTrack?.keys.find((key) => key.id === selectedKeyId) ?? null;
+  const duration = Math.max(4, selectedScene?.duration ?? 6, ...selectedTracks.map((track) => track.start + track.duration));
+  const sampled = useMemo(
+    () => (card ? sampleCard(card, selectedTracks, Math.min(time, duration)) : null),
+    [card, selectedTracks, time, duration],
+  );
+  const logicalFrame = useMemo(
+    () => cardFrameSize(sampled?.current.frame.aspect ?? aspect, data.customAspect),
+    [sampled?.current.frame.aspect, aspect, data.customAspect],
+  );
+  const targetQuad = sampled ? cardTargetQuad(sampled, selectedTarget, logicalFrame) : null;
+  const editingQuad = sampled && editingBlock
+    ? cardTargetQuad(sampled, { kind: 'block', id: editingBlock.id }, logicalFrame)
+    : null;
+  const editingBounds = editingQuad ? quadBounds(editingQuad) : null;
+
+  useEffect(() => {
+    if (time > duration) setTime(0);
+  }, [duration, time]);
+
+  useEffect(() => {
+    const element = stageRef.current;
+    if (!element) return;
+    const measure = () => {
+      const rect = element.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) setStageSize({ width: rect.width, height: rect.height });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const commitData = useCallback(
+    (next: CardBuilderData) => onChangeProject({ cardBuilder: normalizeCardBuilder(next) }),
+    [onChangeProject],
+  );
+
+  const commitCard = useCallback(
+    (nextCard: BuilderCard, nextTracks?: CardMotionTrack[]) => {
+      const oldTracks = tracksForCard(data, nextCard.id);
+      const oldIds = new Set(oldTracks.map((track) => track.id));
+      const blockIds = new Set(nextCard.blocks.map((block) => block.id));
+      const tracks = (nextTracks ?? oldTracks).filter(
+        (track) =>
+          (track.target === 'card' && (!track.targetId || track.targetId === nextCard.id)) ||
+          (track.target === 'block' && blockIds.has(track.targetId)),
+      );
+      commitData({
+        ...data,
+        cards: data.cards.map((entry) => (entry.id === nextCard.id ? nextCard : entry)),
+        tracks: [...data.tracks.filter((track) => !oldIds.has(track.id)), ...tracks],
+      });
+    },
+    [commitData, data],
+  );
+
+  const patchCard = (patch: Partial<BuilderCard>) => {
+    if (!card) return;
+    commitCard(updateCardModel(card, patch), selectedTracks);
+  };
+
+  const patchBlock = (patch: Partial<CardBlock>) => {
+    if (!card || !selectedBlock) return;
+    commitCard(updateBlockModel(card, selectedBlock.id, patch), selectedTracks);
+  };
+
+  const chooseCard = (id: string) => {
+    const next = data.cards.find((entry) => entry.id === id);
+    if (!next) return;
+    setSelectedCardId(id);
+    setSelectedTarget({ kind: 'card', id });
+    setSelectedTrackId('');
+    setSelectedKeyId('');
+    setAspect(next.open.frame.aspect);
+    setEditState(next.initial);
+    setTime(0);
+    setPlaying(false);
+    setEditingText(null);
+  };
+
+  const addCard = () => {
+    const next = defaultCard(aspect, 'کارت تازه', palette);
+    commitData({ ...data, cards: [...data.cards, next] });
+    setSelectedCardId(next.id);
+    setSelectedTarget({ kind: 'card', id: next.id });
+    setSelectedTrackId('');
+    setSelectedKeyId('');
+    setEditState(next.initial);
+    if (selectedScene) onChangeScene({ ...selectedScene, cardBuilderId: next.id });
+    onNotify('کارت تازه روی بوم ساخته شد و به صحنهٔ فعلی وصل شد.');
+  };
+
+  const duplicateCard = () => {
+    if (!card) return;
+    const copy = clone(card);
+    copy.id = cardId('card');
+    copy.name = `${card.name} · نسخه`;
+    copy.templateId = undefined;
+    const blockIds = new Map<string, string>();
+    copy.blocks = copy.blocks.map((block) => {
+      const id = cardId('block');
+      blockIds.set(block.id, id);
+      block.id = id;
+      return block;
+    });
+    const tracks = selectedTracks.map((track) => ({
+      ...clone(track),
+      id: cardId('track'),
+      targetId: track.target === 'card' ? copy.id : blockIds.get(track.targetId) ?? track.targetId,
+    }));
+    commitData({ ...data, cards: [...data.cards, copy], tracks: [...data.tracks, ...tracks] });
+    setSelectedCardId(copy.id);
+    setSelectedTarget({ kind: 'card', id: copy.id });
+    setSelectedTrackId('');
+    setSelectedKeyId('');
+  };
+
+  const removeSelectedCard = () => {
+    if (!card) return;
+    onChangeProject({
+      cardBuilder: removeCard(data, card.id),
+      scenes: project.scenes.map((scene) =>
+        scene.cardBuilderId === card.id ? { ...scene, cardBuilderId: undefined } : scene,
+      ),
+    });
+    setSelectedCardId('');
+    setSelectedTarget({ kind: 'card', id: '' });
+    onNotify('کارت، ترک‌هایش و اتصال صحنه‌ها حذف شد.');
+  };
+
+  const applyAspect = (next: CardAspect) => {
+    if (!card) return;
+    setAspect(next);
+    commitCard(adaptCardToAspect(card, next), selectedTracks);
+  };
+
+  const addBlockToCard = (kind: CardBlockKind) => {
+    if (!card) return;
+    const next = addBlock(card, kind, palette);
+    const added = next.blocks[next.blocks.length - 1];
+    commitCard(next, selectedTracks);
+    setSelectedTarget({ kind: 'block', id: added.id });
+    setSelectedTrackId('');
+    setSelectedKeyId('');
+  };
+
+  const duplicateSelectedBlock = () => {
+    if (!card || !selectedBlock) return;
+    const next = duplicateBlock(card, selectedBlock.id);
+    const originalIds = new Set(card.blocks.map((block) => block.id));
+    const added = next.blocks.find((block) => !originalIds.has(block.id));
+    commitCard(next, selectedTracks);
+    if (added) setSelectedTarget({ kind: 'block', id: added.id });
+  };
+
+  const removeSelectedBlock = () => {
+    if (!card || !selectedBlock) return;
+    commitCard(deleteBlock(card, selectedBlock.id), selectedTracks.filter((track) => track.targetId !== selectedBlock.id));
+    setSelectedTarget({ kind: 'card', id: card.id });
+    setSelectedTrackId('');
+    setSelectedKeyId('');
+  };
+
+  const reorderSelectedBlock = (direction: -1 | 1) => {
+    if (!card || !selectedBlock) return;
+    commitCard(moveBlock(card, selectedBlock.id, direction), selectedTracks);
+  };
+
+  const addTrack = (property: CardMotionProperty = 'rect') => {
+    if (!card) return;
+    const target = selectedTarget.kind === 'block' && selectedBlock ? selectedBlock : undefined;
+    const track = newTrack(card, target, property);
+    commitCard(card, [...selectedTracks, track]);
+    setSelectedTrackId(track.id);
+    setSelectedKeyId('');
+    setTime(clamp(track.start + track.duration / 2, 0, duration));
+    setPlaying(false);
+  };
+
+  const patchTrack = (patch: Partial<CardMotionTrack>) => {
+    if (!card || !selectedTrack) return;
+    const index = selectedTracks.findIndex((track) => track.id === selectedTrack.id);
+    const next = normalizeTrack({ ...selectedTrack, ...patch, id: selectedTrack.id }, Math.max(0, index));
+    commitCard(card, selectedTracks.map((track) => (track.id === selectedTrack.id ? next : track)));
+  };
+
+  const changeTrackProperty = (property: CardMotionProperty) => {
+    if (!card || !selectedTrack) return;
+    const block = selectedTrack.target === 'block' ? card.blocks.find((entry) => entry.id === selectedTrack.targetId) : undefined;
+    const replacement = newTrack(card, block, property);
+    const next = normalizeTrack(
+      {
+        ...replacement,
+        id: selectedTrack.id,
+        start: selectedTrack.start,
+        duration: selectedTrack.duration,
+        easing: selectedTrack.easing,
+      },
+      selectedTracks.findIndex((track) => track.id === selectedTrack.id),
+    );
+    setSelectedKeyId('');
+    commitCard(card, selectedTracks.map((track) => (track.id === selectedTrack.id ? next : track)));
+  };
+
+  const addKey = () => {
+    if (!card || !selectedTrack) return;
+    const at = clamp((time - selectedTrack.start) / selectedTrack.duration, 0, 1);
+    const existing = selectedTrack.keys.find((key) => Math.abs(key.at - at) < 0.01);
+    if (existing) {
+      setSelectedKeyId(existing.id);
+      return;
+    }
+    const value = sampleMotion(selectedTrack, time) ?? selectedTrack.keys[0]?.value ?? normalizeMotionValue(selectedTrack.property, 0);
+    const key = { id: cardId('key'), at, value: clone(value) };
+    patchTrack({ keys: [...selectedTrack.keys, key] });
+    setSelectedKeyId(key.id);
+  };
+
+  const selectTrack = (track: CardMotionTrack, atTime?: number) => {
+    if (!card) return;
+    setSelectedTrackId(track.id);
+    setSelectedKeyId('');
+    setSelectedTarget(targetFromTrack(track, card));
+    setTime(clamp(atTime ?? track.start + track.duration / 2, 0, duration));
+    setPlaying(false);
+  };
+
+  const selectKey = (track: CardMotionTrack, keyId: string) => {
+    if (!card) return;
+    const key = track.keys.find((entry) => entry.id === keyId);
+    if (!key) return;
+    setSelectedTrackId(track.id);
+    setSelectedKeyId(keyId);
+    setSelectedTarget(targetFromTrack(track, card));
+    setTime(clamp(track.start + key.at * track.duration, 0, duration));
+    setPlaying(false);
+  };
+
+  const patchVisual = (property: CardMotionProperty, value: CardMotionValue) => {
+    if (!card || !sampled) return;
+    const result = applyDirectValue({
+      card,
+      tracks: selectedTracks,
+      target: selectedTarget,
+      property,
+      value,
+      state: editState,
+      time,
+    });
+    commitCard(result.card, result.tracks);
+  };
+
+  const patchSelectedKey = (value: CardMotionValue) => {
+    if (!card || !selectedTrack || !selectedKey) return;
+    const next = normalizeTrack(
+      {
+        ...selectedTrack,
+        keys: selectedTrack.keys.map((key) => (key.id === selectedKey.id ? { ...key, value: normalizeMotionValue(selectedTrack.property, value) } : key)),
+      },
+      selectedTracks.findIndex((track) => track.id === selectedTrack.id),
+    );
+    commitCard(card, selectedTracks.map((track) => (track.id === selectedTrack.id ? next : track)));
+  };
+
+  const saveTemplate = () => {
+    if (!card) return;
+    const template = makeTemplate(card, selectedTracks, card.name, data.customAspect);
+    onChangeProject({ cardTemplates: [...(project.cardTemplates ?? []), template] });
+    onNotify(`قالب «${template.name}» ذخیره شد.`);
+  };
+
+  const applyTemplate = (template: CardTemplate) => {
+    const targetAspect = template.card.open.frame.aspect === 'custom' ? 'custom' : aspect;
+    const instance = instantiateTemplate(template, targetAspect, palette);
+    commitData({
+      ...data,
+      customAspect: instance.customAspect ?? data.customAspect,
+      cards: [...data.cards, instance.card],
+      tracks: [...data.tracks, ...instance.tracks],
+    });
+    setAspect(targetAspect);
+    setSelectedCardId(instance.card.id);
+    setSelectedTarget({ kind: 'card', id: instance.card.id });
+    setSelectedTrackId('');
+    setSelectedKeyId('');
+    onNotify(`قالب «${template.name}» به کارت editable تبدیل شد.`);
+  };
+
+  const useFxKit = (kitId: string) => {
+    if (!card) return;
+    const kit = fxKits.find((entry) => entry.id === kitId);
+    if (!kit) return;
+    const targetBlock = selectedTarget.kind === 'block' ? selectedBlock ?? undefined : undefined;
+    const tracks = tracksFromFxKit(kit, card, targetBlock);
+    commitCard(card, [...selectedTracks, ...tracks]);
+    setSelectedTrackId(tracks[0]?.id ?? '');
+    setSelectedKeyId('');
+    onNotify(`کیت «${kit.name}» به ترک‌های editable تبدیل شد.`);
+  };
+
+  const useCardRecipe = (recipeId: CardRecipeId) => {
+    if (!card) return;
+    const definition = CARD_RECIPES.find((entry) => entry.id === recipeId);
+    if (!definition) return;
+    const targetBlock = selectedTarget.kind === 'block' ? selectedBlock ?? undefined : undefined;
+    const nextCard = selectedTarget.kind === 'card' ? updateCardModel(card, { initial: definition.initial }) : card;
+    const tracks = tracksForCardRecipe(recipeId, nextCard, targetBlock);
+    commitCard(nextCard, [...selectedTracks, ...tracks]);
+    setSelectedTrackId(tracks[0]?.id ?? '');
+    setSelectedKeyId('');
+    onNotify(`recipe «${definition.name}» به ترک‌های editable تبدیل شد.`);
+  };
+
+  const useMotionExample = (example: (typeof MOTION_EXAMPLES)[number]) => {
+    if (!card) return;
+    const nextAspect = exampleRecipe(example.shape);
+    const recipeId = recipeForMotionExample(example);
+    const definition = CARD_RECIPES.find((entry) => entry.id === recipeId) ?? CARD_RECIPES[0];
+    const nextCard = updateCardModel(adaptCardToAspect(card, nextAspect), { initial: definition.initial });
+    const recipeTracks = tracksForCardRecipe(recipeId, nextCard);
+    commitData({
+      ...data,
+      cards: data.cards.map((entry) => (entry.id === card.id ? nextCard : entry)),
+      tracks: [...data.tracks, ...recipeTracks],
+    });
+    onChangeProject({ motion: { ...normalizeMotion(project.motion), easing: example.easing } });
+    setAspect(nextAspect);
+    setSelectedTrackId(recipeTracks[0]?.id ?? '');
+    setSelectedKeyId('');
+    onNotify(`recipe «${definition.name}» از سبک «${example.name}» درج شد؛ ویدیو فقط مرجع بصری است.`);
+  };
+
+  const uploadImage = async (file: File | undefined) => {
+    const pending = pendingImageRef.current ?? (card && selectedBlock ? { cardId: card.id, blockId: selectedBlock.id } : null);
+    pendingImageRef.current = null;
+    if (!file || !pending) return;
+    const targetCard = data.cards.find((entry) => entry.id === pending.cardId);
+    const blockId = pending.blockId;
+    if (!targetCard) return;
+    const targetBlock = targetCard.blocks.find((block) => block.id === blockId);
+    if (!targetBlock || targetBlock.kind !== 'image') return;
+    const item = await fileToMedia(file);
+    // Capture the clicked card/block, not whatever happens to be selected
+    // after the asynchronous file read.  A single project patch also avoids
+    // losing the newly appended media item when the card commit is rendered.
+    const nextCard = updateBlockModel(targetCard, blockId, { mediaId: item.id });
+    const nextTracks = tracksForCard(data, targetCard.id);
+    onChangeProject({
+      media: [...(project.media ?? []), item],
+      cardBuilder: normalizeCardBuilder({
+        ...data,
+        cards: data.cards.map((entry) => (entry.id === targetCard.id ? nextCard : entry)),
+        tracks: nextTracks,
+      }),
+    });
+    if (selectedCardId === targetCard.id) setSelectedTarget({ kind: 'block', id: blockId });
+    onNotify('تصویر به کتابخانهٔ پروژه اضافه شد؛ بلوک فقط mediaId دارد.');
+  };
+
+  const onImageLoad = useCallback(() => setRevision((value) => value + 1), []);
+
+  useEffect(() => {
+    if (!playing) return;
+    let frame = 0;
+    let previous = performance.now();
+    const tick = (now: number) => {
+      const delta = Math.min(0.1, (now - previous) / 1000);
+      previous = now;
+      setTime((current) => {
+        const next = current + delta;
+        if (next >= duration) {
+          window.setTimeout(() => setPlaying(false), 0);
+          return 0;
+        }
+        return next;
+      });
+      frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
+  }, [playing, duration]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !card) return;
+    canvas.width = logicalFrame.width;
+    canvas.height = logicalFrame.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    renderCardFrame(ctx, card, selectedTracks, project.media ?? [], Math.min(time, duration), logicalFrame, {
+      background: true,
+      accent: project.accent,
+      theme: project.theme,
+      onImageLoad,
+    });
+  }, [card, selectedTracks, project.media, project.accent, project.theme, time, duration, logicalFrame.width, logicalFrame.height, revision, onImageLoad]);
+
+  const pointerPoint = useCallback(
+    (clientX: number, clientY: number): CardQuadPoint | null => {
+      const frame = frameRef.current;
+      if (!frame) return null;
+      const rect = frame.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      return {
+        x: ((clientX - rect.left) / rect.width) * logicalFrame.width,
+        y: ((clientY - rect.top) / rect.height) * logicalFrame.height,
+      };
+    },
+    [logicalFrame.width, logicalFrame.height],
+  );
+
+  const deltaScale = (sample: SampledCard): { x: number; y: number } => {
+    const quad = cardTargetQuad(sample, { kind: 'card', id: sample.id }, logicalFrame);
+    const bounds = quad ? quadBounds(quad) : { width: logicalFrame.width, height: logicalFrame.height };
+    return {
+      x: bounds.width / Math.max(1, sample.current.frame.width * logicalFrame.width) || 1,
+      y: bounds.height / Math.max(1, sample.current.frame.height * logicalFrame.height) || 1,
+    };
+  };
+
+  const normalizedDelta = (
+    drag: CanvasDrag,
+    dx: number,
+    dy: number,
+  ): { x: number; y: number } => {
+    const scale = deltaScale(drag.sampled);
+    if (drag.target.kind === 'card') {
+      return { x: dx / (scale.x * logicalFrame.width), y: dy / (scale.y * logicalFrame.height) };
+    }
+    const cardWidth = Math.max(1, drag.sampled.current.frame.width * logicalFrame.width);
+    const cardHeight = Math.max(1, drag.sampled.current.frame.height * logicalFrame.height);
+    return { x: dx / (scale.x * cardWidth), y: dy / (scale.y * cardHeight) };
+  };
+
+  const beginCanvasDrag = (
+    mode: CardDirectMode,
+    target: CardEditTarget,
+    handle: CardHandle | undefined,
+    event: ReactPointerEvent<Element>,
+  ) => {
+    if (!card || !sampled || event.button !== 0) return;
+    if (mode !== 'move') event.preventDefault();
+    event.stopPropagation();
+    const point = pointerPoint(event.clientX, event.clientY);
+    if (!point) return;
+    setPlaying(false);
+    setEditingText(null);
+    setSelectedTarget(target);
+    setSelectedTrackId('');
+    setSelectedKeyId('');
+    const baseSample = sampleCard(card, selectedTracks, Math.min(time, duration));
+    const property = directPropertyFor(target, selectedTracks, time, mode);
+    const candidates = selectedTracks
+      .filter((track) => track.target === target.kind && track.targetId === target.id && track.property === property && time >= track.start)
+      .sort((a, b) => b.start - a.start);
+    const active = candidates[0];
+    let keyId: string | undefined;
+    if (active) {
+      const at = clamp((time - active.start) / active.duration, 0, 1);
+      const nearest = active.keys.reduce<(typeof active.keys)[number] | null>((best, key) =>
+        !best || Math.abs(key.at - at) < Math.abs(best.at - at) ? key : best, null);
+      keyId = nearest && Math.abs(nearest.at - at) <= 0.08 ? nearest.id : cardId('key');
+    }
+    const drag: CanvasDrag = {
+      mode,
+      target,
+      handle,
+      start: point,
+      startClient: { x: event.clientX, y: event.clientY },
+      card: clone(card),
+      tracks: clone(selectedTracks),
+      sampled: baseSample,
+      property,
+      state: editState,
+      quad: cardTargetQuad(baseSample, target, logicalFrame) ?? [],
+      keyId,
+      moved: false,
+    };
+    canvasDragRef.current = drag;
+    const move = (moveEvent: PointerEvent) => {
+      if (canvasDragRef.current !== drag) return;
+      const current = pointerPoint(moveEvent.clientX, moveEvent.clientY);
+      if (!current) return;
+      if (Math.hypot(moveEvent.clientX - drag.startClient.x, moveEvent.clientY - drag.startClient.y) > 2) drag.moved = true;
+      const dx = current.x - drag.start.x;
+      const dy = current.y - drag.start.y;
+      let value: CardMotionValue | null = null;
+      let property = drag.property;
+      if (drag.mode === 'rotate') {
+        const base = valueAtTarget(drag.sampled, drag.target, 'transform');
+        if (!isTransform(base)) return;
+        const bounds = quadBounds(drag.quad);
+        const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+        const startAngle = Math.atan2(drag.start.y - center.y, drag.start.x - center.x);
+        const angle = Math.atan2(current.y - center.y, current.x - center.x);
+        value = rotateCardTransform(base, ((angle - startAngle) * 180) / Math.PI);
+        property = 'transform';
+      } else {
+        const base = valueAtTarget(drag.sampled, drag.target, property);
+        if (drag.mode === 'move') {
+          if (property === 'rect' && isRect(base)) {
+            const delta = normalizedDelta(drag, dx, dy);
+            value = normalizeRect({ ...base, x: base.x + delta.x, y: base.y + delta.y }, base);
+          } else if (property === 'position' && typeof base === 'object' && base && 'x' in base && 'y' in base) {
+            const delta = normalizedDelta(drag, dx, dy);
+            value = { x: Number(base.x) + delta.x, y: Number(base.y) + delta.y };
+          }
+        } else if (drag.mode === 'resize' && drag.handle && isRect(base)) {
+          const delta = normalizedDelta(drag, dx, dy);
+          value = resizeCardRect(base, drag.handle, delta.x, delta.y);
+          property = 'rect';
+        }
+      }
+      if (value === null) return;
+      const result = applyDirectValue({
+        card: drag.card,
+        tracks: drag.tracks,
+        target: drag.target,
+        property,
+        value,
+        state: drag.state,
+        time,
+        keyId: drag.keyId,
+      });
+      drag.keyId = result.keyId ?? drag.keyId;
+      commitCard(result.card, result.tracks);
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      if (canvasDragRef.current === drag) canvasDragRef.current = null;
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
+
+  const onCanvasPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !card || !sampled) return;
+    const point = pointerPoint(event.clientX, event.clientY);
+    if (!point) return;
+    const picked = pickCardTarget(sampled, logicalFrame, point);
+    if (!picked) {
+      setSelectedTarget({ kind: 'card', id: card.id });
+      setSelectedTrackId('');
+      setSelectedKeyId('');
+      return;
+    }
+    beginCanvasDrag('move', picked, undefined, event);
+  };
+
+  const onCanvasDoubleClick = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!card || !sampled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = pointerPoint(event.clientX, event.clientY);
+    if (!point) return;
+    const picked = pickCardTarget(sampled, logicalFrame, point);
+    if (!picked || picked.kind !== 'block') return;
+    const block = card.blocks.find((entry) => entry.id === picked.id);
+    if (!block) return;
+    setSelectedTarget(picked);
+    setSelectedTrackId('');
+    setSelectedKeyId('');
+    setPlaying(false);
+    if (block.kind === 'image') {
+      pendingImageRef.current = { cardId: card.id, blockId: block.id };
+      fileRef.current?.click();
+      return;
+    }
+    if (block.kind === 'title' || block.kind === 'text') {
+      setEditingText({ cardId: card.id, blockId: block.id, initial: block.text ?? '', value: block.text ?? '' });
+    }
+  };
+
+  const updateEditingText = (value: string) => {
+    setEditingText((current) => (current ? { ...current, value } : current));
+    if (!editingText) return;
+    const targetCard = data.cards.find((entry) => entry.id === editingText.cardId);
+    if (!targetCard) return;
+    const nextCard = updateBlockModel(targetCard, editingText.blockId, { text: value });
+    commitCard(nextCard, tracksForCard(data, targetCard.id));
+  };
+
+  const cancelEditingText = () => {
+    if (editingText) {
+      const targetCard = data.cards.find((entry) => entry.id === editingText.cardId);
+      if (targetCard) {
+        const nextCard = updateBlockModel(targetCard, editingText.blockId, { text: editingText.initial });
+        commitCard(nextCard, tracksForCard(data, targetCard.id));
+      }
+    }
+    setEditingText(null);
+  };
+
+  const beginTimelineDrag = (
+    track: CardMotionTrack,
+    mode: TimelineDrag['mode'],
+    keyId: string | undefined,
+    event: ReactPointerEvent<HTMLElement>,
+  ) => {
+    if (!card || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setPlaying(false);
+    setSelectedTrackId(track.id);
+    setSelectedKeyId(keyId ?? '');
+    setSelectedTarget(targetFromTrack(track, card));
+    // Time is mapped against the whole lane, not the (possibly short) bar.
+    // Using the bar here made keyframe/track dragging duration-dependent and
+    // especially wrong for a one-second track on a six-second timeline.
+    const lane = event.currentTarget.closest('.card-canvas-track-lane') as HTMLElement | null;
+    const rect = lane?.getBoundingClientRect() ?? timelineRef.current?.getBoundingClientRect();
+    if (!rect?.width) return;
+    const drag: TimelineDrag = {
+      track: clone(track),
+      card: clone(card),
+      tracks: clone(selectedTracks),
+      mode,
+      keyId,
+      startX: event.clientX,
+      width: rect.width,
+      duration,
+      moved: false,
+    };
+    timelineDragRef.current = drag;
+    if (mode === 'key' && keyId) {
+      const key = track.keys.find((entry) => entry.id === keyId);
+      if (key) setTime(clamp(track.start + key.at * track.duration, 0, duration));
+    }
+    const move = (moveEvent: PointerEvent) => {
+      if (timelineDragRef.current !== drag) return;
+      const seconds = ((moveEvent.clientX - drag.startX) / Math.max(1, drag.width)) * drag.duration;
+      if (Math.abs(moveEvent.clientX - drag.startX) > 2) drag.moved = true;
+      const index = drag.tracks.findIndex((entry) => entry.id === drag.track.id);
+      if (mode === 'key' && keyId) {
+        const key = drag.track.keys.find((entry) => entry.id === keyId);
+        if (!key) return;
+        const ordered = [...drag.track.keys].sort((a, b) => a.at - b.at);
+        const keyIndex = ordered.findIndex((entry) => entry.id === keyId);
+        const previous = keyIndex > 0 ? ordered[keyIndex - 1] : null;
+        const nextKey = keyIndex >= 0 && keyIndex < ordered.length - 1 ? ordered[keyIndex + 1] : null;
+        const minimum = previous ? previous.at + 0.001 : 0;
+        const maximum = nextKey ? nextKey.at - 0.001 : 1;
+        const requested = key.at + seconds / Math.max(0.01, drag.track.duration);
+        const at = minimum <= maximum ? clamp(requested, minimum, maximum) : key.at;
+        const next = normalizeTrack(
+          { ...drag.track, keys: drag.track.keys.map((entry) => (entry.id === keyId ? { ...entry, at } : entry)) },
+          Math.max(0, index),
+        );
+        commitCard(drag.card, drag.tracks.map((entry) => (entry.id === drag.track.id ? next : entry)));
+        setTime(clamp(drag.track.start + at * drag.track.duration, 0, duration));
+        return;
+      }
+      let next = clone(drag.track);
+      if (mode === 'move') {
+        next.start = clamp(drag.track.start + seconds, 0, Math.max(0, drag.duration - drag.track.duration));
+      } else if (mode === 'start') {
+        const start = clamp(drag.track.start + seconds, 0, drag.track.start + drag.track.duration - 0.01);
+        next.start = start;
+        next.duration = drag.track.start + drag.track.duration - start;
+      } else {
+        next.duration = clamp(drag.track.duration + seconds, 0.01, Math.max(0.01, drag.duration - drag.track.start));
+      }
+      next = normalizeTrack(next, Math.max(0, index));
+      commitCard(drag.card, drag.tracks.map((entry) => (entry.id === drag.track.id ? next : entry)));
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      if (timelineDragRef.current === drag) timelineDragRef.current = null;
+      if (drag.moved) {
+        // The browser emits click after pointerup.  It must not select the
+        // original keyframe and move the playhead back to its pre-drag time.
+        suppressTimelineClickRef.current = true;
+        window.setTimeout(() => { suppressTimelineClickRef.current = false; }, 0);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
+
+  const beginScrub = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setPlaying(false);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const update = (clientX: number) => {
+      if (!rect.width) return;
+      setTime(clamp(((clientX - rect.left) / rect.width) * duration, 0, duration));
+    };
+    update(event.clientX);
+    const move = (moveEvent: PointerEvent) => update(moveEvent.clientX);
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
+
+  const availableWidth = Math.max(1, stageSize.width - 32);
+  const availableHeight = Math.max(1, stageSize.height - 32);
+  const frameScale = Math.min(availableWidth / logicalFrame.width, availableHeight / logicalFrame.height);
+  const frameStyle = {
+    width: Math.max(1, logicalFrame.width * frameScale),
+    height: Math.max(1, logicalFrame.height * frameScale),
+  };
+  const currentValue = (property: CardMotionProperty): CardMotionValue | null =>
+    sampled ? valueAtTarget(sampled, selectedTarget, property) : null;
+  const currentTransform = (() => {
+    const value = currentValue('transform');
+    return isTransform(value) ? value : normalizeTransform({});
+  })();
+  const currentRect = (() => {
+    const value = currentValue('rect');
+    return isRect(value) ? value : normalizeRect({});
+  })();
+  const currentColor = typeof currentValue('color') === 'string' ? currentValue('color') as string : '#ffffff';
+  const currentOpacity = typeof currentValue('opacity') === 'number' ? currentValue('opacity') as number : 1;
+  const currentContentOpacity = typeof currentValue('contentOpacity') === 'number' ? currentValue('contentOpacity') as number : 1;
+  const currentRadius = typeof currentValue('radius') === 'number' ? currentValue('radius') as number : 0.04;
+  const currentShape = (() => {
+    const value = currentValue('shape');
+    return typeof value === 'object' && value && 'kind' in value ? normalizeShapeValue(value) : { kind: 'rect' } as CardShapeValue;
+  })();
+  const handleSize = Math.max(14, logicalFrame.width * 0.012);
+
+  return (
+    <section className="card-canvas-editor" aria-label="ویرایشگر canvas کارت و موشن">
+      <header className="card-canvas-toolbar">
+        <button type="button" className="soft-btn card-canvas-close" onClick={onClose}>← ویرایش صحنه</button>
+        <span className="card-canvas-title"><CubeIcon size={16} /> Card Canvas</span>
+        <Select value={card?.id ?? ''} onChange={(event) => chooseCard(event.target.value)} aria-label="کارت انتخابی">
+          {data.cards.length ? data.cards.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>) : <option value="">هنوز کارتی نیست</option>}
+        </Select>
+        <button type="button" className="icon-btn" title="کارت تازه" aria-label="کارت تازه" onClick={addCard}><PlusIcon size={15} /></button>
+        <button type="button" className="icon-btn" title="تکرار کارت" aria-label="تکرار کارت" disabled={!card} onClick={duplicateCard}><CopyIcon size={15} /></button>
+        <button type="button" className="icon-btn icon-btn-danger" title="حذف کارت" aria-label="حذف کارت" disabled={!card} onClick={removeSelectedCard}><TrashIcon size={15} /></button>
+        <span className="card-canvas-toolbar-spacer" />
+        <button type="button" className="soft-btn" disabled={!card || !selectedScene} onClick={() => card && onUseInScene(card.id)}>استفاده در صحنه</button>
+        <button type="button" className="icon-btn" title={playing ? 'توقف پیش‌نمایش' : 'پخش پیش‌نمایش'} aria-label={playing ? 'توقف پیش‌نمایش' : 'پخش پیش‌نمایش'} disabled={!card} onClick={() => { setPlaying((value) => !value); setEditingText(null); }}>{playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}</button>
+        <button type="button" className={`chip-btn${inspectorOpen ? ' is-active' : ''}`} onClick={() => setInspectorOpen((value) => !value)}>تنظیمات انتخاب</button>
+      </header>
+
+      <div className="card-canvas-subtoolbar">
+        <div className="card-canvas-add-blocks" aria-label="افزودن بلوک">
+          {CARD_BLOCK_KINDS.map((kind) => <button key={kind} type="button" className="chip-btn" disabled={!card} onClick={() => addBlockToCard(kind)}><PlusIcon size={12} />{blockLabel(kind)}</button>)}
+        </div>
+        <Select value={aspect} onChange={(event) => applyAspect(event.target.value as CardAspect)} aria-label="نسبت قاب کارت">
+          {(Object.keys(ASPECT_LABELS) as CardAspect[]).map((entry) => <option key={entry} value={entry}>{ASPECT_LABELS[entry]}</option>)}
+        </Select>
+        {aspect === 'custom' ? (
+          <div className="card-canvas-custom-size">
+            <NumberControl label="عرض" min={240} max={7680} value={data.customAspect?.width ?? 1200} onChange={(width) => commitData({ ...data, customAspect: { width, height: data.customAspect?.height ?? 900 } })} />
+            <NumberControl label="ارتفاع" min={240} max={7680} value={data.customAspect?.height ?? 900} onChange={(height) => commitData({ ...data, customAspect: { width: data.customAspect?.width ?? 1200, height } })} />
+          </div>
+        ) : null}
+        <Segmented options={[{ value: 'closed', label: 'پایهٔ بسته' }, { value: 'open', label: 'پایهٔ باز' }]} value={editState} onChange={setEditState} />
+        {card ? <div className="card-canvas-initial"><span>شروع پخش</span><Segmented options={[{ value: 'closed', label: 'بسته' }, { value: 'open', label: 'باز' }]} value={card.initial} onChange={(initial) => patchCard({ initial })} /></div> : null}
+        <button type="button" className="soft-btn" onClick={onExportJson}><DownloadIcon size={13} /> JSON</button>
+        <button type="button" className="soft-btn" onClick={onImportJson}>بارگذاری پروژه</button>
+      </div>
+
+      {card ? (
+        <div className="card-canvas-block-rail" aria-label="انتخاب کارت یا بلوک">
+          <span>انتخاب:</span>
+          <button type="button" className={`chip-btn${selectedTarget.kind === 'card' ? ' is-active' : ''}`} onClick={() => { setSelectedTarget({ kind: 'card', id: card.id }); setSelectedTrackId(''); setSelectedKeyId(''); }}>کارت</button>
+          {card.blocks.map((block, index) => <button key={block.id} type="button" className={`chip-btn${selectedTarget.kind === 'block' && selectedTarget.id === block.id ? ' is-active' : ''}`} title={block.id} onClick={() => { setSelectedTarget({ kind: 'block', id: block.id }); setSelectedTrackId(''); setSelectedKeyId(''); }}>{toFa(index + 1)} · {blockLabel(block.kind)}</button>)}
+        </div>
+      ) : null}
+
+      <div className="card-canvas-workspace">
+        <div className="card-canvas-stage" ref={stageRef}>
+          {card ? (
+            <div
+              className="card-canvas-frame"
+              ref={frameRef}
+              style={frameStyle}
+              onPointerDown={onCanvasPointerDown}
+              onDoubleClick={onCanvasDoubleClick}
+            >
+              <canvas ref={canvasRef} className="card-canvas-canvas" aria-label="بوم مستقیم ویرایش کارت" />
+              {!playing && targetQuad && targetQuad.length === 4 ? (
+                <svg className="card-canvas-selection" viewBox={`0 0 ${logicalFrame.width} ${logicalFrame.height}`} preserveAspectRatio="none" aria-label="دستگیره‌های انتخاب">
+                  <polygon className="card-canvas-selection-outline" points={targetQuad.map((point) => `${point.x},${point.y}`).join(' ')} />
+                  {handlesForSelection().map((handle) => {
+                    const point = handlePoint(targetQuad, handle);
+                    return (
+                      <rect
+                        key={handle}
+                        className={`card-canvas-handle is-${handle}`}
+                        x={point.x - handleSize / 2}
+                        y={point.y - handleSize / 2}
+                        width={handleSize}
+                        height={handleSize}
+                        rx={handleSize / 4}
+                        onPointerDown={(event) => beginCanvasDrag('resize', selectedTarget, handle, event)}
+                      ><title>تغییرِ اندازه با {handle}</title></rect>
+                    );
+                  })}
+                  <circle
+                    className="card-canvas-rotate-handle"
+                    cx={rotateHandlePoint(targetQuad).x}
+                    cy={rotateHandlePoint(targetQuad).y}
+                    r={handleSize * 0.65}
+                    onPointerDown={(event) => beginCanvasDrag('rotate', selectedTarget, undefined, event)}
+                  ><title>چرخش با ماوس</title></circle>
+                </svg>
+              ) : null}
+              {editingText && editingBlock ? (
+                <textarea
+                  className="card-canvas-inline-text"
+                  dir="rtl"
+                  value={editingText.value}
+                  aria-label="ویرایش متن روی بوم"
+                  style={editingBounds ? {
+                    left: `${(editingBounds.x / logicalFrame.width) * 100}%`,
+                    top: `${(editingBounds.y / logicalFrame.height) * 100}%`,
+                    width: `${(editingBounds.width / logicalFrame.width) * 100}%`,
+                    height: `${(editingBounds.height / logicalFrame.height) * 100}%`,
+                  } : undefined}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                  onChange={(event) => updateEditingText(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      cancelEditingText();
+                    }
+                    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                      event.preventDefault();
+                      setEditingText(null);
+                    }
+                  }}
+                  onBlur={() => setEditingText(null)}
+                  autoFocus
+                />
+              ) : null}
+            </div>
+          ) : (
+            <div className="card-canvas-empty">
+              <CubeIcon size={30} />
+              <strong>بومِ کارت هنوز خالی است</strong>
+              <span>با «+» یک کارت بساز یا یک قالب editable انتخاب کن.</span>
+              <button type="button" className="primary-btn" onClick={addCard}><PlusIcon size={14} /> ساخت کارت تازه</button>
+            </div>
+          )}
+
+          {inspectorOpen && card ? (
+            <aside className="card-canvas-inspector" aria-label="تنظیمات انتخاب روی بوم">
+              <header className="card-canvas-inspector-head">
+                <strong>{selectedKey && selectedTrack ? 'مقدار keyframe' : selectedTarget.kind === 'card' ? 'تنظیمات کارت' : `بلوک · ${selectedBlock ? blockLabel(selectedBlock.kind) : ''}`}</strong>
+                <button type="button" className="icon-btn" aria-label="بستن تنظیمات انتخاب" onClick={() => setInspectorOpen(false)}>✕</button>
+              </header>
+              <div className="card-canvas-inspector-body">
+                {selectedKey && selectedTrack ? (
+                  <>
+                    <MotionValueEditor property={selectedTrack.property} value={selectedKey.value} onChange={patchSelectedKey} />
+                    <Field label="Easing پس از این keyframe"><Select value={selectedKey.easing ?? ''} onChange={(event) => patchTrack({ keys: selectedTrack.keys.map((key) => key.id === selectedKey.id ? { ...key, easing: event.target.value ? event.target.value as CardMotionEasing : undefined } : key) })}><option value="">همان ترک</option>{CARD_MOTION_EASINGS.map((easing) => <option key={easing} value={easing}>{EASING_LABELS[easing]}</option>)}</Select></Field>
+                    <Slider label="مکان روی بازه" value={selectedKey.at} min={0} max={1} step={0.01} onChange={(at) => patchTrack({ keys: selectedTrack.keys.map((key) => key.id === selectedKey.id ? { ...key, at } : key) })} format={(value) => `${toFa(Math.round(value * 100))}٪`} />
+                    <button type="button" className="soft-btn" disabled={selectedTrack.keys.length <= 1} onClick={() => { patchTrack({ keys: selectedTrack.keys.filter((key) => key.id !== selectedKey.id) }); setSelectedKeyId(''); }}><TrashIcon size={13} /> حذف keyframe</button>
+                  </>
+                ) : (
+                  <>
+                    {selectedTarget.kind === 'card' ? <Field label="نام کارت"><TextInput value={card.name} onChange={(event) => patchCard({ name: event.target.value })} /></Field> : null}
+                    {selectedBlock ? (
+                      <>
+                        <Field label="نوع بلوک"><Select value={selectedBlock.kind} onChange={(event) => patchBlock({ kind: event.target.value as CardBlockKind })}>{CARD_BLOCK_KINDS.map((kind) => <option key={kind} value={kind}>{blockLabel(kind)}</option>)}</Select></Field>
+                        {selectedBlock.kind === 'icon' ? <Field label="آیکون"><Select value={selectedBlock.icon ?? 'star'} onChange={(event) => patchBlock({ icon: event.target.value as CardBlock['icon'] })}>{CARD_GLYPHS.map((icon) => <option key={icon} value={icon}>{icon}</option>)}</Select></Field> : null}
+                        {selectedBlock.kind === 'image' ? <><Field label="تصویر کتابخانه"><Select value={selectedBlock.mediaId ?? ''} onChange={(event) => patchBlock({ mediaId: event.target.value || null })}><option value="">بدون تصویر</option>{(project.media ?? []).filter((item) => item.kind !== 'video').map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field><button type="button" className="soft-btn" onClick={() => { pendingImageRef.current = { cardId: card.id, blockId: selectedBlock.id }; fileRef.current?.click(); }}><PlusIcon size={13} /> افزودن تصویر جدید</button></> : null}
+                      </>
+                    ) : null}
+                    <div className="card-canvas-inspector-grid">
+                      <NumberControl label="X (%)" percent value={currentRect.x} onChange={(x) => patchVisual('rect', { ...currentRect, x })} />
+                      <NumberControl label="Y (%)" percent value={currentRect.y} onChange={(y) => patchVisual('rect', { ...currentRect, y })} />
+                      <NumberControl label="عرض (%)" percent min={0.01} max={4} value={currentRect.width} onChange={(width) => patchVisual('rect', { ...currentRect, width })} />
+                      <NumberControl label="ارتفاع (%)" percent min={0.01} max={4} value={currentRect.height} onChange={(height) => patchVisual('rect', { ...currentRect, height })} />
+                    </div>
+                    <ColorControl label="رنگ" value={currentColor} onChange={(color) => patchVisual('color', color)} />
+                    <Slider label="شفافیت" value={currentOpacity} min={0} max={1} step={0.01} onChange={(opacity) => patchVisual('opacity', opacity)} format={(value) => `${toFa(Math.round(value * 100))}٪`} />
+                    {selectedTarget.kind === 'card' ? <Slider label="شفافیت محتوا" value={currentContentOpacity} min={0} max={1} step={0.01} onChange={(contentOpacity) => patchVisual('contentOpacity', contentOpacity)} format={(value) => `${toFa(Math.round(value * 100))}٪`} /> : null}
+                    <Slider label="گردی" value={currentRadius} min={0} max={0.5} step={0.01} onChange={(radius) => patchVisual('radius', radius)} format={(value) => `${toFa(Math.round(value * 100))}٪`} />
+                    <Field label="شکل"><ShapeSelect value={currentShape} onChange={(shape) => patchVisual('shape', shape)} /></Field>
+                    {selectedBlock && (selectedBlock.kind === 'title' || selectedBlock.kind === 'text') ? (
+                      <div className="card-builder-grid">
+                        <NumberControl label="اندازه قلم (%)" percent min={0.015} max={1} step={0.005} value={selectedBlock.fontSize ?? 0.065} onChange={(fontSize) => patchBlock({ fontSize })} />
+                        <NumberControl label="وزن قلم" min={100} max={900} step={100} value={selectedBlock.weight ?? 500} onChange={(weight) => patchBlock({ weight })} />
+                      </div>
+                    ) : null}
+                    <details className="card-canvas-transform-details">
+                      <summary>چرخش و مقیاس سه‌بعدی</summary>
+                      <CardTransformEditor compact value={currentTransform} onChange={(transform) => patchVisual('transform', transform)} />
+                    </details>
+                    <div className="card-canvas-inspector-actions">
+                      {selectedBlock ? <><button type="button" className="soft-btn" onClick={duplicateSelectedBlock}><CopyIcon size={13} /> تکرار</button><button type="button" className="icon-btn" title="بلوک بالاتر" aria-label="بلوک بالاتر" onClick={() => reorderSelectedBlock(-1)}><UpIcon size={14} /></button><button type="button" className="icon-btn" title="بلوک پایین‌تر" aria-label="بلوک پایین‌تر" onClick={() => reorderSelectedBlock(1)}><DownIcon size={14} /></button><button type="button" className="icon-btn icon-btn-danger" title="حذف بلوک" aria-label="حذف بلوک" onClick={removeSelectedBlock}><TrashIcon size={14} /></button></> : null}
+                      <button type="button" className="soft-btn" onClick={() => addTrack(selectedTarget.kind === 'block' ? 'transform' : 'rect')}><PlusIcon size={13} /> ترک برای این انتخاب</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </aside>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="card-canvas-playback">
+        <button type="button" className="icon-btn" aria-label={playing ? 'توقف' : 'پخش'} disabled={!card} onClick={() => setPlaying((value) => !value)}>{playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}</button>
+        <input className="range" type="range" min={0} max={duration} step={0.05} value={Math.min(time, duration)} onChange={(event) => { setPlaying(false); setTime(Number(event.target.value)); }} aria-label="زمان پیش‌نمایش کارت" />
+        <span dir="ltr">{toFa(time.toFixed(2))} / {toFa(duration.toFixed(2))}</span>
+        <span className="card-canvas-hint">کلیک = انتخاب · درگ = جابه‌جایی · دستگیره‌ها = اندازه/چرخش · دوبار کلیک = متن/تصویر</span>
+      </div>
+
+      <div className="card-canvas-motion" ref={timelineRef}>
+        <div className="card-canvas-motion-head">
+          <strong>تایم‌لاین موشن</strong>
+          <span>لبهٔ ترک = تغییر مدت · الماس = keyframe · کشیدن روی رuler = scrub</span>
+          <button type="button" className="soft-btn" disabled={!card} onClick={() => addTrack()}><PlusIcon size={13} /> ترک برای انتخاب فعلی</button>
+        </div>
+        {selectedTrack ? (
+          <div className="card-canvas-track-tools">
+            <Select value={selectedTrack.id} onChange={(event) => { const track = selectedTracks.find((entry) => entry.id === event.target.value); if (track) selectTrack(track); }} aria-label="ترک انتخابی">
+              {selectedTracks.map((track) => <option key={track.id} value={track.id}>{track.id} · {PROPERTY_LABELS[track.property]}</option>)}
+            </Select>
+            <Select value={`${selectedTrack.target}:${selectedTrack.targetId}`} onChange={(event) => { const value = event.target.value; const separator = value.indexOf(':'); patchTrack({ target: value.slice(0, separator) as 'card' | 'block', targetId: value.slice(separator + 1) }); }} aria-label="هدف ترک">
+              <option value={`card:${card?.id ?? ''}`}>کارت</option>
+              {card?.blocks.map((block) => <option key={block.id} value={`block:${block.id}`}>بلوک · {blockLabel(block.kind)}</option>)}
+            </Select>
+            <Select value={selectedTrack.property} onChange={(event) => changeTrackProperty(event.target.value as CardMotionProperty)} aria-label="خاصیت ترک">
+              {CARD_MOTION_PROPERTIES.map((property) => <option key={property} value={property}>{PROPERTY_LABELS[property]}</option>)}
+            </Select>
+            <NumberControl label="شروع" min={0} max={3600} step={0.05} value={selectedTrack.start} onChange={(start) => patchTrack({ start })} />
+            <NumberControl label="مدت" min={0.01} max={3600} step={0.05} value={selectedTrack.duration} onChange={(nextDuration) => patchTrack({ duration: nextDuration })} />
+            <Select value={selectedTrack.easing} onChange={(event) => patchTrack({ easing: event.target.value as CardMotionEasing })} aria-label="easing ترک">
+              {CARD_MOTION_EASINGS.map((easing) => <option key={easing} value={easing}>{EASING_LABELS[easing]}</option>)}
+            </Select>
+            <button type="button" className="soft-btn" onClick={addKey}><PlusIcon size={12} /> keyframe</button>
+            <button type="button" className="icon-btn icon-btn-danger" title="حذف ترک" aria-label="حذف ترک" onClick={() => { commitCard(card!, selectedTracks.filter((track) => track.id !== selectedTrack.id)); setSelectedTrackId(''); setSelectedKeyId(''); }}><TrashIcon size={14} /></button>
+          </div>
+        ) : null}
+        <div className="card-canvas-timeline-ruler" onPointerDown={beginScrub} aria-label="کشیدن برای scrub موشن">
+          <span>۰s</span><span>{toFa((duration / 2).toFixed(1))}s</span><span>{toFa(duration.toFixed(1))}s</span>
+          <i className="card-canvas-playhead" style={{ left: `${(Math.min(time, duration) / duration) * 100}%` }} />
+        </div>
+        <div className="card-canvas-tracks">
+          {selectedTracks.length ? selectedTracks.map((track) => (
+            <div className="card-canvas-track-row" key={track.id}>
+              <span className="card-canvas-track-label" dir="rtl">{track.target === 'card' ? 'کارت' : 'بلوک'} · {PROPERTY_LABELS[track.property]}</span>
+              <div className="card-canvas-track-lane" dir="ltr">
+                <div
+                  className={`card-canvas-track-bar${selectedTrack?.id === track.id ? ' is-active' : ''}`}
+                  style={{ left: `${(track.start / duration) * 100}%`, width: `${Math.max(1, (track.duration / duration) * 100)}%` }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${PROPERTY_LABELS[track.property]}؛ برای انتخاب و جابه‌جایی کلیک کن`}
+                  onPointerDown={(event) => beginTimelineDrag(track, 'move', undefined, event)}
+                  onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') selectTrack(track); }}
+                >
+                  <span className="card-canvas-track-resize is-start" onPointerDown={(event) => beginTimelineDrag(track, 'start', undefined, event)} />
+                  <span className="card-canvas-track-resize is-end" onPointerDown={(event) => beginTimelineDrag(track, 'end', undefined, event)} />
+                  <span className="card-canvas-track-name">{PROPERTY_LABELS[track.property]}</span>
+                  {track.keys.map((key) => (
+                    <button
+                      type="button"
+                      key={key.id}
+                      className={`card-canvas-keyframe${selectedKeyId === key.id ? ' is-active' : ''}`}
+                      style={{ left: `${key.at * 100}%` }}
+                      aria-label={`keyframe در ${toFa((track.start + key.at * track.duration).toFixed(2))} ثانیه`}
+                      title={`${toFa((track.start + key.at * track.duration).toFixed(2))}s · برای ویرایش مقدار روی بوم انتخاب کن`}
+                      onPointerDown={(event) => beginTimelineDrag(track, 'key', key.id, event)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (suppressTimelineClickRef.current) return;
+                        selectKey(track, key.id);
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          )) : <div className="card-canvas-no-tracks">برای شروع، «ترک برای انتخاب فعلی» را بزن یا یکی از recipeهای زیر را درج کن.</div>}
+        </div>
+      </div>
+
+      <div className="card-canvas-recipe-rail" aria-label="recipeهای editable">
+        <span>Recipeهای editable:</span>
+        {CARD_RECIPES.map((recipe) => <button key={recipe.id} type="button" className="chip-btn" disabled={!card} onClick={() => useCardRecipe(recipe.id)} title={recipe.note}>{recipe.name}</button>)}
+        <Select value="" onChange={(event) => { if (event.target.value) useFxKit(event.target.value); }} aria-label="درج کیت FX">
+          <option value="">درج کیت FX…</option>
+          {fxKits.map((kit) => <option key={kit.id} value={kit.id}>{kit.name}</option>)}
+        </Select>
+      </div>
+
+      <details className="card-canvas-library">
+        <summary>قالب‌ها و کتابخانهٔ موشن (ویدیو فقط مرجع بصری)</summary>
+        <div className="card-canvas-library-body">
+          <div className="card-canvas-library-row">
+            <Select value="" onChange={(event) => { const template = (project.cardTemplates ?? []).find((entry) => entry.id === event.target.value); if (template) applyTemplate(template); }} aria-label="اعمال قالب کارت">
+              <option value="">اعمال قالب ذخیره‌شده…</option>
+              {(project.cardTemplates ?? []).map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+            </Select>
+            <button type="button" className="soft-btn" disabled={!card} onClick={saveTemplate}>ذخیرهٔ کارت فعلی به‌عنوان قالب</button>
+          </div>
+          {(project.cardTemplates ?? []).length ? <div className="card-canvas-template-list">{project.cardTemplates?.map((template) => <div key={template.id}><span>{template.name} · {toFa(template.tracks.length)} ترک</span><button type="button" className="icon-btn icon-btn-danger" aria-label={`حذف قالب ${template.name}`} onClick={() => onChangeProject({ cardTemplates: project.cardTemplates?.filter((entry) => entry.id !== template.id) })}><TrashIcon size={13} /></button></div>)}</div> : null}
+          <div className="card-canvas-library-row"><strong>سبک‌های موشن</strong><span>درج recipe، نه تبدیلِ ویدیو به کد</span></div>
+          <div className="card-canvas-example-list">
+            {MOTION_EXAMPLES.slice(0, 12).map((example) => <div key={example.id}><span><strong>{example.name}</strong><small>{ASPECT_LABELS[exampleRecipe(example.shape)]} · {example.look}{example.video ? ` · reference: ${example.video}` : ''}</small></span><button type="button" className="soft-btn" disabled={!card} onClick={() => useMotionExample(example)}>درج recipe</button></div>)}
+          </div>
+        </div>
+      </details>
+      <input ref={fileRef} type="file" accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void uploadImage(file); }} />
+    </section>
+  );
+}
+
+/** پنلِ کنار فقط راهنمای کوتاه و فایلِ پروژه است؛ ویرایش اصلی روی canvas است. */
+export function CardBuilderSidebar({
+  project,
+  onExportJson,
+  onImportJson,
+  onClose,
+}: {
+  project: Project;
+  onExportJson: () => void;
+  onImportJson: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="panel-section card-canvas-sidebar">
+      <div className="panel-title"><CubeIcon size={16} /> Card Canvas <span className="version-pill" dir="ltr">v2</span></div>
+      <p className="field-hint">انتخاب، جابه‌جایی، resize و چرخش مستقیم روی بوم؛ تایم‌لاین موشن هم با ماوس editable است.</p>
+      <p className="field-hint">{toFa(project.cardBuilder?.cards.length ?? 0)} کارت · {toFa(project.cardTemplates?.length ?? 0)} قالب ذخیره‌شده</p>
+      <button type="button" className="soft-btn" onClick={onClose}>بازگشت به ویرایش صحنه</button>
+      <button type="button" className="soft-btn" onClick={onExportJson}><DownloadIcon size={14} /> خروجی JSON پروژه</button>
+      <button type="button" className="soft-btn" onClick={onImportJson}>بارگذاری پروژه JSON</button>
+      <p className="field-hint">recipeها و قالب‌ها editable می‌مانند؛ video/mp4 فقط مرجع بصری است و به کد تبدیل نمی‌شود.</p>
+    </div>
+  );
+}

@@ -5,15 +5,17 @@
  * یک بستهٔ نام‌دار ذخیره شود و با یک کلیک روی کلِ پروژه بنشیند.
  *
  * تصمیم‌ها:
- * - فقط چیزهایی که **در سطحِ پروژه** معنا دارند: `theme`, `accent`, `aspect`,
- *   `watermark`, `showProgress`, `caption`, `motion`. متن/صحنه‌ها/رسانه دست‌نخورده
- *   می‌مانند تا اعمالِ سبک هیچ محتوایی را پاک نکند.
+ * - ظاهرِ سراسری (`theme`, `accent`, `aspect`, `watermark`, `showProgress`,
+ *   `caption`, `motion`) با هم اعمال می‌شود؛ رنگ‌های وابسته به پوسته در صحنه‌ها
+ *   و کارت‌ها هم به‌روز می‌شوند. متن، هندسه و رسانه دست‌نخورده می‌مانند تا
+ *   اعمالِ سبک هیچ محتوایی را پاک نکند.
  * - مقادیر با `THEMES` و الگوی رنگِ هگز سنجیده می‌شوند؛ سبکِ خراب وارد نمی‌شود.
  * - بدونِ مرورگر (به‌جز ذخیره‌سازی)، پس `kit:check` هم آن را می‌سنجد.
  */
 import type { Project, ThemeId } from '../types';
 import { THEMES } from './themes';
 import { normalizeLookKits, type LookKit } from './lookKits';
+import { applyProjectTheme } from './projectTheme';
 
 export type ProjectMotion = NonNullable<Project['motion']>;
 
@@ -92,18 +94,25 @@ export function captureProjectStyle(
   };
 }
 
-/** اعمال روی پروژه: فقط ظاهرِ سراسری؛ محتوا و صحنه‌ها دست نمی‌خورند */
+/**
+ * اعمال روی پروژه: ظاهرِ سراسری و همهٔ overrideهای رنگِ وابسته به پوسته.
+ * محتوا، رسانه و هندسه دست نمی‌خورند؛ رنگِ کارت/صحنه هم با پوسته می‌آید.
+ */
 export function applyProjectStyle(project: Project, style: ProjectStyle): Project {
-  return {
-    ...project,
-    theme: style.theme,
-    accent: style.accent,
-    aspect: style.aspect,
-    watermark: style.watermark,
-    showProgress: style.showProgress,
-    caption: style.caption,
-    motion: style.motion,
-  };
+  return applyProjectTheme(
+    {
+      ...project,
+      theme: style.theme,
+      accent: style.accent,
+      aspect: style.aspect,
+      watermark: style.watermark,
+      showProgress: style.showProgress,
+      caption: style.caption,
+      motion: style.motion,
+    },
+    style.theme,
+    style.accent,
+  );
 }
 
 export function normalizeProjectStyles(input: unknown): ProjectStyle[] {

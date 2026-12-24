@@ -14,6 +14,7 @@ await writeFile(
   [
     `export * from ${JSON.stringify(path.resolve('src/lib/cardMotion.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/cardRecipes.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/cardDirect.ts'))};`,
     `export { normalizeProject } from ${JSON.stringify(path.resolve('src/lib/timeline.ts'))};`,
     `export { createDemoProject } from ${JSON.stringify(path.resolve('src/data/demo.ts'))};`,
   ].join('\n'),
@@ -79,8 +80,8 @@ add(
   before.width === 0.2 && near(middle.x, 0.5) && near(middle.width, 0.5) && after.x === 1,
   JSON.stringify({ before, middle, after }),
 );
-const colorTrack = model.normalizeTrack({ property: 'color', easing: 'linear', keys: [{ at: 0, value: '#000000' }, { at: 1, value: '#ffffff' }] });
-add('interpolate رنگ hex در میانه خاکستری می‌شود', model.sampleMotion(colorTrack, 0.5) === '#808080', String(model.sampleMotion(colorTrack, 0.5)));
+const interpolationColorTrack = model.normalizeTrack({ property: 'color', easing: 'linear', keys: [{ at: 0, value: '#000000' }, { at: 1, value: '#ffffff' }] });
+add('interpolate رنگ hex در میانه خاکستری می‌شود', model.sampleMotion(interpolationColorTrack, 0.5) === '#808080', String(model.sampleMotion(interpolationColorTrack, 0.5)));
 const opacityTrack = model.normalizeTrack({ property: 'opacity', easing: 'linear', keys: [{ at: 0, value: 0 }, { at: 1, value: 1 }] });
 add('interpolate opacity در میانه ۰٫۵ است', model.sampleMotion(opacityTrack, 0.5) === 0.5);
 
@@ -233,6 +234,136 @@ add(
   'normalizeProject cardBuilder/cardTemplates و cardBuilderId صحنه را حفظ می‌کند',
   persisted.cardBuilder?.version === 1 && persisted.cardBuilder.cards[0].id === 'old-card' && persisted.cardTemplates?.[0].id === template.id && persisted.scenes[0].cardBuilderId === 'old-card',
   JSON.stringify({ builder: persisted.cardBuilder?.version, scene: persisted.scenes[0].cardBuilderId, templates: persisted.cardTemplates?.length }),
+);
+
+/* ۱۱. direct canvas geometry and base/keyframe editing */
+const directCard = model.defaultCard('wide', 'direct canvas');
+directCard.id = 'direct-card';
+directCard.initial = 'open';
+const directSample = model.sampleCard(directCard, [], 0);
+const directFrame = model.aspectSize('wide');
+const directCardQuad = model.cardTargetQuad(directSample, { kind: 'card', id: directCard.id }, directFrame);
+const directBlock = directSample.blocks.find((block) => block.kind === 'text');
+const directBlockQuad = directBlock ? model.cardTargetQuad(directSample, { kind: 'block', id: directBlock.id }, directFrame) : null;
+add(
+  'direct geometry keeps card and block quads in logical frame coordinates',
+  directCardQuad?.length === 4 && directBlockQuad?.length === 4 &&
+    [...(directCardQuad ?? []), ...(directBlockQuad ?? [])].every((point) => Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.x <= directFrame.width && point.y >= 0 && point.y <= directFrame.height),
+  JSON.stringify({ card: directCardQuad, block: directBlockQuad }),
+);
+const directPick = model.pickCardTarget(directSample, directFrame, { x: 880, y: 450 });
+add(
+  'direct hit testing picks the text block under the pointer',
+  directPick?.kind === 'block' && directPick.id === directBlock?.id,
+  JSON.stringify(directPick),
+);
+const directResized = model.resizeCardRect({ x: 0.1, y: 0.1, width: 0.8, height: 0.8 }, 'se', 0.1, 0.05);
+const directWest = model.resizeCardRect({ x: 0.1, y: 0.1, width: 0.8, height: 0.8 }, 'w', -0.05, 0);
+add(
+  'direct resize keeps the opposite edge fixed',
+  near(directResized.x, 0.1) && near(directResized.y, 0.1) && near(directResized.width, 0.9) && near(directResized.height, 0.85) && near(directWest.x, 0.05) && near(directWest.width, 0.85),
+  JSON.stringify({ directResized, directWest }),
+);
+const directBase = model.applyDirectValue({
+  card: directCard,
+  tracks: [],
+  target: { kind: 'card', id: directCard.id },
+  property: 'rect',
+  value: { ...directCard.open.frame, width: 0.9 },
+  state: 'open',
+  time: 0,
+});
+add(
+  'direct base edit preserves card ID and the other visual state',
+  directBase.card.id === directCard.id && near(directBase.card.open.frame.width, 0.9) && near(directBase.card.closed.frame.width, directCard.closed.frame.width),
+);
+const directTrack = model.normalizeTrack({
+  id: 'direct-track', target: 'card', targetId: directCard.id, property: 'rect', start: 1, duration: 2, easing: 'linear',
+  keys: [{ id: 'a', at: 0, value: directCard.open.frame }, { id: 'b', at: 1, value: directCard.closed.frame }],
+});
+const directKey = model.applyDirectValue({
+  card: directCard,
+  tracks: [directTrack],
+  target: { kind: 'card', id: directCard.id },
+  property: 'rect',
+  value: { ...directCard.open.frame, width: 0.95 },
+  state: 'open',
+  time: 2,
+  keyId: 'direct-key',
+});
+const directKeyValue = directKey.tracks[0].keys.find((key) => key.id === 'direct-key');
+add(
+  'direct edit inside a track writes a reusable keyframe without changing base',
+  directKey.tracks[0].keys.length === 3 && directKeyValue && near(directKeyValue.value.width, 0.95) && near(directKey.card.open.frame.width, directCard.open.frame.width),
+  JSON.stringify(directKey.tracks[0].keys),
+);
+const directKeyAgain = model.upsertTrackKey(directKey.tracks[0], 2.5, { ...directCard.open.frame, width: 0.96 }, 'direct-key', 0);
+add('reusing a keyframe ID during a drag does not duplicate keys', directKeyAgain.track.keys.length === 3 && near(directKeyAgain.track.keys.find((key) => key.id === 'direct-key')?.value.width, 0.96));
+
+/* ۷. پالتِ پوسته در ساخت و بازرنگِ کارت */
+const lightPalette = model.cardThemePalette('sand', '#a9743a');
+const darkPalette = model.cardThemePalette('midnight', '#38e8c8');
+const lightCard = model.defaultCard('wide', 'کارت روشن', lightPalette);
+const lightText = lightCard.blocks.find((block) => block.kind === 'text');
+add(
+  'کارت تازه بدنه، متن و شکل را از پالتِ پوسته می‌گیرد نه رنگ ثابت',
+  lightCard.open.color === lightPalette.surface &&
+    lightCard.closed.color === lightPalette.closedSurface &&
+    lightText?.color === lightPalette.ink &&
+    lightCard.blocks.find((block) => block.kind === 'shape')?.color === lightPalette.accent &&
+    lightCard.open.color !== '#172554',
+  JSON.stringify({ open: lightCard.open.color, text: lightText?.color, palette: lightPalette }),
+);
+const lightWithText = model.addBlock(lightCard, 'text', lightPalette);
+add(
+  'بلوک متن تازه هم با پالتِ فعال ساخته می‌شود',
+  lightWithText.blocks.at(-1)?.color === lightPalette.ink,
+  lightWithText.blocks.at(-1)?.color,
+);
+
+const colorCard = model.defaultCard('wide', 'کارت رنگی', darkPalette);
+const colorTrack = model.normalizeTrack({
+  id: 'color-track', target: 'block', targetId: colorCard.blocks[1].id, property: 'color', start: 1, duration: 2, easing: 'linear',
+  keys: [
+    { id: 'color-a', at: 0, value: '#ffffff' },
+    { id: 'color-b', at: 1, value: '#38e8c8' },
+  ],
+});
+const recolored = model.recolorCard(colorCard, [colorTrack], lightPalette);
+add(
+  'بازرنگ کارت و keyframeهای رنگ فقط رنگ را عوض می‌کنند',
+  recolored.card.open.color === lightPalette.surface &&
+    recolored.card.blocks[1].color === lightPalette.ink &&
+    recolored.tracks[0].keys[0].value === lightPalette.ink &&
+    recolored.tracks[0].keys[1].value !== '#38e8c8' &&
+    recolored.tracks[0].keys[0].id === 'color-a' &&
+    recolored.tracks[0].keys[1].at === 1 &&
+    recolored.tracks[0].start === colorTrack.start &&
+    JSON.stringify(recolored.card.blocks[0].rect) === JSON.stringify(colorCard.blocks[0].rect) &&
+    recolored.card.blocks[1].text === colorCard.blocks[1].text,
+  JSON.stringify(recolored.tracks[0].keys),
+);
+
+const colorTemplate = model.saveTemplate(colorCard, [colorTrack], 'قالب رنگ');
+const themedInstance = model.instantiateTemplate(colorTemplate, 'vertical', lightPalette);
+add(
+  'اعمال قالب با پالتِ پروژه رنگ و keyframeهای آن را هم به‌روز می‌کند',
+  themedInstance.card.open.color === lightPalette.surface &&
+    themedInstance.card.open.frame.aspect === 'vertical' &&
+    themedInstance.tracks[0].keys[0].value === lightPalette.ink &&
+    themedInstance.tracks[0].keys[0].id === 'color-a',
+  JSON.stringify({ card: themedInstance.card.open.color, keys: themedInstance.tracks[0].keys }),
+);
+
+const recoloredBuilder = model.recolorCardBuilder(
+  model.normalizeCardBuilder({ cards: [colorCard, lightCard], tracks: [colorTrack] }),
+  lightPalette,
+);
+add(
+  'بازرنگ کل Card Builder همهٔ کارت‌ها و ترک‌ها را با همان پالت می‌کند',
+  recoloredBuilder.cards.every((entry) => entry.open.color === lightPalette.surface) &&
+    recoloredBuilder.tracks[0].keys[0].value === lightPalette.ink &&
+    recoloredBuilder.tracks.length === 1,
 );
 
 const failed = checks.filter((check) => !check.ok);

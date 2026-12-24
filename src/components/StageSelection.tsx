@@ -1,3 +1,5 @@
+import type { StageDirectBox, StageDirectHandle } from '../lib/stageDirect';
+
 /**
  * کادرِ انتخابِ المانِ روی بوم (۲٫۰٫۶۰، دستگیره‌های تغییرِ اندازه ۲٫۱٫۳).
  *
@@ -7,12 +9,8 @@
  * المان را عوض می‌کند (نسبی، حولِ مرکزِ کادر)؛ کشیدنِ خودِ المان همچنان جابه‌جایی
  * است.
  */
-export interface StageSelectionBox {
+export interface StageSelectionBox extends StageDirectBox {
   id: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
   /**
    * دستگیره‌ی تغییرِ اندازه داشته باشد؟ (۲٫۱٫۶) عنوان و زیرعنوان فقط انتخاب و
    * جابه‌جا می‌شوند، نه بزرگ/کوچک؛ پس کادرشان دستگیره ندارد.
@@ -20,8 +18,8 @@ export interface StageSelectionBox {
   resizable?: boolean;
 }
 
-const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
-export type SelectionHandle = (typeof HANDLES)[number];
+const HANDLES: readonly StageDirectHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+export type SelectionHandle = StageDirectHandle;
 
 /** نسبت‌های افقی/عمودیِ هر دستگیره به مرکز؛ برای حسابِ تغییرِ اندازه */
 const HANDLE_SIGN: Record<SelectionHandle, { x: number; y: number }> = {
@@ -44,17 +42,26 @@ export function StageSelection({
   onResize,
 }: {
   boxes: StageSelectionBox[];
-  /** تغییرِ اندازهٔ المان؛ `factor` نسبت به شروعِ کشیدن و `done` در رهاکردن */
-  onResize?: (id: string, factor: number, done: boolean) => void;
+  /**
+   * تغییرِ اندازهٔ المان؛ `factor` نسبت به شروعِ کشیدن و `done` در رهاکردن.
+   * دستگیره و کادرِ شروع هم ارسال می‌شوند تا لبهٔ مقابل ثابت بماند.
+   */
+  onResize?: (
+    id: string,
+    factor: number,
+    done: boolean,
+    handle?: StageDirectHandle,
+    box?: StageDirectBox,
+  ) => void;
 }) {
   if (boxes.length === 0) return null;
   return (
     <div className="stage-selection">
       {boxes.map((box) => {
         /**
-         * کشیدنِ دستگیره = تغییرِ اندازه (نه جابه‌جایی). مرکزِ کادر ثابت
-         * می‌ماند و فاکتورِ بزرگ‌نمایی از نسبتِ فاصلهٔ اشاره‌گر به همان مرکز
-         * حساب می‌شود؛ برای گوشه‌ها میانگینِ دو محور گرفته می‌شود.
+         * کشیدنِ دستگیره = تغییرِ اندازه (نه جابه‌جایی). فاکتور از نسبتِ
+         * فاصلهٔ اشاره‌گر به مرکز حساب می‌شود؛ برای گوشه‌ها میانگینِ دو محور
+         * گرفته می‌شود. پدر با جبرانِ مرکز، لبهٔ مقابل را ثابت نگه می‌دارد.
          */
         const beginResize = (
           handle: SelectionHandle,
@@ -66,6 +73,7 @@ export function StageSelection({
           const boxEl = event.currentTarget.parentElement as HTMLElement | null;
           const rect = boxEl?.getBoundingClientRect();
           if (!rect || !rect.width || !rect.height) return;
+          const initialBox = { x: box.x, y: box.y, w: box.w, h: box.h };
           const sign = HANDLE_SIGN[handle];
           const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
           const halfX = sign.x ? Math.max(12, rect.width / 2) : 0;
@@ -78,13 +86,13 @@ export function StageSelection({
             if (halfY) ratios.push(dy / halfY);
             const ratio = ratios.reduce((sum, value) => sum + value, 0) / Math.max(1, ratios.length);
             const factor = Math.min(3, Math.max(0.3, ratio));
-            onResize(box.id, Number(factor.toFixed(3)), false);
+            onResize(box.id, Number(factor.toFixed(3)), false, handle, initialBox);
           };
           const end = () => {
             window.removeEventListener('pointermove', move);
             window.removeEventListener('pointerup', end);
             window.removeEventListener('pointercancel', end);
-            onResize(box.id, 1, true);
+            onResize(box.id, 1, true, handle, initialBox);
           };
           window.addEventListener('pointermove', move);
           window.addEventListener('pointerup', end);

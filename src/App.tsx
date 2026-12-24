@@ -85,11 +85,14 @@ import {
   MOVABLE_ITEM_KINDS,
   reorderSceneItems,
   sceneLayers,
+  withItemOffset,
+  withItemScale,
   withLayerOffset,
   type SceneLayer,
 } from './lib/layers';
 import { StageToolbar } from './components/StageToolbar';
 import type { StageSelectionBox } from './components/StageSelection';
+import { fixedEdgeResizeOffset, type StageDirectBox, type StageDirectHandle } from './lib/stageDirect';
 import { InlineTextEditor } from './components/InlineTextEditor';
 import { textTargetAt, type TextField } from './lib/textFields';
 import { resolveTextHit } from './lib/textPick';
@@ -101,7 +104,7 @@ import { buildSceneTemplate, type SceneTemplateId } from './lib/sceneTemplates';
 import type { BoardScene, OverlayKind, WidgetKind } from './types';
 import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
-import { CardBuilderPanel } from './components/CardBuilderPanel';
+import { CardBuilderPanel, CardBuilderSidebar } from './components/CardBuilderPanel';
 import { ExportModal } from './components/ExportModal';
 import { QualityModal } from './components/QualityModal';
 import { PresenterPanel } from './components/PresenterPanel';
@@ -142,6 +145,7 @@ import { selectionContext } from './lib/selectionContext';
 import { revealForLayer, targetStartTime } from './lib/layerTargets';
 import { keyframeTimes, type Keyframe } from './lib/keyframes';
 import { mergeByName } from './lib/kitBundle';
+import { applyProjectTheme } from './lib/projectTheme';
 import {
   applyProjectStyle,
   captureProjectStyle,
@@ -310,6 +314,8 @@ export default function App() {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<StageRenderer | null>(null);
+  /** Stage می‌تواند بین تبِ کارت و صحنه از DOM جدا شود؛ رندرر باید با همان canvas تازه متصل بماند. */
+  const rendererCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageColumnRef = useRef<HTMLDivElement | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
   const presetFileRef = useRef<HTMLInputElement | null>(null);
@@ -582,15 +588,24 @@ export default function App() {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) {
+      rendererCanvasRef.current = null;
+      return;
+    }
     if (!rendererRef.current) {
       rendererRef.current = new StageRenderer(canvas, provinces, { tileMode: 'plain' });
+      rendererCanvasRef.current = canvas;
+    } else if (rendererCanvasRef.current !== canvas) {
+      // با بازگشت از Card Canvas، React یک canvas تازه می‌سازد. رندرر قدیمی
+      // به canvas جدا‌شده اشاره دارد؛ بدون اتصال مجدد، بوم تازه ۳۰۰×۱۵۰ می‌ماند.
+      rendererRef.current.attachCanvas(canvas);
+      rendererCanvasRef.current = canvas;
     } else if (provinces) {
       rendererRef.current.setProvinces(provinces);
     }
     // نسبت تصویر پروژه باید روی رندرر هم بنشیند (پیش‌فرض رندرر ۱۶:۹ است)
     rendererRef.current.setAspect(normalizeAspect(project.aspect));
-  }, [provinces, project.aspect]);
+  }, [provinces, project.aspect, tab, present]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -611,7 +626,7 @@ export default function App() {
       observer.disconnect();
       window.removeEventListener('resize', apply);
     };
-  }, []);
+  }, [tab, present]);
 
   /* ---------- مسیرهای واقعی ---------- */
   const [routingRev, setRoutingRev] = useState(0);
@@ -812,6 +827,11 @@ export default function App() {
             : scene,
         );
       }
+      const themeChanged = patch.theme !== undefined && patch.theme !== current.theme;
+      const accentChanged = patch.accent !== undefined && patch.accent !== current.accent;
+      if (themeChanged || accentChanged) {
+        return applyProjectTheme(next, next.theme, patch.accent);
+      }
       return next;
     });
   }, []);
@@ -978,9 +998,8 @@ export default function App() {
         ),
       }));
       player.seek(span.start);
-      setTab('scene');
       setPanelOpen(true);
-      showToast('کارت روی صحنهٔ فعلی نمایش داده شد؛ برای ویرایش دوباره به تب کارت‌ها برو.');
+      showToast('کارت روی صحنهٔ فعلی نمایش داده شد؛ برای دیدن نتیجه «ویرایش صحنه» را بزن.');
     },
     [player, showToast, spans],
   );
@@ -1785,7 +1804,13 @@ export default function App() {
 
   const [selectionBoxes, setSelectionBoxes] = useState<StageSelectionBox[]>([]);
   /** پایهٔ بزرگی پیش از شروعِ کشیدنِ دستگیره (۲٫۱٫۳) */
-  const resizeRef = useRef<{ index: number; base: number } | null>(null);
+  const resizeRef = useRef<{
+    index: number;
+    base: number;
+    offset: { x: number; y: number };
+    box: StageDirectBox;
+    handle: StageDirectHandle;
+  } | null>(null);
   const selectionKey = selectedItemIds.join('|');
 
   useEffect(() => {
@@ -3308,7 +3333,7 @@ export default function App() {
 
       <div className={`workspace${panelOpen ? '' : ' is-panel-hidden'}`}>
         <main
-          className={`stage-column${widgetDrop ? ' is-widget-drop' : ''}`}
+          className={`stage-column${widgetDrop ? ' is-widget-drop' : ''}${tab === 'cards' && !present ? ' is-card-canvas' : ''}`}
           ref={stageColumnRef}
           onDragOver={(event) => {
             if (
@@ -3338,7 +3363,7 @@ export default function App() {
             else addWidget(widget);
           }}
         >
-          {!present ? (
+          {!present && tab !== 'cards' ? (
             <StageToolbar
               selectedLabel={selectedLayerLabel}
               selectionCount={selectedLayers.length}
@@ -3351,7 +3376,7 @@ export default function App() {
             آمدن است، نه اینکه فکر کند برنامه گیر کرده؛ و اگر خطا بود، راهِ
             تلاشِ دوباره دمِ دست باشد.
           */}
-          {!present &&
+          {!present && tab !== 'cards' &&
           (localModel.busy || localModel.loading || localModel.error || localModel.readFailed) ? (
             <div className={`model-warm-chip${localModel.error ? ' is-error' : ''}`} role="status">
               {localModel.busy ? (
@@ -3443,6 +3468,21 @@ export default function App() {
               )}
             </div>
           ) : null}
+          {tab === 'cards' && !present ? (
+            <CardBuilderPanel
+              project={project}
+              selectedScene={selectedScene}
+              onChangeProject={updateProject}
+              onChangeScene={updateScene}
+              onUseInScene={useCardInScene}
+              onExportJson={exportJson}
+              onImportJson={importJson}
+              onNotify={showToast}
+              onClose={() => setTab('scene')}
+            />
+          ) : null}
+          {tab !== 'cards' || present ? (
+            <>
           <Stage
             canvasRef={canvasRef}
             loading={liveNeedsMap && !provinces && !mapError}
@@ -3483,34 +3523,45 @@ export default function App() {
               showToast('زوم نقشه به حالت خودکار صحنه برگشت.');
             }}
             selection={selectionBoxes}
-            onResizeItem={(id, factor, done) => {
-              /**
-               * دستگیره‌های کادر = تغییرِ اندازه (۲٫۱٫۳). فاکتور نسبت به شروعِ
-               * کشیدن است، پس بزرگیِ پایه همان لحظه نگه داشته می‌شود.
-               */
+            onResizeItem={(id, factor, done, handle = 'se', box) => {
+              /** فاکتور نسبت به شروعِ کشیدن است؛ پایه و لبهٔ مقابل همان لحظه قفل می‌شوند. */
               const index = Number(id.replace('item-', ''));
               if (!Number.isInteger(index) || index < 0) return;
               if (done) {
                 resizeRef.current = null;
                 return;
               }
+              const initialBox = box ?? selectionBoxes.find((entry) => entry.id === id);
+              if (!initialBox) return;
               if (!resizeRef.current || resizeRef.current.index !== index) {
-                const base = selectedScene.itemScale?.[index];
+                const rawBase = selectedScene.itemScale?.[index];
                 resizeRef.current = {
                   index,
-                  base: Number.isFinite(Number(base)) && Number(base) > 0 ? Number(base) : 1,
+                  base: Number.isFinite(Number(rawBase)) && Number(rawBase) > 0 ? Number(rawBase) : 1,
+                  offset: layerOffset(selectedScene, index),
+                  box: { x: initialBox.x, y: initialBox.y, w: initialBox.w, h: initialBox.h },
+                  handle,
                 };
               }
-              const base = resizeRef.current.base;
-              const next = Math.min(3, Math.max(0.3, base * factor));
+              const drag = resizeRef.current;
+              const next = Math.min(3, Math.max(0.3, drag.base * factor));
+              const ratio = next / drag.base;
+              const compensation = fixedEdgeResizeOffset(drag.box, drag.handle, ratio);
+              const offset = {
+                x: drag.offset.x + compensation.x,
+                y: drag.offset.y + compensation.y,
+              };
+              const hasOffset = Math.abs(drag.offset.x) > 0.001 || Math.abs(drag.offset.y) > 0.001 ||
+                Math.abs(compensation.x) > 0.001 || Math.abs(compensation.y) > 0.001;
               setProject((current) => ({
                 ...current,
                 scenes: current.scenes.map((scene) => {
                   if (scene.id !== selectedIdRef.current) return scene;
-                  const list = [...(scene.itemScale ?? [])];
-                  while (list.length <= index) list.push(null);
-                  list[index] = Number(next.toFixed(3));
-                  return { ...scene, itemScale: list };
+                  let nextScene = withItemScale(scene, index, next);
+                  if (MOVABLE_ITEM_KINDS.has(scene.kind)) {
+                    nextScene = withItemOffset(nextScene, index, hasOffset ? offset : null);
+                  }
+                  return nextScene;
                 }),
               }));
             }}
@@ -4013,6 +4064,8 @@ export default function App() {
               setTab('scene');
             }}
           />
+            </>
+          ) : null}
         </main>
 
         {/*
@@ -4272,15 +4325,11 @@ export default function App() {
             ) : null}
 
             {tab === 'cards' ? (
-              <CardBuilderPanel
+              <CardBuilderSidebar
                 project={project}
-                selectedScene={selectedScene}
-                onChangeProject={updateProject}
-                onChangeScene={updateScene}
-                onUseInScene={useCardInScene}
                 onExportJson={exportJson}
                 onImportJson={importJson}
-                onNotify={showToast}
+                onClose={() => setTab('scene')}
               />
             ) : null}
 
@@ -4473,20 +4522,24 @@ export default function App() {
            * حرکت همان‌جا ست می‌شود تا کاربر لازم نباشد دو جای دیگر را بگردد.
            */
           if (preset.aspect || preset.easing || preset.theme || preset.accent) {
-            setProject((prev) => ({
-              ...prev,
-              ...(preset.aspect ? { aspect: preset.aspect } : {}),
-              ...(preset.easing
-                ? { motion: { ...normalizeMotion(prev.motion ?? null), easing: preset.easing } }
-                : {}),
-              /**
-               * سبکِ نمونه (۲٫۵٫۰): پوسته و رنگِ لهجه هم با خودِ نمونه می‌آید تا
-               * «سلیقه» فقط یک ادعا در متن نباشد و همان لحظه دیده شود. اگر کاربر
-               * بعداً پوسته را عوض کند، انتخابِ خودش می‌ماند.
-               */
-              ...(preset.theme ? { theme: preset.theme } : {}),
-              ...(preset.accent ? { accent: preset.accent } : {}),
-            }));
+            setProject((prev) => {
+              const next: Project = {
+                ...prev,
+                ...(preset.aspect ? { aspect: preset.aspect } : {}),
+                ...(preset.easing
+                  ? { motion: { ...normalizeMotion(prev.motion ?? null), easing: preset.easing } }
+                  : {}),
+                /**
+                 * سبکِ نمونه هم مثل انتخابِ پوسته، رنگ‌های وابسته به پوسته را
+                 * روی صحنه‌ها و کارت‌های پروژه به‌روز می‌کند.
+                 */
+                ...(preset.theme ? { theme: preset.theme } : {}),
+                ...(preset.accent ? { accent: preset.accent } : {}),
+              };
+              return preset.theme || preset.accent
+                ? applyProjectTheme(next, next.theme, preset.accent)
+                : next;
+            });
           }
           if (scenes.length === 1) setTab('scene');
           setPresetsOpen(false);

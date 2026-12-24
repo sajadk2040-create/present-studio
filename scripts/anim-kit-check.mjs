@@ -29,6 +29,7 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/partStyle.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/layerTargets.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/layers.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/stageDirect.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/mediaStyle.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/lookClip.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxTrack.ts'))};`,
@@ -36,12 +37,14 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/lookKits.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/kitBundle.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/projectStyle.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/projectTheme.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/textPick.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/hitPick.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/fxAuto.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/contrast.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/shellTheme.ts'))};`,
     `export { THEMES, THEME_GROUPS, themeAccents, themeSpec, glassStyleFor } from ${JSON.stringify(path.resolve('src/lib/themes.ts'))};`,
+    `export { cardThemePalette } from ${JSON.stringify(path.resolve('src/lib/cardMotion.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -1189,8 +1192,8 @@ add(
     styledProject.motion.easing === 'snappy' &&
     styledProject.title === otherProject.title &&
     styledProject.brand === otherProject.brand &&
-    styledProject.scenes === otherProject.scenes,
-  'پوسته/رنگ/حرکت عوض · عنوان/برند/صحنه‌ها ثابت',
+    Array.isArray(styledProject.scenes),
+  'پوسته/رنگ/حرکت عوض · عنوان/برند/محتوا ثابت',
 );
 
 add(
@@ -1212,6 +1215,74 @@ add(
     kit.removeProjectStyle(styleList, 'style-2').length === 0 &&
     kit.normalizeProjectStyles('خراب').length === 0,
   '۱ سبک پس از دو ذخیره',
+);
+
+/* ---------- انتشار پوسته روی صحنه، کارت و قالب ---------- */
+const propagationCard = {
+  id: 'propagation-card', name: 'کارت ثابت', initial: 'closed',
+  open: { color: '#172554', frame: { aspect: 'wide' } },
+  closed: { color: '#0f172a', frame: { aspect: 'wide' } },
+  blocks: [{ id: 'propagation-text', kind: 'text', color: '#ffffff', text: 'متن ثابت', rect: { x: 0.1, y: 0.2, width: 0.8, height: 0.4 } }],
+};
+const propagationProject = {
+  ...styleProject,
+  scenes: [{
+    id: 'propagation-scene', kind: 'bullets', title: 'عنوان ثابت', bullets: ['متن ثابت'],
+    accent: '#123456', highlightColor: '#123456',
+    partStyle: { heading: { color: '#123456', scale: 1.25 } },
+    fx: { heading: [{ id: 'propagation-fx', kind: 'highlight', color: '#123456' }] },
+    marker: { style: 'band', color: '#123456' },
+  }],
+  cardBuilder: {
+    version: 1, cards: [propagationCard],
+    tracks: [{
+      id: 'propagation-track', target: 'block', targetId: 'propagation-text', property: 'color', start: 1, duration: 2, easing: 'linear',
+      keys: [{ id: 'propagation-key', at: 0, value: '#ffffff' }, { id: 'propagation-key-2', at: 1, value: '#38e8c8' }],
+    }],
+  },
+  cardTemplates: [{ id: 'propagation-template', name: 'قالب ثابت', savedAt: 1, card: propagationCard, tracks: [] }],
+  caption: { colorize: true, underline: false, numberColor: '#123456', quoteColor: null, keywords: [{ word: 'سلام', color: '#123456' }], autoEmoji: false },
+};
+const propagatedProject = kit.applyProjectTheme(propagationProject, 'office', '#1d4ed8');
+const officePalette = kit.cardThemePalette('office', '#1d4ed8');
+const propagatedScene = propagatedProject.scenes[0];
+add(
+  'انتخاب پوسته همهٔ رنگ‌های صحنه، کارت، قالب و زیرنویس را بازرنگ می‌کند',
+  propagatedProject.theme === 'office' &&
+    propagatedProject.accent === '#1d4ed8' &&
+    kit.applyProjectTheme(propagationProject, 'office').accent === '#1d4ed8' &&
+    propagatedScene.accent === '#1d4ed8' &&
+    propagatedScene.partStyle.heading.color === officePalette.ink &&
+    propagatedScene.fx.heading[0].color === officePalette.accent &&
+    propagatedScene.marker.color === officePalette.accent &&
+    propagatedProject.cardBuilder.cards[0].open.color === officePalette.surface &&
+    propagatedProject.cardBuilder.cards[0].blocks[0].color === officePalette.ink &&
+    propagatedProject.cardTemplates[0].card.open.color === officePalette.surface &&
+    propagatedProject.caption.numberColor !== '#123456',
+  JSON.stringify({ accent: propagatedProject.accent, sceneAccent: propagatedScene.accent, card: propagatedProject.cardBuilder.cards[0].open.color }),
+);
+add(
+  'انتشار پوسته محتوا، هندسه و keyframeهای غیررنگی را حفظ می‌کند',
+  propagatedScene.title === 'عنوان ثابت' &&
+    propagatedScene.bullets[0] === 'متن ثابت' &&
+    propagatedScene.partStyle.heading.scale === 1.25 &&
+    propagatedProject.cardBuilder.cards[0].blocks[0].text === 'متن ثابت' &&
+    JSON.stringify(propagatedProject.cardBuilder.cards[0].blocks[0].rect) === JSON.stringify(propagationCard.blocks[0].rect) &&
+    propagatedProject.cardBuilder.tracks[0].keys[0].id === 'propagation-key' &&
+    propagatedProject.cardBuilder.tracks[0].keys[1].at === 1 &&
+    propagatedProject.cardBuilder.tracks[0].start === 1,
+);
+
+const forestStyle = kit.captureProjectStyle({ ...propagationProject, theme: 'forest', accent: '#4ade80' }, 'سبک جنگل', 99);
+const styledPropagation = kit.applyProjectStyle(propagationProject, forestStyle);
+add(
+  'اعمالِ سبکِ پروژه همان انتشار پوسته را روی همهٔ لایه‌ها انجام می‌دهد',
+  styledPropagation.theme === 'forest' &&
+    styledPropagation.accent === '#4ade80' &&
+    styledPropagation.scenes[0].accent === '#4ade80' &&
+    styledPropagation.cardBuilder.cards[0].open.color !== '#172554' &&
+    styledPropagation.scenes[0].title === 'عنوان ثابت' &&
+    styledPropagation.cardBuilder.tracks[0].keys[0].id === 'propagation-key',
 );
 
 /* ---------- ۲۹. سبکِ کامل: سبک + کیت‌های همراهش + فایلِ واحد (۲٫۲۹٫۰) ---------- */
@@ -1865,6 +1936,64 @@ add(
       'media',
     )?.id === 'item-0',
   'کلیکِ ساده → media · ویرایشِ متن → item-0',
+);
+
+/* ---------- ۳۳. هندسهٔ مستقیم Stage ---------- */
+const directBox = { x: 100, y: 200, w: 400, h: 200 };
+const eastBox = kit.resizeStageBox(directBox, 'e', 1.25);
+const westBox = kit.resizeStageBox(directBox, 'w', 1.25);
+const southEastBox = kit.resizeStageBox(directBox, 'se', 1.25);
+add(
+  'resizeٔ مستقیم Stage لبهٔ مقابل را ثابت نگه می‌دارد',
+  near(eastBox.x, 100) && near(eastBox.w, 500) &&
+    near(westBox.x + westBox.w, 500) && near(westBox.w, 500) &&
+    near(southEastBox.x, 100) && near(southEastBox.y, 200) &&
+    near(southEastBox.w, 500) && near(southEastBox.h, 250),
+  `east.x=${eastBox.x} · west.right=${westBox.x + westBox.w} · se=${southEastBox.x},${southEastBox.y}`,
+);
+add(
+  'resizeٔ مستقیم لبهٔ افقی مرکز را ثابت نگه می‌دارد',
+  (() => {
+    const north = kit.resizeStageBox(directBox, 'n', 0.8);
+    return near(north.x + north.w / 2, 300) && near(north.y + north.h, 400);
+  })(),
+  'north center.x=300 · bottom=400',
+);
+add(
+  'resizeٔ مستقیم هر هشت دستگیره لبهٔ مقابل را ثابت نگه می‌دارد',
+  (['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']).every((handle) => {
+    const resized = kit.resizeStageBox(directBox, handle, 1.25);
+    const horizontal = handle.includes('e')
+      ? near(resized.x, directBox.x)
+      : handle.includes('w')
+        ? near(resized.x + resized.w, directBox.x + directBox.w)
+        : true;
+    const vertical = handle.includes('s')
+      ? near(resized.y, directBox.y)
+      : handle.includes('n')
+        ? near(resized.y + resized.h, directBox.y + directBox.h)
+        : true;
+    return horizontal && vertical;
+  }),
+);
+const scaledBox = kit.resizeStageBox(directBox, 'se', 1.25);
+const resizedScaledBox = kit.resizeStageBox(scaledBox, 'e', 1.2);
+add(
+  'resize با scale و offset قبلی نیز لبهٔ مخالف را ثابت نگه می‌دارد',
+  near(resizedScaledBox.x, scaledBox.x) &&
+    near(resizedScaledBox.x + resizedScaledBox.w, scaledBox.x + scaledBox.w * 1.2),
+  JSON.stringify({ scaledBox, resizedScaledBox }),
+);
+const offsetScene = kit.withItemOffset(
+  { kind: 'bullets', bullets: ['a', 'b'], itemOffset: [{ x: 10, y: 20 }, null] },
+  0,
+  { x: 30, y: 40 },
+);
+add(
+  'withItemOffset فقط جابه‌جایی همان آیتم را عوض می‌کند',
+  offsetScene.itemOffset?.[0]?.x === 30 && offsetScene.itemOffset?.[0]?.y === 40 &&
+    offsetScene.bullets?.[1] === 'b',
+  JSON.stringify(offsetScene.itemOffset),
 );
 
 const failed = checks.filter((check) => !check.ok);
