@@ -29,6 +29,21 @@ export interface ShellTokens {
 
 const MODE_KEY = 'present-studio:shell-mode';
 
+/** همهٔ آلفاهایی که قابِ برنامه لازم دارد (پیش‌تر ۳۲ رنگِ ثابتِ نعنایی بود) */
+export const UI_ACCENT_ALPHAS = [
+  0, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1, 0.12, 0.13, 0.14, 0.16, 0.18, 0.2, 0.22, 0.24,
+  0.28, 0.3, 0.32, 0.35, 0.4, 0.42, 0.45, 0.5, 0.55, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95,
+] as const;
+
+/** توکن‌های «سایهٔ لهجه» که CSS می‌خواهد: --accent-a35 یعنی لهجه با ۳۵٪ */
+export function accentTintVars(accent: string): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (const alpha of UI_ACCENT_ALPHAS) {
+    vars[`--accent-a${Math.round(alpha * 100).toString().padStart(2, '0')}`] = tint(accent, alpha);
+  }
+  return vars;
+}
+
 /** rgba از یک رنگِ هگز + آلفا (برای سایه‌های ملایمِ لهجه) */
 function tint(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
@@ -74,6 +89,25 @@ export function shellTokens(
         '--accent-soft': tint(uiAccent, 0.14),
         '--focus-ring': tint(uiAccent, 0.55),
         '--stage-mat': '#05080f',
+        '--warn': '#f0b64c',
+        '--danger': '#ff6b81',
+        /** سطح‌های قاب (۲٫۳۷٫۰) — پیش‌تر این‌ها ثابت و تیره بودند */
+        '--chrome': 'rgba(11, 17, 27, 0.94)',
+        '--chrome-deep': 'rgba(7, 11, 17, 0.98)',
+        '--chrome-bar': 'rgba(8, 12, 19, 0.72)',
+        '--chrome-card-a': 'rgba(12, 19, 29, 0.9)',
+        '--chrome-card-b': 'rgba(9, 14, 21, 0.9)',
+        '--chrome-menu': 'rgba(9, 14, 22, 0.97)',
+        '--chrome-solid': '#0d1621',
+        '--chrome-solid-2': '#080d14',
+        '--field-bg': 'rgba(0, 0, 0, 0.25)',
+        '--surface-sunk': 'rgba(0, 0, 0, 0.14)',
+        '--surface-2': 'rgba(255, 255, 255, 0.04)',
+        '--surface-3': 'rgba(255, 255, 255, 0.07)',
+        '--scrim': 'rgba(3, 6, 11, 0.72)',
+        '--glow-a': tint(uiAccent, 0.08),
+        '--glow-b': tint(uiAccent, 0.05),
+        ...accentTintVars(uiAccent),
       }
     : {
         '--bg': '#f2f5fa',
@@ -89,6 +123,29 @@ export function shellTokens(
         '--accent-soft': tint(uiAccent, 0.12),
         '--focus-ring': tint(uiAccent, 0.5),
         '--stage-mat': '#dbe3ee',
+        '--warn': '#8a5300',
+        '--danger': '#b3213a',
+        /** همان سطح‌ها، روشن (۲٫۳۷٫۰) */
+        '--chrome': 'rgba(255, 255, 255, 0.94)',
+        '--chrome-deep': 'rgba(243, 247, 252, 0.98)',
+        '--chrome-bar': 'rgba(255, 255, 255, 0.84)',
+        '--chrome-card-a': 'rgba(255, 255, 255, 0.92)',
+        '--chrome-card-b': 'rgba(243, 247, 252, 0.92)',
+        '--chrome-menu': 'rgba(255, 255, 255, 0.98)',
+        '--chrome-solid': '#ffffff',
+        '--chrome-solid-2': '#f4f7fb',
+        '--field-bg': 'rgba(15, 23, 42, 0.05)',
+        '--surface-sunk': 'rgba(15, 23, 42, 0.045)',
+        /**
+         * روی قابِ روشن، «سطحِ روشن‌تر» باید تیره‌تر از زمینه باشد؛ وگرنه
+         * کارت‌ها محو می‌شوند و متنِ داخلشان خوانا نمی‌ماند.
+         */
+        '--surface-2': 'rgba(15, 23, 42, 0.05)',
+        '--surface-3': 'rgba(15, 23, 42, 0.09)',
+        '--scrim': 'rgba(15, 23, 42, 0.45)',
+        '--glow-a': tint(uiAccent, 0.07),
+        '--glow-b': tint(uiAccent, 0.05),
+        ...accentTintVars(uiAccent),
       };
   return { dark, vars };
 }

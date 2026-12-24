@@ -9,6 +9,7 @@
  * اجرا: npm run kit:check
  */
 import { build } from 'esbuild';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -1303,6 +1304,95 @@ add(
   'دورِ کاملِ سبک',
 );
 
+/* ---------- ۳۷. یکدستیِ پوستهٔ قاب (۲٫۳۷٫۰) ---------- */
+const shellCss = readFileSync('src/styles.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const cssRules = [...shellCss.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((match) => ({
+  selector: match[1].trim(),
+  body: match[2],
+}));
+/**
+ * سطح‌هایی که «قابِ برنامه»‌اند: نوارِ بالا، ستون‌ها، تایم‌لاین، منوها،
+ * کارت‌های پنل و ورودی‌ها. اگر یکی از این‌ها رنگِ تیرهٔ ثابت داشته باشد،
+ * پوستهٔ روشن فقط نصفه روشن می‌شود — همان ایرادِ گزارش‌شده.
+ */
+const CHROME_SELECTORS = [
+  '.topbar', '.sidebar', '.tabs', '.timeline', '.transport', '.scene-layers',
+  '.modal', '.toast', '.scene-menu', '.city-menu', '.panel-handle',
+  '.fx-kit', '.fx-layer', '.sel-insp-style', '.preset-search', '.preset-card-rename',
+  '.motion-kit-grid', '.import-textarea', '.import-select', '.presenter-window',
+];
+
+add(
+  'هیچ سطحِ قاب رنگِ تیرهٔ ثابت ندارد (همه از توکن می‌آیند)',
+  (() => {
+    const guilty = [];
+    for (const rule of cssRules) {
+      const selector = rule.selector.replace(/\s+/g, ' ');
+      const isChrome = CHROME_SELECTORS.some((part) => selector.split(',').some((one) => one.trim().startsWith(part)));
+      if (!isChrome) continue;
+      for (const decl of rule.body.split(';')) {
+        const [propRaw, ...rest] = decl.split(':');
+        if (!rest.length) continue;
+        const prop = propRaw.trim();
+        const value = rest.join(':').trim();
+        if (prop !== 'background') continue;
+        if (value.includes('var(--')) continue;
+        if (/rgba?\((?:\d|1\d|2\d)\s*,/.test(value) || /#0[0-9a-f]{2,5}/.test(value)) {
+          guilty.push(`${selector} → ${value}`);
+        }
+      }
+    }
+    return guilty.length === 0;
+  })(),
+  'نوار/ستون/منو/ورودی',
+);
+
+add(
+  'همهٔ توکن‌های قاب که CSS می‌خواهد، در هر دو حالت تعریف شده‌اند',
+  (() => {
+    const used = [...new Set([...shellCss.matchAll(/var\((--(?:chrome|field|surface|scrim|glow|stage-mat)[\w-]*)/g)].map((m) => m[1]))];
+    const darkTheme = kit.THEMES.find((theme) => theme.dark);
+    const lightTheme = kit.THEMES.find((theme) => !theme.dark);
+    const a = kit.shellTokens(darkTheme.id, darkTheme.accent, 'auto').vars;
+    const b = kit.shellTokens(lightTheme.id, lightTheme.accent, 'auto').vars;
+    const missing = used.filter((name) => !a[name] || !b[name]);
+    return used.length > 0 && missing.length === 0;
+  })(),
+  'تیره و روشن',
+);
+
+add(
+  'همهٔ سایه‌های لهجهٔ قاب از لهجهٔ پروژه می‌آیند (نه نعناییِ ثابت)',
+  (() => {
+    const used = [...new Set([...shellCss.matchAll(/var\((--accent-a\d\d)/g)].map((m) => m[1]))];
+    const blue = kit.shellTokens('office', '#4aa8ff', 'auto').vars;
+    const missing = used.filter((name) => !blue[name]);
+    /** رنگ باید عوض شود، نه فقط نامش */
+    const dark = kit.shellTokens('midnight', '#38e8c8', 'auto').vars;
+    return (
+      used.length > 20 &&
+      missing.length === 0 &&
+      blue['--accent-a35'] !== dark['--accent-a35']
+    );
+  })(),
+  'همهٔ α‌ها از لهجه',
+);
+
+add(
+  'قابِ روشن واقعاً روشن است (نه فقط متنِ روشن)',
+  (() => {
+    const lightTheme = kit.THEMES.find((theme) => !theme.dark);
+    const vars = kit.shellTokens(lightTheme.id, lightTheme.accent, 'auto').vars;
+    return (
+      kit.luminance(vars['--panel']) > 0.85 &&
+      kit.luminance(vars['--bg']) > 0.8 &&
+      kit.luminance(vars['--chrome-solid']) > 0.85 &&
+      kit.luminance(vars['--text']) < 0.15
+    );
+  })(),
+  'panel/bg/chrome روشن، متن تیره',
+);
+
 /* ---------- ۳۶. تضادِ رنگ و پوستهٔ رابط (۲٫۳۶٫۰) ---------- */
 add(
   'همهٔ پوسته‌ها: متن روی زمینه حداقل ۷:۱ (AAA برای متنِ بزرگ)',
@@ -1387,6 +1477,20 @@ add(
     });
   })(),
   'دکمه‌ها و برچسب‌ها',
+);
+
+add(
+  'هشدار و خطا روی هر دو قاب خواناست (≥ ۴٫۵)',
+  (() => {
+    return kit.THEMES.every((theme) => {
+      const vars = kit.shellTokens(theme.id, theme.accent, 'auto').vars;
+      return (
+        kit.contrastRatio(vars['--warn'], vars['--panel']) >= 4.5 - 0.001 &&
+        kit.contrastRatio(vars['--danger'], vars['--panel']) >= 4.5 - 0.001
+      );
+    });
+  })(),
+  'کهربایی و سرخ',
 );
 
 add(
