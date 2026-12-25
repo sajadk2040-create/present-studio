@@ -96,6 +96,13 @@ export function SceneDirectorPanel({ project, scene, onChangeScene, onNotify, sc
   const [motionTrackId, setMotionTrackId] = useState('');
   const [rangeStart, setRangeStart] = useState(0);
   const [rangeEnd, setRangeEnd] = useState(0);
+  const [editorSceneTime, setEditorSceneTime] = useState(sceneTime);
+
+  useEffect(() => {
+    // A new scene starts at the external playhead; afterwards the Director
+    // preview owns the edit clock while its own scrub/playback is used.
+    setEditorSceneTime(sceneTime);
+  }, [scene.id]);
 
   useEffect(() => {
     if (!instances.some((entry) => entry.id === instanceId)) setInstanceId(instances[0]?.id ?? '');
@@ -127,8 +134,8 @@ export function SceneDirectorPanel({ project, scene, onChangeScene, onNotify, sc
   const instanceTracks = instance?.motion?.tracks ?? [];
   const selectedMotionTrack = instanceTracks.find((track) => track.id === motionTrackId) ?? instanceTracks[0] ?? null;
   const elementTime = instance
-    ? cardInstanceContentTime(instance, beats, sceneTime).localTime
-    : sceneTime;
+    ? cardInstanceContentTime(instance, beats, editorSceneTime).localTime
+    : editorSceneTime;
 
   const patchScene = (patch: Partial<Scene>) => onChangeScene({ ...scene, ...patch } as Scene);
   const patchInstance = (id: string, patch: Partial<CardSceneInstance>) => {
@@ -353,7 +360,15 @@ export function SceneDirectorPanel({ project, scene, onChangeScene, onNotify, sc
       <summary>Scene Director · cards, camera & highlights</summary>
       <div className="scene-director-body">
         <p className="field-hint">یک مدل مشترک برای preview، scrub و export؛ کارت‌های legacy بدون migration باقی می‌مانند.</p>
-        {instances.length ? <SceneDirectorPreview project={project} scene={scene} /> : null}
+        {instances.length ? (
+          <SceneDirectorPreview
+            key={scene.id}
+            project={project}
+            scene={scene}
+            initialTime={sceneTime}
+            onTimeChange={setEditorSceneTime}
+          />
+        ) : null}
         <div className="scene-director-row">
           <Select value={instance?.id ?? ''} onChange={(event) => setInstanceId(event.target.value)} aria-label="نمونه کارت صحنه">
             {instances.map((entry) => <option key={entry.id} value={entry.id}>{entry.id} · {entry.cardId}</option>)}

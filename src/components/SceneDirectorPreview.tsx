@@ -5,14 +5,31 @@ import { sceneSpans } from '../lib/timeline';
 import { PauseIcon, PlayIcon } from './icons';
 
 /** A real StageRenderer preview, not a second approximation of the director. */
-export function SceneDirectorPreview({ project, scene }: { project: Project; scene: Scene }) {
+export function SceneDirectorPreview({
+  project,
+  scene,
+  initialTime = 0,
+  onTimeChange,
+}: {
+  project: Project;
+  scene: Scene;
+  initialTime?: number;
+  onTimeChange?: (time: number) => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<StageRenderer | null>(null);
-  const [time, setTime] = useState(0);
+  const [time, setTime] = useState(initialTime);
   const [playing, setPlaying] = useState(false);
   const spans = useMemo(() => sceneSpans(project), [project]);
   const span = spans.find((entry) => entry.scene.id === scene.id);
   const duration = Math.max(0.1, span?.duration ?? scene.duration);
+
+  // The Director panel uses this same scene-local clock for collection edits.
+  // Notify on scrub and playback alike, not only on the range input event.
+  useEffect(() => {
+    onTimeChange?.(time);
+  }, [time, onTimeChange]);
+
   const previewSize = project.aspect === 'vertical'
     ? { width: 360, height: 640 }
     : project.aspect === 'square'
