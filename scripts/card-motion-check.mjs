@@ -14,6 +14,7 @@ await writeFile(
   [
     `export * from ${JSON.stringify(path.resolve('src/lib/cardMotion.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/cardRecipes.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/loopRecipes.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/cardDirect.ts'))};`,
     `export { normalizeProject } from ${JSON.stringify(path.resolve('src/lib/timeline.ts'))};`,
     `export { createDemoProject } from ${JSON.stringify(path.resolve('src/data/demo.ts'))};`,
@@ -84,6 +85,57 @@ const interpolationColorTrack = model.normalizeTrack({ property: 'color', easing
 add('interpolate رنگ hex در میانه خاکستری می‌شود', model.sampleMotion(interpolationColorTrack, 0.5) === '#808080', String(model.sampleMotion(interpolationColorTrack, 0.5)));
 const opacityTrack = model.normalizeTrack({ property: 'opacity', easing: 'linear', keys: [{ at: 0, value: 0 }, { at: 1, value: 1 }] });
 add('interpolate opacity در میانه ۰٫۵ است', model.sampleMotion(opacityTrack, 0.5) === 0.5);
+
+/* ۲ب. loop و feather؛ رفتار ترک‌های قدیمی باید ثابت بماند */
+const loopBase = {
+  id: 'loop-track', target: 'block', targetId: 'loop-block', property: 'scale', start: 1, duration: 2, easing: 'linear',
+  keys: [{ id: 'loop-a', at: 0, value: 1 }, { id: 'loop-b', at: 1, value: 2 }],
+};
+const onceLoopTrack = model.normalizeTrack(loopBase);
+add('ترک بدون loop همان رفتار یک‌بار و hold انتهایی را دارد', onceLoopTrack.loop === undefined && model.sampleMotion(onceLoopTrack, 2) === 1.5 && model.sampleMotion(onceLoopTrack, 99) === 2);
+const forwardLoop = model.normalizeTrack({ ...loopBase, loop: { mode: 'finite', count: 2, yoyo: false } });
+add('loop finite دو پاس forward را تکرار می‌کند و در انتها روی مقدار آخر می‌ایستد', near(model.sampleMotion(forwardLoop, 2), 1.5) && model.sampleMotion(forwardLoop, 3) === 1 && model.sampleMotion(forwardLoop, 4) === 1.5 && model.sampleMotion(forwardLoop, 5) === 2 && model.sampleMotion(forwardLoop, 99) === 2);
+const yoyoLoop = model.normalizeTrack({ ...loopBase, loop: { mode: 'infinite', count: 1, yoyo: true } });
+add('loop infinite yoyo رشد و جمع‌شدن پیوسته می‌سازد', model.sampleMotion(yoyoLoop, 1) === 1 && model.sampleMotion(yoyoLoop, 2) === 1.5 && model.sampleMotion(yoyoLoop, 3) === 2 && model.sampleMotion(yoyoLoop, 4) === 1.5 && model.sampleMotion(yoyoLoop, 5) === 1 && model.sampleMotion(yoyoLoop, 6) === 1.5);
+const finiteYoyo = model.normalizeTrack({ ...loopBase, loop: { mode: 'finite', count: 2, yoyo: true } });
+add('finite yoyo پس از پاس برگشتی روی مقدار آغاز می‌ایستد', model.sampleMotion(finiteYoyo, 4) === 1.5 && model.sampleMotion(finiteYoyo, 5) === 1 && model.sampleMotion(finiteYoyo, 99) === 1);
+add('موقعیت keyframe در پاس دوم yoyo به همان چرخه نگاشته می‌شود', model.motionKeyPosition(yoyoLoop, 4) === 0.5 && model.motionKeyPosition(yoyoLoop, 5) === 0 && model.upsertTrackKey(yoyoLoop, 4, 1.25).track.keys.some((key) => key.at === 0.5 && key.value === 1.25));
+add('timeline footprint تمام پاسهای finite را حساب می‌کند', model.motionTrackEnd(forwardLoop) === 5 && model.motionTrackDuration(yoyoLoop) === 2 && model.motionPassCount(forwardLoop) === 2 && model.motionPassCount(yoyoLoop) === 1);
+const resizedLoopEnd = model.resizeMotionTrack(forwardLoop, 'end', 1, 10);
+const resizedLoopStart = model.resizeMotionTrack(forwardLoop, 'start', 1, 10);
+add('finite loop resize preserves count and the opposite timeline edge',
+  near(resizedLoopEnd.duration, 2.5) && model.motionTrackEnd(resizedLoopEnd) === 6 &&
+  near(resizedLoopStart.duration, 1.5) && resizedLoopStart.start === 2 && model.motionTrackEnd(resizedLoopStart) === 5 &&
+  forwardLoop.duration === 2 && forwardLoop.start === 1);
+add('finite loop key positions include the final yoyo endpoint',
+  model.motionKeyPosition(finiteYoyo, 5) === 0 && model.motionKeyPosition(finiteYoyo, 99) === 0 &&
+  model.motionKeyPosition(forwardLoop, 5) === 1);
+add('yoyo key markers use absolute time in forward and reverse passes',
+  model.motionKeyTime(finiteYoyo, 0.5, 0) === 2 &&
+  model.motionKeyTime(finiteYoyo, 0.5, 1) === 4 &&
+  model.motionKeyTime(finiteYoyo, 0, 1) === 5 &&
+  model.motionKeyPositionInPass(finiteYoyo, 4, 1) === 0.5 &&
+  model.motionKeyPositionInPass(finiteYoyo, 4.5, 1) === 0.25);
+add('absolute key time and pass position round-trip without losing yoyo direction',
+  [0, 0.25, 0.5, 0.75, 1].every((at) =>
+    [0, 1, 2].every((pass) =>
+      near(model.motionKeyPositionInPass(finiteYoyo, model.motionKeyTime(finiteYoyo, at, pass), pass), at))));
+const normalizedLoop = model.normalizeTrack({ ...loopBase, loop: { mode: 'infinite', count: -4, yoyo: true } });
+add('normalization loop را serializable و count را سالم می‌کند', normalizedLoop.loop?.mode === 'infinite' && normalizedLoop.loop.count === 1 && Number.isFinite(normalizedLoop.loop.count) && normalizedLoop.loop.yoyo === true);
+const normalizedFeatherBlock = model.normalizeBlock({ kind: 'shape', feather: 2 });
+const normalizedFeatherCard = model.normalizeVisualState({ feather: 0.05 });
+const featherTrack = model.normalizeTrack({ property: 'feather', easing: 'linear', keys: [{ at: 0, value: 0 }, { at: 1, value: 0.2 }] });
+add('feather normalized و قابل interpolation است، نه یک تنظیم مبهم', normalizedFeatherBlock.feather === 0.25 && normalizedFeatherCard.feather === 0.05 && near(model.sampleMotion(featherTrack, 0.5), 0.1));
+
+const loopRecipeCard = model.defaultCard('wide', 'loop recipes');
+const pulseBlock = loopRecipeCard.blocks.find((block) => block.kind === 'shape') ?? model.defaultBlock('shape');
+const pulseTracks = model.tracksForLoopRecipe('pulse', loopRecipeCard, pulseBlock);
+add('recipe Pulse یک scale loop رفت‌وبرگشت editable می‌سازد', pulseTracks.length === 1 && pulseTracks[0].property === 'scale' && pulseTracks[0].loop?.mode === 'infinite' && pulseTracks[0].loop.yoyo === true && pulseTracks[0].keys.length === 2);
+const pinCard = model.addBlock(loopRecipeCard, 'icon');
+const pinBlock = pinCard.blocks[pinCard.blocks.length - 1];
+pinBlock.icon = 'pin';
+const pinTracks = model.tracksForLoopRecipe('pin-bounce', pinCard, pinBlock);
+add('recipe Pin bounce یک position loop editable می‌سازد', pinTracks.length === 1 && pinTracks[0].property === 'position' && pinTracks[0].loop?.yoyo === true && pinTracks[0].keys[1].value.y < pinTracks[0].keys[0].value.y);
 
 /* ۳. مورف شکل */
 const shapeTrack = model.normalizeTrack({

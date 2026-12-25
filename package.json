@@ -11,7 +11,7 @@
     "dev": "vite --host 0.0.0.0",
     "prebuild": "node scripts/shell-audit.mjs && node scripts/ui-audit.mjs",
     "build": "tsc -b && vite build",
-    "check": "npm run typecheck && npm run ui:audit && npm run shell:audit && npm run kit:check && npm run card:check && npm run motion:check && npm run tour:check && npm run ci:lint && npm run ci:guard:test",
+    "check": "npm run typecheck && npm run ui:audit && npm run shell:audit && npm run kit:check && npm run card:check && npm run element-packages:check && npm run element-motion:check && npm run bullet-collections:check && npm run scene-director:check && npm run motion:check && npm run tour:check && npm run ci:lint && npm run ci:guard:test",
     "preview": "vite preview --host 0.0.0.0",
     "map:build": "node scripts/build-map.mjs",
     "tiles:build": "node scripts/build-city-tiles.mjs",
@@ -38,7 +38,11 @@
     "motion:check": "node scripts/motion-library-check.mjs",
     "motion:sheet": "node scripts/motion-review-sheet.mjs",
     "kit:check": "node scripts/anim-kit-check.mjs",
-    "card:check": "node scripts/card-motion-check.mjs"
+    "card:check": "node scripts/card-motion-check.mjs",
+    "element-packages:check": "node scripts/element-packages-check.mjs",
+    "element-motion:check": "node scripts/element-motion-check.mjs",
+    "bullet-collections:check": "node scripts/bullet-collections-check.mjs",
+    "scene-director:check": "node scripts/scene-director-check.mjs"
   },
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",

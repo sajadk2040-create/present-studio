@@ -14,8 +14,11 @@ import type {
   CardBlockKind,
   CardBuilderData,
   CardCornerRadii,
+  CardCollectionTransition,
   CardMotionEasing,
   CardMotionKeyframe,
+  CardMotionLoop,
+  CardMotionLoopMode,
   CardMotionProperty,
   CardMotionTrack,
   CardMotionValue,
@@ -38,10 +41,25 @@ import {
   mixHex,
   readableOn,
 } from './themes';
+import {
+  defaultChartData,
+  defaultProgressData,
+  defaultRadioData,
+  defaultTableData,
+  defaultToggleData,
+  hasSubpart,
+  normalizeChartData,
+  normalizeProgressData,
+  normalizeRadioData,
+  normalizeTableData,
+  normalizeToggleData,
+  subpartRect,
+} from './cardData';
+import { sampleCollectionBlocks } from './elementMotion';
 
 export const CARD_BUILDER_VERSION = 1 as const;
 export const CARD_ASPECTS: readonly CardAspect[] = ['wide', 'vertical', 'square', 'custom'];
-export const CARD_BLOCK_KINDS: readonly CardBlockKind[] = ['icon', 'title', 'text', 'image', 'shape'];
+export const CARD_BLOCK_KINDS: readonly CardBlockKind[] = ['icon', 'title', 'text', 'image', 'shape', 'chart', 'table', 'radio', 'toggle', 'progress'];
 export const CARD_SHAPE_KINDS: readonly CardShapeKind[] = [
   'rect',
   'ellipse',
@@ -55,11 +73,13 @@ export const CARD_MOTION_PROPERTIES: readonly CardMotionProperty[] = [
   'color',
   'opacity',
   'contentOpacity',
+  'feather',
   'radius',
   'shape',
   'transform',
   'scale',
   'z',
+  'progress',
 ];
 export const CARD_MOTION_EASINGS: readonly CardMotionEasing[] = [
   'linear',
@@ -327,6 +347,7 @@ export function normalizeVisualState(value: unknown, fallback?: Partial<CardVisu
     color: text(raw.color, base.color ?? '#1f2937'),
     opacity: number(raw.opacity, base.opacity ?? 1, 0, 1),
     contentOpacity: number(raw.contentOpacity ?? raw.contentAlpha, base.contentOpacity ?? 1, 0, 1),
+    feather: number(raw.feather, base.feather ?? 0, 0, 0.25),
     radius: number(raw.radius, base.radius ?? 0.04, 0, 0.5),
     shape: normalizeShapeValue(raw.shape, base.shape ?? { kind: 'rect' }),
     transform,
@@ -339,10 +360,51 @@ const BLOCK_LABELS: Record<CardBlockKind, string> = {
   text: 'متن',
   image: 'تصویر',
   shape: 'شکل',
+  chart: 'نمودار داده',
+  table: 'جدول داده',
+  radio: 'دکمه رادیویی',
+  toggle: 'سوئیچ',
+  progress: 'نوار پیشرفت',
 };
 
 export function blockLabel(kind: CardBlockKind): string {
   return BLOCK_LABELS[kind];
+}
+
+export function normalizeCollectionTransitions(
+  value: unknown,
+  kind: CardBlockKind,
+  chartKind: unknown,
+): CardCollectionTransition[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const used = new Set<string>();
+  const result: CardCollectionTransition[] = [];
+  value.slice(0, 256).forEach((entry, index) => {
+    const raw = object(entry);
+    const action = raw.action === 'exit' ? 'exit' : raw.action === 'enter' ? 'enter' : null;
+    if (!action || (kind !== 'radio' && kind !== 'chart')) return;
+    const rawItem = object(raw.item);
+    const item = kind === 'radio'
+      ? normalizeRadioData({ options: [rawItem] }).options[0]
+      : normalizeChartData({ kind: chartKind, points: [rawItem] }).points[0];
+    if (!item) return;
+    let id = text(raw.id, `collection-${index + 1}`) || `collection-${index + 1}`;
+    while (used.has(id)) id = `${id}-${used.size + 1}`;
+    used.add(id);
+    const easing = CARD_MOTION_EASINGS.includes(text(raw.easing) as CardMotionEasing)
+      ? text(raw.easing) as CardMotionEasing
+      : undefined;
+    result.push({
+      id,
+      action,
+      item,
+      index: Math.round(number(raw.index, index, 0, 128)),
+      start: number(raw.start, 0, 0, 3600),
+      duration: number(raw.duration, 0.45, 0.01, 3600),
+      ...(easing ? { easing } : {}),
+    });
+  });
+  return result.length ? result : undefined;
 }
 
 export function normalizeBlock(value: unknown, index = 0): CardBlock {
@@ -361,12 +423,15 @@ export function normalizeBlock(value: unknown, index = 0): CardBlock {
     raw.mediaId ?? raw.imageId ?? (typeof raw.media === 'string' ? raw.media : rawMedia.id),
   );
   const icon = CARD_GLYPHS.includes(text(raw.icon) as GlyphName) ? (text(raw.icon) as GlyphName) : 'star';
+  const blockId = text(raw.id, `block-${index + 1}`) || `block-${index + 1}`;
+  const collectionTransitions = normalizeCollectionTransitions(raw.collectionTransitions, kind, object(raw.chart).kind);
   return {
-    id: text(raw.id, `block-${index + 1}`) || `block-${index + 1}`,
+    id: blockId,
     kind,
     rect,
     color: text(raw.color, '#ffffff'),
     opacity: number(raw.opacity, 1, 0, 1),
+    feather: number(raw.feather, 0, 0, 0.25),
     radius: number(raw.radius, 0.04, 0, 0.5),
     shape: normalizeShapeValue(raw.shape, { kind: 'rect' }),
     transform: normalizeTransform(raw.transform ?? raw.rotation),
@@ -375,6 +440,12 @@ export function normalizeBlock(value: unknown, index = 0): CardBlock {
     icon,
     fontSize: number(raw.fontSize, kind === 'title' ? 0.1 : 0.065, 0.015, 1),
     weight: Math.round(number(raw.weight, kind === 'title' ? 700 : 500, 100, 900)),
+    ...(kind === 'chart' ? { chart: normalizeChartData(raw.chart ?? raw.data) } : {}),
+    ...(kind === 'table' ? { table: normalizeTableData(raw.table ?? raw.data) } : {}),
+    ...(kind === 'radio' ? { radio: normalizeRadioData(raw.radio ?? raw.data ?? defaultRadioData()) } : {}),
+    ...(kind === 'toggle' ? { toggle: normalizeToggleData(raw.toggle ?? raw.data ?? defaultToggleData()) } : {}),
+    ...(kind === 'progress' ? { progress: normalizeProgressData(raw.progress ?? raw.data ?? defaultProgressData()) } : {}),
+    ...(collectionTransitions ? { collectionTransitions } : {}),
   };
 }
 
@@ -389,12 +460,22 @@ export function defaultBlock(
     text: { x: 0.07, y: 0.34, width: 0.86, height: 0.42 },
     image: { x: 0.07, y: 0.08, width: 0.86, height: 0.58 },
     shape: { x: 0.07, y: 0.08, width: 0.3, height: 0.3 },
+    chart: { x: 0.07, y: 0.08, width: 0.86, height: 0.72 },
+    table: { x: 0.07, y: 0.08, width: 0.86, height: 0.72 },
+    radio: { x: 0.07, y: 0.08, width: 0.86, height: 0.42 },
+    toggle: { x: 0.07, y: 0.08, width: 0.86, height: 0.2 },
+    progress: { x: 0.07, y: 0.08, width: 0.86, height: 0.24 },
   };
   return normalizeBlock(
     {
       id: cardId('block'),
       kind,
       rect: positions[kind],
+      ...(kind === 'chart' ? { chart: defaultChartData() } : {}),
+      ...(kind === 'table' ? { table: defaultTableData() } : {}),
+      ...(kind === 'radio' ? { radio: defaultRadioData() } : {}),
+      ...(kind === 'toggle' ? { toggle: defaultToggleData() } : {}),
+      ...(kind === 'progress' ? { progress: defaultProgressData() } : {}),
       text: kind === 'title' ? 'عنوان کارت' : kind === 'text' ? 'توضیح کوتاه و editable' : '',
       icon: 'star',
       color: kind === 'title' || kind === 'text' ? palette.ink : palette.accent,
@@ -490,6 +571,8 @@ export function normalizeMotionValue(property: CardMotionProperty, value: unknow
     case 'opacity':
     case 'contentOpacity':
       return number(value, 1, 0, 1);
+    case 'feather':
+      return number(value, 0, 0, 0.25);
     case 'radius':
       return number(value, 0, 0, 0.5);
     case 'shape':
@@ -500,6 +583,10 @@ export function normalizeMotionValue(property: CardMotionProperty, value: unknow
       return number(value, 1, 0.05, 8);
     case 'z':
       return number(value, 0, -20, 20);
+    case 'progress':
+      // Subpart reveal values are clamped when sampled. Block-level progress
+      // tracks instead store values in the progress element's own min/max domain.
+      return number(value, 0);
     default:
       return typeof value === 'number' ? value : text(value);
   }
@@ -518,12 +605,30 @@ export function normalizeKeyframe(value: unknown, index = 0, property: CardMotio
   };
 }
 
+/** Normalize repeat metadata without ever putting Infinity in project JSON. */
+export function normalizeMotionLoop(value: unknown): CardMotionLoop | undefined {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const raw = object(value);
+  const mode: CardMotionLoopMode = raw.mode === 'finite' || raw.mode === 'infinite'
+    ? raw.mode
+    : 'once';
+  return {
+    mode,
+    count: Math.round(number(raw.count ?? raw.iterations, mode === 'finite' ? 2 : 1, 1, 1000)),
+    yoyo: raw.yoyo === true || raw.direction === 'pingpong',
+  };
+}
+
 export function normalizeTrack(value: unknown, index = 0): CardMotionTrack {
   const raw = object(value);
   const property = CARD_MOTION_PROPERTIES.includes(text(raw.property) as CardMotionProperty)
     ? (text(raw.property) as CardMotionProperty)
     : 'rect';
-  const target = raw.target === 'block' || raw.targetType === 'block' ? 'block' : 'card';
+  const target = raw.target === 'subpart' || raw.targetType === 'subpart'
+    ? 'subpart'
+    : raw.target === 'block' || raw.targetType === 'block'
+      ? 'block'
+      : 'card';
   const rawKeys = Array.isArray(raw.keys)
     ? raw.keys
     : Array.isArray(raw.keyframes)
@@ -549,15 +654,18 @@ export function normalizeTrack(value: unknown, index = 0): CardMotionTrack {
   const easing = CARD_MOTION_EASINGS.includes(text(raw.easing) as CardMotionEasing)
     ? (text(raw.easing) as CardMotionEasing)
     : 'easeInOut';
+  const loop = normalizeMotionLoop(raw.loop);
   return {
     id: text(raw.id, `track-${index + 1}`) || `track-${index + 1}`,
     target,
     targetId: text(raw.targetId ?? raw.cardId ?? raw.blockId),
+    ...(target === 'subpart' ? { subpartId: text(raw.subpartId ?? raw.partId ?? raw.targetSubpartId) } : {}),
     property,
     start: number(raw.start ?? raw.delay ?? raw.startTime ?? raw.time, 0, 0, 3600),
     duration: number(raw.duration ?? raw.length, 1, 0.01, 3600),
     easing,
     keys: uniqueKeys,
+    ...(loop && loop.mode !== 'once' ? { loop } : {}),
   };
 }
 
@@ -833,6 +941,8 @@ export function interpolateMotionValue(
       return typeof from === 'string' && typeof to === 'string' ? mixColor(from, to, t) : t < 0.5 ? from : to;
     case 'opacity':
     case 'contentOpacity':
+    case 'feather':
+    case 'progress':
     case 'radius':
     case 'scale':
     case 'z':
@@ -846,16 +956,12 @@ export function interpolateMotionValue(
   }
 }
 
-/**
- * نمونه‌برداریِ قطعیِ یک ترک در ثانیهٔ صحنه. قبل از شروع مقدار نخست و بعد از
- * پایان مقدار آخر نگه داشته می‌شود؛ این رفتار برای پیش‌نمایش و خروجی یکسان است.
- */
-export function sampleMotion(track: CardMotionTrack, time: number): CardMotionValue | null {
+/** Sample the keyframes at a normalized position inside one pass. */
+function sampleMotionPass(track: CardMotionTrack, local: number): CardMotionValue | null {
   if (!track.keys.length) return null;
   const keys = [...track.keys].sort((a, b) => a.at - b.at);
   const first = keys[0];
   const last = keys[keys.length - 1];
-  const local = track.duration > 0 ? (time - track.start) / track.duration : time >= track.start ? 1 : 0;
   if (local <= first.at) return clone(first.value);
   if (local >= last.at) return clone(last.value);
   for (let index = 0; index < keys.length - 1; index += 1) {
@@ -869,10 +975,133 @@ export function sampleMotion(track: CardMotionTrack, time: number): CardMotionVa
   return clone(last.value);
 }
 
+/**
+ * نمونه‌برداریِ قطعیِ یک ترک در ثانیهٔ صحنه. قبل از شروع مقدار نخست و بعد از
+ * پایان مقدار آخر نگه داشته می‌شود. loop فقط زمانی فعال است که در JSON ذخیره
+ * شده باشد؛ بنابراین ترک‌های قدیمی بدون تغییر رفتار می‌کنند.
+ *
+ * `count` در finite به معنی تعداد passهای کامل است. در yoyo پاس دوم به عقب
+ * پخش می‌شود؛ یعنی یک pass رشد و پاس بعدی جمع‌شدن است.
+ */
+export function sampleMotion(track: CardMotionTrack, time: number): CardMotionValue | null {
+  if (!track.keys.length) return null;
+  const loop = track.loop;
+  const duration = Math.max(0.000001, track.duration);
+  if (!loop || loop.mode === 'once') {
+    const local = track.duration > 0 ? (time - track.start) / track.duration : time >= track.start ? 1 : 0;
+    return sampleMotionPass(track, local);
+  }
+  if (time < track.start) return sampleMotionPass(track, 0);
+  const elapsed = Math.max(0, time - track.start);
+  if (loop.mode === 'finite') {
+    const count = Math.max(1, Math.round(loop.count));
+    const total = duration * count;
+    if (elapsed >= total) {
+      const lastPassIsReverse = loop.yoyo && count % 2 === 0;
+      return sampleMotionPass(track, lastPassIsReverse ? 0 : 1);
+    }
+  }
+  const pass = Math.floor(elapsed / duration);
+  const within = elapsed - pass * duration;
+  const reverse = loop.yoyo && pass % 2 === 1;
+  const local = reverse ? 1 - within / duration : within / duration;
+  return sampleMotionPass(track, local);
+}
+
+/** Number of visible passes represented by the editable track. */
+export function motionPassCount(track: CardMotionTrack): number {
+  return track.loop?.mode === 'finite' ? Math.max(1, Math.round(track.loop.count)) : 1;
+}
+
+/** Total timeline footprint; infinite loops still need one visible pass. */
+export function motionTrackDuration(track: CardMotionTrack): number {
+  return track.duration * motionPassCount(track);
+}
+
+export function motionTrackEnd(track: CardMotionTrack): number {
+  return track.start + motionTrackDuration(track);
+}
+
+/**
+ * Return the pass-local playhead for an absolute time.  On a yoyo reverse
+ * pass the stored key position runs from 1 to 0, just as sampleMotion does.
+ */
+export function motionKeyPositionInPass(
+  track: CardMotionTrack,
+  time: number,
+  pass = 0,
+): number {
+  const duration = Math.max(0.000001, track.duration);
+  const passIndex = Math.max(0, Math.floor(pass));
+  const within = clamp01((time - track.start - passIndex * duration) / duration);
+  const reverse = track.loop?.yoyo === true && passIndex % 2 === 1;
+  return reverse ? 1 - within : within;
+}
+
+/** Absolute timeline time of a stored keyframe in one repeated pass. */
+export function motionKeyTime(
+  track: CardMotionTrack,
+  keyPosition: number,
+  pass = 0,
+): number {
+  const passIndex = Math.max(0, Math.floor(pass));
+  const at = clamp01(keyPosition);
+  const reverse = track.loop?.yoyo === true && passIndex % 2 === 1;
+  return track.start + (passIndex + (reverse ? 1 - at : at)) * track.duration;
+}
+
+/**
+ * Resize one edge in timeline seconds without losing finite-loop passes.
+ * The stored `duration` remains the duration of a single pass.
+ */
+export function resizeMotionTrack(
+  track: CardMotionTrack,
+  edge: 'start' | 'end',
+  delta: number,
+  timelineDuration: number,
+): CardMotionTrack {
+  const passes = motionPassCount(track);
+  const minimum = 0.01 * passes;
+  const oldEnd = motionTrackEnd(track);
+  if (edge === 'start') {
+    const maxStart = Math.max(0, oldEnd - minimum);
+    const start = clamp(track.start + delta, 0, maxStart);
+    return { ...track, start, duration: Math.max(0.01, (oldEnd - start) / passes) };
+  }
+  const lower = track.start + minimum;
+  const upper = Math.max(lower, timelineDuration);
+  const end = clamp(oldEnd + delta, lower, upper);
+  return { ...track, duration: Math.max(0.01, (end - track.start) / passes) };
+}
+
+/** Map an absolute playhead time to the keyframe position in one loop pass. */
+export function motionKeyPosition(track: CardMotionTrack, time: number): number {
+  const duration = Math.max(0.000001, track.duration);
+  const elapsed = Math.max(0, time - track.start);
+  const loop = track.loop;
+  if (!loop || loop.mode === 'once') return clamp((time - track.start) / duration, 0, 1);
+  if (loop.mode === 'finite') {
+    const count = Math.max(1, Math.round(loop.count));
+    if (elapsed >= duration * count) return loop.yoyo && count % 2 === 0 ? 0 : 1;
+  }
+  const pass = Math.floor(elapsed / duration);
+  return motionKeyPositionInPass(track, time, pass);
+}
+
 /* ------------------------------ حالت کارت در زمان ------------------------------ */
+
+export interface SampledSubpart {
+  opacity: number;
+  progress: number;
+  color?: string;
+  transform?: CardTransform3D;
+  rect?: CardRect;
+}
 
 export interface SampledCard extends BuilderCard {
   current: CardVisualState;
+  /** blockId → subpartId؛ شناسهٔ subpart می‌تواند در دو بلوک تکرار شود. */
+  subparts: Record<string, Record<string, SampledSubpart>>;
 }
 
 function applyCardValue(current: CardVisualState, property: CardMotionProperty, value: CardMotionValue): CardVisualState {
@@ -895,6 +1124,9 @@ function applyCardValue(current: CardVisualState, property: CardMotionProperty, 
       break;
     case 'contentOpacity':
       if (typeof value === 'number') next.contentOpacity = clamp01(value);
+      break;
+    case 'feather':
+      if (typeof value === 'number') next.feather = clamp(value, 0, 0.25);
       break;
     case 'radius': {
       if (typeof value === 'number') {
@@ -940,6 +1172,9 @@ function applyBlockValue(block: CardBlock, property: CardMotionProperty, value: 
     case 'contentOpacity':
       if (typeof value === 'number') next.opacity = clamp01(value);
       break;
+    case 'feather':
+      if (typeof value === 'number') next.feather = clamp(value, 0, 0.25);
+      break;
     case 'radius': {
       if (typeof value === 'number') {
         next.radius = clamp(value, 0, 0.5);
@@ -959,6 +1194,59 @@ function applyBlockValue(block: CardBlock, property: CardMotionProperty, value: 
     case 'z':
       if (typeof value === 'number') next.transform.depth = clamp(value, -20, 20);
       break;
+    case 'progress':
+      if (block.kind === 'progress' && typeof value === 'number') {
+        const data = normalizeProgressData(block.progress);
+        next.progress = {
+          ...data,
+          value: data.max > data.min ? clamp(value, data.min, data.max) : value,
+        };
+      }
+      break;
+    default:
+      break;
+  }
+  return next;
+}
+
+function applySubpartValue(
+  current: SampledSubpart,
+  property: CardMotionProperty,
+  value: CardMotionValue,
+  baseRect?: CardRect,
+): SampledSubpart {
+  const next = { ...current };
+  switch (property) {
+    case 'opacity':
+    case 'contentOpacity':
+      if (typeof value === 'number') next.opacity = clamp01(value);
+      break;
+    case 'progress':
+      if (typeof value === 'number') next.progress = clamp01(value);
+      break;
+    case 'color':
+      if (typeof value === 'string') next.color = value;
+      break;
+    case 'transform':
+      if (isTransform(value)) next.transform = normalizeTransform(value);
+      break;
+    case 'scale':
+      if (typeof value === 'number') {
+        next.transform = normalizeTransform({ ...(next.transform ?? {}), scale: clamp(value, 0.05, 8) });
+      }
+      break;
+    case 'rect':
+      if (isRect(value)) next.rect = { ...next.rect, ...value };
+      break;
+    case 'position':
+      if (typeof value === 'object' && value && 'x' in value && 'y' in value) {
+        const point = value as CardPoint;
+        // Position moves a subpart; it must not turn an unknown rect into a
+        // zero-sized rectangle.  The caller supplies the stable geometry.
+        const rect = next.rect ?? baseRect ?? { x: 0, y: 0, width: 0, height: 0 };
+        next.rect = { ...rect, x: point.x, y: point.y };
+      }
+      break;
     default:
       break;
   }
@@ -968,14 +1256,61 @@ function applyBlockValue(block: CardBlock, property: CardMotionProperty, value: 
 /**
  * همهٔ ترک‌های کارت را در یک زمان اعمال می‌کند. ترک‌هایی که هنوز شروع نشده‌اند
  * حالت پایه را تغییر نمی‌دهند؛ ترکِ فعال بعدی روی همان خاصیت سوار می‌شود.
+ * برای هر بازدید، time محلی همان beat به sampleCard داده می‌شود؛ بنابراین
+ * ترتیب انیمیشن و subpartها با scrub/export یکی می‌ماند.
  */
 export function sampleCard(card: BuilderCard, tracks: readonly CardMotionTrack[], time: number): SampledCard {
   const base = card.initial === 'open' ? card.open : card.closed;
   let current = normalizeVisualState(base);
-  const blocks = card.blocks.map((block) => clone(block));
+  const collection = sampleCollectionBlocks(card.blocks, time, motionEase);
+  const blocks = collection.blocks;
+  const subparts: SampledCard['subparts'] = collection.subparts;
   const ordered = tracks
     .map((track, index) => ({ track, index }))
     .sort((a, b) => a.track.start - b.track.start || a.index - b.index);
+  // Subpart reveal tracks need their first keyframe as the base before the
+  // track starts (a progress track created as 0 → 1 must start hidden).
+  // Card/block tracks deliberately retain their legacy "before start = base"
+  // behavior, so this initialization is restricted to target === 'subpart'.
+  const subpartInitial = new Map<string, {
+    blockIndex: number;
+    subpartId: string;
+    property: CardMotionProperty;
+    value: CardMotionValue;
+  }>();
+  for (const { track } of ordered) {
+    if (track.target !== 'subpart' || !track.subpartId) continue;
+    const key = JSON.stringify([track.targetId, track.subpartId, track.property]);
+    if (subpartInitial.has(key)) continue;
+    const blockIndex = blocks.findIndex((block) => block.id === track.targetId);
+    if (blockIndex < 0 || !hasSubpart(blocks[blockIndex], track.subpartId)) continue;
+    const value = sampleMotion(track, time);
+    if (value != null) subpartInitial.set(key, { blockIndex, subpartId: track.subpartId, property: track.property, value });
+    // Keep the geometry available when the first position key is applied below.
+  }
+  for (const initial of subpartInitial.values()) {
+    const block = blocks[initial.blockIndex];
+    const previous = subparts[block.id]?.[initial.subpartId] ?? { opacity: 1, progress: 1 };
+    subparts[block.id] = {
+      ...(subparts[block.id] ?? {}),
+      [initial.subpartId]: applySubpartValue(previous, initial.property, initial.value, subpartRect(block, initial.subpartId) ?? undefined),
+    };
+  }
+  // A block-level progress track is data animation, not a legacy visual
+  // track. Hold its first value before the track starts so delayed scene
+  // instances do not flash the final value.
+  const blockProgressInitial = new Map<string, CardMotionValue>();
+  for (const { track } of ordered) {
+    if (track.target !== 'block' || track.property !== 'progress' || blockProgressInitial.has(track.targetId)) continue;
+    const block = blocks.find((entry) => entry.id === track.targetId);
+    if (!block || block.kind !== 'progress') continue;
+    const value = sampleMotion(track, time);
+    if (value != null) blockProgressInitial.set(track.targetId, value);
+  }
+  for (const [targetId, value] of blockProgressInitial) {
+    const index = blocks.findIndex((entry) => entry.id === targetId);
+    if (index >= 0) blocks[index] = applyBlockValue(blocks[index], 'progress', value);
+  }
   for (const { track } of ordered) {
     if (time < track.start) continue;
     const value = sampleMotion(track, time);
@@ -987,9 +1322,18 @@ export function sampleCard(card: BuilderCard, tracks: readonly CardMotionTrack[]
     }
     const index = blocks.findIndex((block) => block.id === track.targetId);
     if (index < 0) continue;
+    if (track.target === 'subpart') {
+      const subpartId = track.subpartId;
+      if (!subpartId) continue;
+      const block = blocks[index];
+      if (!hasSubpart(block, subpartId)) continue;
+      const previous = subparts[block.id]?.[subpartId] ?? { opacity: 1, progress: 1 };
+      subparts[block.id] = { ...(subparts[block.id] ?? {}), [subpartId]: applySubpartValue(previous, track.property, value, subpartRect(block, subpartId) ?? undefined) };
+      continue;
+    }
     blocks[index] = applyBlockValue(blocks[index], track.property, value);
   }
-  return { ...card, current, blocks };
+  return { ...card, current, blocks, subparts };
 }
 
 /* ------------------------------ عملیات ویرایش و قالب ------------------------------ */
@@ -1082,7 +1426,7 @@ function recolorTrack(
   palette: CardThemePalette,
 ): CardMotionTrack {
   if (track.property !== 'color') return clone(track);
-  const block = track.target === 'block'
+  const block = track.target === 'block' || track.target === 'subpart'
     ? card?.blocks.find((entry) => entry.id === track.targetId)
     : undefined;
   const recolor = (value: string): string => {
@@ -1244,14 +1588,45 @@ export function tracksForCard(data: CardBuilderData, cardIdValue: string): CardM
   return data.tracks.filter(
     (track) =>
       (track.target === 'card' && (track.targetId === cardIdValue || (legacySingleCardTrack && !track.targetId))) ||
-      (track.target === 'block' && blockIds.has(track.targetId)),
+      ((track.target === 'block' || track.target === 'subpart') && blockIds.has(track.targetId)),
   );
 }
 
 
-export function newTrack(card: BuilderCard, block?: CardBlock, property: CardMotionProperty = 'rect'): CardMotionTrack {
-  const target = block ? 'block' : 'card';
+export function newTrack(card: BuilderCard, block?: CardBlock, property: CardMotionProperty = 'rect', subpartId?: string): CardMotionTrack {
+  const target = subpartId && block ? 'subpart' : block ? 'block' : 'card';
   const targetId = block?.id ?? card.id;
+  if (subpartId && block) {
+    const initial: CardMotionValue = property === 'progress'
+      ? 0
+      : property === 'opacity' || property === 'contentOpacity'
+        ? 0
+        : property === 'color'
+          ? block.color
+          : property === 'transform'
+            ? clone(block.transform)
+            : property === 'rect'
+              ? clone(subpartRect(block, subpartId) ?? block.rect)
+              : property === 'position'
+                ? (() => { const rect = subpartRect(block, subpartId) ?? block.rect; return { x: rect.x, y: rect.y }; })()
+                : property === 'scale'
+                  ? block.transform.scale
+                  : property === 'z'
+                    ? block.transform.depth
+                  : property === 'feather'
+                    ? 0
+                    : property === 'radius'
+                      ? block.radius
+                      : clone(block.shape);
+    const final: CardMotionValue = property === 'progress' || property === 'opacity' || property === 'contentOpacity' ? 1 : initial;
+    return normalizeTrack({
+      id: cardId('track'), target, targetId, subpartId, property, start: 0, duration: 1, easing: 'easeInOut',
+      keys: [
+        { id: cardId('key'), at: 0, value: initial },
+        { id: cardId('key'), at: 1, value: final },
+      ],
+    });
+  }
   let from: CardMotionValue;
   let to: CardMotionValue;
   if (!block) {
@@ -1271,9 +1646,11 @@ export function newTrack(card: BuilderCard, block?: CardBlock, property: CardMot
             ? fromState.opacity
             : property === 'contentOpacity'
               ? fromState.contentOpacity
-              : property === 'radius'
-                ? fromState.radius
-                : property === 'shape'
+              : property === 'feather'
+                ? fromState.feather ?? 0
+                : property === 'radius'
+                  ? fromState.radius
+                  : property === 'shape'
                   ? clone(fromState.shape)
                   : property === 'position'
                     ? { x: fromState.frame.x, y: fromState.frame.y }
@@ -1290,9 +1667,11 @@ export function newTrack(card: BuilderCard, block?: CardBlock, property: CardMot
             ? toState.opacity
             : property === 'contentOpacity'
               ? toState.contentOpacity
-              : property === 'radius'
-                ? toState.radius
-                : property === 'shape'
+              : property === 'feather'
+                ? toState.feather ?? 0
+                : property === 'radius'
+                  ? toState.radius
+                  : property === 'shape'
                   ? clone(toState.shape)
                   : property === 'position'
                     ? { x: toState.frame.x, y: toState.frame.y }
@@ -1300,7 +1679,9 @@ export function newTrack(card: BuilderCard, block?: CardBlock, property: CardMot
                       ? toState.transform.scale
                       : toState.transform.depth;
   } else {
-    from = property === 'rect'
+    from = property === 'progress' && block.kind === 'progress'
+      ? normalizeProgressData(block.progress).min
+      : property === 'rect'
       ? clone(block.rect)
       : property === 'transform'
         ? clone(block.transform)
@@ -1308,16 +1689,20 @@ export function newTrack(card: BuilderCard, block?: CardBlock, property: CardMot
           ? block.color
           : property === 'opacity' || property === 'contentOpacity'
             ? 0
-            : property === 'radius'
-              ? block.radius
-              : property === 'shape'
-                ? clone(block.shape)
-                : property === 'position'
-                  ? { x: block.rect.x, y: block.rect.y }
-                  : property === 'scale'
-                    ? block.transform.scale
-                    : block.transform.depth;
-    to = property === 'rect'
+            : property === 'feather'
+              ? 0
+              : property === 'radius'
+                ? block.radius
+                : property === 'shape'
+                  ? clone(block.shape)
+                  : property === 'position'
+                    ? { x: block.rect.x, y: block.rect.y }
+                    : property === 'scale'
+                      ? block.transform.scale
+                      : block.transform.depth;
+    to = property === 'progress' && block.kind === 'progress'
+      ? normalizeProgressData(block.progress).value
+      : property === 'rect'
       ? clone(block.rect)
       : property === 'transform'
         ? clone(block.transform)
@@ -1325,15 +1710,17 @@ export function newTrack(card: BuilderCard, block?: CardBlock, property: CardMot
           ? block.color
           : property === 'opacity' || property === 'contentOpacity'
             ? block.opacity
-            : property === 'radius'
-              ? block.radius
-              : property === 'shape'
-                ? clone(block.shape)
-                : property === 'position'
-                  ? { x: block.rect.x, y: block.rect.y }
-                  : property === 'scale'
-                    ? block.transform.scale
-                    : block.transform.depth;
+            : property === 'feather'
+              ? block.feather ?? 0
+              : property === 'radius'
+                ? block.radius
+                : property === 'shape'
+                  ? clone(block.shape)
+                  : property === 'position'
+                    ? { x: block.rect.x, y: block.rect.y }
+                    : property === 'scale'
+                      ? block.transform.scale
+                      : block.transform.depth;
   }
   return normalizeTrack({
     id: cardId('track'),
@@ -1342,6 +1729,32 @@ export function newTrack(card: BuilderCard, block?: CardBlock, property: CardMot
     property,
     start: 0,
     duration: 1,
+    easing: 'easeInOut',
+    keys: [
+      { id: cardId('key'), at: 0, value: from },
+      { id: cardId('key'), at: 1, value: to },
+    ],
+  });
+}
+
+/** Create an editable, ease-in-out progress value track in the element domain. */
+export function newProgressValueTrack(
+  block: CardBlock,
+  fromValue: number,
+  toValue: number,
+  start = 0,
+  duration = 1.2,
+): CardMotionTrack {
+  const data = normalizeProgressData(block.progress);
+  const from = data.max > data.min ? clamp(fromValue, data.min, data.max) : fromValue;
+  const to = data.max > data.min ? clamp(toValue, data.min, data.max) : toValue;
+  return normalizeTrack({
+    id: cardId('track'),
+    target: 'block',
+    targetId: block.id,
+    property: 'progress',
+    start,
+    duration: Math.max(0.01, duration),
     easing: 'easeInOut',
     keys: [
       { id: cardId('key'), at: 0, value: from },
@@ -1481,11 +1894,13 @@ export function trackLabel(track: CardMotionTrack): string {
     color: 'رنگ',
     opacity: 'شفافیت',
     contentOpacity: 'شفافیت محتوا',
+    feather: 'نرم‌کردن لبه',
     radius: 'گردی یکنواخت',
     shape: 'شکل / گوشه‌ها',
     transform: 'چرخش سه‌بعدی',
     scale: 'مقیاس',
     z: 'عمق',
+    progress: 'پیشرفت نمایش',
   };
-  return `${track.target === 'card' ? 'کارت' : 'بلوک'} · ${property[track.property]}`;
+  return `${track.target === 'card' ? 'کارت' : track.target === 'subpart' ? 'زیربخش' : 'بلوک'} · ${property[track.property]}`;
 }

@@ -18,11 +18,14 @@ import type {
   CardTransform3D,
   CardVec3,
   CardVisualState,
+  CardProgressData,
 } from '../types';
 import {
   cardId,
   clamp,
+  clamp01,
   clone,
+  motionKeyPosition,
   normalizeRect,
   normalizeTransform,
   normalizeTrack,
@@ -36,6 +39,13 @@ import {
   type CardFrameSize,
   type SampledCard,
 } from './cardMotion';
+import {
+  normalizeProgressData,
+  normalizeRadioData,
+  normalizeToggleData,
+  subpartIds,
+  subpartRect,
+} from './cardData';
 
 export type CardEditTarget = { kind: 'card' | 'block'; id: string };
 export type CardHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -171,6 +181,112 @@ export function pickCardTarget(
     if (quad && pointInQuad(point, quad)) return target;
   }
   return cardTarget;
+}
+
+export interface CardSubpartTarget {
+  blockId: string;
+  subpartId: string;
+}
+
+/** Project a block-local subpart through block and card transforms. */
+export function subpartTargetQuad(
+  sampled: SampledCard,
+  target: CardSubpartTarget,
+  frame: CardFrameSize,
+): CardQuadPoint[] | null {
+  const block = sampled.blocks.find((entry) => entry.id === target.blockId);
+  if (!block) return null;
+  const state = sampled.subparts[block.id]?.[target.subpartId];
+  const rect = state?.rect ?? subpartRect(block, target.subpartId);
+  if (!rect) return null;
+  const current = sampled.current;
+  const cardWidth = Math.max(1, current.frame.width * frame.width);
+  const cardHeight = Math.max(1, current.frame.height * frame.height);
+  const blockWidth = Math.max(1, block.rect.width * cardWidth);
+  const blockHeight = Math.max(1, block.rect.height * cardHeight);
+  const localQuad = projectCardRect(
+    rect,
+    state?.transform ?? normalizeTransform({}),
+    { width: blockWidth, height: blockHeight },
+  );
+  const blockQuad = localQuad.map((point) => projectCardPoint(
+    { x: point.x, y: point.y, z: 0 },
+    block.rect,
+    block.transform,
+    { width: cardWidth, height: cardHeight },
+  ));
+  return blockQuad.map((point) => projectCardPoint(
+    { x: point.x, y: point.y, z: 0 },
+    current.frame,
+    current.transform,
+    frame,
+  ));
+}
+
+/** Pick the smallest/most specific element part before its generic container. */
+export function pickCardSubpartTarget(
+  sampled: SampledCard,
+  frame: CardFrameSize,
+  point: CardQuadPoint,
+): CardSubpartTarget | null {
+  for (let blockIndex = sampled.blocks.length - 1; blockIndex >= 0; blockIndex -= 1) {
+    const block = sampled.blocks[blockIndex];
+    const blockQuad = cardTargetQuad(sampled, { kind: 'block', id: block.id }, frame);
+    if (!blockQuad || !pointInQuad(point, blockQuad)) continue;
+    const ids = subpartIds(block);
+    const collectionIds = block.kind === 'radio'
+      ? block.radio?.options.map((option) => option.id) ?? []
+      : block.kind === 'chart'
+        ? block.chart?.points.map((point) => point.id) ?? []
+        : [];
+    const genericIds = ids.filter((id) => !collectionIds.includes(id)).sort((a, b) => {
+      const priority = (id: string) => id === 'thumb' || id === 'dot' || id === 'fill' ? 0 : id === 'track' || id === 'well' || id === 'label' ? 2 : 1;
+      return priority(a) - priority(b);
+    });
+    for (const subpartId of [...collectionIds, ...genericIds]) {
+      const quad = subpartTargetQuad(sampled, { blockId: block.id, subpartId }, frame);
+      if (quad && pointInQuad(point, quad)) return { blockId: block.id, subpartId };
+    }
+  }
+  return null;
+}
+
+export type CardElementDirectEdit =
+  | { kind: 'radio-select'; blockId: string; optionId: string }
+  | { kind: 'toggle'; blockId: string }
+  | { kind: 'progress-set'; blockId: string; value: number };
+
+/** Convert a normalized pointer position on a progress track to its data value. */
+export function progressValueAtRatio(data: CardProgressData, ratio: number): number {
+  if (data.max <= data.min) return data.value;
+  const directionRatio = data.direction === 'rtl' ? 1 - clamp01(ratio) : clamp01(ratio);
+  const raw = data.min + directionRatio * (data.max - data.min);
+  const step = data.step && data.step > 0 ? data.step : 0;
+  const stepped = step ? data.min + Math.round((raw - data.min) / step) * step : raw;
+  return Number(clamp(stepped, data.min, data.max).toFixed(6));
+}
+
+/** Pure, non-mutating widget interaction used by canvas double-click. */
+export function applyElementDirectEdit(card: BuilderCard, edit: CardElementDirectEdit): BuilderCard {
+  const block = card.blocks.find((entry) => entry.id === edit.blockId);
+  if (!block) return card;
+  if (edit.kind === 'radio-select' && block.kind === 'radio') {
+    const radio = normalizeRadioData(block.radio);
+    const option = radio.options.find((entry) => entry.id === edit.optionId);
+    if (!option || option.disabled || radio.disabled) return card;
+    return updateBlock(card, block.id, { radio: { ...radio, selectedId: option.id, checked: true } });
+  }
+  if (edit.kind === 'toggle' && block.kind === 'toggle') {
+    const data = normalizeToggleData(block.toggle);
+    if (data.disabled) return card;
+    return updateBlock(card, block.id, { toggle: { ...data, on: !data.on } });
+  }
+  if (edit.kind === 'progress-set' && block.kind === 'progress') {
+    const data = normalizeProgressData(block.progress);
+    if (data.max <= data.min) return card;
+    return updateBlock(card, block.id, { progress: { ...data, value: clamp(edit.value, data.min, data.max) } });
+  }
+  return card;
 }
 
 /** تغییرِ اندازه با ثابت ماندنِ لبهٔ مقابل؛ مقادیر normalized هستند. */
@@ -351,6 +467,8 @@ export function valueAtTarget(
         return current.opacity;
       case 'contentOpacity':
         return current.contentOpacity;
+      case 'feather':
+        return current.feather ?? 0;
       case 'radius':
         return current.radius;
       case 'shape':
@@ -377,6 +495,8 @@ export function valueAtTarget(
     case 'opacity':
     case 'contentOpacity':
       return block.opacity;
+    case 'feather':
+      return block.feather ?? 0;
     case 'radius':
       return block.radius;
     case 'shape':
@@ -387,6 +507,8 @@ export function valueAtTarget(
       return block.transform.scale;
     case 'z':
       return block.transform.depth;
+    case 'progress':
+      return block.kind === 'progress' ? normalizeProgressData(block.progress).value : null;
     default:
       return null;
   }
@@ -434,7 +556,7 @@ export function upsertTrackKey(
   keyId?: string,
   index = 0,
 ): { track: CardMotionTrack; keyId: string } {
-  const at = clamp(track.duration > 0 ? (time - track.start) / track.duration : 0, 0, 1);
+  const at = motionKeyPosition(track, time);
   const keys = track.keys.map((key) => ({ ...key, value: clone(key.value) }));
   let id = keyId;
   let keyIndex = id ? keys.findIndex((key) => key.id === id) : -1;
@@ -502,6 +624,9 @@ function patchVisualState(
     case 'contentOpacity':
       if (numeric(value) !== null) next.contentOpacity = clamp(numeric(value) ?? 0, 0, 1);
       break;
+    case 'feather':
+      if (numeric(value) !== null) next.feather = clamp(numeric(value) ?? 0, 0, 0.25);
+      break;
     case 'radius':
       if (numeric(value) !== null) {
         next.radius = clamp(numeric(value) ?? 0, 0, 0.5);
@@ -547,6 +672,9 @@ function patchBlock(
     case 'contentOpacity':
       if (numeric(value) !== null) patch.opacity = clamp(numeric(value) ?? 0, 0, 1);
       break;
+    case 'feather':
+      if (numeric(value) !== null) patch.feather = clamp(numeric(value) ?? 0, 0, 0.25);
+      break;
     case 'radius':
       if (numeric(value) !== null) {
         const radius = clamp(numeric(value) ?? 0, 0, 0.5);
@@ -565,6 +693,15 @@ function patchBlock(
       break;
     case 'z':
       if (numeric(value) !== null) patch.transform = { ...block.transform, depth: clamp(numeric(value) ?? 0, -20, 20) };
+      break;
+    case 'progress':
+      if (block.kind === 'progress' && numeric(value) !== null) {
+        const data = normalizeProgressData(block.progress);
+        patch.progress = {
+          ...data,
+          value: data.max > data.min ? clamp(numeric(value) ?? data.value, data.min, data.max) : numeric(value) ?? data.value,
+        };
+      }
       break;
     default:
       break;

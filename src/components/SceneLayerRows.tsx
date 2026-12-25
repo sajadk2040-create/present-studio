@@ -31,6 +31,7 @@ import { Select } from './primitives';
 import { OVERLAY_ENTER, OVERLAY_EXIT } from '../lib/overlays';
 import { normalizeSpatial, SPATIAL_ITEM_MOVE } from '../lib/spatial';
 import { toFa } from '../lib/timeline';
+import { bulletIdsOf, editBulletById } from '../lib/bulletCollections';
 
 /**
  * ردیف‌های تایم‌لاینِ «یک صحنه» (از ۲٫۰٫۰).
@@ -723,17 +724,15 @@ export function ItemFields({
   onChange: (scene: Scene) => void;
 }) {
   if (scene.kind === 'bullets') {
+    const id = bulletIdsOf(scene)[index];
+    if (!id) return null;
     return (
       <label className="layer-editor-field is-wide">
         <span>متن سطر</span>
         <textarea
           rows={2}
           value={scene.bullets[index] ?? ''}
-          onChange={(event) => {
-            const bullets = scene.bullets.slice();
-            bullets[index] = event.target.value;
-            onChange({ ...scene, bullets });
-          }}
+          onChange={(event) => onChange(editBulletById(scene, id, event.target.value))}
         />
       </label>
     );

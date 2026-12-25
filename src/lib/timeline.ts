@@ -42,6 +42,8 @@ import type {
 import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeCardChoreo } from './cardChoreo';
 import { normalizeCardBuilder, normalizeCardTemplates } from './cardMotion';
+import { normalizeCardDirector } from './sceneDirector';
+import { normalizeBulletScene } from './bulletCollections';
 import { migrateLegacyCardTheme } from './projectTheme';
 import { normalizeChoreo, normalizeSceneAnim } from './anim';
 import {
@@ -870,6 +872,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         ...(typeof scene.cardBuilderId === 'string' && scene.cardBuilderId
           ? { cardBuilderId: scene.cardBuilderId }
           : {}),
+        ...normalizeCardDirector(scene),
         title: scene.title ?? '',
         subtitle: scene.subtitle ?? '',
         narration: scene.narration ?? '',
@@ -1252,14 +1255,16 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             },
           } as ChartScene;
         }
-        case 'bullets':
+        case 'bullets': {
+          const bullets = normalizeBulletScene(scene as BulletsScene);
           return {
             ...base,
             kind: 'bullets',
-            bullets: Array.isArray((scene as BulletsScene).bullets)
-              ? (scene as BulletsScene).bullets
-              : [],
+            bullets: bullets.bullets,
+            bulletIds: bullets.bulletIds,
+            bulletTransitions: bullets.bulletTransitions,
           } as BulletsScene;
+        }
         case 'trail':
           return {
             ...base,

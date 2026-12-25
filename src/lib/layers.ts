@@ -16,6 +16,7 @@ import type { OverlayAnim, OverlayExit, OverlayItem, Scene } from '../types';
 import { choreoDelay } from './anim';
 import { isEnterEffect, isExitEffect } from './itemFx';
 import { normalizeSpatial } from './spatial';
+import { moveBullet } from './bulletCollections';
 
 /** لایه‌ی قابل نمایش در تایم‌لاین صحنه */
 export type LayerKind = 'map' | 'heading' | 'subtitle' | 'caption' | 'media' | 'item' | 'overlay';
@@ -491,8 +492,18 @@ export function reorderSceneItems(scene: Scene, from: number, to: number): Scene
     return { ...target, itemOffset: list.some((entry) => entry !== null) ? list : null } as Scene;
   };
   switch (scene.kind) {
-    case 'bullets':
-      return clearOffsets({ ...scene, bullets: move(scene.bullets) } as Scene);
+    case 'bullets': {
+      if (from < 0 || to < 0 || from >= scene.bullets.length || to >= scene.bullets.length) return scene;
+      // Clear the two dragged items before the stable-ID remap.  Clearing
+      // afterward by index would erase unrelated items' offsets.
+      const cleared = scene.itemOffset
+        ? {
+            ...scene,
+            itemOffset: scene.itemOffset.map((entry, index) => index === from || index === to ? null : entry),
+          }
+        : scene;
+      return moveBullet(cleared, from, to);
+    }
     case 'stats':
       return clearOffsets({ ...scene, stats: move(scene.stats) } as Scene);
     case 'report':

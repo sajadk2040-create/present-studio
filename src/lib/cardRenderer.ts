@@ -13,6 +13,10 @@ import type {
   CardCornerRadii,
   CardFrame,
   CardMotionTrack,
+  CardPoint,
+  CardRect,
+  CardSceneImageRegion,
+  CardSceneTextRange,
   CardShapeSpec,
   CardShapeValue,
   CardTransform3D,
@@ -25,11 +29,30 @@ import {
   clamp,
   clamp01,
   mediaForBlock,
+  normalizeTransform,
   projectCardPoint,
   sampleCard,
-  tracksForCard,
   type CardFrameSize,
+  type SampledSubpart,
 } from './cardMotion';
+import {
+  chartPlotRect,
+  chartSliceGeometry,
+  normalizeProgressData,
+  normalizeRadioData,
+  normalizeToggleData,
+  progressRatio,
+  radioOptionRect,
+  subpartRect,
+  tableCellRect,
+  tableCellSubpartId,
+  tableLayout,
+  tableRowRect,
+  tableRowSubpartId,
+} from './cardData';
+import { layoutCardText } from './cardText';
+import { coverCrop } from './imageRegion';
+import { effectiveCard } from './sceneDirector';
 import { buildPalette, hexToRgba, type ThemePalette } from './themes';
 
 export interface CardRenderOptions {
@@ -41,6 +64,16 @@ export interface CardRenderOptions {
   /** رندرر پروژه می‌تواند کشِ تصویر خودش را بدهد. */
   imageFor?: (item: MediaItem) => HTMLImageElement | null;
   onImageLoad?: () => void;
+  /** Placement of this card instance in the scene's normalized frame. */
+  placement?: CardRect;
+  /** Outer 3D placement transform, applied after the card's own motion. */
+  placementTransform?: CardTransform3D;
+  /** Newspaper-style content scrolling, in card-normalized units. */
+  scroll?: CardPoint;
+  /** Optional range/region metadata for editor overlays; rendering of cues is
+   * driven by the shared scene-frame resolver, not by phrase guessing. */
+  textRanges?: CardSceneTextRange[];
+  imageRegions?: CardSceneImageRegion[];
 }
 
 interface Surface {
@@ -238,6 +271,35 @@ function clipShape(ctx: CanvasRenderingContext2D, shape: CardShapeValue, width: 
   ctx.clip();
 }
 
+/**
+ * Soften only the alpha edge of a block/card surface. The mask is blurred,
+ * while the content itself keeps its original pixels; this is different from
+ * a canvas filter that would blur text and images too.
+ */
+function featherSurface(
+  ctx: CanvasRenderingContext2D,
+  shape: CardShapeValue,
+  width: number,
+  height: number,
+  radius: number,
+  feather: number | undefined,
+): void {
+  const amount = Math.max(0, Math.min(0.25, feather ?? 0));
+  if (amount <= 0 || typeof document === 'undefined') return;
+  const mask = surface(width, height);
+  if (!mask) return;
+  const pixels = amount * Math.min(width, height);
+  const scale = mask.canvas.width / Math.max(1, width);
+  mask.ctx.save();
+  mask.ctx.filter = `blur(${Math.max(0.1, pixels * scale)}px)`;
+  paintShape(mask.ctx, shape, width, height, radius, '#ffffff');
+  mask.ctx.restore();
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(mask.canvas, 0, 0, mask.canvas.width, mask.canvas.height, 0, 0, width, height);
+  ctx.restore();
+}
+
 function fitText(ctx: CanvasRenderingContext2D, value: string, maxWidth: number, startSize: number, weight: number): number {
   let size = startSize;
   ctx.font = `${weight} ${size}px Vazirmatn, Tahoma, sans-serif`;
@@ -278,33 +340,28 @@ function drawParagraph(
   size: number,
   weight: number,
   color: string,
+  singleLine = false,
 ): void {
   if (!value) return;
-  const lineHeight = Math.max(12, size * 1.45);
-  const maxLines = Math.max(1, Math.floor(height / lineHeight));
-  const words = value.trim().split(/\s+/);
-  const lines: string[] = [];
-  let line = '';
   ctx.font = `${weight} ${size}px Vazirmatn, Tahoma, sans-serif`;
-  ctx.direction = 'rtl';
-  for (const word of words) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (line && ctx.measureText(candidate).width > width) {
-      lines.push(line);
-      line = word;
-      if (lines.length === maxLines) break;
-    } else line = candidate;
-  }
-  if (lines.length < maxLines && line) lines.push(line);
-  const visible = lines.slice(0, maxLines);
-  if (words.join(' ').length > visible.join(' ').length && visible.length) {
-    let last = visible[visible.length - 1];
-    while (last.length > 1 && ctx.measureText(`${last}…`).width > width) last = last.slice(0, -1);
-    visible[visible.length - 1] = `${last}…`;
-  }
+  const layout = layoutCardText({
+    text: value,
+    width: Math.max(1, width),
+    height,
+    fontSize: size,
+    weight,
+    direction: 'rtl',
+    singleLine,
+    ellipsis: true,
+    measure: (entry) => ctx.measureText(entry).width,
+  });
   ctx.fillStyle = color;
-  ctx.textAlign = 'right';
-  visible.forEach((entry, index) => ctx.fillText(entry, x + width, y + size + index * lineHeight));
+  layout.lines.forEach((line) => {
+    ctx.direction = line.direction;
+    ctx.textAlign = line.direction === 'rtl' ? 'right' : 'left';
+    const textX = line.direction === 'rtl' ? x + width : x;
+    ctx.fillText(line.text, textX, y + size + line.y);
+  });
 }
 
 function drawGlyph(ctx: CanvasRenderingContext2D, block: CardBlock, width: number, height: number): void {
@@ -340,20 +397,529 @@ function drawImageCover(
   const sourceWidth = image.naturalWidth || image.width;
   const sourceHeight = image.naturalHeight || image.height;
   if (!sourceWidth || !sourceHeight) return;
-  const scale = Math.max(width / sourceWidth, height / sourceHeight);
-  const cropWidth = width / scale;
-  const cropHeight = height / scale;
+  const crop = coverCrop(sourceWidth, sourceHeight, width, height);
   ctx.drawImage(
     image,
-    (sourceWidth - cropWidth) / 2,
-    (sourceHeight - cropHeight) / 2,
-    cropWidth,
-    cropHeight,
+    crop.sx,
+    crop.sy,
+    crop.sw,
+    crop.sh,
     0,
     0,
     width,
     height,
   );
+}
+
+function subpartState(states: Record<string, SampledSubpart> | undefined, id: string): SampledSubpart {
+  return states?.[id] ?? { opacity: 1, progress: 1 };
+}
+
+function subpartTransform(state: SampledSubpart): CardTransform3D {
+  return state.transform ?? normalizeTransform({});
+}
+
+/** Apply the 2D part of a subpart transform to lightweight element drawing. */
+function applySubpart2DTransform(
+  ctx: CanvasRenderingContext2D,
+  state: SampledSubpart,
+  cx: number,
+  cy: number,
+): void {
+  const transform = subpartTransform(state);
+  const angle = (transform.z ?? 0) * Math.PI / 180;
+  if (Math.abs(angle) < 0.0001 && Math.abs(transform.scale - 1) < 0.0001) return;
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.scale(transform.scale, transform.scale);
+  ctx.translate(-cx, -cy);
+}
+
+/** Project a subpart center with the same rect/transform used by its surface. */
+function projectedSubpartCenter(
+  state: SampledSubpart,
+  fallback: CardRect,
+  width: number,
+  height: number,
+): { x: number; y: number; scale: number } {
+  const rect = state.rect ?? fallback;
+  const projected = projectCardPoint(
+    { x: (rect.width * width) / 2, y: (rect.height * height) / 2, z: 0 },
+    rect,
+    subpartTransform(state),
+    { width, height },
+  );
+  return { x: projected.x, y: projected.y, scale: projected.scale };
+}
+
+/**
+ * Render one subpart into its fallback rectangle, then let the ordinary
+ * projected-surface path scale/move/rotate it. This keeps 3D transforms and
+ * highlight projection on exactly the same code path as card/block motion.
+ * The callback draws in fallback-local pixel coordinates.
+ */
+function drawSubpartSurface(
+  ctx: CanvasRenderingContext2D,
+  state: SampledSubpart,
+  fallback: CardRect,
+  width: number,
+  height: number,
+  draw: (context: CanvasRenderingContext2D, surfaceWidth: number, surfaceHeight: number) => void,
+): void {
+  const fallbackWidth = Math.max(1, fallback.width * width);
+  const fallbackHeight = Math.max(1, fallback.height * height);
+  const result = surface(fallbackWidth, fallbackHeight);
+  if (!result) return;
+  draw(result.ctx, fallbackWidth, fallbackHeight);
+  drawTransformedSurface(
+    ctx,
+    result,
+    state.rect ?? fallback,
+    subpartTransform(state),
+    { width, height },
+    state.opacity,
+  );
+}
+
+function drawRadioBlock(
+  ctx: CanvasRenderingContext2D,
+  block: CardBlock,
+  width: number,
+  height: number,
+  palette: ThemePalette,
+  states: Record<string, SampledSubpart> | undefined,
+): void {
+  const data = normalizeRadioData(block.radio);
+  if (!data.options.length) return;
+  ctx.save();
+  ctx.fillStyle = hexToRgba(palette.panel, 0.55);
+  ctx.fillRect(0, 0, width, height);
+  data.options.forEach((option, index) => {
+    const fallback = radioOptionRect(data, index);
+    if (!fallback) return;
+    const state = subpartState(states, option.id);
+    const wellState = subpartState(states, 'well');
+    const dotState = subpartState(states, 'dot');
+    const labelState = subpartState(states, 'label');
+    const selected = data.selectedId !== undefined
+      ? option.id === data.selectedId
+      : data.options.length === 1 && (data.checked ?? false);
+    const disabled = data.disabled || option.disabled;
+    drawSubpartSurface(ctx, state, fallback, width, height, (surfaceCtx, surfaceWidth, surfaceHeight) => {
+      const radius = Math.max(3, Math.min(surfaceWidth, surfaceHeight) * 0.22);
+      const cx = radius + 4;
+      const cy = surfaceHeight / 2;
+      surfaceCtx.save();
+      surfaceCtx.globalAlpha *= state.progress * (disabled ? 0.45 : 1);
+      surfaceCtx.save();
+      surfaceCtx.globalAlpha *= wellState.opacity * wellState.progress;
+      applySubpart2DTransform(surfaceCtx, wellState, cx, cy);
+      surfaceCtx.strokeStyle = hexToRgba(palette.ink, 0.42);
+      surfaceCtx.lineWidth = Math.max(1.2, radius * 0.12);
+      surfaceCtx.beginPath(); surfaceCtx.arc(cx, cy, radius, 0, Math.PI * 2); surfaceCtx.stroke();
+      surfaceCtx.restore();
+      if (selected) {
+        surfaceCtx.save();
+        // The well/label belong to the option; the check recipe owns only the
+        // stable `dot` subpart.  Keep those animations independent.
+        surfaceCtx.globalAlpha *= dotState.opacity * dotState.progress;
+        const dotOffsetX = dotState.rect ? (dotState.rect.x - fallback.x) * width : 0;
+        const dotOffsetY = dotState.rect ? (dotState.rect.y - fallback.y) * height : 0;
+        const dotCx = cx + dotOffsetX;
+        const dotCy = cy + dotOffsetY;
+        surfaceCtx.fillStyle = dotState.color ?? state.color ?? block.color ?? palette.accent;
+        applySubpart2DTransform(surfaceCtx, dotState, dotCx, dotCy);
+        surfaceCtx.beginPath(); surfaceCtx.arc(dotCx, dotCy, Math.max(0.1, radius * 0.48), 0, Math.PI * 2); surfaceCtx.fill();
+        surfaceCtx.restore();
+      }
+      if (surfaceWidth > radius * 3) {
+        surfaceCtx.save();
+        surfaceCtx.globalAlpha *= labelState.opacity * labelState.progress;
+        const labelCx = radius * 2 + 10 + Math.max(0, surfaceWidth - radius * 2 - 14) / 2;
+        applySubpart2DTransform(surfaceCtx, labelState, labelCx, cy);
+        drawSingleLine(surfaceCtx, option.label, radius * 2 + 10, cy + radius * 0.35, surfaceWidth - radius * 2 - 14, Math.max(9, Math.min(15, surfaceHeight * 0.34)), 500, labelState.color ?? palette.ink, 'left');
+        surfaceCtx.restore();
+      }
+      surfaceCtx.restore();
+    });
+  });
+  ctx.restore();
+}
+
+function drawToggleBlock(
+  ctx: CanvasRenderingContext2D,
+  block: CardBlock,
+  width: number,
+  height: number,
+  palette: ThemePalette,
+  states: Record<string, SampledSubpart> | undefined,
+): void {
+  const data = normalizeToggleData(block.toggle);
+  const trackState = subpartState(states, 'track');
+  const thumbState = subpartState(states, 'thumb');
+  const labelState = subpartState(states, 'label');
+  const trackFallback = subpartRect(block, 'track') ?? { x: 0, y: 0.3, width: 0.55, height: 0.4 };
+  const thumbFallback = subpartRect(block, 'thumb') ?? { x: data.on ? 0.38 : 0.04, y: 0.35, width: 0.17, height: 0.3 };
+  const labelFallback = subpartRect(block, 'label') ?? { x: 0.62, y: 0, width: 0.38, height: 1 };
+  const trackRect = trackState.rect ?? trackFallback;
+  const thumbRect = thumbState.rect ?? thumbFallback;
+  const labelRect = labelState.rect ?? labelFallback;
+  const x = trackRect.x * width;
+  const y = trackRect.y * height;
+  const trackWidth = Math.max(1, trackRect.width * width);
+  const trackHeight = Math.max(2, trackRect.height * height);
+  const thumbX = thumbRect.x * width;
+  const thumbY = thumbRect.y * height;
+  const thumbWidth = Math.max(2, thumbRect.width * width);
+  const thumbHeight = Math.max(2, thumbRect.height * height);
+  const trackCx = x + trackWidth / 2;
+  const trackCy = y + trackHeight / 2;
+  const thumbCx = thumbX + thumbWidth / 2;
+  const thumbCy = thumbY + thumbHeight / 2;
+  ctx.save();
+  ctx.globalAlpha *= trackState.opacity * trackState.progress * (data.disabled ? 0.45 : 1);
+  ctx.fillStyle = trackState.color ?? hexToRgba(data.on ? palette.accent : palette.ink, data.on ? 0.72 : 0.16);
+  applySubpart2DTransform(ctx, trackState, trackCx, trackCy);
+  cornerPath(ctx, x, y, trackWidth, trackHeight, trackHeight / 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.globalAlpha *= thumbState.opacity * thumbState.progress * (data.disabled ? 0.45 : 1);
+  ctx.fillStyle = thumbState.color ?? palette.panel;
+  applySubpart2DTransform(ctx, thumbState, thumbCx, thumbCy);
+  ctx.beginPath();
+  ctx.ellipse(thumbCx, thumbCy, Math.max(0.1, thumbWidth / 2), Math.max(0.1, thumbHeight / 2), 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  if (data.label) {
+    ctx.save();
+    ctx.globalAlpha *= labelState.opacity * labelState.progress;
+    const labelCx = (labelRect.x + labelRect.width / 2) * width;
+    const labelCy = (labelRect.y + labelRect.height / 2) * height;
+    applySubpart2DTransform(ctx, labelState, labelCx, labelCy);
+    drawSingleLine(ctx, data.label, (labelRect.x + labelRect.width) * width, labelCy + 4, Math.max(10, labelRect.width * width), Math.max(10, Math.min(16, height * 0.28)), 500, labelState.color ?? palette.ink, 'left');
+    ctx.restore();
+  }
+}
+
+function drawProgressBlock(
+  ctx: CanvasRenderingContext2D,
+  block: CardBlock,
+  width: number,
+  height: number,
+  palette: ThemePalette,
+  states: Record<string, SampledSubpart> | undefined,
+): void {
+  const data = normalizeProgressData(block.progress);
+  const ratio = progressRatio(data);
+  const trackState = subpartState(states, 'track');
+  const fillState = subpartState(states, 'fill');
+  const thumbState = subpartState(states, 'thumb');
+  const labelState = subpartState(states, 'label');
+  const valueState = subpartState(states, 'valueLabel');
+  const trackFallback = subpartRect(block, 'track') ?? { x: 0, y: 0.35, width: 1, height: 0.3 };
+  const trackRect = trackState.rect ?? trackFallback;
+  const trackX = trackRect.x * width;
+  const trackY = trackRect.y * height;
+  const trackWidth = Math.max(1, trackRect.width * width);
+  const trackHeight = Math.max(2, trackRect.height * height);
+  const rtl = data.direction === 'rtl';
+  const fillFallback = subpartRect(block, 'fill') ?? {
+    x: rtl ? 1 - ratio : 0,
+    y: 0.35,
+    width: ratio,
+    height: 0.3,
+  };
+  const fillRect = fillState.rect ?? fillFallback;
+  const fillY = fillRect.y * height;
+  const fillHeight = Math.max(2, fillRect.height * height);
+  const fullFillWidth = Math.max(0, fillRect.width * width);
+  const fillWidth = fullFillWidth * fillState.progress;
+  // A position track moves the fill's own rect.  Without one, the shared
+  // geometry keeps LTR/RTL anchoring and the progress reveal in sync.
+  const fillX = rtl ? fillRect.x * width + fullFillWidth - fillWidth : fillRect.x * width;
+  const thumbCenter = rtl ? fillX : fillX + fillWidth;
+  const thumbFallback = { x: (thumbCenter / Math.max(1, width)) - 0.09, y: 0.25, width: 0.18, height: 0.5 };
+  const thumbRect = thumbState.rect ?? thumbFallback;
+  const thumbCx = (thumbRect.x + thumbRect.width / 2) * width;
+  const thumbCy = (thumbRect.y + thumbRect.height / 2) * height;
+  const labelRect = labelState.rect ?? subpartRect(block, 'label') ?? { x: 0, y: 0, width: 1, height: 0.3 };
+  const valueRect = valueState.rect ?? subpartRect(block, 'valueLabel') ?? { x: 0, y: 0.7, width: 1, height: 0.3 };
+  const trackCx = trackX + trackWidth / 2;
+  const trackCy = trackY + trackHeight / 2;
+  ctx.save();
+  ctx.globalAlpha *= trackState.opacity;
+  ctx.fillStyle = trackState.color ?? hexToRgba(palette.ink, 0.13);
+  applySubpart2DTransform(ctx, trackState, trackCx, trackCy);
+  cornerPath(ctx, trackX, trackY, trackWidth, trackHeight, trackHeight / 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.globalAlpha *= fillState.opacity;
+  ctx.fillStyle = fillState.color ?? block.color ?? palette.accent;
+  applySubpart2DTransform(ctx, fillState, fillX + fillWidth / 2, fillY + fillHeight / 2);
+  if (fillWidth > 0.1) {
+    cornerPath(ctx, fillX, fillY, fillWidth, fillHeight, fillHeight / 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.globalAlpha *= thumbState.opacity;
+  ctx.fillStyle = thumbState.color ?? palette.panel;
+  applySubpart2DTransform(ctx, thumbState, thumbCx, thumbCy);
+  ctx.beginPath();
+  ctx.ellipse(
+    thumbCx,
+    thumbCy,
+    Math.max(2, (thumbRect.width * width) / 2),
+    Math.max(2, (thumbRect.height * height) / 2),
+    0, 0, Math.PI * 2,
+  );
+  ctx.fill();
+  ctx.restore();
+  if (data.label) {
+    ctx.save();
+    ctx.globalAlpha *= labelState.opacity * labelState.progress;
+    const labelCx = (labelRect.x + labelRect.width / 2) * width;
+    const labelCy = (labelRect.y + labelRect.height / 2) * height;
+    applySubpart2DTransform(ctx, labelState, labelCx, labelCy);
+    drawSingleLine(ctx, data.label, (labelRect.x + labelRect.width) * width, (labelRect.y + labelRect.height) * height, Math.max(10, labelRect.width * width), Math.max(10, Math.min(16, height * 0.2)), 600, labelState.color ?? palette.ink, 'left');
+    ctx.restore();
+  }
+  if (data.showValue ?? true) {
+    const value = data.indeterminate ? '—' : `${Number(data.value.toFixed(2))}${data.unit ?? ''}`;
+    ctx.save();
+    ctx.globalAlpha *= valueState.opacity * valueState.progress;
+    const valueCx = (valueRect.x + valueRect.width / 2) * width;
+    const valueCy = (valueRect.y + valueRect.height / 2) * height;
+    applySubpart2DTransform(ctx, valueState, valueCx, valueCy);
+    drawSingleLine(ctx, value, (valueRect.x + valueRect.width) * width, (valueRect.y + valueRect.height) * height, Math.max(10, valueRect.width * width), Math.max(9, Math.min(14, height * 0.18)), 500, valueState.color ?? palette.inkDim, 'right');
+    ctx.restore();
+  }
+}
+
+function drawChartBlock(
+  ctx: CanvasRenderingContext2D,
+  block: CardBlock,
+  width: number,
+  height: number,
+  palette: ThemePalette,
+  states: Record<string, SampledSubpart> | undefined,
+): void {
+  const chart = block.chart;
+  if (!chart?.points.length) return;
+  const points = chart.points;
+  const plot = chartPlotRect(block);
+  const plotX = plot.x * width;
+  const plotY = plot.y * height;
+  const plotWidth = Math.max(1, plot.width * width);
+  const plotHeight = Math.max(1, plot.height * height);
+  ctx.save();
+  ctx.fillStyle = hexToRgba(palette.panel, 0.72);
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = hexToRgba(palette.ink, 0.12);
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 3; i += 1) {
+    const y = plotY + (plotHeight * i) / 3;
+    ctx.beginPath(); ctx.moveTo(plotX, y); ctx.lineTo(plotX + plotWidth, y); ctx.stroke();
+  }
+  if (chart.kind === 'bar') {
+    points.forEach((point) => {
+      const state = subpartState(states, point.id);
+      const fallback = subpartRect(block, point.id);
+      if (!fallback) return;
+      drawSubpartSurface(ctx, state, fallback, width, height, (surfaceCtx, surfaceWidth, surfaceHeight) => {
+        const barHeight = surfaceHeight * state.progress;
+        surfaceCtx.fillStyle = state.color ?? point.color ?? palette.accent;
+        surfaceCtx.fillRect(0, surfaceHeight - barHeight, surfaceWidth, Math.max(0.1, barHeight));
+      });
+      if (state.progress > 0.001 && state.opacity > 0.001) {
+        const center = projectedSubpartCenter(state, fallback, width, height);
+        ctx.save();
+        ctx.globalAlpha *= state.opacity * state.progress;
+        drawSingleLine(ctx, point.label, center.x, Math.min(height - 6, center.y + fallback.height * height * 0.5 + 14), Math.max(20, (state.rect ?? fallback).width * width * 1.25), Math.max(9, Math.min(14, height * 0.035)), 500, palette.inkDim, 'center');
+        ctx.restore();
+      }
+    });
+  } else if (chart.kind === 'line') {
+    const coords = points.map((point) => {
+      const state = subpartState(states, point.id);
+      const fallback = subpartRect(block, point.id) ?? { x: 0, y: 0, width: 0.11, height: 0.11 };
+      return { point, state, fallback, center: projectedSubpartCenter(state, fallback, width, height) };
+    });
+    ctx.save();
+    ctx.lineWidth = Math.max(2, height * 0.012);
+    coords.forEach((entry, index) => {
+      if (!index) return;
+      const previous = coords[index - 1];
+      const alpha = Math.min(previous.state.opacity, entry.state.opacity) * Math.min(previous.state.progress, entry.state.progress);
+      if (alpha <= 0.001) return;
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      ctx.strokeStyle = entry.state.color ?? entry.point.color ?? palette.accent;
+      ctx.beginPath(); ctx.moveTo(previous.center.x, previous.center.y); ctx.lineTo(entry.center.x, entry.center.y); ctx.stroke();
+      ctx.restore();
+    });
+    ctx.restore();
+    coords.forEach((entry) => {
+      const { point, state, fallback, center } = entry;
+      drawSubpartSurface(ctx, state, fallback, width, height, (surfaceCtx, surfaceWidth, surfaceHeight) => {
+        const radius = Math.max(2, Math.min(surfaceWidth, surfaceHeight) * 0.32) * state.progress;
+        surfaceCtx.fillStyle = state.color ?? point.color ?? palette.accent;
+        surfaceCtx.beginPath();
+        surfaceCtx.arc(surfaceWidth / 2, surfaceHeight / 2, radius, 0, Math.PI * 2);
+        surfaceCtx.fill();
+      });
+      if (state.progress > 0.001 && state.opacity > 0.001) {
+        ctx.save();
+        ctx.globalAlpha *= state.opacity * state.progress;
+        drawSingleLine(ctx, point.label, center.x, Math.min(height - 6, center.y + 22), 70, Math.max(9, Math.min(14, height * 0.035)), 500, palette.inkDim, 'center');
+        ctx.restore();
+      }
+    });
+  } else {
+    const slices = chartSliceGeometry(block);
+    const total = points.reduce((sum, point) => sum + Math.max(0, point.value), 0);
+    const cx = (slices[0]?.cx ?? plot.x + plot.width / 2) * width;
+    const cy = (slices[0]?.cy ?? plot.y + plot.height / 2) * height;
+    const rx = (slices[0]?.rx ?? plot.width * 0.42) * width;
+    const ry = (slices[0]?.ry ?? plot.height * 0.42) * height;
+    const holeRatio = chart.holeRatio ?? 0.55;
+    if (total <= 0) {
+      drawSingleLine(ctx, 'داده خالی', cx, cy, Math.max(20, rx), Math.max(10, Math.min(16, height * 0.04)), 500, palette.inkDim, 'center');
+    }
+    slices.forEach((slice, index) => {
+      const { point, start, sweep } = slice;
+      const state = subpartState(states, point.id);
+      const fallback = subpartRect(block, point.id);
+      const visibleSweep = sweep * state.progress;
+      if (fallback && Math.abs(visibleSweep) > 0.0001 && state.opacity > 0.001) {
+        drawSubpartSurface(ctx, state, fallback, width, height, (surfaceCtx) => {
+          surfaceCtx.save();
+          surfaceCtx.translate(-fallback.x * width, -fallback.y * height);
+          surfaceCtx.fillStyle = state.color ?? point.color ?? (index % 2 === 0 ? palette.accent : palette.accentSoft);
+          surfaceCtx.beginPath();
+          const end = start + visibleSweep;
+          const reverse = visibleSweep < 0;
+          if (chart.kind === 'donut') {
+            surfaceCtx.ellipse(cx, cy, rx, ry, 0, start, end, reverse);
+            surfaceCtx.ellipse(cx, cy, rx * holeRatio, ry * holeRatio, 0, end, start, !reverse);
+          } else {
+            surfaceCtx.moveTo(cx, cy);
+            surfaceCtx.ellipse(cx, cy, rx, ry, 0, start, end, reverse);
+          }
+          surfaceCtx.closePath();
+          surfaceCtx.fill();
+          surfaceCtx.restore();
+        });
+      }
+      if (chart.showLabels || chart.showValues || chart.showPercentages) {
+        const middle = start + sweep / 2;
+        const labelX = cx + Math.cos(middle) * rx * 1.08;
+        const labelY = cy + Math.sin(middle) * ry * 1.08;
+        const valueLabel = chart.showValues ? String(point.value) : '';
+        const percentLabel = chart.showPercentages && total > 0 ? `${Math.round((Math.max(0, point.value) / total) * 100)}%` : '';
+        const label = [chart.showLabels ? point.label : '', valueLabel, percentLabel].filter(Boolean).join(' · ');
+        if (label) {
+          ctx.save();
+          ctx.globalAlpha *= state.opacity * state.progress;
+          drawSingleLine(ctx, label, labelX, labelY, Math.max(30, rx * 0.7), Math.max(9, Math.min(13, height * 0.032)), 500, palette.inkDim, 'center');
+          ctx.restore();
+        }
+      }
+    });
+    if (chart.centerLabel) drawSingleLine(ctx, chart.centerLabel, cx, cy + 4, rx, Math.max(10, Math.min(16, height * 0.04)), 600, palette.ink, 'center');
+    if (chart.showLegend === true && chart.legendPosition !== 'none') {
+      const position = chart.legendPosition ?? 'right';
+      const legendWidth = Math.min(130, width * 0.3);
+      const legendX = position === 'left' ? 8 : width - legendWidth - 8;
+      const legendY = position === 'top' ? 18 : position === 'bottom' ? height - points.length * 18 - 8 : 18;
+      points.forEach((point, index) => {
+        const rowY = legendY + index * 18;
+        if (rowY > height - 4) return;
+        const state = subpartState(states, point.id);
+        ctx.save();
+        ctx.globalAlpha *= state.opacity;
+        ctx.fillStyle = state.color ?? point.color ?? (index % 2 === 0 ? palette.accent : palette.accentSoft);
+        ctx.fillRect(legendX, rowY - 8, 8, 8);
+        drawSingleLine(ctx, point.label, legendX + 13, rowY, Math.max(10, legendWidth - 13), 10, 500, palette.inkDim, 'left');
+        ctx.restore();
+      });
+    }
+  }
+  ctx.restore();
+}
+
+function drawTableBlock(
+  ctx: CanvasRenderingContext2D,
+  block: CardBlock,
+  width: number,
+  height: number,
+  palette: ThemePalette,
+  states: Record<string, SampledSubpart> | undefined,
+): void {
+  const table = block.table;
+  if (!table) return;
+  const columns = Math.max(1, table.columns.length);
+  const metrics = tableLayout(table);
+  const headerHeight = metrics.headerHeight * height;
+  const columnWidth = width / columns;
+  ctx.save();
+  ctx.fillStyle = hexToRgba(palette.panel, 0.78);
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = hexToRgba(palette.accent, 0.14);
+  ctx.fillRect(0, 0, width, headerHeight);
+  table.columns.forEach((column, index) => {
+    drawSingleLine(ctx, column, index * columnWidth + columnWidth / 2, headerHeight * 0.68, columnWidth - 8, Math.max(10, Math.min(16, headerHeight * 0.42)), 700, palette.ink, 'center');
+  });
+  table.rows.forEach((row, rowIndex) => {
+    const rowId = tableRowSubpartId(table, rowIndex);
+    const rowState = subpartState(states, rowId);
+    const rowFallback = tableRowRect(table, rowIndex);
+    if (!rowFallback) return;
+    const rowWidth = Math.max(1, rowFallback.width * width);
+    const rowHeight = Math.max(1, rowFallback.height * height);
+    const rowSurface = surface(rowWidth, rowHeight);
+    if (!rowSurface) return;
+    const rowCtx = rowSurface.ctx;
+    rowCtx.save();
+    rowCtx.globalAlpha *= rowState.progress;
+    if (table.zebra !== false && rowIndex % 2 === 0) {
+      rowCtx.fillStyle = hexToRgba(palette.ink, 0.035);
+      rowCtx.fillRect(0, 0, rowWidth, rowHeight);
+    }
+    rowCtx.strokeStyle = hexToRgba(palette.ink, 0.1);
+    rowCtx.beginPath(); rowCtx.moveTo(0, rowHeight); rowCtx.lineTo(rowWidth, rowHeight); rowCtx.stroke();
+    const toRowRect = (rect: CardRect): CardRect => ({
+      x: (rect.x - rowFallback.x) / rowFallback.width,
+      y: (rect.y - rowFallback.y) / rowFallback.height,
+      width: rect.width / rowFallback.width,
+      height: rect.height / rowFallback.height,
+    });
+    row.forEach((cell, columnIndex) => {
+      const cellId = tableCellSubpartId(table, rowIndex, columnIndex);
+      const cellState = subpartState(states, cellId);
+      const cellFallback = tableCellRect(table, rowIndex, columnIndex);
+      if (!cellFallback) return;
+      const fallback = toRowRect(cellFallback);
+      const rowCellState = cellState.rect ? { ...cellState, rect: toRowRect(cellState.rect) } : cellState;
+      drawSubpartSurface(rowCtx, rowCellState, fallback, rowWidth, rowHeight, (surfaceCtx, surfaceWidth, surfaceHeight) => {
+        surfaceCtx.globalAlpha *= cellState.progress;
+        drawSingleLine(surfaceCtx, cell, surfaceWidth / 2, surfaceHeight * 0.65, Math.max(8, surfaceWidth - 8), Math.max(10, Math.min(16, surfaceHeight * 0.38)), 500, cellState.color ?? rowState.color ?? palette.ink, 'center');
+      });
+    });
+    rowCtx.restore();
+    drawTransformedSurface(
+      ctx,
+      rowSurface,
+      rowState.rect ?? rowFallback,
+      subpartTransform(rowState),
+      { width, height },
+      rowState.opacity,
+    );
+  });
+  if (table.caption) drawSingleLine(ctx, table.caption, width / 2, height - 5, width - 12, 11, 500, palette.inkDim, 'center');
+  ctx.restore();
 }
 
 function drawBlockContent(
@@ -365,10 +931,31 @@ function drawBlockContent(
   media: readonly MediaItem[],
   options: CardRenderOptions,
   palette: ThemePalette,
+  states?: Record<string, SampledSubpart>,
 ): void {
   const radius = block.radius * Math.min(width, height);
   if (block.kind === 'shape') {
     paintShape(ctx, block.shape, width, height, radius, block.color);
+    return;
+  }
+  if (block.kind === 'radio') {
+    drawRadioBlock(ctx, block, width, height, palette, states);
+    return;
+  }
+  if (block.kind === 'toggle') {
+    drawToggleBlock(ctx, block, width, height, palette, states);
+    return;
+  }
+  if (block.kind === 'progress') {
+    drawProgressBlock(ctx, block, width, height, palette, states);
+    return;
+  }
+  if (block.kind === 'chart') {
+    drawChartBlock(ctx, block, width, height, palette, states);
+    return;
+  }
+  if (block.kind === 'table') {
+    drawTableBlock(ctx, block, width, height, palette, states);
     return;
   }
   if (block.kind === 'image') {
@@ -399,7 +986,7 @@ function drawBlockContent(
   }
   const size = Math.max(10, (block.fontSize ?? 0.065) * cardHeight);
   if (block.kind === 'title') {
-    drawSingleLine(ctx, block.text ?? '', width - 2, height * 0.72, width - 4, size, block.weight ?? 700, block.color);
+    drawParagraph(ctx, block.text ?? '', 2, 0, width - 4, height, size, block.weight ?? 700, block.color, true);
   } else {
     drawParagraph(ctx, block.text ?? '', 2, 0, width - 4, height, size, block.weight ?? 500, block.color);
   }
@@ -412,12 +999,14 @@ function makeBlockSurface(
   media: readonly MediaItem[],
   options: CardRenderOptions,
   palette: ThemePalette,
+  states?: Record<string, SampledSubpart>,
 ): Surface | null {
   const width = Math.max(1, block.rect.width * cardWidth);
   const height = Math.max(1, block.rect.height * cardHeight);
   const result = surface(width, height);
   if (!result) return null;
-  drawBlockContent(result.ctx, block, width, height, cardHeight, media, options, palette);
+  drawBlockContent(result.ctx, block, width, height, cardHeight, media, options, palette, states);
+  featherSurface(result.ctx, block.shape, width, height, block.radius * Math.min(width, height), block.feather);
   return result;
 }
 
@@ -453,23 +1042,39 @@ function drawTransformedSurface(
   transform: CardTransform3D,
   frame: CardFrameSize,
   alpha: number,
+  outer?: { transform: CardTransform3D; frame: CardFrameSize },
 ): void {
   if (alpha <= 0.001) return;
   const width = rect.width * frame.width;
   const height = rect.height * frame.height;
   if (width <= 0 || height <= 0) return;
+  const project = (
+    point: { x: number; y: number; z?: number },
+    targetRect: CardRect,
+    targetTransform: CardTransform3D,
+    targetFrame: CardFrameSize,
+  ) => {
+    const projected = projectCardPoint(point, targetRect, targetTransform, targetFrame);
+    if (!outer) return projected;
+    return projectCardPoint(
+      { x: projected.x, y: projected.y, z: 0 },
+      { x: 0, y: 0, width: 1, height: 1 },
+      outer.transform,
+      outer.frame,
+    );
+  };
   ctx.save();
   ctx.globalAlpha *= alpha;
-  if (isNeutralTransform(transform)) {
+  if (isNeutralTransform(transform) && (!outer || isNeutralTransform(outer.transform))) {
     ctx.drawImage(source.canvas, 0, 0, source.canvas.width, source.canvas.height, rect.x * frame.width, rect.y * frame.height, width, height);
     ctx.restore();
     return;
   }
   const quad = [
-    projectCardPoint({ x: 0, y: 0 }, rect, transform, frame),
-    projectCardPoint({ x: width, y: 0 }, rect, transform, frame),
-    projectCardPoint({ x: width, y: height }, rect, transform, frame),
-    projectCardPoint({ x: 0, y: height }, rect, transform, frame),
+    project({ x: 0, y: 0 }, rect, transform, frame),
+    project({ x: width, y: 0 }, rect, transform, frame),
+    project({ x: width, y: height }, rect, transform, frame),
+    project({ x: 0, y: height }, rect, transform, frame),
   ];
   if (quadIsAffine(quad)) {
     const [a, b, c, d] = quad;
@@ -501,9 +1106,9 @@ function drawTransformedSurface(
       const y0 = row * cellHeight;
       const x1 = x0 + cellWidth;
       const y1 = y0 + cellHeight;
-      const p00 = projectCardPoint({ x: x0, y: y0 }, rect, transform, frame);
-      const p10 = projectCardPoint({ x: x1, y: y0 }, rect, transform, frame);
-      const p01 = projectCardPoint({ x: x0, y: y1 }, rect, transform, frame);
+      const p00 = project({ x: x0, y: y0 }, rect, transform, frame);
+      const p10 = project({ x: x1, y: y0 }, rect, transform, frame);
+      const p01 = project({ x: x0, y: y1 }, rect, transform, frame);
       const sx = (x0 / width) * source.canvas.width;
       const sy = (y0 / height) * source.canvas.height;
       const sw = (cellWidth / width) * source.canvas.width;
@@ -560,17 +1165,22 @@ export function renderCardFrame(
   const palette = buildPalette(options.theme, options.accent);
   const sampled = sampleCard(card, tracks, time);
   ctx.save();
-  if (options.background !== false) drawBackground(ctx, frame, palette);
+  const placement = options.placement;
+  const renderFrame: CardFrameSize = placement
+    ? { width: Math.max(1, frame.width * placement.width), height: Math.max(1, frame.height * placement.height) }
+    : frame;
+  if (placement) ctx.translate(placement.x * frame.width, placement.y * frame.height);
+  if (options.background !== false) drawBackground(ctx, renderFrame, palette);
   const current = sampled.current;
   if (current.opacity <= 0.001) {
     ctx.restore();
     return;
   }
   const rect = {
-    x: current.frame.x * frame.width,
-    y: current.frame.y * frame.height,
-    width: current.frame.width * frame.width,
-    height: current.frame.height * frame.height,
+    x: current.frame.x * renderFrame.width,
+    y: current.frame.y * renderFrame.height,
+    width: current.frame.width * renderFrame.width,
+    height: current.frame.height * renderFrame.height,
   };
   const cardSurface = surface(rect.width, rect.height);
   if (!cardSurface) {
@@ -589,8 +1199,14 @@ export function renderCardFrame(
   const orderedBlocks = [...sampled.blocks];
   // ترتیب آرایه = ترتیبِ زِندگی؛ بلوک‌های بعدی روی قبلی‌ها می‌نشینند.
   for (const block of orderedBlocks) {
-    const blockSurface = makeBlockSurface(block, cardWidth, cardHeight, media, options, palette);
+    const blockSurface = makeBlockSurface(block, cardWidth, cardHeight, media, options, palette, sampled.subparts[block.id]);
     if (!blockSurface) continue;
+    if (options.scroll && (options.scroll.x !== 0 || options.scroll.y !== 0)) {
+      // Content scrolling is clipped by the card surface and does not alter
+      // the block's own transform or its stable layout coordinates.
+      cardCtx.save();
+      cardCtx.translate(options.scroll.x * cardWidth, options.scroll.y * cardHeight);
+    }
     drawTransformedSurface(
       cardCtx,
       blockSurface,
@@ -599,6 +1215,7 @@ export function renderCardFrame(
       { width: cardWidth, height: cardHeight },
       block.opacity,
     );
+    if (options.scroll && (options.scroll.x !== 0 || options.scroll.y !== 0)) cardCtx.restore();
     if (options.guides && options.selectedBlockId === block.id) {
       cardCtx.save();
       cardCtx.globalAlpha = 0.9;
@@ -617,6 +1234,7 @@ export function renderCardFrame(
   cardCtx.lineWidth = 2;
   cardCtx.stroke();
   cardCtx.restore();
+  featherSurface(cardCtx, current.shape, cardWidth, cardHeight, radius, current.feather);
 
   // سایهٔapprox روی قاب projected؛ خودِ سطح با همان تبدیل رسم می‌شود.
   const normalizedRect = {
@@ -625,7 +1243,15 @@ export function renderCardFrame(
     width: current.frame.width,
     height: current.frame.height,
   };
-  drawTransformedSurface(ctx, cardSurface, normalizedRect, current.transform, frame, current.opacity);
+  drawTransformedSurface(
+    ctx,
+    cardSurface,
+    normalizedRect,
+    current.transform,
+    renderFrame,
+    current.opacity,
+    options.placementTransform ? { transform: options.placementTransform, frame: renderFrame } : undefined,
+  );
   ctx.restore();
 }
 
@@ -644,6 +1270,14 @@ export function cardForScene(project: Project, sceneId: string): { card: Builder
   if (!id || !project.cardBuilder) return null;
   const card = project.cardBuilder.cards.find((entry) => entry.id === id);
   if (!card) return null;
-  const tracks = tracksForCard(project.cardBuilder, id);
-  return { card, tracks, data: project.cardBuilder };
+  // The legacy single-card path must use the same package/theme resolution as
+  // Scene Director.  This synthetic placement has no scene overrides, so it
+  // changes only the layered config, never the reusable card or its tracks.
+  const effective = effectiveCard(project, {
+    id: `legacy-card-${scene.id}`,
+    cardId: id,
+    rect: { x: 0, y: 0, width: 1, height: 1 },
+  });
+  if (!effective) return null;
+  return { card: effective.card, tracks: effective.tracks, data: project.cardBuilder };
 }

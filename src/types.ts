@@ -126,7 +126,129 @@ export interface CardShapeCrossfade {
 
 export type CardShapeValue = CardShapeSpec | CardShapeCrossfade;
 
-export type CardBlockKind = 'icon' | 'title' | 'text' | 'image' | 'shape';
+export type CardBlockKind = 'icon' | 'title' | 'text' | 'image' | 'shape' | 'chart' | 'table' | 'radio' | 'toggle' | 'progress';
+
+export type CardChartKind = 'bar' | 'line' | 'donut' | 'pie';
+export type CardChartLegendPosition = 'right' | 'left' | 'top' | 'bottom' | 'none';
+
+export interface CardChartPoint {
+  /** شناسهٔ پایدار برای target کردن انیمیشن و هایلایت */
+  id: string;
+  label: string;
+  value: number;
+  color?: string;
+}
+
+export interface CardChartData {
+  kind: CardChartKind;
+  points: CardChartPoint[];
+  unit?: string;
+  /** تنظیمات مخصوص pie/donut؛ نبودن هر فیلد یعنی رفتار legacy. */
+  showLegend?: boolean;
+  legendPosition?: CardChartLegendPosition;
+  showLabels?: boolean;
+  showValues?: boolean;
+  showPercentages?: boolean;
+  /** زاویه‌ها در مدل ذخیره‌سازی بر حسب درجه هستند. */
+  startAngle?: number;
+  clockwise?: boolean;
+  gapAngle?: number;
+  /** نسبت حفره به شعاع بیرونی برای donut؛ ۰ یعنی pie. */
+  holeRatio?: number;
+  centerLabel?: string;
+}
+
+export interface CardRadioOption {
+  /** شناسهٔ پایدار option برای motion و scene override */
+  id: string;
+  label: string;
+  value: string;
+  disabled?: boolean;
+}
+
+export interface CardRadioData {
+  options: CardRadioOption[];
+  /** انتخاب گروه؛ null یعنی هیچ optionای انتخاب نشده است. */
+  selectedId?: string | null;
+  /** برای radio تک‌standalone؛ در گروه selectedId ارجح است. */
+  checked?: boolean;
+  name?: string;
+  orientation?: 'vertical' | 'horizontal';
+  disabled?: boolean;
+}
+
+export interface CardToggleData {
+  on: boolean;
+  label?: string;
+  disabled?: boolean;
+  size?: 'small' | 'medium' | 'large';
+}
+
+export interface CardProgressData {
+  min: number;
+  max: number;
+  value: number;
+  step?: number;
+  unit?: string;
+  label?: string;
+  showValue?: boolean;
+  indeterminate?: boolean;
+  direction?: 'ltr' | 'rtl';
+}
+
+export interface CardTableData {
+  columns: string[];
+  rows: string[][];
+  caption?: string;
+  emphasizeRow?: number | null;
+  zebra?: boolean;
+  /** شناسه‌های اختیاری برای target کردن انیمیشن/هایلایت. */
+  rowIds?: string[];
+  cellIds?: string[][];
+}
+
+export type CardCollectionItem = CardRadioOption | CardChartPoint;
+
+export interface CardCollectionTransition {
+  id: string;
+  action: 'enter' | 'exit';
+  item: CardCollectionItem;
+  /** Position in the collection at the time of the transition. */
+  index: number;
+  start: number;
+  duration: number;
+  easing?: CardMotionEasing;
+}
+
+/**
+ * یک موردِ فهرست legacy؛ متن در `bullets` می‌ماند تا پروژه‌های قدیمی بدون
+ * migration بخوانده شوند، اما `id` برای انیمیشن و scrub پایدار است.
+ */
+export interface BulletCollectionItem {
+  id: string;
+  text: string;
+}
+
+/**
+ * تاریخچهٔ افزودن/حذف مورد در یک صحنهٔ فهرست. `beforeIds` و `afterIds`
+ * ترتیبِ کامل همان عملیات را نگه می‌دارند تا ردیف‌های باقی‌مانده هم هنگام
+ * scrub نرم جابه‌جا شوند، نه اینکه فقط مورد حذف‌شده محو شود.
+ */
+export interface BulletCollectionTransition {
+  id: string;
+  /** تمام recordهای یک افزودن/حذف، همین کلید را دارند. */
+  operationId: string;
+  /** ترتیبِ عملیات برای عملیات‌های هم‌زمان. */
+  order?: number;
+  action: 'enter' | 'exit';
+  item: BulletCollectionItem;
+  index: number;
+  start: number;
+  duration: number;
+  easing?: CardMotionEasing;
+  beforeIds?: string[];
+  afterIds?: string[];
+}
 
 export interface CardBlock {
   /** شناسهٔ پایدار؛ جابه‌جایی بلوک این مقدار را عوض نمی‌کند */
@@ -136,6 +258,8 @@ export interface CardBlock {
   rect: CardRect;
   color: string;
   opacity: number;
+  /** Soft edge width as a fraction of the block's smaller side; 0 is a hard edge. */
+  feather?: number;
   /** شعاع گوشه نسبت به ضلع کوچک‌تر بلوک (۰ تا ۰٫۵) */
   radius: number;
   shape: CardShapeValue;
@@ -146,6 +270,14 @@ export interface CardBlock {
   icon?: GlyphName;
   fontSize?: number;
   weight?: number;
+  /** دادهٔ editable برای بلوک‌های data-driven؛ فقط برای kindهای مربوط. */
+  chart?: CardChartData;
+  table?: CardTableData;
+  radio?: CardRadioData;
+  toggle?: CardToggleData;
+  progress?: CardProgressData;
+  /** Serializable enter/exit history used to reconstruct collection scrubbing. */
+  collectionTransitions?: CardCollectionTransition[];
 }
 
 export interface CardFrame extends CardRect {
@@ -159,6 +291,8 @@ export interface CardVisualState {
   opacity: number;
   /** شفافیت محتوای داخل کارت؛ بدنه می‌تواند در حالت بسته دیده شود */
   contentOpacity: number;
+  /** Soft edge width relative to the card's smaller side. */
+  feather?: number;
   radius: number;
   shape: CardShapeValue;
   transform: CardTransform3D;
@@ -180,11 +314,13 @@ export type CardMotionProperty =
   | 'color'
   | 'opacity'
   | 'contentOpacity'
+  | 'feather'
   | 'radius'
   | 'shape'
   | 'transform'
   | 'scale'
-  | 'z';
+  | 'z'
+  | 'progress';
 
 export type CardMotionEasing =
   | 'linear'
@@ -214,11 +350,24 @@ export interface CardMotionKeyframe {
   easing?: CardMotionEasing;
 }
 
+export type CardMotionLoopMode = 'once' | 'finite' | 'infinite';
+
+/** Serializable repeat settings; absent loop means the legacy once behavior. */
+export interface CardMotionLoop {
+  mode: CardMotionLoopMode;
+  /** Total number of passes when mode is finite; ignored otherwise. */
+  count: number;
+  /** Reverse alternate passes, producing grow/shrink or up/down motion. */
+  yoyo: boolean;
+}
+
 export interface CardMotionTrack {
   id: string;
-  target: 'card' | 'block';
-  /** شناسهٔ پایدار کارت یا بلوک */
+  target: 'card' | 'block' | 'subpart';
+  /** شناسهٔ پایدار کارت، بلوک یا بلوکِ مالکِ subpart */
   targetId: string;
+  /** برای target: 'subpart'؛ شناسهٔ نقطه/ردیف/سلول */
+  subpartId?: string;
   property: CardMotionProperty;
   /** ثانیه از آغاز صحنه */
   start: number;
@@ -226,6 +375,8 @@ export interface CardMotionTrack {
   duration: number;
   easing: CardMotionEasing;
   keys: CardMotionKeyframe[];
+  /** Optional repeat settings. Once is the default for old project JSON. */
+  loop?: CardMotionLoop;
 }
 
 export interface CardBuilderData {
@@ -878,6 +1029,117 @@ export interface ItemKit {
   exit?: KitExitStep | null;
 }
 
+/* ------------------------------------------------------------------ */
+/* Scene Card Director: reusable cards with scene-local direction      */
+/* ------------------------------------------------------------------ */
+
+export interface CardSceneTextRange {
+  id: string;
+  blockId: string;
+  /** بازهٔ کاراکتری نسبت به متن اصلی بلوک، نه مختصات پیکسلی. */
+  start: number;
+  end: number;
+  /** لنگر اختیاری برای remapping هنگام ویرایش متن. */
+  anchor?: string;
+}
+
+/** منطقهٔ دستی روی تصویر؛ مختصات normalized نسبت به تصویر منبع. */
+export interface CardSceneImageRegion {
+  id: string;
+  blockId: string;
+  rect: CardRect;
+}
+
+export interface CardSceneScroll {
+  from?: CardPoint;
+  to: CardPoint;
+  start?: number;
+  duration: number;
+  easing?: CardMotionEasing;
+}
+
+export interface CardSceneInstance {
+  id: string;
+  cardId: string;
+  /** جای نمونه در مختصات normalized صحنه. */
+  rect: CardRect;
+  z?: number;
+  /** placement کارت در صحنه؛ جدا از camera و motion محلی کارت. */
+  transform?: CardTransform3D;
+  visibility?: { start?: number; end?: number } | null;
+  overrides?: {
+    cardFrames?: { open?: Partial<CardFrame>; closed?: Partial<CardFrame> };
+    blocks?: Record<string, {
+      text?: string;
+      rect?: Partial<CardRect>;
+      color?: string;
+      opacity?: number;
+      feather?: number;
+      transform?: CardTransform3D;
+      collectionTransitions?: CardCollectionTransition[];
+      /** Partial patches are merged over the reusable card, not replaced wholesale. */
+      chart?: Partial<CardChartData>;
+      table?: CardTableData;
+      radio?: Partial<CardRadioData>;
+      toggle?: Partial<CardToggleData>;
+      progress?: Partial<CardProgressData>;
+    }>;
+  };
+  textRanges?: CardSceneTextRange[];
+  imageRegions?: CardSceneImageRegion[];
+  motion?: {
+    clock?: 'scene' | 'instance' | 'beat';
+    start?: number;
+    tracks?: CardMotionTrack[];
+    scroll?: CardSceneScroll;
+  };
+}
+
+export interface CardSceneHighlightCue {
+  id: string;
+  instanceId: string;
+  blockId: string;
+  rangeId?: string;
+  regionId?: string;
+  subpartId?: string;
+  timing: 'afterPrevious' | 'absolute';
+  /** برای timing: 'absolute'، ثانیه از آغاز صحنه (نه از آغاز بیت). */
+  at?: number;
+  /** مدت ظاهرشدن هایلایت. */
+  reveal: number;
+  /** مدت مکث روی همین مورد. */
+  hold: number;
+  out?: number;
+  gap?: number;
+  style?: {
+    color?: string;
+    opacity?: number;
+    radius?: number;
+    thickness?: number;
+    style?: MarkerStyle;
+  };
+  camera?: 'card' | 'target' | 'none';
+  focus?: 'none' | 'dim' | 'blur';
+  focusScope?: 'block' | 'card' | 'scene';
+}
+
+export interface CardSceneBeat {
+  id: string;
+  instanceId: string;
+  start: number;
+  enter: number;
+  hold: number;
+  leave: number;
+  zoom: number;
+  /** چرخش دوربین روزنامه‌ای بر حسب درجه. */
+  rotate?: number;
+  transition?: 'out-in' | 'pan' | 'cut';
+  contentClock?: 'hold' | 'scene' | 'beat';
+  contentDelay?: number;
+  scroll?: CardSceneScroll;
+  cues?: CardSceneHighlightCue[];
+}
+
 export interface BaseScene {
   id: string;
   kind: SceneKind;
@@ -886,6 +1148,11 @@ export interface BaseScene {
    * خالی یعنی صحنهٔ معمولی؛ شناسهٔ کارت در `project.cardBuilder` نگه داشته می‌شود.
    */
   cardBuilderId?: string;
+  /** نسخه‌های چندکارتی و direction timeline؛ نبودنشان رفتار legacy را حفظ می‌کند. */
+  cardInstances?: CardSceneInstance[];
+  cardBeats?: CardSceneBeat[];
+  /** هایلایت‌های سراسری؛ برای overlap و absolute timing روی چند بیت. */
+  cardCues?: CardSceneHighlightCue[];
   /** انیمیشن آماده‌ی ورود صحنه (از ۱٫۸۶٫۰). خالی = همان رفتار قبلی. */
   enter?: SceneAnim | null;
   /** انیمیشن آماده‌ی خروج صحنه. خالی = همان رفتار قبلی. */
@@ -1157,7 +1424,12 @@ export interface OrgScene extends BaseScene {
 
 export interface BulletsScene extends BaseScene {
   kind: 'bullets';
+  /** متنِ موردها؛ شکل legacy پروژه‌های قدیمی حفظ می‌شود. */
   bullets: string[];
+  /** شناسهٔ پایدارِ هر مورد، هم‌اندازهٔ `bullets`. نبودن = IDهای deterministic fallback. */
+  bulletIds?: string[];
+  /** تاریخچهٔ افزودن/حذف برای ورود/خروج و scrub به عقب. */
+  bulletTransitions?: BulletCollectionTransition[];
 }
 
 export interface StatsScene extends BaseScene {

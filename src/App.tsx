@@ -3503,6 +3503,7 @@ export default function App() {
               onImportJson={importJson}
               onNotify={showToast}
               onClose={() => setTab('scene')}
+              sceneTime={playheadRef.current}
             />
           ) : null}
           {tab !== 'cards' || present ? (
