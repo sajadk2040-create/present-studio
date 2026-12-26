@@ -1,5 +1,7 @@
 import { toFa } from '../lib/timeline';
+import type { AspectId } from '../lib/aspect';
 import { CanvasPopover } from './CanvasUi';
+import { RedoIcon, UndoIcon } from './icons';
 
 export interface StageToolbarProps {
   /** شناسه‌ی آیتم انتخاب‌شده، برای متن راهنما */
@@ -10,6 +12,12 @@ export interface StageToolbarProps {
   selectionCanDrag?: boolean;
   onAlign?: (mode: 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY') => void;
   onDistribute?: (axis: 'x' | 'y') => void;
+  aspect?: AspectId;
+  onAspectChange?: (aspect: AspectId) => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 const ALIGN_MODES = [
@@ -38,9 +46,26 @@ export function StageToolbar({
   selectionCanDrag = true,
   onAlign,
   onDistribute,
+  aspect = 'wide',
+  onAspectChange,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
 }: StageToolbarProps) {
   return (
     <div className="stage-toolbar" dir="rtl">
+      <div className="stage-toolbar-group stage-history-controls" role="group" aria-label="تاریخچهٔ ویرایش">
+        <button type="button" className="icon-btn" aria-label="واگرد" title="واگرد (Ctrl/Cmd+Z)" disabled={!canUndo || !onUndo} onClick={onUndo}><UndoIcon size={15} /></button>
+        <button type="button" className="icon-btn" aria-label="دوباره" title="دوباره (Ctrl/Cmd+Shift+Z)" disabled={!canRedo || !onRedo} onClick={onRedo}><RedoIcon size={15} /></button>
+      </div>
+      {onAspectChange ? (
+        <div className="stage-toolbar-group stage-aspect-controls" role="group" aria-label="نسبت تصویر">
+          {([['wide', 'افقی'], ['vertical', 'عمودی'], ['square', 'مربع']] as const).map(([id, label]) => (
+            <button key={id} type="button" className={`chip-btn${aspect === id ? ' is-active' : ''}`} aria-pressed={aspect === id} data-aspect={id} onClick={() => onAspectChange(id)}>{label}</button>
+          ))}
+        </div>
+      ) : null}
       {/*
         کلیدِ «نمایشِ دستگیره‌ها» حذف شد (۲٫۱٫۰): خواستهٔ کاربر «دکمهٔ بالای
         صفحهٔ نمایش (دستگیره‌ها) حذف شود». دستگیره‌ها فقط وقتی می‌آیند که کاربر

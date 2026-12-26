@@ -611,6 +611,25 @@ button {
 .stage-selection-handle.is-sw { bottom: -5px; left: -5px; }
 .stage-selection-handle.is-w { top: calc(50% - 5px); left: -5px; }
 
+.stage-selection-box.is-rotated { animation: none; }
+
+.stage-selection-rotate-handle {
+  position: absolute;
+  top: -25px;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--accent-a95);
+  border-radius: 50%;
+  background: var(--chrome-solid);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+
+.stage-selection-rotate-handle:active { cursor: grabbing; }
+
 .stage-frame {
   position: relative;
   width: 100%;
@@ -13246,6 +13265,11 @@ body.is-scene-dragging * {
   stroke-dasharray: 7 4;
   vector-effect: non-scaling-stroke;
   pointer-events: none;
+}
+
+.card-canvas-selection-outline.is-multi {
+  stroke-dasharray: 3 4;
+  opacity: 0.65;
 }
 
 .card-canvas-handle {

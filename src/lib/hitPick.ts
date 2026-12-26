@@ -17,11 +17,30 @@ export interface HitBox {
   w: number;
   h: number;
   ratio?: number;
+  /** زاویهٔ چرخش حول مرکز کادر، بر حسب درجه */
+  rotation?: number;
 }
 
 export interface HitPoint {
   x: number;
   y: number;
+}
+
+/** نقطه را به فضای محلیِ کادرِ چرخانده برمی‌گرداند. */
+export function hitLocalPoint(hit: HitBox, point: HitPoint): HitPoint {
+  const degrees = Number(hit.rotation ?? 0);
+  if (!Number.isFinite(degrees) || Math.abs(degrees) < 0.001) return point;
+  const angle = (degrees * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const cx = hit.x + hit.w / 2;
+  const cy = hit.y + hit.h / 2;
+  const dx = point.x - cx;
+  const dy = point.y - cy;
+  return {
+    x: cx + dx * cos + dy * sin,
+    y: cy - dx * sin + dy * cos,
+  };
 }
 
 /** آخرین ناحیهٔ ثبت‌شده‌ای که نقطه داخلش است؛ بدون ناحیه `null`. */
@@ -33,7 +52,7 @@ export function pickHit(
   for (let index = hits.length - 1; index >= 0; index -= 1) {
     const hit = hits[index];
     if (skip && hit.id === skip) continue;
-    const current = typeof point === 'function' ? point(hit) : point;
+    const current = hitLocalPoint(hit, typeof point === 'function' ? point(hit) : point);
     if (
       current.x < hit.x ||
       current.x > hit.x + hit.w ||

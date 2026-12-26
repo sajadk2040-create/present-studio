@@ -145,6 +145,20 @@ export const CopyIcon = (props: IconProps) => (
   </Base>
 );
 
+export const UndoIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="M9 7 4 12l5 5" />
+    <path d="M4 12h9a6 6 0 0 1 6 6v1" />
+  </Base>
+);
+
+export const RedoIcon = (props: IconProps) => (
+  <Base {...props}>
+    <path d="m15 7 5 5-5 5" />
+    <path d="M20 12h-9a6 6 0 0 0-6 6v1" />
+  </Base>
+);
+
 export const UpIcon = (props: IconProps) => (
   <Base {...props}>
     <path d="m6 14 6-6 6 6" />

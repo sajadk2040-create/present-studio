@@ -64,6 +64,29 @@ export function itemScaleOf(scene: Scene, index: number): number {
   return Math.min(3, Math.max(0.3, value));
 }
 
+/** زاویهٔ چرخش هر آیتم، بر حسب درجه و حول مرکز همان آیتم. */
+export function itemRotationOf(scene: Scene, index: number): number {
+  const value = Number(scene.itemRotation?.[index]);
+  return Number.isFinite(value) ? Math.min(180, Math.max(-180, value)) : 0;
+}
+
+/** نوشتنِ چرخش بدون از بین بردنِ مقادیر دیگر آیتم‌ها. */
+export function withItemRotation(scene: Scene, index: number, rotation: number): Scene {
+  const count = Math.max(index + 1, itemCount(scene), 1);
+  const list: (number | null)[] = Array.from({ length: count }, (_, cursor) => {
+    const value = Number(scene.itemRotation?.[cursor]);
+    return Number.isFinite(value) && Math.abs(value) > 0.001
+      ? Math.min(180, Math.max(-180, value))
+      : null;
+  });
+  const tidy = Math.min(180, Math.max(-180, rotation));
+  list[index] = Math.abs(tidy) < 0.001 ? null : Number(tidy.toFixed(2));
+  return {
+    ...scene,
+    itemRotation: list.some((entry) => entry !== null) ? list : null,
+  } as Scene;
+}
+
 /** نوشتنِ بزرگیِ یک آیتم؛ ۱ یعنی برگشتن به اندازهٔ عادی */
 export function withItemScale(scene: Scene, index: number, scale: number): Scene {
   const count = Math.max(index + 1, itemCount(scene), 1);
