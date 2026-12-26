@@ -19,7 +19,7 @@
 | فاز | issue | وضعیت فعلی | معیار خروج |
 | --- | --- | --- | --- |
 | ۱ — پایه و چیدمان | SAJ-6 | **Done در Linear؛ کد و آزمون‌های قبلی سبز، اما PR #9 هنوز باز است** | layout مستقل، resize پنل با min/max/reset/persistence، DirectEditController و عدم پرش stage |
-| ۲ — طراحی مستقیم و inline | SAJ-5 | **Validated در working tree؛ پذیرش کاربر هنوز ثبت نشده** | انتخاب، move/resize/rotate، گروه و تراز/توزیع برای صحنه و کارت، inline متن، undo/redo، نسبت‌های افقی/عمودی/مربع و persistence |
+| ۲ — طراحی مستقیم و inline | SAJ-5 | **Validated و منتشرشده در PR #9؛ پذیرش کاربر هنوز ثبت نشده** | انتخاب، move/resize/rotate، گروه و تراز/توزیع برای صحنه و کارت، inline متن، undo/redo، نسبت‌های افقی/عمودی/مربع و persistence |
 | ۳ — جدول مستقیم روی بوم | SAJ-7 | **Todo / پیاده‌سازی نشده** | ویرایش content و عنوان ستون، افزودن/حذف row/column، Tab/Shift+Tab، Enter/Esc، paste، undo/redo و یکسان‌شدن scene/card/export |
 
 ### ۳. کارهای انجام‌شده و ثبت‌شده
@@ -27,9 +27,9 @@
 - PR #1 تا #8: زیرساخت CI و guardها، منتشرکردن خطای fa-tts، Card Builder و motion editor، propagation تم و migration رنگ، دستگیره‌های شکل/گوشه، و تثبیت floating settings.
 - PR #9: تثبیت layout و اضافهٔ `WorkspaceLayout`، `useWorkspaceLayout` و `DirectEditController` با commitهای `de53538` و `1c83064`.
 - فاز ۱: resize پنل با drag/reset/persistence و command shared برای move/resize/rotate/corner/edit-text؛ گزارش قبلی Browser QA `80/80` و check/build سبز بوده است.
-- فاز ۲ — پیاده‌سازی در working tree: `useProjectHistory` با transaction و حد ۸۰ entry، مدل `itemRotation`، مقیاس/چرخش spatial، دستگیرهٔ rotate، حرکت کیبورد، کنترل‌های history/aspect، multi-selection و align/distribute روی sampled card blocks.
+- فاز ۲ — پیاده‌سازی و ثبت در PR #9: `useProjectHistory` با transaction و حد ۸۰ entry، مدل `itemRotation`، مقیاس/چرخش spatial، دستگیرهٔ rotate، حرکت کیبورد، کنترل‌های history/aspect، multi-selection و align/distribute روی sampled card blocks.
 - هندسه و interact: rotated hit-testing و selection overlay، inverse drag basis برای spatial، suppressionِ click پس از resize/rotate و حذف handles از item قفل در probeها بررسی شد.
-- اعتبارسنجی نهایی: `npm run check` exit 0 و `card:check` نتیجهٔ `110/110`؛ Browser QA `80/80` در `/tmp/browser-qa-phase2-final/report.json`؛ `npm run build` exit 0.
+- اعتبارسنجی نهایی: `npm run check` exit 0 و `card:check` نتیجهٔ `110/110`؛ Browser QA `80/80` در `/tmp/browser-qa-phase2-final/report.json`؛ `npm run build` exit 0؛ CI مربوط به PR #9 نیز `pass` شد.
 - probeهای واقعی Chromium: card multi-select/group/inline/history/aspect/reload؛ spatial rotated hit/drag/lock/history/reload؛ scene inline/resize/rotate/history/reload. این نتایج acceptance کاربر را جایگزین نمی‌کند.
 - محدودیت نریشن: model محلی آفلاین با `Failed to fetch` متوقف شد؛ mocked browser speech فقط transport را ثابت می‌کند و real audio یا full pause/resume تأیید نشده است.
 
