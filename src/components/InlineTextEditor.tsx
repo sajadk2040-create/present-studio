@@ -47,7 +47,8 @@ export function InlineTextEditor({
   useEffect(() => {
     const node = firstRef.current;
     if (!node) return;
-    node.focus();
+    // بازکردنِ پنل نباید با اسکرولِ خودکارِ مرورگر، قابِ بوم را جابه‌جا کند.
+    node.focus({ preventScroll: true });
     node.select();
   }, [focusKey]);
 
