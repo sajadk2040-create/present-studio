@@ -11232,6 +11232,9 @@ body.is-scene-dragging * {
   align-items: center;
   gap: 8px;
   align-self: center;
+  /* Keep the stage below the status row fixed while busy/error content
+     changes height; otherwise an inline editor moves with the canvas. */
+  min-height: 54px;
   max-width: min(620px, 100%);
   padding: 6px 12px;
   margin-bottom: 6px;
