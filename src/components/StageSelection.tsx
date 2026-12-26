@@ -1,4 +1,5 @@
-import type { StageDirectBox, StageDirectHandle } from '../lib/stageDirect';
+import type { AspectId } from '../lib/aspect';
+import { sceneBoxToFramePercent, type StageDirectBox, type StageDirectHandle } from '../lib/stageDirect';
 
 /**
  * کادرِ انتخابِ المانِ روی بوم (۲٫۰٫۶۰، دستگیره‌های تغییرِ اندازه ۲٫۱٫۳).
@@ -33,15 +34,13 @@ const HANDLE_SIGN: Record<SelectionHandle, { x: number; y: number }> = {
   w: { x: -1, y: 0 },
 };
 
-/** مقیاسِ مختصاتِ صحنه؛ رندرر همه‌ی کادرها را در ۱۶۰۰×۹۰۰ می‌دهد */
-const STAGE_W = 1600;
-const STAGE_H = 900;
-
 export function StageSelection({
   boxes,
   onResize,
+  aspect = 'wide',
 }: {
   boxes: StageSelectionBox[];
+  aspect?: AspectId;
   /**
    * تغییرِ اندازهٔ المان؛ `factor` نسبت به شروعِ کشیدن و `done` در رهاکردن.
    * دستگیره و کادرِ شروع هم ارسال می‌شوند تا لبهٔ مقابل ثابت بماند.
@@ -58,6 +57,7 @@ export function StageSelection({
   return (
     <div className="stage-selection">
       {boxes.map((box) => {
+        const frameBox = sceneBoxToFramePercent(box, aspect);
         /**
          * کشیدنِ دستگیره = تغییرِ اندازه (نه جابه‌جایی). فاکتور از نسبتِ
          * فاصلهٔ اشاره‌گر به مرکز حساب می‌شود؛ برای گوشه‌ها میانگینِ دو محور
@@ -103,10 +103,10 @@ export function StageSelection({
             key={box.id}
             className={`stage-selection-box${box.resizable === false ? ' is-plain' : ''}`}
             style={{
-              left: `${(box.x / STAGE_W) * 100}%`,
-              top: `${(box.y / STAGE_H) * 100}%`,
-              width: `${(box.w / STAGE_W) * 100}%`,
-              height: `${(box.h / STAGE_H) * 100}%`,
+              left: `${frameBox.left}%`,
+              top: `${frameBox.top}%`,
+              width: `${frameBox.width}%`,
+              height: `${frameBox.height}%`,
             }}
           >
             {(box.resizable === false ? [] : HANDLES).map((handle) => (

@@ -41,7 +41,10 @@ import type {
 } from '../types';
 import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeCardChoreo } from './cardChoreo';
-import { normalizeCardBuilder, normalizeCardTemplates } from './cardMotion';
+import { compactCardBuilder, normalizeCardBuilder, normalizeCardTemplates } from './cardMotion';
+import { normalizeCardDirector } from './sceneDirector';
+import { normalizeBulletScene } from './bulletCollections';
+import { migrateLegacyCardTheme } from './projectTheme';
 import { normalizeChoreo, normalizeSceneAnim } from './anim';
 import {
   ITEM_TIMING_MAX,
@@ -869,6 +872,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
         ...(typeof scene.cardBuilderId === 'string' && scene.cardBuilderId
           ? { cardBuilderId: scene.cardBuilderId }
           : {}),
+        ...normalizeCardDirector(scene),
         title: scene.title ?? '',
         subtitle: scene.subtitle ?? '',
         narration: scene.narration ?? '',
@@ -1251,14 +1255,16 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
             },
           } as ChartScene;
         }
-        case 'bullets':
+        case 'bullets': {
+          const bullets = normalizeBulletScene(scene as BulletsScene);
           return {
             ...base,
             kind: 'bullets',
-            bullets: Array.isArray((scene as BulletsScene).bullets)
-              ? (scene as BulletsScene).bullets
-              : [],
+            bullets: bullets.bullets,
+            bulletIds: bullets.bulletIds,
+            bulletTransitions: bullets.bulletTransitions,
           } as BulletsScene;
+        }
         case 'trail':
           return {
             ...base,
@@ -1332,7 +1338,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
       }
     });
 
-  return {
+  const normalized = {
     ...fallback,
     ...input,
     version: 2,
@@ -1371,6 +1377,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
       : [],
     scenes: normalizedScenes.length ? normalizedScenes : fallback.scenes,
   } as Project;
+  return migrateLegacyCardTheme(normalized);
 }
 
 /**
@@ -1582,9 +1589,19 @@ export function loadStoredProject(fallback: Project): { project: Project; restor
   }
 }
 
+/** Serialize a project with reusable placements stored as references rather
+ * than duplicated effective block snapshots.  Import normalization expands
+ * those references again, so old and new JSON remain interoperable. */
+export function serializeProject(project: Project, space?: string | number): string {
+  return JSON.stringify({
+    ...project,
+    ...(project.cardBuilder ? { cardBuilder: compactCardBuilder(project.cardBuilder) } : {}),
+  }, null, space);
+}
+
 export function storeProject(project: Project): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+    localStorage.setItem(STORAGE_KEY, serializeProject(project));
   } catch {
     /* حافظه پر است یا دسترسی نداریم */
   }

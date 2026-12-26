@@ -1,0 +1,613 @@
+/**
+ * Browser QA for the reusable-card flow and cross-aspect rendering.
+ *
+ * Optional; deliberately not part of `npm run check` (CI stays browser-free).
+ * Required environment:
+ *   BASE_URL=http://your-vite-dev-server
+ *   CHROMIUM_EXECUTABLE_PATH=/path/to/chromium
+ * Optional:
+ *   SCREENSHOT_DIR=/path/to/output   (default: proof/browser-qa, git-ignored)
+ *
+ * BASE_URL must point to the Vite dev server for the native canvas checks;
+ * the app itself never needs to call localhost. Known external map/TTS asset
+ * failures are reported separately; local console, page and request errors fail.
+ */
+import { chromium } from 'playwright-core';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+const baseUrl = process.env.BASE_URL?.trim();
+const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH?.trim();
+if (!baseUrl) throw new Error('BASE_URL is required (Vite dev-server origin for full QA).');
+if (!executablePath) throw new Error('CHROMIUM_EXECUTABLE_PATH is required for this optional browser QA.');
+
+const outputDir = process.env.SCREENSHOT_DIR
+  ? path.resolve(process.env.SCREENSHOT_DIR)
+  : path.resolve('proof/browser-qa');
+await mkdir(outputDir, { recursive: true });
+
+const checks = [];
+const screenshots = [];
+const metrics = {};
+const browserErrors = [];
+let browserErrorCount = 0;
+const externalAssetErrors = new Map();
+const externalAssetErrorSamples = [];
+let mockedExternalTiles = 0;
+const EXTERNAL_TILE_HOSTS = new Set([
+  'server.arcgisonline.com',
+  'tile.openstreetmap.de',
+  'tile.openstreetmap.org',
+  'basemaps.cartocdn.com',
+]);
+const EXTERNAL_ASSET_HOSTS = new Set([
+  ...EXTERNAL_TILE_HOSTS,
+  'huggingface.co',
+  'cdnjs.cloudflare.com',
+  'cdn.jsdelivr.net',
+  'router.project-osrm.org',
+  'routing.openstreetmap.de',
+]);
+const EXTERNAL_TILE_SUFFIXES = [
+  '.tile.openstreetmap.fr',
+  '.tile.openstreetmap.org',
+  '.basemaps.cartocdn.com',
+];
+function isExternalTileHost(host) {
+  return EXTERNAL_TILE_HOSTS.has(host) || EXTERNAL_TILE_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+function isExternalAssetHost(host) {
+  return EXTERNAL_ASSET_HOSTS.has(host) || isExternalTileHost(host);
+}
+// A transparent pixel keeps this card-focused QA offline and deterministic.
+// It is a test-route mock only; application source and map behavior are untouched.
+const TRANSPARENT_PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+  checks.push(message);
+  console.log(`✓ ${message}`);
+}
+function near(a, b, epsilon = 1e-9) {
+  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= epsilon;
+}
+function externalAssetHost(rawUrl) {
+  try {
+    const host = new URL(rawUrl).hostname;
+    return isExternalAssetHost(host) ? host : null;
+  } catch {
+    return null;
+  }
+}
+function recordExternalAssetError(url, text) {
+  const host = externalAssetHost(url) ?? 'unknown-external-asset';
+  externalAssetErrors.set(host, (externalAssetErrors.get(host) ?? 0) + 1);
+  if (externalAssetErrorSamples.length < 8) externalAssetErrorSamples.push({ host, url, text });
+}
+function builderOf(json) {
+  return json.cardBuilder ?? json.project?.cardBuilder ?? json.data?.cardBuilder;
+}
+function cardWithSource(builder, sourceId) {
+  return builder?.cards?.find((card) => card.blocks?.some((block) => block.sourceId === sourceId));
+}
+async function makePage(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    acceptDownloads: true,
+  });
+  await context.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (isExternalTileHost(url.hostname)) {
+      mockedExternalTiles += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        headers: { 'access-control-allow-origin': '*' },
+        body: TRANSPARENT_PIXEL,
+      });
+      return;
+    }
+    await route.continue();
+  });
+  const page = await context.newPage();
+  const recordLocalError = (message) => {
+    browserErrorCount += 1;
+    if (browserErrors.length < 50) browserErrors.push(message);
+  };
+  page.on('pageerror', (error) => recordLocalError(`pageerror: ${String(error)}`));
+  page.on('requestfailed', (request) => {
+    const host = externalAssetHost(request.url());
+    if (host) {
+      recordExternalAssetError(request.url(), request.failure()?.errorText ?? 'request failed');
+      return;
+    }
+    recordLocalError(`requestfailed: ${request.url()} (${request.failure()?.errorText ?? 'unknown'})`);
+  });
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    const host = externalAssetHost(message.location().url);
+    if (host && /(?:Failed to load resource|net::ERR_|net::)/.test(message.text())) {
+      recordExternalAssetError(message.location().url, message.text());
+      return;
+    }
+    recordLocalError(`console: ${message.text()} [${message.location().url || 'inline'}]`);
+  });
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'کارت‌ها', exact: true }).waitFor({ state: 'visible' });
+  return { context, page };
+}
+async function click(page, name, exact = true) {
+  const button = page.getByRole('button', { name, exact });
+  await button.first().waitFor({ state: 'visible' });
+  await button.first().click();
+}
+async function openSelectionInspector(page) {
+  const inspector = page.locator('.card-canvas-inspector');
+  // Insertion now opens the inspector for immediate editing.  Keep the
+  // toolbar's toggle behavior, but don't accidentally close it in QA.
+  if (await inspector.count() === 0) await click(page, 'تنظیمات انتخاب');
+  await inspector.waitFor({ state: 'visible' });
+}
+async function addCardBlock(page, label) {
+  const root = page.locator('.card-canvas-add-blocks');
+  await root.locator('.canvas-popover-trigger').click();
+  const choice = root.locator('.canvas-element-choice').filter({ hasText: label }).first();
+  await choice.waitFor({ state: 'visible' });
+  await choice.click();
+}
+async function openCardsEditor(page) {
+  await click(page, 'کارت‌ها');
+  await click(page, /ساخت کارت تازه/, false);
+}
+async function downloadJson(page) {
+  const pending = page.waitForEvent('download');
+  await click(page, 'JSON');
+  const download = await pending;
+  const file = await download.path();
+  if (!file) throw new Error('JSON download has no local path.');
+  return JSON.parse(await readFile(file, 'utf8'));
+}
+async function screenshot(page, name) {
+  const file = path.join(outputDir, name);
+  await page.locator('.card-canvas-canvas').screenshot({ path: file });
+  screenshots.push(file);
+  return file;
+}
+
+async function reusableTextScenario(browser) {
+  const { context, page } = await makePage(browser);
+  try {
+    await openCardsEditor(page);
+    await addCardBlock(page, 'متن');
+    await page.locator('.card-canvas-library > summary').click();
+    await click(page, 'ذخیرهٔ بلوک انتخابی به‌عنوان منبع');
+    await page.getByLabel('درج منبع قابل استفاده مجدد').selectOption({ label: 'متن مشترک' });
+
+    const sourceDetails = page.locator('.card-canvas-reusable-item').first();
+    await sourceDetails.locator('> summary').click();
+    const sourceBody = sourceDetails.locator('.card-canvas-reusable-item-body');
+    await sourceBody.getByLabel('نام منبع').fill('منبع مشترک آزمایشی');
+    await sourceBody.getByLabel('متن تعریف منبع').fill('متن به‌روز منبع');
+    await page.waitForTimeout(150);
+
+    // Select the inserted reference explicitly, rather than relying on the
+    // previously selected source block.
+    const referenceButtons = page.locator('.card-canvas-block-rail button').filter({ hasText: 'مرجع' });
+    await referenceButtons.last().click();
+    await openSelectionInspector(page);
+    const before = builderOf(await downloadJson(page));
+    const beforeItem = before.reusableItems.find((item) => item.name === 'منبع مشترک آزمایشی');
+    check(Boolean(beforeItem), 'source definition is saved in the project JSON');
+    const beforeCard = cardWithSource(before, beforeItem.id);
+    const beforePlacement = beforeCard.blocks.filter((block) => block.sourceId === beforeItem.id).at(-1);
+    check(Boolean(beforePlacement), 'reusable reference is inserted as a card block');
+
+    const inspector = page.locator('.card-canvas-inspector');
+    await inspector.getByLabel('X (%)', { exact: true }).fill('37');
+    await page.waitForTimeout(100);
+    await inspector.getByLabel('اندازه قلم (%)', { exact: true }).fill('11');
+    await page.waitForTimeout(150);
+    await screenshot(page, 'reusable-text.png');
+
+    const after = builderOf(await downloadJson(page));
+    const afterItem = after.reusableItems.find((item) => item.id === beforeItem.id);
+    const afterCard = cardWithSource(after, beforeItem.id);
+    const afterPlacement = afterCard.blocks.filter((block) => block.sourceId === beforeItem.id).at(-1);
+    check(afterItem.definition.text === 'متن به‌روز منبع', 'source text update is preserved');
+    check(JSON.stringify(afterItem.definition) === JSON.stringify(beforeItem.definition), 'instance edits do not mutate the source definition');
+    check(near(afterPlacement.overrides?.rect?.x, 0.37), 'rectangle override belongs only to the selected instance');
+    check(near(afterPlacement.overrides?.fontSize, 0.11), 'font override belongs only to the selected instance');
+    check(beforePlacement.sourceId === afterPlacement.sourceId, 'source/alias identity remains stable');
+    metrics.reusableText = {
+      sourceId: beforeItem.id,
+      sourceText: afterItem.definition.text,
+      overrides: afterPlacement.overrides,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+async function openReusableDetails(page, index) {
+  const details = page.locator('.card-canvas-reusable-item').nth(index);
+  if (!(await details.evaluate((element) => element.open))) {
+    await details.locator('> summary').click();
+  }
+  return details;
+}
+
+async function aliasUiScenario(browser) {
+  const { context, page } = await makePage(browser);
+  try {
+    await openCardsEditor(page);
+    const addText = () => addCardBlock(page, 'متن');
+    await addText();
+    await page.locator('.card-canvas-library > summary').click();
+    await click(page, 'ذخیرهٔ بلوک انتخابی به‌عنوان منبع');
+    await addText();
+    await click(page, 'ذخیرهٔ بلوک انتخابی به‌عنوان منبع');
+
+    const items = page.locator('.card-canvas-reusable-item');
+    check(await items.count() === 2, 'two reusable text sources are available for alias QA');
+    const first = await openReusableDetails(page, 0);
+    await first.locator('.card-canvas-reusable-item-body').getByLabel('نام منبع').fill('منبع A');
+    const second = await openReusableDetails(page, 1);
+    await second.locator('.card-canvas-reusable-item-body').getByLabel('نام منبع').fill('منبع B');
+    await second.getByLabel('ساخت alias برای منبع B').selectOption({ label: 'منبع A' });
+    await page.waitForTimeout(120);
+
+    let builder = builderOf(await downloadJson(page));
+    const sourceA = builder.reusableItems.find((item) => item.name === 'منبع A');
+    const sourceB = builder.reusableItems.find((item) => item.name === 'منبع B');
+    check(Boolean(sourceA && sourceB), 'both named sources survive the alias UI flow');
+    check(sourceB.definition.sourceId === sourceA.id, 'alias definition points to the canonical source');
+    check(await page.locator('.card-canvas-reusable-warnings').count() === 0, 'alias UI reports no broken reference or cycle');
+
+    await page.getByLabel('درج منبع قابل استفاده مجدد').selectOption({ label: 'منبع B' });
+    await page.locator('.card-canvas-block-rail button').filter({ hasText: 'مرجع' }).last().click();
+    await openSelectionInspector(page);
+    const beforeOverride = builderOf(await downloadJson(page));
+    const beforeA = beforeOverride.reusableItems.find((item) => item.id === sourceA.id);
+    const beforeB = beforeOverride.reusableItems.find((item) => item.id === sourceB.id);
+    const inspector = page.locator('.card-canvas-inspector');
+    await inspector.getByLabel('X (%)', { exact: true }).fill('42');
+    await page.waitForTimeout(80);
+    await inspector.getByLabel('اندازه قلم (%)', { exact: true }).fill('9');
+    await page.waitForTimeout(120);
+    await screenshot(page, 'reusable-alias.png');
+
+    builder = builderOf(await downloadJson(page));
+    const afterA = builder.reusableItems.find((item) => item.id === sourceA.id);
+    const afterB = builder.reusableItems.find((item) => item.id === sourceB.id);
+    const aliasPlacement = builder.cards
+      .flatMap((card) => card.blocks)
+      .filter((block) => block.sourceId === sourceB.id)
+      .at(-1);
+    check(Boolean(aliasPlacement), 'alias can be inserted as a card reference');
+    check(near(aliasPlacement.overrides?.rect?.x, 0.42), 'alias rectangle override is stored on the instance');
+    check(near(aliasPlacement.overrides?.fontSize, 0.09), 'alias font override is stored on the instance');
+    check(JSON.stringify(afterA.definition) === JSON.stringify(beforeA.definition), 'alias instance edit leaves canonical source unchanged');
+    check(JSON.stringify(afterB.definition) === JSON.stringify(beforeB.definition), 'alias instance edit leaves alias definition unchanged');
+    check(afterB.definition.sourceId === sourceA.id, 'alias edge remains intact after instance override');
+    metrics.aliasUi = {
+      sourceAId: sourceA.id,
+      sourceBId: sourceB.id,
+      aliasSourceId: afterB.definition.sourceId,
+      placementOverrides: aliasPlacement.overrides,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+async function nativeFrameScenario(browser) {
+  const { context, page } = await makePage(browser);
+  try {
+    const result = await page.evaluate(async () => {
+      const motion = await import('/src/lib/cardMotion.ts');
+      const renderer = await import('/src/lib/cardRenderer.ts');
+      await document.fonts.ready;
+
+      const sourceFrame = { width: 1280, height: 684 };
+      const sourceBlock = motion.normalizeBlock({
+        id: 'native-source-block',
+        kind: 'text',
+        text: 'Native reusable text',
+        rect: { x: 0.1, y: 0.2, width: 0.5, height: 0.25 },
+        fontSize: 0.08,
+        opacity: 0.85,
+      }, 0);
+      const source = motion.createReusableItem(sourceBlock, 'Native source', sourceFrame);
+      const sourceDefinitionSnapshot = JSON.stringify(source.definition);
+      const aliasSeed = motion.createReusableItem(
+        { ...sourceBlock, id: 'native-alias-seed' },
+        'Native alias',
+        sourceFrame,
+      );
+      const alias = motion.aliasReusableItem(aliasSeed, source, [source, aliasSeed]);
+      if (!alias) throw new Error('Could not create the native alias fixture.');
+      const items = [source, alias];
+
+      const makeCard = (aspect = 'wide') => {
+        const base = motion.defaultCard(aspect);
+        return motion.normalizeCard({
+          ...base,
+          initial: 'open',
+          blocks: [],
+          open: { ...base.open, contentOpacity: 1 },
+          closed: { ...base.closed, contentOpacity: 0.2 },
+        });
+      };
+      const insert = (card, item, aspect = 'wide') => motion.insertReusableItem(
+        card,
+        item,
+        items,
+        motion.aspectSize(aspect),
+      );
+      const render = (card, aspect = 'wide', state = 'open') => {
+        const frame = motion.aspectSize(aspect);
+        const canvas = document.createElement('canvas');
+        canvas.width = frame.width;
+        canvas.height = frame.height;
+        const ctx = canvas.getContext('2d');
+        renderer.renderCardFrame(ctx, card, [], [], 0, frame, {
+          background: false,
+          baseState: state,
+          reusableItems: items,
+        });
+        return {
+          data: canvas.toDataURL('image/png'),
+          width: canvas.width,
+          height: canvas.height,
+          pixels: ctx.getImageData(0, 0, canvas.width, canvas.height).data,
+        };
+      };
+      const compare = (a, b) => {
+        let differentChannels = 0;
+        let maxChannelDelta = 0;
+        for (let index = 0; index < a.pixels.length; index += 1) {
+          const delta = Math.abs(a.pixels[index] - b.pixels[index]);
+          if (delta) {
+            differentChannels += 1;
+            maxChannelDelta = Math.max(maxChannelDelta, delta);
+          }
+        }
+        return { differentChannels, maxChannelDelta, equal: a.data === b.data };
+      };
+
+      const wideSource = insert(makeCard(), source);
+      const wideAlias = insert(makeCard(), alias);
+      const wideSourceFrame = render(wideSource.card);
+      const wideAliasFrame = render(wideAlias.card);
+      const aliasComparison = compare(wideSourceFrame, wideAliasFrame);
+
+      const vertical = insert(makeCard('vertical'), source, 'vertical');
+      const verticalFrame = render(vertical.card, 'vertical');
+      const resolvedVertical = motion.resolveCardBlock(vertical.block, items);
+      const verticalLogical = motion.aspectSize('vertical');
+      const targetWidth = vertical.card.open.frame.width * verticalLogical.width;
+      const targetHeight = vertical.card.open.frame.height * verticalLogical.height;
+      const sourceRatio = (sourceBlock.rect.width * sourceFrame.width)
+        / (sourceBlock.rect.height * sourceFrame.height);
+      const targetRatio = (resolvedVertical.rect.width * targetWidth)
+        / (resolvedVertical.rect.height * targetHeight);
+
+      // Updating the canonical source must flow through the alias without
+      // changing the alias's local placement or source identity.
+      const updatedSource = {
+        ...source,
+        definition: { ...source.definition, text: 'Updated native text' },
+      };
+      const resolvedAlias = motion.resolveCardBlock(alias.definition, [updatedSource, alias]);
+
+      // Two instances of one source deliberately receive different local
+      // rectangle and font values; neither edit may mutate the definition.
+      const firstInsert = insert(makeCard(), source);
+      const first = motion.updateBlock(firstInsert.card, firstInsert.block.id, {
+        rect: { ...firstInsert.block.rect, x: 0.08 },
+        fontSize: 0.06,
+      });
+      const secondInsert = insert(makeCard(), source);
+      const second = motion.updateBlock(secondInsert.card, secondInsert.block.id, {
+        rect: { ...secondInsert.block.rect, x: 0.5 },
+        fontSize: 0.12,
+      });
+      const firstResolved = motion.resolveCardBlock(
+        first.blocks.find((block) => block.sourceId === source.id),
+        items,
+      );
+      const secondResolved = motion.resolveCardBlock(
+        second.blocks.find((block) => block.sourceId === source.id),
+        items,
+      );
+      const firstFrame = render(first);
+      const secondFrame = render(second);
+      const instanceComparison = compare(firstFrame, secondFrame);
+
+      // Keep every other visual property identical so this pair isolates
+      // content opacity rather than frame position or card color.
+      const opacityCard = makeCard();
+      opacityCard.blocks = [firstInsert.block];
+      opacityCard.closed = { ...opacityCard.open, contentOpacity: 0.2 };
+      const opacityOpen = render(opacityCard, 'wide', 'open');
+      const opacityClosed = render(opacityCard, 'wide', 'closed');
+      const opacityComparison = compare(opacityOpen, opacityClosed);
+      let openRed = 0;
+      let closedRed = 0;
+      const pixelCount = opacityOpen.pixels.length / 4;
+      for (let index = 0; index < opacityOpen.pixels.length; index += 4) {
+        openRed += opacityOpen.pixels[index];
+        closedRed += opacityClosed.pixels[index];
+      }
+
+      return {
+        frames: [
+          { name: 'native-wide-source.png', ...wideSourceFrame, pixels: undefined },
+          { name: 'native-wide-alias.png', ...wideAliasFrame, pixels: undefined },
+          { name: 'native-vertical-source.png', ...verticalFrame, pixels: undefined },
+          { name: 'native-instance-a.png', ...firstFrame, pixels: undefined },
+          { name: 'native-instance-b.png', ...secondFrame, pixels: undefined },
+          { name: 'native-opacity-open.png', ...opacityOpen, pixels: undefined },
+          { name: 'native-opacity-closed.png', ...opacityClosed, pixels: undefined },
+        ],
+        metrics: {
+          aliasComparison,
+          aliasSourceId: alias.definition.sourceId,
+          aliasResolvedText: resolvedAlias.text,
+          sourceText: source.definition.text,
+          sourceDefinition: source.definition,
+          sourceRatio,
+          targetRatio,
+          verticalRect: resolvedVertical.rect,
+          verticalOverrides: vertical.block.overrides,
+          instanceComparison,
+          firstRect: firstResolved.rect,
+          secondRect: secondResolved.rect,
+          firstFontSize: firstResolved.fontSize,
+          secondFontSize: secondResolved.fontSize,
+          instanceSourceUnchanged: JSON.stringify(source.definition) === sourceDefinitionSnapshot,
+          opacityOpen: motion.sampleCard(opacityCard, [], 0, { baseState: 'open' }).current.contentOpacity,
+          opacityClosed: motion.sampleCard(opacityCard, [], 0, { baseState: 'closed' }).current.contentOpacity,
+          opacityComparison,
+          opacityMeanRedOpen: openRed / pixelCount,
+          opacityMeanRedClosed: closedRed / pixelCount,
+          dimensions: {
+            wide: [wideSourceFrame.width, wideSourceFrame.height],
+            vertical: [verticalFrame.width, verticalFrame.height],
+          },
+        },
+      };
+    });
+
+    for (const frame of result.frames) {
+      const file = path.join(outputDir, frame.name);
+      const encoded = frame.data.split(',')[1];
+      if (!encoded) throw new Error(`Native frame ${frame.name} has no PNG data.`);
+      await writeFile(file, Buffer.from(encoded, 'base64'));
+      screenshots.push(file);
+    }
+    const m = result.metrics;
+    check(m.aliasComparison.equal, 'native source and alias frames are pixel-identical');
+    check(m.aliasResolvedText === 'Updated native text', 'alias follows an updated canonical source');
+    check(m.aliasSourceId === m.sourceDefinition.id, 'alias retains the canonical source reference');
+    check(m.dimensions.wide[0] === 1600 && m.dimensions.wide[1] === 900, 'wide native frame is 1600×900');
+    check(m.dimensions.vertical[0] === 900 && m.dimensions.vertical[1] === 1600, 'vertical native frame is 900×1600');
+    check(near(m.sourceRatio, m.targetRatio), 'native cross-aspect geometry preserves pixel aspect ratio');
+    check(!m.instanceComparison.equal && m.instanceComparison.differentChannels > 0, 'per-instance rectangle/font edits change the rendered frame');
+    check(m.firstFontSize !== m.secondFontSize && m.firstRect.x !== m.secondRect.x, 'rectangle and font overrides remain instance-local');
+    check(m.instanceSourceUnchanged, 'native instance edits do not mutate the source definition');
+    check(m.opacityOpen === 1 && m.opacityClosed === 0.2, 'native open/closed content opacity samples remain 1/0.2');
+    check(m.opacityComparison.differentChannels > 0 && m.opacityMeanRedClosed < m.opacityMeanRedOpen, 'native closed frame visibly fades content');
+    metrics.native = m;
+  } finally {
+    await context.close();
+  }
+}
+
+async function crossAspectScenario(browser) {
+  const { context, page } = await makePage(browser);
+  try {
+    await openCardsEditor(page);
+    await addCardBlock(page, 'شکل');
+    await page.locator('.card-canvas-library > summary').click();
+    await click(page, 'ذخیرهٔ بلوک انتخابی به‌عنوان منبع');
+    await page.getByLabel('نسبت قاب کارت').selectOption('vertical');
+    await page.getByLabel('درج منبع قابل استفاده مجدد').selectOption({ label: 'شکل مشترک' });
+    await page.waitForTimeout(150);
+    await screenshot(page, 'reusable-vertical.png');
+
+    const builder = builderOf(await downloadJson(page));
+    const item = builder.reusableItems.find((entry) => entry.name === 'شکل مشترک');
+    check(Boolean(item), 'shape source is available for cross-aspect review');
+    const card = cardWithSource(builder, item.id);
+    const inserted = card.blocks.filter((block) => block.sourceId === item.id).at(-1);
+    const sourceFrame = item.sourceFrame;
+    const sourceRect = item.definition.rect;
+    const logical = card.open.frame.aspect === 'vertical' ? { width: 900, height: 1600 } : { width: 1600, height: 900 };
+    const targetWidth = card.open.frame.width * logical.width;
+    const targetHeight = card.open.frame.height * logical.height;
+    // A reusable rectangle can be partial when overrides.rect exists. Merge
+    // definition + overrides before doing any geometry calculation.
+    const insertedRect = { ...item.definition.rect, ...(inserted.overrides?.rect ?? {}) };
+    const sourceRatio = (sourceRect.width * sourceFrame.width) / (sourceRect.height * sourceFrame.height);
+    const targetRatio = (insertedRect.width * targetWidth) / (insertedRect.height * targetHeight);
+    check(card.open.frame.aspect === 'vertical', 'cross-aspect scenario uses a vertical card frame');
+    check(near(sourceRatio, targetRatio), 'source and target preserve the same pixel aspect ratio');
+    check(card.initial === 'closed', 'card initial playback state remains closed');
+    check(card.open.contentOpacity === 1 && card.closed.contentOpacity === 0.2, 'open/closed content opacity remains 1/0.2');
+    metrics.crossAspect = {
+      aspect: card.open.frame.aspect,
+      sourceFrame,
+      sourceRect,
+      insertedRect,
+      sourceRatio,
+      targetRatio,
+      initial: card.initial,
+      openContent: card.open.contentOpacity,
+      closedContent: card.closed.contentOpacity,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+let browser;
+let browserVersion = 'unknown';
+try {
+  browser = await chromium.launch({
+    executablePath,
+    headless: true,
+    args: ['--no-sandbox'],
+  });
+  browserVersion = browser.version();
+  await reusableTextScenario(browser);
+  await aliasUiScenario(browser);
+  await nativeFrameScenario(browser);
+  await crossAspectScenario(browser);
+  const localErrorSummary = browserErrorCount === 0
+    ? 'none'
+    : `${browserErrorCount} error(s), samples: ${JSON.stringify(browserErrors.slice(0, 5))}`;
+  check(browserErrorCount === 0, `local browser console/page/request errors: ${localErrorSummary}`);
+  const report = {
+    status: 'passed',
+    baseUrl,
+    browser: { version: browserVersion, executablePath },
+    checkCount: checks.length,
+    checks,
+    metrics,
+    screenshots,
+    mockedExternalTiles,
+    externalAssetErrors: Object.fromEntries(externalAssetErrors),
+    externalAssetErrorSamples,
+    localErrorCount: browserErrorCount,
+    errors: browserErrors,
+  };
+  const reportPath = path.join(outputDir, 'report.json');
+  await writeFile(reportPath, JSON.stringify(report, null, 2), 'utf8');
+  console.log(`\nBrowser QA passed: ${checks.length} checks`);
+  console.log(`Report: ${reportPath}`);
+} catch (error) {
+  const reportPath = path.join(outputDir, 'report.json');
+  await writeFile(reportPath, JSON.stringify({
+    status: 'failed',
+    baseUrl,
+    browser: { version: browserVersion, executablePath },
+    checkCount: checks.length,
+    checks,
+    metrics,
+    screenshots,
+    mockedExternalTiles,
+    externalAssetErrors: Object.fromEntries(externalAssetErrors),
+    externalAssetErrorSamples,
+    localErrorCount: browserErrorCount,
+    errors: browserErrors,
+    failure: String(error),
+  }, null, 2), 'utf8').catch(() => undefined);
+  console.error(`Browser QA failed: ${String(error)}`);
+  console.error(`Report: ${reportPath}`);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+}

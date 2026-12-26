@@ -12,7 +12,8 @@
 import { useMemo, useState } from 'react';
 import { Field, Select, Slider, TextArea, TextInput } from './primitives';
 import { FxStackEditor } from './FxStackEditor';
-import { ITEM_OFFSET_LIMITS, itemScaleOf, layerOffset, withItemScale, withLayerOffset } from '../lib/layers';
+import { ITEM_OFFSET_LIMITS, MOVABLE_ITEM_KINDS, itemScaleOf, layerOffset, withItemScale, withLayerOffset, withOverlayPatch } from '../lib/layers';
+import { normalizeSpatial } from '../lib/spatial';
 import { textTargetAt } from '../lib/textFields';
 import {
   SELECTION_GROUP_LABELS,
@@ -121,6 +122,22 @@ export function SelectionInspector({
   /** انیمیشن‌های همین هدف (۲٫۱۹٫۰) — برای خلاصهٔ بالای دکمهٔ + */
   const fxLayers = fxLayersFor(scene, fxTarget);
   const index = context.itemIndex;
+  const overlayIndex = context.kind === 'overlay'
+    ? (scene.overlays ?? []).findIndex((entry) => `overlay:${entry.id}` === context.key)
+    : -1;
+  const overlay = overlayIndex >= 0 ? scene.overlays?.[overlayIndex] : null;
+  const spatialItem = scene.kind === 'spatial' && index !== null
+    ? normalizeSpatial(scene.spatial).items[index]
+    : null;
+  const freeItemLayout = index !== null && MOVABLE_ITEM_KINDS.has(scene.kind);
+  const patchSpatialItem = (axis: 'x' | 'y' | 'z', value: number) => {
+    if (scene.kind !== 'spatial' || index === null) return;
+    const data = normalizeSpatial(scene.spatial);
+    const items = data.items.map((item, cursor) =>
+      cursor === index ? { ...item, [axis]: value } : item,
+    );
+    onChange({ ...scene, spatial: { ...data, items } });
+  };
 
   /** فیلدهای ظاهرِ متن — هم برای متن‌های صحنه، هم برای کادرِ زیرنویس */
   const styleControls = hasTextStyle ? (
@@ -418,7 +435,81 @@ export function SelectionInspector({
 
       {active === 'layout' ? (
         <div className="sel-insp-body">
-          {index !== null ? (
+          {overlayIndex >= 0 && overlay ? (
+            <>
+              <Slider
+                label="جای افقی"
+                value={Math.round((overlay.x ?? 0.5) * 100)}
+                min={0}
+                max={100}
+                step={1}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) => onChange(withOverlayPatch(scene, overlayIndex, { x: value / 100 }))}
+              />
+              <Slider
+                label="جای عمودی"
+                value={Math.round((overlay.y ?? 0.46) * 100)}
+                min={0}
+                max={100}
+                step={1}
+                format={(value) => `${toFa(Math.round(value))}٪`}
+                onChange={(value) => onChange(withOverlayPatch(scene, overlayIndex, { y: value / 100 }))}
+              />
+              <Slider
+                label="بزرگیِ المان"
+                value={Math.round((overlay.scale ?? 1) * 100)}
+                min={40}
+                max={240}
+                step={5}
+                format={(value) => `${toFa((value / 100).toFixed(2)).replace('.', '٫')}×`}
+                onChange={(value) => onChange(withOverlayPatch(scene, overlayIndex, { scale: value / 100 }))}
+              />
+            </>
+          ) : index !== null && spatialItem ? (
+            <>
+              <Slider
+                label="جابه‌جایی افقی (x)"
+                value={Math.round((spatialItem.x ?? 0) * 100)}
+                min={-100}
+                max={100}
+                step={2}
+                format={(value) => value === 0 ? 'وسط' : `${toFa(Math.abs(value))}٪ ${value > 0 ? 'راست' : 'چپ'}`}
+                onChange={(value) => patchSpatialItem('x', value / 100)}
+              />
+              <Slider
+                label="جابه‌جایی عمودی (y)"
+                value={Math.round((spatialItem.y ?? 0) * 100)}
+                min={-100}
+                max={100}
+                step={2}
+                format={(value) => value === 0 ? 'وسط' : `${toFa(Math.abs(value))}٪ ${value > 0 ? 'پایین' : 'بالا'}`}
+                onChange={(value) => patchSpatialItem('y', value / 100)}
+              />
+              <Slider
+                label="عمق (z)"
+                value={Math.round((spatialItem.z ?? 0) * 100)}
+                min={-100}
+                max={100}
+                step={2}
+                format={(value) => value === 0 ? 'هم‌سطح' : `${toFa(Math.abs(value))}٪ ${value > 0 ? 'جلو' : 'عقب'}`}
+                onChange={(value) => patchSpatialItem('z', value / 100)}
+              />
+              <button
+                type="button"
+                className="sel-insp-reset"
+                onClick={() => {
+                  if (scene.kind !== 'spatial' || index === null) return;
+                  const data = normalizeSpatial(scene.spatial);
+                  const items = data.items.map((item, cursor) =>
+                    cursor === index ? { ...item, x: 0, y: 0, z: 0 } : item,
+                  );
+                  onChange({ ...scene, spatial: { ...data, items } });
+                }}
+              >
+                برگرداندن به چیدمان خودکار
+              </button>
+            </>
+          ) : index !== null && freeItemLayout ? (
             <>
               <Slider
                 label="جابه‌جایی افقی"
@@ -463,6 +554,11 @@ export function SelectionInspector({
                 برگرداندن به جای خودکار
               </button>
             </>
+          ) : index !== null ? (
+            <p className="field-hint">
+              جابه‌جایی مستقل این آیتم ثابت است. برای جابه‌جایی کل محتوا از «همهٔ تنظیماتِ صحنه»
+              → چیدمانِ صحنه → بدنه استفاده کن؛ ردیف‌های داخل نمودار، جدول یا گالری آزادانه جدا نمی‌شوند.
+            </p>
           ) : (
             <p className="field-hint">
               جای سرصفحه از «همهٔ تنظیماتِ صحنه» → چیدمانِ صحنه تنظیم می‌شود. برای کارت‌ها و

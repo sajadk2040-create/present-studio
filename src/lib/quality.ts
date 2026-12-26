@@ -465,13 +465,14 @@ export function auditProject(project: Project, spans: SceneSpan[]): QualityRepor
           const track = normalizeAudioTrack(data.audioTrack);
           const window = audioWindow(data, scene.duration);
           if (track.detached && !data.audio) {
+            // کلید «صدای کلیپ» پیش‌نمایش را می‌بندد؛ لاین جدا در خروجی میکس می‌شود.
             push(
               'warn',
               `clip-detached-muted-${index}`,
               index,
               where,
-              'صدای جدا‌شده خاموش است',
-              'صدا روی لاین خودش نشسته ولی «صدای کلیپ» خاموش است؛ در خروجی شنیده نمی‌شود.',
+              'صدای پیش‌نمایش خاموش است',
+              'لاین جدا از تصویر در خروجی میکس می‌شود؛ کلید «صدای کلیپ» فقط پیش‌نمایش را خاموش می‌کند.',
             );
           }
           if (track.detached && window.start + window.duration > scene.duration + 0.05) {

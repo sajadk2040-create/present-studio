@@ -73,6 +73,13 @@ import {
 } from '../lib/cardParts';
 import { saveCardPreset } from '../lib/cardPresets';
 import {
+  addBullet,
+  bulletIdsOf,
+  editBulletById,
+  moveBullet,
+  removeBullet,
+} from '../lib/bulletCollections';
+import {
   DEFAULT_STAT_FLOW,
   PART_DELAY_MAX,
   PART_DURATION_MAX,
@@ -1529,7 +1536,8 @@ export function Inspector({
       {scene.kind === 'bullets' ? (
         <BulletsFields
           scene={scene}
-          onChange={(bullets) => onChange({ ...scene, bullets } as BulletsScene)}
+          at={sceneTime ?? 0}
+          onChange={(next) => onChange(next)}
         />
       ) : null}
 
@@ -2549,30 +2557,35 @@ function CalloutEditor({
 
 function BulletsFields({
   scene,
+  at,
   onChange,
 }: {
   scene: BulletsScene;
-  onChange: (bullets: string[]) => void;
+  at: number;
+  onChange: (scene: BulletsScene) => void;
 }) {
+  const ids = bulletIdsOf(scene);
   return (
     <div className="list-editor">
       <span className="field-label">موردهای فهرست</span>
+      <span className="field-hint">
+        افزودن و حذف در خطِ زمان با ورود و خروج نرم انجام می‌شود؛ جابه‌جایی هم همان مورد را حفظ می‌کند.
+      </span>
       {scene.bullets.map((bullet, index) => (
-        <div className="list-row" key={index}>
+        <div className="list-row" key={ids[index] ?? `bullet-${index + 1}`}>
           <span className="list-index">{toFa(index + 1)}</span>
           <TextInput
             value={bullet}
             onChange={(event) => {
-              const next = [...scene.bullets];
-              next[index] = event.target.value;
-              onChange(next);
+              const id = ids[index];
+              if (id) onChange(editBulletById(scene, id, event.target.value));
             }}
           />
           <button
             type="button"
             className="icon-btn"
             disabled={index === 0}
-            onClick={() => onChange(moveItem(scene.bullets, index, index - 1))}
+            onClick={() => onChange(moveBullet(scene, index, index - 1))}
             title="یک پله بالاتر"
           >
             <UpIcon size={14} />
@@ -2581,7 +2594,7 @@ function BulletsFields({
             type="button"
             className="icon-btn"
             disabled={index === scene.bullets.length - 1}
-            onClick={() => onChange(moveItem(scene.bullets, index, index + 1))}
+            onClick={() => onChange(moveBullet(scene, index, index + 1))}
             title="یک پله پایین‌تر"
           >
             <DownIcon size={14} />
@@ -2589,8 +2602,8 @@ function BulletsFields({
           <button
             type="button"
             className="icon-btn icon-btn-danger"
-            onClick={() => onChange(scene.bullets.filter((_, i) => i !== index))}
-            title="حذف"
+            onClick={() => onChange(removeBullet(scene, index, at))}
+            title="حذف با انیمیشن خروج"
           >
             <TrashIcon size={14} />
           </button>
@@ -2599,7 +2612,7 @@ function BulletsFields({
       <button
         type="button"
         className="soft-btn"
-        onClick={() => onChange([...scene.bullets, 'مورد جدید'])}
+        onClick={() => onChange(addBullet(scene, 'مورد جدید', at))}
       >
         <PlusIcon size={14} /> افزودن مورد
       </button>

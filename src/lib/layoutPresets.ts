@@ -12,6 +12,7 @@ import {
   clearLayerOffsets,
   hasCustomOffset,
   lockCustomOffsets,
+  MOVABLE_ITEM_KINDS,
   normalizeItemOffset,
 } from './layers';
 
@@ -400,6 +401,7 @@ export function saveLayoutPreset(
   scene: Scene,
   name?: string,
 ): { presets: LayoutPreset[]; preset: LayoutPreset } | null {
+  if (!MOVABLE_ITEM_KINDS.has(scene.kind)) return null;
   const offsets = normalizeItemOffset(scene.itemOffset);
   if (!offsets || !hasCustomOffset(scene)) return null;
   const list = presets ?? [];
@@ -434,7 +436,7 @@ export function deleteLayoutPreset(
  * یکی نباشد کاری نمی‌کند تا چیدمان نامربوط روی صحنه ننشیند.
  */
 export function applyLayoutPreset(scene: Scene, preset: LayoutPreset): Scene {
-  if (scene.kind !== preset.kind) return scene;
+  if (scene.kind !== preset.kind || !MOVABLE_ITEM_KINDS.has(scene.kind)) return scene;
   const offsets = preset.offsets.slice(0, Math.max(1, sceneItemCount(scene)));
   return { ...scene, itemOffset: offsets.some((entry) => entry !== null) ? offsets : null };
 }
@@ -452,7 +454,7 @@ export function applyPresetToProject(
   let applied = 0;
   let locked = 0;
   const scenes = project.scenes.map((scene) => {
-    if (scene.kind !== preset.kind) return scene;
+    if (scene.kind !== preset.kind || !MOVABLE_ITEM_KINDS.has(scene.kind)) return scene;
     applied += 1;
     const next = applyLayoutPreset(scene, preset);
     if (!options.lock) return next;
@@ -596,7 +598,7 @@ export function resetOffsetsForKind(
 ): { project: Project; cleared: number } {
   let cleared = 0;
   const scenes = project.scenes.map((scene) => {
-    if (scene.kind !== kind || !hasCustomOffset(scene)) return scene;
+    if (scene.kind !== kind || !MOVABLE_ITEM_KINDS.has(scene.kind) || !hasCustomOffset(scene)) return scene;
     cleared += 1;
     return clearLayerOffsets(scene);
   });
@@ -609,7 +611,7 @@ export function resetOffsetsForKind(
  * که کاربر می‌خواهد چیدمان ذخیره‌شده با کشیدن ناخواسته به هم نریزد.
  */
 export function lockPresetPositions(scene: Scene): Scene {
-  return lockCustomOffsets(scene);
+  return MOVABLE_ITEM_KINDS.has(scene.kind) ? lockCustomOffsets(scene) : scene;
 }
 
 /**

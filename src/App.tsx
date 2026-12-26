@@ -9,11 +9,12 @@ import {
   duplicateScene,
   loadStoredProject,
   normalizeProject,
+  serializeProject,
   sceneSpans,
   spanIndexAt,
   storeProject,
 } from './lib/timeline';
-import { StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
+import { STAGE_H, STAGE_W, StageRenderer, loadProvinces, type ProvinceData } from './lib/renderer';
 import { isDarkTheme } from './lib/themes';
 import { APP_VERSION } from './lib/version';
 import {
@@ -85,21 +86,32 @@ import {
   MOVABLE_ITEM_KINDS,
   reorderSceneItems,
   sceneLayers,
+  withItemLock,
   withItemOffset,
   withItemScale,
   withLayerOffset,
+  withOverlayPatch,
   type SceneLayer,
 } from './lib/layers';
 import { StageToolbar } from './components/StageToolbar';
+import { CanvasContextMenu, CanvasToolRail } from './components/CanvasUi';
 import type { StageSelectionBox } from './components/StageSelection';
-import { fixedEdgeResizeOffset, type StageDirectBox, type StageDirectHandle } from './lib/stageDirect';
+import { fixedEdgeResizeOffset, sceneBoxToFramePercent, type StageDirectBox, type StageDirectHandle } from './lib/stageDirect';
 import { InlineTextEditor } from './components/InlineTextEditor';
 import { textTargetAt, type TextField } from './lib/textFields';
 import { resolveTextHit } from './lib/textPick';
 import { SceneList } from './components/SceneList';
-import { ElementsPanel, OVERLAY_MIME, TEMPLATE_MIME, WIDGET_MIME } from './components/ElementsPanel';
+import {
+  ElementsPanel,
+  OverlayElementPicker,
+  SceneTemplateElementPicker,
+  WidgetElementPicker,
+  OVERLAY_MIME,
+  TEMPLATE_MIME,
+  WIDGET_MIME,
+} from './components/ElementsPanel';
 import { widgetDemo } from './lib/widgets';
-import { normalizeOverlays, overlayAt } from './lib/overlays';
+import { normalizeOverlays, overlayAt, overlayId } from './lib/overlays';
 import { buildSceneTemplate, type SceneTemplateId } from './lib/sceneTemplates';
 import type { BoardScene, OverlayKind, WidgetKind } from './types';
 import { Inspector } from './components/Inspector';
@@ -187,10 +199,13 @@ import type { FocusScene, MapScene, MediaItem } from './types';
 import { KIND_LABEL, KindIcon } from './components/primitives';
 import {
   ChartIcon,
+  CloseIcon,
+  CopyIcon,
   CubeIcon,
   DownloadIcon,
   HelpIcon,
   ListIcon,
+  LockIcon,
   MapIcon,
   MicIcon,
   SparkIcon,
@@ -198,6 +213,8 @@ import {
   FileIcon,
   MinusIcon,
   PlusIcon,
+  TrashIcon,
+  UnlockIcon,
   WarningIcon,
 } from './components/icons';
 
@@ -325,6 +342,7 @@ export default function App() {
   const spans = useMemo(() => sceneSpans(project), [project]);
   /** لایه‌ی انتخاب‌شده در تایم‌لاین همان صحنه (۱٫۹۹٫۰) */
   const [selectedLayers, setSelectedLayers] = useState<string[]>([]);
+  const [stageMenu, setStageMenu] = useState<{ x: number; y: number; hit: string | null } | null>(null);
   /** ویرایش محتوای آیتم روی خود بوم (۲٫۰٫۰) */
   /**
    * ویرایشِ مستقیمِ بوم همیشه روشن است (۲٫۰٫۵۸). خواستهٔ کاربر: «برای جابه‌جاییِ
@@ -340,9 +358,19 @@ export default function App() {
     /** مختصات پایه‌ی همه‌ی آیتم‌های انتخاب‌شده، برای جابه‌جایی گروهی */
     group: Array<{ index: number; base: { x: number; y: number } }>;
   } | null>(null);
+  /** کشیدنِ المان رویدادی؛ مختصات x/y خودِ overlay در واحد ۰ تا ۱ ذخیره می‌شود. */
+  const overlayDrag = useRef<{
+    id: string;
+    index: number;
+    start: { x: number; y: number };
+    base: { x: number; y: number };
+    moved: boolean;
+    frame: number;
+  } | null>(null);
   const justDragged = useRef(false);
   /** نقطهٔ آغازِ کشیدنِ المان روی بوم؛ برای تشخیص «انداختن روی کارتِ دیگر» (۲٫۱٫۴) */
   const itemDragStart = useRef<{ x: number; y: number } | null>(null);
+  const stagePointerShift = useRef(false);
   /**
    * کشیدنِ عنوان/زیرعنوان روی بوم (۲٫۱٫۶). خواستهٔ کاربر: «عناوین و زیر عناوین
    * روی صفحه قابل انتخاب و جابجایی نیستند» — حالا هر کدام بلوکِ خودشان را
@@ -375,6 +403,21 @@ export default function App() {
     project.scenes.findIndex((scene) => scene.id === selectedId),
   );
   const selectedScene = project.scenes[selectedIndex] ?? project.scenes[0];
+
+  /**
+   * انتخاب روی بوم، پنلِ همان انتخاب را باز می‌کند؛ اما تغییرِ تب به‌تنهایی
+   * نباید انتخابِ قبلی را دوباره به «صحنه» برگرداند. کلیدِ انتخاب فقط وقتی
+   * عوض شود این اثر اجرا می‌شود.
+   */
+  const selectionPanelKey = selectedLayers.join('|');
+  const lastSelectionPanelKey = useRef(selectionPanelKey);
+  useEffect(() => {
+    if (lastSelectionPanelKey.current === selectionPanelKey) return;
+    lastSelectionPanelKey.current = selectionPanelKey;
+    if (present || tab === 'cards' || !selectedLayers.length) return;
+    setPanelOpen(true);
+    if (tab !== 'scene') setTab('scene');
+  }, [selectionPanelKey, selectedLayers.length, present, tab]);
 
   // با عوض شدن صحنه، انتخاب لایه هم پاک می‌شود (هر صحنه لایه‌های خودش را دارد)
   useEffect(() => {
@@ -1790,7 +1833,8 @@ export default function App() {
             layer.kind === 'heading' ||
             layer.kind === 'subtitle' ||
             layer.kind === 'caption' ||
-            layer.kind === 'media'),
+            layer.kind === 'media' ||
+            layer.kind === 'overlay'),
       )
       .map((layer) => layer.id);
   }, [player.playing, present, selectedLayers, selectedSceneLayers]);
@@ -1801,6 +1845,23 @@ export default function App() {
     if (!id) return null;
     return selectedSceneLayers.find((layer) => layer.id === id)?.label ?? null;
   }, [selectedLayers, selectedSceneLayers]);
+
+  const selectedItemCount = MOVABLE_ITEM_KINDS.has(selectedScene.kind)
+    ? selectedLayers.filter((id) => /^item-[0-9]+$/.test(id)).length
+    : 0;
+  const selectionCanDrag = selectedLayers.some((id) => {
+    if (id.startsWith('overlay-')) return true;
+    if (id === 'heading' || id === 'subtitle') return supportsLayout(selectedScene.kind);
+    const itemMatch = /^item-([0-9]+)$/.exec(id);
+    if (itemMatch) {
+      const index = Number(itemMatch[1]);
+      return (
+        (MOVABLE_ITEM_KINDS.has(selectedScene.kind) || selectedScene.kind === 'spatial') &&
+        !isItemLocked(selectedScene, index)
+      );
+    }
+    return false;
+  });
 
   const [selectionBoxes, setSelectionBoxes] = useState<StageSelectionBox[]>([]);
   /** پایهٔ بزرگی پیش از شروعِ کشیدنِ دستگیره (۲٫۱٫۳) */
@@ -1835,8 +1896,8 @@ export default function App() {
           y: Math.round(hit.y),
           w: Math.round(hit.w),
           h: Math.round(hit.h),
-          /** فقط کارت‌ها دستگیرهٔ تغییرِ اندازه دارند (۲٫۱٫۶) */
-          resizable: /^item-[0-9]+$/.test(id),
+          /** فقط انواعی که renderer واقعاً itemScale می‌خواند دستگیره می‌گیرند */
+          resizable: /^item-[0-9]+$/.test(id) && MOVABLE_ITEM_KINDS.has(selectedScene.kind),
         });
       });
       const key = boxes.map((box) => `${box.id}:${box.x},${box.y},${box.w},${box.h}`).join(';');
@@ -1851,7 +1912,7 @@ export default function App() {
       alive = false;
       window.cancelAnimationFrame(frame);
     };
-  }, [selectionKey]);
+  }, [selectionKey, selectedScene.id, selectedScene.kind]);
 
   const moveLayoutBlock = useCallback(
     (block: LayoutBlock, offset: Offset) => {
@@ -2258,14 +2319,30 @@ export default function App() {
 
   const deleteScene = useCallback(
     (id: string) => {
+      const deletedIndex = project.scenes.findIndex((scene) => scene.id === id);
+      if (deletedIndex < 0 || project.scenes.length <= 1) return;
+      const remaining = project.scenes.filter((scene) => scene.id !== id);
       setProject((current) => {
         if (current.scenes.length <= 1) return current;
         const scenes = current.scenes.filter((scene) => scene.id !== id);
         return { ...current, scenes };
       });
+      if (selectedId === id) {
+        const nextIndex = Math.min(deletedIndex, remaining.length - 1);
+        const next = remaining[nextIndex];
+        if (next) {
+          const nextSpan = sceneSpans({ ...project, scenes: remaining })[nextIndex];
+          setSelectedId(next.id);
+          if (nextSpan) {
+            // spanهای پروژهٔ جدید را حساب می‌کنیم تا بعد از حذف، نشانگر دقیقاً
+            // روی شروعِ صحنهٔ انتخاب‌شده بماند؛ نه روی زمانِ قدیمیِ آن.
+            player.seek(nextSpan.start + 0.02);
+          }
+        }
+      }
       showToast('صحنه حذف شد.');
     },
-    [showToast],
+    [project.scenes, selectedId, showToast, player.seek],
   );
 
   const duplicateSceneById = useCallback(
@@ -3062,6 +3139,14 @@ export default function App() {
           event.preventDefault();
           player.seek(player.total);
           break;
+        case 'Delete':
+        case 'Backspace':
+          // در Card Canvas حذف صحنه انجام نمی‌شود؛ Delete/Backspace روی
+          // هدف انتخابی کارت توسط همان ویرایشگر مدیریت می‌شود.
+          if (event.defaultPrevented || event.repeat || tab === 'cards' || present) break;
+          event.preventDefault();
+          deleteScene(selectedId);
+          break;
         case 'f':
         case 'F':
           event.preventDefault();
@@ -3089,11 +3174,11 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [player, project.narration.enabled, toggleFullscreen, toggleNarrationAudio]);
+  }, [player, project.narration.enabled, toggleFullscreen, toggleNarrationAudio, deleteScene, selectedId, tab, present]);
 
   /* ---------- فایل ---------- */
   const exportJson = useCallback(() => {
-    const blob = new Blob([JSON.stringify(project, null, 2)], {
+    const blob = new Blob([serializeProject(project, 2)], {
       type: 'application/json;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
@@ -3231,6 +3316,22 @@ export default function App() {
   );
 
 
+  const stageMenuHit = stageMenu?.hit ?? null;
+  const stageMenuItemMatch = stageMenuHit ? /^item-(\d+)$/.exec(stageMenuHit) : null;
+  const stageMenuItemIndex = stageMenuItemMatch ? Number(stageMenuItemMatch[1]) : -1;
+  const stageMenuOverlayId = stageMenuHit?.startsWith('overlay-')
+    ? stageMenuHit.slice('overlay-'.length)
+    : null;
+  const stageMenuOverlay = stageMenuOverlayId && selectedScene
+    ? selectedScene.overlays?.find((entry) => entry.id === stageMenuOverlayId)
+    : undefined;
+  const stageMenuCanLock = Boolean(
+    selectedScene && (
+      stageMenuItemIndex >= 0 ||
+      stageMenuHit === 'heading'
+    ),
+  );
+
   return (
     <div className={`app${present ? ' is-present' : ''}`} dir="rtl">
       <header className="topbar">
@@ -3331,7 +3432,7 @@ export default function App() {
         </div>
       </header>
 
-      <div className={`workspace${panelOpen ? '' : ' is-panel-hidden'}`}>
+      <div className={`workspace${panelOpen ? '' : ' is-panel-hidden'}${tab === 'cards' && !present ? ' is-card-canvas-mode' : ''}`}>
         <main
           className={`stage-column${widgetDrop ? ' is-widget-drop' : ''}${tab === 'cards' && !present ? ' is-card-canvas' : ''}`}
           ref={stageColumnRef}
@@ -3366,9 +3467,10 @@ export default function App() {
           {!present && tab !== 'cards' ? (
             <StageToolbar
               selectedLabel={selectedLayerLabel}
-              selectionCount={selectedLayers.length}
-              onAlign={alignItems}
-              onDistribute={distributeItems}
+              selectionCount={selectedItemCount}
+              selectionCanDrag={selectionCanDrag}
+              onAlign={MOVABLE_ITEM_KINDS.has(selectedScene.kind) ? alignItems : undefined}
+              onDistribute={MOVABLE_ITEM_KINDS.has(selectedScene.kind) ? distributeItems : undefined}
             />
           ) : null}
           {/*
@@ -3479,6 +3581,7 @@ export default function App() {
               onImportJson={importJson}
               onNotify={showToast}
               onClose={() => setTab('scene')}
+              sceneTime={playheadRef.current}
             />
           ) : null}
           {tab !== 'cards' || present ? (
@@ -3525,6 +3628,7 @@ export default function App() {
             selection={selectionBoxes}
             onResizeItem={(id, factor, done, handle = 'se', box) => {
               /** فاکتور نسبت به شروعِ کشیدن است؛ پایه و لبهٔ مقابل همان لحظه قفل می‌شوند. */
+              if (!MOVABLE_ITEM_KINDS.has(selectedScene.kind)) return;
               const index = Number(id.replace('item-', ''));
               if (!Number.isInteger(index) || index < 0) return;
               if (done) {
@@ -3605,7 +3709,8 @@ export default function App() {
               );
             }}
             onEditText={openTextEditorAt}
-            onPointerDownStage={(clientX, clientY) => {
+            onPointerDownStage={(clientX, clientY, shiftKey) => {
+              stagePointerShift.current = shiftKey;
               /** کلیک روی جای دیگرِ بوم، کارتِ ویرایشِ متن را می‌بندد (۲٫۱٫۷) */
               setTextEdit((current) => (current ? null : current));
               itemDragStart.current = { x: clientX, y: clientY };
@@ -3624,7 +3729,10 @@ export default function App() {
                * می‌شوند — همان چیزی که کاربر روی بوم انتظار دارد.
                */
               if (hit === 'heading' || hit === 'subtitle') {
-                setSelectedLayers((current) => (current.includes(hit) ? current : [hit]));
+                // Shift-click is completed by onPickItem after pointer-up.
+                // Replacing the selection here would make its toggle remove
+                // the item before the click handler runs.
+                if (!shiftKey) setSelectedLayers((current) => (current.includes(hit) ? current : [hit]));
                 if (!supportsLayout(selectedScene.kind)) {
                   showToast('در صحنه‌های نقشه‌ای، جای عنوان با دوربین تعیین می‌شود.');
                   return;
@@ -3642,10 +3750,27 @@ export default function App() {
                 };
                 return;
               }
+              const overlayMatch = /^overlay-(.+)$/.exec(hit);
+              if (overlayMatch) {
+                const overlays = selectedScene.overlays ?? [];
+                const index = overlays.findIndex((entry) => entry.id === overlayMatch[1]);
+                const overlay = overlays[index];
+                if (!overlay) return;
+                if (!shiftKey && !selectedLayers.includes(hit)) setSelectedLayers([hit]);
+                overlayDrag.current = {
+                  id: hit,
+                  index,
+                  start: { x: point.x, y: point.y },
+                  base: { x: overlay.x ?? 0.5, y: overlay.y ?? 0.46 },
+                  moved: false,
+                  frame: 0,
+                };
+                return;
+              }
               const index = Number(hit.replace('item-', ''));
               // آیتم قفل‌شده با کشیدن جابه‌جا نمی‌شود
               if (isItemLocked(selectedScene, index)) {
-                setSelectedLayers((current) =>
+                if (!shiftKey) setSelectedLayers((current) =>
                   current.includes(hit) ? current : [hit],
                 );
                 showToast('این آیتم قفل است؛ اول از ویرایشگر لایه بازش کن.');
@@ -3669,7 +3794,7 @@ export default function App() {
                     base: layerOffset(selectedScene, value),
                   }));
                   itemDrag.current = { id: hit, mode: 'offset', moved: false, frame: 0, group };
-                  if (!selectedLayers.includes(hit)) setSelectedLayers([hit]);
+                  if (!shiftKey && !selectedLayers.includes(hit)) setSelectedLayers([hit]);
                 }
                 return;
               }
@@ -3678,7 +3803,7 @@ export default function App() {
               if (!item) return;
               if (renderer.beginSpatialDrag(hit, point, item.x ?? 0, item.y ?? 0)) {
                 itemDrag.current = { id: hit, mode: 'spatial', moved: false, frame: 0, group: [] };
-                setSelectedLayers([hit]);
+                if (!shiftKey) setSelectedLayers([hit]);
                 /**
                  * کارت فعال را دوربین همیشه وسط قاب نگه می‌دارد؛ یک‌بار
                  * توضیح می‌دهیم تا کاربر فکر نکند کشیدن کار نمی‌کند.
@@ -3692,12 +3817,36 @@ export default function App() {
               }
             }}
             onPointerUpStage={(clientX, clientY) => {
+              const shiftPointer = stagePointerShift.current;
+              stagePointerShift.current = false;
+              const overlay = overlayDrag.current;
+              if (overlay) {
+                overlayDrag.current = null;
+                if (overlay.frame) window.cancelAnimationFrame(overlay.frame);
+                justDragged.current = overlay.moved;
+                itemDragStart.current = null;
+                if (overlay.moved) {
+                  if (shiftPointer) {
+                    setSelectedLayers((current) => current.includes(overlay.id)
+                      ? current
+                      : [...current, overlay.id]);
+                  }
+                  showToast('جای المان ذخیره شد.');
+                }
+                return;
+              }
               if (headerDrag.current) {
-                const moved = headerDrag.current.moved;
+                const header = headerDrag.current;
+                const moved = header.moved;
                 headerDrag.current = null;
                 justDragged.current = moved;
                 itemDragStart.current = null;
                 if (moved) {
+                  if (shiftPointer) {
+                    setSelectedLayers((current) => current.includes(header.block)
+                      ? current
+                      : [...current, header.block]);
+                  }
                   showToast('جای عنوان ذخیره شد.');
                 }
                 return;
@@ -3715,6 +3864,13 @@ export default function App() {
               rendererRef.current?.endOffsetDrag();
               justDragged.current = Boolean(drag?.moved);
               itemDrag.current = null;
+              if (drag?.moved && shiftPointer && drag.id) {
+                // A shift-drag has no click toggle after it; keep the dragged
+                // layer in the additive selection instead of dropping it.
+                setSelectedLayers((current) => current.includes(drag.id)
+                  ? current
+                  : [...current, drag.id]);
+              }
               if (!drag?.moved || drag.mode !== 'offset' || drag.group.length !== 1) return;
               if (!start) return;
               const travelled = Math.hypot(clientX - start.x, clientY - start.y);
@@ -3732,10 +3888,19 @@ export default function App() {
                   return reorderSceneItems(scene, from, to);
                 }),
               }));
-              setSelectedLayers([`item-${to}`]);
+              setSelectedLayers((current) => {
+                const target = `item-${to}`;
+                if (!shiftPointer) return [target];
+                return current.includes(target) ? current : [...current, target];
+              });
               showToast(
                 `کارت به جای ${toFa(to + 1)} رفت — ترتیبِ نمایشِ کارت‌ها عوض شد.`,
               );
+            }}
+            onContextMenu={(clientX, clientY) => {
+              const hit = rendererRef.current?.hitTest(clientX, clientY) ?? null;
+              if (hit) setSelectedLayers([hit]);
+              setStageMenu({ x: clientX, y: clientY, hit });
             }}
             onPickItem={(clientX, clientY, shiftKey) => {
               if (justDragged.current) {
@@ -3755,7 +3920,7 @@ export default function App() {
                * برمی‌دارد (حس «بوم ویرایشگر»، ۲٫۰٫۰) نه اینکه پخش را عوض کند.
                */
               if (!hit) {
-                if (!player.playing && selectedLayers.length) {
+                if (!player.playing && selectedLayers.length && !shiftKey) {
                   setSelectedLayers([]);
                 }
                 /**
@@ -3786,6 +3951,28 @@ export default function App() {
               // هاور روی بوم: ردیف جدول / کارت / تصویر زیر موس روشن می‌شود
               const renderer = rendererRef.current;
               if (!renderer) return;
+              const overlay = overlayDrag.current;
+              if (overlay) {
+                const point = renderer.pointerToScene(clientX, clientY);
+                if (point) {
+                  if (Math.abs(point.x - overlay.start.x) > 1 || Math.abs(point.y - overlay.start.y) > 1) {
+                    overlay.moved = true;
+                  }
+                  const x = Math.round(Math.min(1, Math.max(0, overlay.base.x + (point.x - overlay.start.x) / STAGE_W)) * 10000) / 10000;
+                  const y = Math.round(Math.min(1, Math.max(0, overlay.base.y + (point.y - overlay.start.y) / STAGE_H)) * 10000) / 10000;
+                  if (overlay.frame) window.cancelAnimationFrame(overlay.frame);
+                  overlay.frame = window.requestAnimationFrame(() => {
+                    setProject((current) => ({
+                      ...current,
+                      scenes: current.scenes.map((scene) => scene.id === selectedIdRef.current
+                        ? withOverlayPatch(scene, overlay.index, { x, y })
+                        : scene),
+                    }));
+                  });
+                }
+                renderer.setHover(renderer.pointerToItem(clientX, clientY));
+                return;
+              }
               if (itemDrag.current) {
                 const point = renderer.pointerToScene(clientX, clientY);
                 const drag = itemDrag.current;
@@ -3847,17 +4034,38 @@ export default function App() {
               renderer.setHover(inside ? renderer.pointerToItem(clientX, clientY) : null);
             }}
           >
+            {!present ? (
+              <CanvasToolRail
+                className="stage-floating-tools"
+                label="ابزارهای مستقیم صحنه"
+                tools={[
+                  {
+                    id: 'stage-select-all',
+                    label: 'انتخاب همهٔ المان‌ها',
+                    icon: <ListIcon size={16} />,
+                    onSelect: () => setSelectedLayers(selectedSceneLayers
+                      .filter((layer) => layer.kind === 'item' || layer.kind === 'heading' || layer.kind === 'subtitle' || layer.kind === 'media')
+                      .map((layer) => layer.id)),
+                  },
+                  {
+                    id: 'stage-clear',
+                    label: 'لغو انتخاب',
+                    icon: <CloseIcon size={16} />,
+                    onSelect: () => setSelectedLayers([]),
+                  },
+                ]}
+              >
+                <OverlayElementPicker project={project} progress={1} onAdd={addOverlay} />
+                <WidgetElementPicker project={project} progress={1} onAdd={addWidget} />
+                <SceneTemplateElementPicker project={project} progress={1} onAdd={addSceneTemplate} />
+              </CanvasToolRail>
+            ) : null}
             {textEditTarget && textEdit ? (
               <InlineTextEditor
                 key={`${textEdit.sceneId}:${textEdit.id}:${Math.round(textEdit.box.x)}:${Math.round(textEdit.box.y)}`}
                 target={textEditTarget}
                 focusKey={textEdit.focusKey}
-                anchor={{
-                  left: (textEdit.box.x / 1600) * 100,
-                  top: (textEdit.box.y / 900) * 100,
-                  width: (textEdit.box.w / 1600) * 100,
-                  height: (textEdit.box.h / 900) * 100,
-                }}
+                anchor={sceneBoxToFramePercent(textEdit.box, aspect)}
                 onChange={applyTextField}
                 onClose={closeTextEditor}
               />
@@ -4164,7 +4372,7 @@ export default function App() {
               </>
             ) : null}
 
-            {tab === 'scene' && selectedScene && panelLayer ? (
+            {tab === 'scene' && selectedScene && panelLayer && !selectionCtx ? (
               <section className="panel-layer-card" aria-label="تنظیماتِ ردیفِ نوارِ زمان">
                 <header className="panel-layer-card-head">
                   <strong>تنظیماتِ «{panelLayer.label}»</strong>
@@ -4392,6 +4600,103 @@ export default function App() {
           </div>
         </aside>
       </div>
+
+      {stageMenu && !present ? (
+        <CanvasContextMenu
+          x={stageMenu.x}
+          y={stageMenu.y}
+          label="عملیات المان روی بوم"
+          onClose={() => setStageMenu(null)}
+          items={[
+            {
+              id: 'stage-selection-settings',
+              label: stageMenuHit ? 'تنظیمات همین انتخاب' : 'تنظیمات صحنه',
+              icon: <TypeIcon size={13} />,
+              onSelect: () => {
+                if (stageMenuHit) setSelectedLayers([stageMenuHit]);
+                setPanelOpen(true);
+                setTab('scene');
+              },
+            },
+            {
+              id: 'stage-edit-text',
+              label: 'ویرایش متن روی بوم',
+              icon: <TypeIcon size={13} />,
+              disabled: !stageMenuHit,
+              onSelect: () => openTextEditorAt(stageMenu.x, stageMenu.y),
+            },
+            {
+              id: 'stage-toggle-lock',
+              label: stageMenuItemIndex >= 0 && selectedScene && isItemLocked(selectedScene, stageMenuItemIndex)
+                ? 'بازکردن قفل المان'
+                : 'قفل/بازکردن جای المان',
+              icon: stageMenuItemIndex >= 0 && selectedScene && isItemLocked(selectedScene, stageMenuItemIndex)
+                ? <UnlockIcon size={13} />
+                : <LockIcon size={13} />,
+              disabled: !stageMenuCanLock,
+              onSelect: () => {
+                if (!selectedScene) return;
+                if (stageMenuItemIndex >= 0) {
+                  updateScene(withItemLock(selectedScene, stageMenuItemIndex, !isItemLocked(selectedScene, stageMenuItemIndex)));
+                  return;
+                }
+                if (stageMenuHit === 'heading') toggleLayerLock('heading');
+              },
+            },
+            ...(stageMenuOverlay && selectedScene ? [
+              { id: 'stage-menu-separator', label: '', separator: true, onSelect: () => undefined },
+              {
+                id: 'stage-duplicate-overlay',
+                label: 'تکرار المان',
+                icon: <CopyIcon size={13} />,
+                onSelect: () => {
+                  const copy = { ...stageMenuOverlay, id: overlayId('ov') };
+                  updateScene({ ...selectedScene, overlays: normalizeOverlays([...(selectedScene.overlays ?? []), copy]) });
+                  setSelectedLayers([`overlay-${copy.id}`]);
+                },
+              },
+              {
+                id: 'stage-delete-overlay',
+                label: 'حذف المان',
+                icon: <TrashIcon size={13} />,
+                danger: true,
+                onSelect: () => {
+                  updateScene({ ...selectedScene, overlays: normalizeOverlays((selectedScene.overlays ?? []).filter((entry) => entry.id !== stageMenuOverlay.id)) });
+                  setSelectedLayers([]);
+                },
+              },
+            ] : []),
+            { id: 'stage-menu-separator-2', label: '', separator: true, onSelect: () => undefined },
+            {
+              id: 'stage-select-all',
+              label: 'انتخاب همهٔ المان‌ها',
+              icon: <ListIcon size={13} />,
+              onSelect: () => {
+                setSelectedLayers(selectedSceneLayers
+                  .filter((layer) => layer.kind === 'item' || layer.kind === 'heading' || layer.kind === 'subtitle' || layer.kind === 'media')
+                  .map((layer) => layer.id));
+              },
+            },
+            {
+              id: 'stage-open-elements',
+              label: 'کتابخانهٔ المان‌ها',
+              icon: <ChartIcon size={13} />,
+              onSelect: () => {
+                setSelectedLayers([]);
+                setPanelOpen(true);
+                setTab('elements');
+              },
+            },
+            {
+              id: 'stage-clear-selection',
+              label: 'لغو انتخاب',
+              icon: <CloseIcon size={13} />,
+              disabled: !selectedLayers.length,
+              onSelect: () => setSelectedLayers([]),
+            },
+          ]}
+        />
+      ) : null}
 
       <input
         ref={importRef}

@@ -257,6 +257,9 @@ export function cueLengthHint(cue: ClipCue): string {
  * - `offset`: ثانیه‌ی شروع داخل فایل صدا
  * - `duration`: طول پخش؛ هرگز از صحنه بیرون نمی‌زند
  * - `gain`: بلندی
+ *
+ * وقتی لاین جدا خاموش است، تنظیم‌های پنهان آن نادیده گرفته می‌شوند و صدا
+ * مثل حالت عادی از ابتدای صحنه تا پایان تصویر پخش می‌شود.
  */
 export interface ClipAudioWindow {
   start: number;
@@ -268,6 +271,9 @@ export interface ClipAudioWindow {
 export function audioWindow(data: ClipData, sceneDuration: number): ClipAudioWindow {
   const scene = Math.max(0.2, sceneDuration);
   const track = normalizeAudioTrack(data.audioTrack);
+  if (!track.detached) {
+    return { start: 0, offset: 0, duration: scene, gain: 1 };
+  }
   const source = track.committed ?? track;
   const start = Math.min(scene, Math.max(0, source.delay));
   const wanted = source.duration > 0 ? source.duration : scene - start;

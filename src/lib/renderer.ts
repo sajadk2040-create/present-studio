@@ -75,6 +75,12 @@ import {
 import { normalizePunch } from './punch';
 import { cardChoreo, hasCardChoreo, partExitFactor } from './cardChoreo';
 import { cardForScene, renderCardFrame } from './cardRenderer';
+import { sampleBulletCollection } from './bulletCollections';
+import {
+  hasCardDirector,
+  resolveSceneFrame,
+  type ResolvedSceneFrame,
+} from './sceneDirector';
 import { aspectSize } from './cardMotion';
 import { STAT_PART_ORDER } from './cardParts';
 import {
@@ -462,6 +468,27 @@ function rr(
 ): void {
   ctx.beginPath();
   rrPath(ctx, x, y, w, h, r);
+}
+
+function traceQuad(ctx: CanvasRenderingContext2D, points: readonly { x: number; y: number }[]): void {
+  if (!points.length) return;
+  ctx.beginPath();
+  points.forEach((point, index) => {
+    if (index === 0) ctx.moveTo(point.x, point.y);
+    else ctx.lineTo(point.x, point.y);
+  });
+  ctx.closePath();
+}
+
+function revealQuad(points: readonly { x: number; y: number }[], progress: number): { x: number; y: number }[] {
+  if (points.length !== 4) return [...points];
+  const t = clamp(progress, 0, 1);
+  const mix = (a: { x: number; y: number }, b: { x: number; y: number }): { x: number; y: number } => ({
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+  });
+  const [nw, ne, se, sw] = points;
+  return [nw, mix(nw, ne), mix(sw, se), sw];
 }
 
 /** گزینه‌های سرصفحه (۲٫۱٫۶): `dx/dy` جابه‌جاییِ اعمال‌شده است تا ناحیهٔ
@@ -1537,6 +1564,8 @@ export class StageRenderer {
   private zoomFlow: ZoomFlow | null = null;
   /** هایلایتِ زمان‌بندی‌شدهٔ دلِ حرکتِ دوربین (۲٫۰٫۵۹) */
   private zoomHighlight: { phrase: string; progress: number } | null = null;
+  /** آخرین نتیجهٔ pure Scene Director؛ برای editor/scrub/export یکسان. */
+  private directorFrame: ResolvedSceneFrame | null = null;
   /** بوم‌های کمکی بلور؛ یک‌بار ساخته و بین فریم‌ها بازاستفاده می‌شوند */
   private blurScratch: HTMLCanvasElement[] = [];
   private provinces: ProvinceData | null;
@@ -1884,25 +1913,79 @@ export class StageRenderer {
    * (فهرست و آمار). خالی = بدون زوم (۱٫۹۹٫۲).
    */
   private contentMap: { scale: number; px: number; py: number; ox: number; oy: number } | null = null;
+  /**
+   * جابه‌جاییِ بدنهٔ صحنه در آخرین فریم. hit boxها در مختصات مدل ثبت می‌شوند،
+   * ولی بدنه قبل از دوربینِ محتوا روی canvas کشیده می‌شود؛ این offset باید در
+   * هر دو جهت hit-testing و کادرِ انتخاب حساب شود.
+   */
+  private layoutBody: { x: number; y: number } = { x: 0, y: 0 };
 
-  /** مختصات صفحه را به مختصات مدل (قبل از زوم دوربین) برمی‌گرداند */
+  /** مختصات صفحه را به مختصات مدل (قبل از جابه‌جایی بدنه و زوم دوربین) برمی‌گرداند */
   private toModel(point: { x: number; y: number }): { x: number; y: number } {
+    const shifted = {
+      x: point.x - this.layoutBody.x,
+      y: point.y - this.layoutBody.y,
+    };
     const map = this.contentMap;
-    if (!map || Math.abs(map.scale - 1) < 1e-4) return point;
+    if (!map || Math.abs(map.scale - 1) < 1e-4) return shifted;
     return {
-      x: map.ox + (point.x - map.px) / map.scale,
-      y: map.oy + (point.y - map.py) / map.scale,
+      x: map.ox + (shifted.x - map.px) / map.scale,
+      y: map.oy + (shifted.y - map.py) / map.scale,
     };
   }
 
-  /** معکوس نگاشت مدل→صفحه (برای تست و راهنما) */
+  /** معکوس نگاشت مدل→صفحه (برای تست، کادر انتخاب و راهنما) */
   modelToScenePoint(point: { x: number; y: number }): { x: number; y: number } {
     const map = this.contentMap;
-    if (!map || Math.abs(map.scale - 1) < 1e-4) return point;
+    const cameraPoint = !map || Math.abs(map.scale - 1) < 1e-4
+      ? point
+      : {
+          x: map.px + (point.x - map.ox) * map.scale,
+          y: map.py + (point.y - map.oy) * map.scale,
+        };
     return {
-      x: map.px + (point.x - map.ox) * map.scale,
-      y: map.py + (point.y - map.oy) * map.scale,
+      x: cameraPoint.x + this.layoutBody.x,
+      y: cameraPoint.y + this.layoutBody.y,
     };
+  }
+
+  /** عنوان/زیرعنوان قبل از دوربینِ محتوا رسم می‌شوند؛ فقط offset بدنه را برمی‌گردانند. */
+  private bodyFreeScenePoint(point: { x: number; y: number }): { x: number; y: number } {
+    return { x: point.x - this.layoutBody.x, y: point.y - this.layoutBody.y };
+  }
+
+  /** نقطهٔ مقایسه برای هر ناحیه؛ overlay و caption بعد از transformِ بدنه رسم شده‌اند. */
+  private hitPointFor(
+    hit: HitBox,
+    scene: { x: number; y: number },
+    model: { x: number; y: number },
+  ): { x: number; y: number } {
+    if (hit.id.startsWith('overlay-') || hit.id === 'caption') return scene;
+    if (hit.id === 'heading' || hit.id === 'subtitle') return this.bodyFreeScenePoint(scene);
+    return model;
+  }
+
+  /** همان ناحیه در مختصات صحنه؛ برای کادر انتخاب، marquee و ویرایشگر متن. */
+  private sceneHitBox(hit: HitBox): HitBox {
+    if (hit.id.startsWith('overlay-') || hit.id === 'caption') return { ...hit };
+    if (hit.id === 'heading' || hit.id === 'subtitle') {
+      return {
+        ...hit,
+        x: hit.x + this.layoutBody.x,
+        y: hit.y + this.layoutBody.y,
+      };
+    }
+    const corners = [
+      { x: hit.x, y: hit.y },
+      { x: hit.x + hit.w, y: hit.y },
+      { x: hit.x + hit.w, y: hit.y + hit.h },
+      { x: hit.x, y: hit.y + hit.h },
+    ].map((point) => this.modelToScenePoint(point));
+    const left = Math.min(...corners.map((point) => point.x));
+    const right = Math.max(...corners.map((point) => point.x));
+    const top = Math.min(...corners.map((point) => point.y));
+    const bottom = Math.max(...corners.map((point) => point.y));
+    return { ...hit, x: left, y: top, w: right - left, h: bottom - top };
   }
 
   /** بزرگ‌نمایی دوربین محتوا در آخرین فریم (۱ = بدون زوم) */
@@ -2290,106 +2373,74 @@ export class StageRenderer {
   }
 
   /**
+   * همان تصمیمِ hit-testing برای انتخاب، drag و ویرایش. آخرین ناحیهٔ ثبت‌شده
+   * روی بقیه رسم شده است؛ هر ناحیه هم با فضای رسمِ خودش سنجیده می‌شود.
+   */
+  private pickHitAt(
+    clientX: number,
+    clientY: number,
+    exclude?: string | null,
+  ): { hit: HitBox; point: { x: number; y: number } } | null {
+    const scene = this.pointerToScene(clientX, clientY);
+    if (!scene) return null;
+    const model = this.toModel(scene);
+    const hit = pickHit(
+      this.hits,
+      (entry) => this.hitPointFor(entry, scene, model),
+      exclude ?? undefined,
+    );
+    if (!hit) return null;
+    return { hit, point: this.hitPointFor(hit, scene, model) };
+  }
+
+  /**
    * شناسهٔ المانی که نقطهٔ صفحه داخلش است، به‌جز یک شناسه (۲٫۱٫۴):
    * برای «انداختنِ کارت روی کارت» و عوض‌کردنِ ترتیب نمایش استفاده می‌شود.
    */
   hitBoxAt(clientX: number, clientY: number, exclude?: string | null): string | null {
-    const scene = this.pointerToScene(clientX, clientY);
-    if (!scene) return null;
-    const model = this.toModel(scene);
-    for (let i = this.hits.length - 1; i >= 0; i -= 1) {
-      const hit = this.hits[i];
-      if (exclude && hit.id === exclude) continue;
-      /**
-       * همهٔ ناحیه‌ها در فضای مدل سنجیده می‌شوند (۲٫۳۴٫۰)؛ پیش‌تر عنوان با
-       * مختصاتِ خامِ صحنه سنجیده می‌شد و با زوم، ناحیه‌اش جابه‌جا می‌شد.
-       */
-      const point = model;
-      if (
-        point.x >= hit.x &&
-        point.x <= hit.x + hit.w &&
-        point.y >= hit.y &&
-        point.y <= hit.y + hit.h
-      ) {
-        return hit.id;
-      }
-    }
-    return null;
+    return this.pickHitAt(clientX, clientY, exclude)?.hit.id ?? null;
   }
 
-  /**
-   * آیتم زیر اشاره‌گر (شناسه‌ی لایه یا null). آخرین ناحیه‌ی ثبت‌شده اول
-   * بررسی می‌شود، چون همان چیزی است که روی بقیه کشیده شده.
-   */
+  /** آیتم زیر اشاره‌گر؛ همان لایه‌ای که روی بقیه رسم شده است. */
   hitTest(clientX: number, clientY: number): string | null {
-    const scene = this.pointerToScene(clientX, clientY);
-    if (!scene) return null;
-    /**
-     * سرصفحه (۲٫۱٫۶) بیرونِ زومِ دوربینِ محتوا رسم می‌شود، پس ناحیه‌اش در
-     * مختصاتِ صحنه ثبت شده است؛ بقیهٔ المان‌ها داخلِ همان زوم‌اند و با نقطهٔ
-     * «مدل» سنجیده می‌شوند.
-     */
-    const model = this.toModel(scene);
-    for (let i = this.hits.length - 1; i >= 0; i -= 1) {
-      const hit = this.hits[i];
-      const point = hit.id === 'heading' || hit.id === 'subtitle' ? scene : model;
-      if (
-        point.x >= hit.x &&
-        point.x <= hit.x + hit.w &&
-        point.y >= hit.y &&
-        point.y <= hit.y + hit.h
-      ) {
-        return hit.id;
-      }
-    }
-    return null;
+    return this.pickHitAt(clientX, clientY)?.hit.id ?? null;
   }
 
   /**
-   * ناحیهٔ زیرِ اشاره‌گر به‌همراهِ جای عمودیِ کلیک داخلِ آن (۲٫۱٫۷).
+   * ناحیهٔ زیرِ اشاره‌گر به‌همراهِ جای عمودیِ کلیک داخلِ آن.
    *
-   * برای «دوبار کلیک روی هر قسمت» لازم است بدانیم کاربر روی کدام خط از کارت
-   * کلیک کرده است؛ `ratio` = ۰ بالای کادر، ۱ پایینِ آن. نسبت با همان نقطه‌ای
-   * حساب می‌شود که `hitTest` با آن مقایسه می‌کند (سرصفحه در مختصاتِ صحنه،
-   * بقیه در مختصاتِ مدل)، پس با زومِ دوربین هم درست می‌ماند.
-   */
-  /**
-   * ناحیهٔ زیرِ اشاره‌گر (۲٫۳۲٫۰)
+   * `ratio` = ۰ بالای کادر، ۱ پایینِ آن و از همان نقطه‌ای حساب می‌شود که
+   * `hitTest` با آن مقایسه کرده است. بنابراین انتخاب و دوبارکلیک همیشه روی
+   * یک شیء واحد تصمیم می‌گیرند و با زوم/چیدمان بدنه هم‌خوان می‌مانند.
    *
-   * دو تغییرِ ریشه‌ای نسبت به ۲٫۳۱٫۰:
-   *  ۱) **همهٔ** ناحیه‌ها در یک فضای مختصاتی (مدل) سنجیده می‌شوند. پیش‌تر
-   *     عنوان/زیرعنوان با مختصاتِ خامِ `scene` سنجیده می‌شد؛ با زومِ دوربین
-   *     آن دو فضا فرق می‌کردند و ناحیهٔ عنوان روی کارت‌های دیگر می‌افتاد —
-   *     نتیجه: «با کلیک، مواردِ دیگر باز می‌شوند».
-   *  ۲) وقتی چند ناحیه روی هم می‌افتند، **کوچک‌ترین** برنده است (خاص‌ترین
-   *     ناحیه)، نه آن‌که دیرتر ثبت شده. الگوی رایج در ویرایشگرها همین است.
-   *
-   * `skip` برای مسیرهای «ویرایشِ متن» است: آن‌جا ناحیهٔ `media` کنار می‌رود
-   * تا کارت یا متنِ زیرِ تصویر پیدا شود.
+   * `skip` برای مسیر «ویرایشِ متن» است: ناحیهٔ `media` کنار می‌رود تا کارت یا
+   * متنِ زیرِ تصویر پیدا شود.
    */
   pickAt(
     clientX: number,
     clientY: number,
     skip?: string,
   ): { id: string; x: number; y: number; w: number; h: number; ratio: number } | null {
-    const scene = this.pointerToScene(clientX, clientY);
-    if (!scene) return null;
-    const model = this.toModel(scene);
-    const found = pickHit(this.hits, model, skip);
-    if (found) return { ...found, ratio: found.ratio ?? 0.5 };
-    return null;
+    const found = this.pickHitAt(clientX, clientY, skip);
+    if (!found) return null;
+    const { hit, point } = found;
+    const ratio = clamp((point.y - hit.y) / Math.max(1, hit.h), 0, 1);
+    return { ...this.sceneHitBox(hit), ratio };
   }
 
-  /** همه‌ی ناحیه‌های کلیک آخرین فریم (برای تست) */
+  /** همه‌ی ناحیه‌های کلیک آخرین فریم در مختصات صحنه (برای کادر انتخاب و marquee) */
   hitBoxes(): Array<{ id: string; x: number; y: number; w: number; h: number }> {
-    return this.hits.map((hit) => ({ ...hit }));
+    return this.hits.map((hit) => this.sceneHitBox(hit));
   }
 
   /** مرکز ناحیه‌ی کلیک یک آیتم در آخرین فریم (برای تست و راهنما) */
   hitCenter(id: string): { x: number; y: number } | null {
     for (let i = this.hits.length - 1; i >= 0; i -= 1) {
       const hit = this.hits[i];
-      if (hit.id === id) return { x: hit.x + hit.w / 2, y: hit.y + hit.h / 2 };
+      if (hit.id === id) {
+        const box = this.sceneHitBox(hit);
+        return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+      }
     }
     return null;
   }
@@ -2708,9 +2759,12 @@ export class StageRenderer {
     this.hits.length = 0;
     this.spatialBasis = [];
     this.contentMap = null;
+    this.layoutBody = { x: 0, y: 0 };
     this.zoomState = null;
     this.zoomFlow = null;
     this.zoomHighlight = null;
+    this.directorFrame = null;
+    this.focusSpot = null;
     this.mapActive = false;
     /**
      * پرچم «نقشه‌ی روشن» فقط مالِ صحنه‌های نقشه است (۲٫۰٫۳)؛ اگر پاک نشود،
@@ -2799,7 +2853,8 @@ export class StageRenderer {
     const sceneAccent = span.scene.accent || accent;
 
     // اسکرول سینمایی: محتوا آرام به بالا می‌رود و کمی بزرگ می‌شود
-    const scroll = span.scene.kind === 'map' ? 0 : normalizeScroll(span.scene.scroll);
+    const directorActive = hasCardDirector(span.scene);
+    const scroll = directorActive || span.scene.kind === 'map' ? 0 : normalizeScroll(span.scene.scroll);
     // زوم کارت‌ها: شدت از صحنه یا پروژه؛ خروج در انتهای صحنه نرم جمع می‌شود
     this.cardZoomAmount = effectiveCardZoom(span.scene.cardZoom, this.motion.cardZoom);
     this.cardExit = this.ease(clamp((local - (span.duration - 0.55)) / 0.55));
@@ -2821,8 +2876,9 @@ export class StageRenderer {
      * می‌دهد). بی‌زوم ⇒ هیچ تبدیلی اعمال نمی‌شود و تصویر عیناً قبلی می‌ماند.
      */
     const legacyPunch = normalizePunch(span.scene.punch);
-    const flow =
-      normalizeZoomFlow(span.scene.zoomFlow) ?? (legacyPunch ? zoomFlowFromPunch(legacyPunch) : null);
+    const flow = directorActive
+      ? null
+      : normalizeZoomFlow(span.scene.zoomFlow) ?? (legacyPunch ? zoomFlowFromPunch(legacyPunch) : null);
     this.zoomFlow = flow;
     this.zoomState = flow ? zoomFlowAt(flow, local) : null;
     // هایلایتِ هم‌زمان با حرکتِ دوربین (بندِ ۵ کاربر)
@@ -2858,6 +2914,7 @@ export class StageRenderer {
     // چیدمان دستی: بدنه‌ی محتوا (همه‌ی رسم صحنه) جابه‌جا می‌شود؛ سرصفحه
     // بعدتر با اختلاف خودش برمی‌گردد تا هر بلوک مستقل بماند.
     const layout = normalizeSceneLayout(span.scene.layout, span.scene.kind);
+    this.layoutBody = { x: layout.body.x, y: layout.body.y };
     const bodyShift = Boolean(layout.body.x || layout.body.y);
     if (bodyShift) {
       ctx.save();
@@ -2917,7 +2974,32 @@ export class StageRenderer {
       );
     }
 
-    switch (span.scene.kind) {
+    const director = directorActive
+      ? resolveSceneFrame({
+          project,
+          scene: span.scene,
+          time: local,
+          frame: { width: STAGE_W, height: STAGE_H },
+          measure: (value, font) => {
+            ctx.save();
+            ctx.font = font;
+            const width = ctx.measureText(value).width;
+            ctx.restore();
+            return width;
+          },
+          imageSizeFor: (item) => {
+            const image = this.imageFor(item);
+            return image ? { width: image.naturalWidth || image.width, height: image.naturalHeight || image.height } : null;
+          },
+        })
+      : null;
+    this.directorFrame = director;
+    if (director) {
+      // Director is an opt-in scene mode. Do not draw the legacy scene and
+      // its single card underneath the new multi-card composition.
+      this.drawCardDirector(project, span.scene, local, alpha, pal, director);
+    } else {
+      switch (span.scene.kind) {
       case 'map': {
         /*
          * پنجرهٔ نقشه (۲٫۰٫۴۹): کاربر گفت «کل نقشه و نقاط و توقف بعنوان یک آیتم
@@ -2994,6 +3076,7 @@ export class StageRenderer {
         break;
       default:
         break;
+      }
     }
     if (sceneFxOn) ctx.restore();
     if (animOn) ctx.restore();
@@ -3054,13 +3137,14 @@ export class StageRenderer {
         ctx.restore();
       }
     }
-    // فوکس: بعد از محتوا و پیش از نوارها، تا فقط صحنه محو شود نه اطلاعات روی آن
-    this.drawFocusDim(span.scene, pal, alpha, local, span.duration);
+    // Director owns camera/focus when it is active; legacy spotlight remains
+    // the fallback for scenes without card instances.
+    if (!director) this.drawFocusDim(span.scene, pal, alpha, local, span.duration);
     // المان‌های رویدادی بعد از فوکس می‌آیند تا روی پس‌زمینه‌ی بلور هم تیز بمانند
     this.drawOverlays(span.scene, local, alpha, pal, sceneAccent);
 
     /** Card Builder: همان مدل و sampleMotion را روی کلِ خروجی می‌کشد. */
-    const builder = cardForScene(project, span.scene.id);
+    const builder = director ? null : cardForScene(project, span.scene.id);
     if (builder) {
       // نسبتِ خودِ کارت مبنای قاب است؛ اگر با نسبت پروژه فرق داشته باشد،
       // به‌جای کشیدگی، با preserveAspectRatio در مرکز قاب می‌نشیند.
@@ -7958,8 +8042,8 @@ export class StageRenderer {
      * «تصویر» اول بیاید و کلیکِ ساده تنظیماتِ تصویر را بدهد؛ برای ویرایشِ متن،
      * App همان «تصویر» را کنار می‌گذارد.
      */
-    this.markHit(`item-${index}`, x, y + offset, w, h);
-    this.markHit('media', x, y + offset, w, h);
+    this.markScaledHit(`item-${index}`, x, y + offset, w, h, scaleIn);
+    this.markScaledHit('media', x, y + offset, w, h, scaleIn);
 
     rr(ctx, -w / 2, -h / 2, w, h, frame.radius);
     ctx.fillStyle = pal.panelStrong;
@@ -12284,6 +12368,9 @@ export class StageRenderer {
     ctx.globalAlpha *= alpha;
     const startY = 300;
     const rowGap = 96;
+    // Current collection plus the items which are entering/leaving at this
+    // exact playhead position.  The current project array is never mutated.
+    const bulletRows = sampleBulletCollection(scene, local).rows;
     /**
      * ریتم دوربین روی موردهای فهرست (از ۱٫۹۳٫۰): همان حرکت تیترهای روزنامه —
      * زوم روی هر مورد، توقف، برگشت و رفتن به مورد بعدی؛ و در پایان صحنه
@@ -12300,13 +12387,13 @@ export class StageRenderer {
       left: Math.max(24, STAGE_W - 198 - 940),
       right: STAGE_W - 118,
       top: startY - 34,
-      bottom: startY + Math.max(0, scene.bullets.length - 1) * rowGap + 62,
+      bottom: startY + Math.max(0, bulletRows.length - 1) * rowGap + 62,
     };
     const columnCenterX = (colBox.left + colBox.right) / 2;
-    const bulletAnchors = scene.bullets.map((_, index) => {
+    const bulletAnchors = bulletRows.map((row) => {
       // لنگر دوربین/فوکس هم با جابه‌جایی دستی سطر همراه می‌شود (۱٫۹۹٫۲)
-      const shift = layerOffset(scene, index);
-      return { x: columnCenterX + shift.x, y: startY + index * rowGap + 8 + shift.y };
+      const shift = layerOffset(scene, row.sourceIndex);
+      return { x: columnCenterX + shift.x, y: startY + row.slot * rowGap + 8 + shift.y };
     });
     // سقف زوم برای هر سطر حساب می‌شود؛ تنگ‌ترین سطر تعیین‌کننده است
     /** دوربینِ کارت‌به‌کارت (۲٫۰٫۶۳): `null` یعنی کاربر خاموشش کرده */
@@ -12316,7 +12403,9 @@ export class StageRenderer {
     const requestedZoom = bulletTour?.zoom ?? 1;
     const fitZoom = Math.max(
       1,
-      Math.min(...bulletAnchors.map((anchor) => this.fitCameraZoom(Infinity, colBox, anchor.x, anchor.y))),
+      bulletAnchors.length
+        ? Math.min(...bulletAnchors.map((anchor) => this.fitCameraZoom(Infinity, colBox, anchor.x, anchor.y)))
+        : Infinity,
       // اگر فهرست خالی بود، همین زوم درخواستی بماند
     );
     /**
@@ -12352,7 +12441,7 @@ export class StageRenderer {
       };
     }
     // ناحیه‌ی فوکس («محو = بلور») روی موردی که نوبتش است
-    if (cardsStill) this.focusSpot = null;
+    if (cardsStill || !bulletAnchors.length) this.focusSpot = null;
     else this.focusOnCards(
       bulletsCamera,
       bulletAnchors,
@@ -12361,7 +12450,7 @@ export class StageRenderer {
       local,
       (Math.max(0, Math.min(4, scene.itemStart ?? 0.45)) + this.choreoItems(scene)),
       Math.max(0.05, Math.min(2, scene.itemStagger ?? 0.32)),
-      scene.bullets.map((_, index) => sceneItemStart(scene, index)),
+      bulletRows.map((row) => sceneItemStart(scene, row.sourceIndex)),
     );
     const bulletsExitStart = Math.max(1, scene.duration - bulletsExitWindow);
     // زمان‌بندی موردها قابل تنظیم است: تأخیر شروع و فاصله‌ی بین‌شان
@@ -12374,10 +12463,14 @@ export class StageRenderer {
       this.speechSeconds > 0
         ? Math.max(1, this.speechSeconds / Math.max(1, scene.bullets.length))
         : 1.2;
-    scene.bullets.forEach((bullet, index) => {
-      const from = sceneItemStart(scene, index);
+    bulletRows.forEach((row, rowIndex) => {
+      const bullet = row.text;
+      const index = row.sourceIndex;
+      const from = row.enterStart !== undefined
+        ? Math.min(sceneItemStart(scene, index), row.enterStart)
+        : sceneItemStart(scene, index);
       const appear = this.ease((local - from) / 0.5);
-      if (appear <= 0.001) return;
+      if ((appear <= 0.001 && row.action !== 'enter') || row.amount <= 0.001) return;
       const typeIn = scene.textEffect === 'typewriter' ? clamp((local - from) / 0.7) : 1;
       const shown =
         typeIn < 1 ? bullet.slice(0, Math.max(1, Math.round(bullet.length * typeIn))) : bullet;
@@ -12388,51 +12481,62 @@ export class StageRenderer {
             clamp((local - (bulletsExitStart + index * 0.05)) / 0.85),
           ) * this.motion.drawer
         : 0;
-      const y = startY + index * rowGap;
+      const y = startY + row.slot * rowGap;
       /** بزرگیِ همین ردیف (۲٫۱٫۳): از دستگیره‌های کادرِ انتخاب روی بوم */
-      const rowScale = sceneItemScale(scene, index);
+      const rowScale = row.current ? sceneItemScale(scene, index) : 1;
       // پایانِ مدتِ نمایش (۲٫۰٫۴۷): بعد از این ثانیه‌ها نرم محو می‌شود
-      const durationFade = this.itemDurationFade(scene, index, from, local);
+      const durationFade = row.current ? this.itemDurationFade(scene, index, from, local) : 1;
       if (durationFade <= 0.001) return;
       /**
        * افکتِ کاتالوگِ همین سطر (۲٫۰٫۵۳). بی‌افکت ⇒ همان «برخاستنِ ۲۶ پیکسلی»
        * قبلی؛ با افکت ⇒ جای آن را افکتِ انتخابی می‌گیرد.
        */
-      const fxRaw = this.itemFxAt(scene, index, appear, durationFade, local);
+      const fxRaw = row.current
+        ? this.itemFxAt(scene, index, appear, durationFade, local)
+        : { ...NEUTRAL_FX, active: false, hasEnter: false, hasExit: false };
       const fx = cardsStill ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
-      const slide = fx.hasEnter ? 0 : (1 - appear) * 26;
-      const exitX = -exit * (STAGE_W * 0.55);
+      const collectionScale = 0.96 + row.amount * 0.04;
+      const collectionSlide = row.action === 'enter' ? (1 - row.amount) * 18 : 0;
+      const collectionX = row.action === 'exit'
+        ? -(1 - row.amount) * 52
+        : row.action === 'enter'
+          ? (1 - row.amount) * 28
+          : 0;
+      const slide = (fx.hasEnter ? 0 : (1 - appear) * 26) + collectionSlide;
+      const exitX = -exit * (STAGE_W * 0.55) + collectionX;
       const exitAlpha = 1 - exit;
       // جای دستی همین سطر روی صحنه (۱٫۹۹٫۲)
-      const off = layerOffset(scene, index);
+      const off = row.current ? layerOffset(scene, index) : { x: 0, y: 0 };
       // هاور روی یک مورد: نوار پشت سطر روشن می‌شود و شماره پررنگ
       ctx.save();
-      ctx.globalAlpha *= exitAlpha * (fx.hasExit ? 1 : durationFade) * fx.alpha;
+      ctx.globalAlpha *= exitAlpha * (fx.hasExit ? 1 : durationFade) * fx.alpha * row.amount;
       /* بلورِ پشتهٔ افکت (۲٫۸٫۰) — با save/restore خودِ آیتم برمی‌گردد */
       if (fx.blur > 0.05) ctx.filter = `blur(${fx.blur.toFixed(2)}px)`;
       // Match `markScaledHit` below: scale about this row's own centre,
       // before the manual offset translation.  Scaling about the stage centre
       // made the visible row and its selection box drift apart.
       if (rowScale !== 1) this.scaleAbout(150 + (STAGE_W - 320) / 2, y + 20 - slide, rowScale);
-      if (fx.scale !== 1 || fx.squash !== 1) {
+      if (fx.scale !== 1 || fx.squash !== 1 || collectionScale !== 1) {
         // مرکزِ همان کادرِ سطر، تا «ترکیدن/چرخش» از مرکز خودش باز شود
         this.scaleAboutXY(
           138 + (STAGE_W - 292) / 2,
           y + 20 - slide,
-          fx.scale * fx.squash,
-          fx.scale,
+          fx.scale * fx.squash * collectionScale,
+          fx.scale * collectionScale,
         );
       }
       ctx.translate(fx.dx + exitX + off.x, fx.dy + off.y);
-      const hovered = this.hovering(150, y - 22 - slide, STAGE_W - 320, 84);
-      this.markScaledHit(
-        `item-${index}`,
-        150 + off.x,
-        y - 22 - slide + off.y,
-        STAGE_W - 320,
-        84,
-        rowScale,
-      );
+      const hovered = row.current && this.hovering(150, y - 22 - slide, STAGE_W - 320, 84);
+      if (row.current) {
+        this.markScaledHit(
+          `item-${index}`,
+          150 + off.x,
+          y - 22 - slide + off.y,
+          STAGE_W - 320,
+          84,
+          rowScale,
+        );
+      }
       if (hovered) {
         rr(ctx, 138, y - 22 - slide, STAGE_W - 292, 84, 20);
         ctx.fillStyle = hexToRgba(accent, 0.09);
@@ -12455,19 +12559,19 @@ export class StageRenderer {
         hovered ? accent : hexToRgba(accent, 0.3),
         16,
       );
-      drawText(ctx, toFa(index + 1), STAGE_W - 118 - 28, y + 24 - slide, {
+      drawText(ctx, toFa(rowIndex + 1), STAGE_W - 118 - 28, y + 24 - slide, {
         size: 22,
         weight: 700,
         color: hovered ? '#04121a' : accent,
         align: 'center',
       });
       /* استایلِ مستقلِ متنِ همین ردیف (۲٫۱۴٫۰) */
-      const rowTextStyle = partStyleOf(scene.partStyle, itemTitleKey(index));
+      const rowTextStyle = row.current ? partStyleOf(scene.partStyle, itemTitleKey(index)) : {};
       const rowTextSize = Math.round(28 * (rowTextStyle.scale ?? 1));
       const rowTextWeight = rowTextStyle.weight ?? (emphasized ? 700 : 500);
       const rowTextColor = rowTextStyle.color || (emphasized ? accent : pal.ink);
       /* نوارِ هایلایتِ «متنِ همین ردیف» (۲٫۱۱٫۰) — هم‌قد و هم‌عرضِ خودِ متن */
-      const rowTitleBand = this.fxPose(scene, itemTitleKey(index), local).band;
+      const rowTitleBand = row.current ? this.fxPose(scene, itemTitleKey(index), local).band : null;
       if (rowTitleBand) {
         this.drawParagraphBand(
           rowTitleBand,
@@ -12815,9 +12919,123 @@ export class StageRenderer {
         exit,
         age: Math.max(0, local - start),
         fx: stack,
+        hitId: `overlay-${item.id}`,
       });
     });
     ctx.restore();
+  }
+
+  /**
+   * bounds محلیِ المان رویدادی؛ همین هندسه برای hit testing و کادر انتخاب
+   * استفاده می‌شود تا کلیک روی خودِ المان، متنِ زیرش را انتخاب نکند.
+   */
+  private overlayLocalBounds(item: OverlayItem): { x: number; y: number; w: number; h: number } {
+    const ctx = this.ctx;
+    switch (item.kind) {
+      case 'callout': {
+        const boxW = 262;
+        const padX = 15;
+        const padY = 12;
+        const bodyLines = item.body
+          ? wrapText(ctx, item.body, boxW - padX * 2, 12.5, 500).slice(0, 3)
+          : [];
+        const titleSize = 16.5;
+        const boxH =
+          padY * 2 +
+          titleSize +
+          8 +
+          (item.value ? 22 : 0) +
+          (bodyLines.length ? bodyLines.length * 18 + 6 : 0);
+        const gap = 58;
+        const side = item.side ?? 'end';
+        let bx = 0;
+        let by = 0;
+        if (side === 'end') {
+          bx = gap;
+          by = -boxH / 2;
+        } else if (side === 'start') {
+          bx = -gap - boxW;
+          by = -boxH / 2;
+        } else if (side === 'top') {
+          bx = -boxW / 2;
+          by = -gap - boxH;
+        } else {
+          bx = -boxW / 2;
+          by = gap;
+        }
+        // خط راهنما و نقطهٔ لنگر هم بخشی از همین المان هستند.
+        const left = Math.min(-14, bx);
+        const right = Math.max(14, bx + boxW);
+        const top = Math.min(-14, by);
+        const bottom = Math.max(14, by + boxH);
+        return { x: left, y: top, w: right - left, h: bottom - top };
+      }
+      case 'chart': {
+        const rowCount = item.rows?.length ? Math.min(5, item.rows.length) : 3;
+        const boxW = 300;
+        const boxH = 46 + rowCount * 34 + 14;
+        return { x: -boxW / 2, y: -boxH / 2, w: boxW, h: boxH };
+      }
+      case 'rings': {
+        const rowCount = item.rows?.length || 3;
+        const totalW = rowCount * 250 + (rowCount - 1) * 26;
+        return { x: -totalW / 2, y: -110, w: totalW, h: 300 };
+      }
+      case 'chat': {
+        const rows = item.rows?.length
+          ? item.rows
+          : [
+              { label: 'این شنبه وقت داری؟', value: '۰۹:۳۹', side: 'them' as const },
+              { label: 'آره، برنامه‌ای ندارم. چه خبر؟', value: '۰۹:۴۱', side: 'me' as const },
+            ];
+        let cursorY = 0;
+        rows.forEach((row) => {
+          const lines = wrapText(ctx, row.label, 380 - 28, 14.5, 500).slice(0, 3);
+          cursorY += 16 + lines.length * 20 + 26;
+        });
+        return { x: -230, y: -20, w: 480, h: Math.max(80, cursorY + 20) };
+      }
+      case 'timer': {
+        const rowCount = item.rows?.length || 2;
+        const totalW = rowCount * 300 + (rowCount - 1) * 34;
+        return { x: -totalW / 2, y: -115, w: totalW, h: 240 };
+      }
+      case 'people':
+      default: {
+        const rowCount = item.rows?.length || 2;
+        const totalW = 82 * 10;
+        return { x: -totalW / 2, y: -145, w: totalW, h: rowCount * 150 + 140 };
+      }
+    }
+  }
+
+  /** همان تبدیلِ canvas را روی چهار گوشهٔ bounds اعمال می‌کند. */
+  private markOverlayHit(
+    id: string,
+    box: { x: number; y: number; w: number; h: number },
+    tx: number,
+    ty: number,
+    sx: number,
+    sy: number,
+    rotation: number,
+  ): void {
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    const points = [
+      [box.x, box.y],
+      [box.x + box.w, box.y],
+      [box.x + box.w, box.y + box.h],
+      [box.x, box.y + box.h],
+    ].map(([x, y]) => {
+      const px = x * sx;
+      const py = y * sy;
+      return { x: tx + px * cos - py * sin, y: ty + px * sin + py * cos };
+    });
+    const left = Math.min(...points.map((point) => point.x));
+    const right = Math.max(...points.map((point) => point.x));
+    const top = Math.min(...points.map((point) => point.y));
+    const bottom = Math.max(...points.map((point) => point.y));
+    this.markHit(id, left, top, right - left, bottom - top);
   }
 
   private drawOverlayItem(
@@ -12825,7 +13043,7 @@ export class StageRenderer {
     t: number,
     pal: Palette,
     accent: string,
-    options: { alpha?: number; age?: number; exit?: number; fx?: FxPose } = {},
+    options: { alpha?: number; age?: number; exit?: number; fx?: FxPose; hitId?: string } = {},
   ): void {
     const ctx = this.ctx;
     const cx = clamp(item.x ?? 0.5, 0, 1) * STAGE_W;
@@ -12842,13 +13060,27 @@ export class StageRenderer {
     const exit = overlayExitPose(item.animOut, options.exit ?? 0, fromRight);
     const rotate = clamp(item.rotate ?? 0, -45, 45) * (Math.PI / 180);
     const stack = options.fx ?? NEUTRAL_FX;
+    const uniform = scale * enter.scale * exit.scale * stack.scale;
+    const scaleX = uniform * enter.squash * exit.squash * stack.squash;
+    const tx = cx + enter.dx + exit.dx + stack.dx;
+    const ty = cy + enter.dy + exit.dy + stack.dy;
+    if (options.hitId && t > 0.2 && alpha > 0.01) {
+      this.markOverlayHit(
+        options.hitId,
+        this.overlayLocalBounds(item),
+        tx,
+        ty,
+        scaleX,
+        uniform,
+        rotate + stack.rotate,
+      );
+    }
     ctx.save();
     ctx.globalAlpha *= clamp(alpha * enter.alpha * exit.alpha * stack.alpha, 0, 1);
     if (stack.blur > 0.05) ctx.filter = `blur(${stack.blur.toFixed(2)}px)`;
-    ctx.translate(cx + enter.dx + exit.dx + stack.dx, cy + enter.dy + exit.dy + stack.dy);
+    ctx.translate(tx, ty);
     if (rotate || stack.rotate) ctx.rotate(rotate + stack.rotate);
-    const uniform = scale * enter.scale * exit.scale * stack.scale;
-    ctx.scale(uniform * enter.squash * exit.squash * stack.squash, uniform);
+    ctx.scale(scaleX, uniform);
     if (stack.band) {
       this.drawFxBand(stack.band, { x: -150, y: -40, w: 300, h: 80 }, accent);
     }
@@ -13544,7 +13776,9 @@ export class StageRenderer {
     widgets.forEach((widget, index) => {
       const col = index % grid.cols;
       const row = Math.floor(index / grid.cols);
-      const x = grid.right - grid.w - col * (grid.w + grid.gapX);
+      const off = layerOffset(scene, index);
+      const itemScale = sceneItemScale(scene, index);
+      const x = grid.right - grid.w - col * (grid.w + grid.gapX) + off.x;
       const y = grid.top + row * (grid.h + grid.gapY);
       const appear = this.ease(clamp((local - sceneItemStart(scene, index)) / 0.55));
       /** افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) — با «زوم کارت» و بزرگ‌نماییِ کارتِ فعال جمع می‌شود */
@@ -13552,19 +13786,24 @@ export class StageRenderer {
       if (fade <= 0.001) return;
       const fxRaw = this.itemFxAt(scene, index, appear, fade, local);
       const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
-      const lift = (fx.hasEnter ? 0 : (1 - appear) * 26) + fx.dy;
+      const lift = (fx.hasEnter ? 0 : (1 - appear) * 26) + fx.dy + off.y;
       const active = index === activeIndex ? clamp(local / 1.2) : 0;
-      const hovered = this.hovering(x, y + lift, grid.w, grid.h);
+      // کارت فعال کمی بزرگ‌تر می‌شود تا فوکس فقط به بلور وابسته نباشد
+      const bump = still ? 1 : 1 + 0.028 * active;
+      const hitScale = this.cardScale(appear, still) * bump * fx.scale * itemScale;
+      const hitX = x + fx.dx;
+      const hovered = this.hoveringScaled(hitX, y + lift, grid.w, grid.h, hitScale);
+      if (appear > 0.4 && hitScale > 0.01) {
+        this.markScaledHit(`item-${index}`, hitX, y + lift, grid.w, grid.h, hitScale);
+      }
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : fade) * fx.alpha;
       /* بلورِ پشتهٔ افکت (۲٫۸٫۰) — با save/restore خودِ آیتم برمی‌گردد */
       if (fx.blur > 0.05) ctx.filter = `blur(${fx.blur.toFixed(2)}px)`;
-      // کارت فعال کمی بزرگ‌تر می‌شود تا فوکس فقط به بلور وابسته نباشد
-      const bump = still ? 1 : 1 + 0.028 * active;
       this.scaleAbout(
         x + grid.w / 2,
         y + grid.h / 2 + lift,
-        this.cardScale(appear, still) * bump * fx.scale,
+        hitScale,
       );
       if (fx.squash !== 1) this.scaleAboutXY(x + grid.w / 2, y + grid.h / 2 + lift, fx.squash, 1);
       if (fx.dx) ctx.translate(fx.dx, 0);
@@ -14594,6 +14833,192 @@ export class StageRenderer {
     ctx.restore();
   }
 
+  /** Render the shared Scene Director result on the real Canvas pipeline. */
+  private drawCardDirector(
+    project: Project,
+    scene: Scene,
+    local: number,
+    alpha: number,
+    pal: Palette,
+    resolved: ResolvedSceneFrame,
+  ): void {
+    const ctx = this.ctx;
+    const camera = resolved.camera;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.translate(camera.cx, camera.cy);
+    ctx.rotate((camera.rotation * Math.PI) / 180);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.cx, -camera.cy);
+    const orderedCards = [...resolved.cards].sort((a, b) => (a.instance.z ?? 0) - (b.instance.z ?? 0));
+    for (const card of orderedCards) {
+      if (!card.visible) continue;
+      renderCardFrame(
+        ctx,
+        card.card,
+        card.tracks,
+        project.media ?? [],
+        card.localTime,
+        { width: STAGE_W, height: STAGE_H },
+        {
+          background: false,
+          accent: scene.accent || project.accent,
+          theme: project.theme,
+          placement: card.placement,
+          ...(card.transform ? { placementTransform: card.transform } : {}),
+          scroll: card.scroll,
+          textRanges: card.instance.textRanges,
+          imageRegions: card.instance.imageRegions,
+          imageFor: (item) => this.imageFor(item),
+        },
+      );
+    }
+    ctx.restore();
+
+    const target = camera.target;
+    if (target) {
+      const dx = (target.x + target.width / 2 - camera.cx) * camera.zoom;
+      const dy = (target.y + target.height / 2 - camera.cy) * camera.zoom;
+      const angle = (camera.rotation * Math.PI) / 180;
+      this.focusSpot = {
+        x: (camera.cx + dx * Math.cos(angle) - dy * Math.sin(angle)) / STAGE_W,
+        y: (camera.cy + dx * Math.sin(angle) + dy * Math.cos(angle)) / STAGE_H,
+        rx: target.width * camera.zoom / 2 / STAGE_W,
+        ry: target.height * camera.zoom / 2 / STAGE_H,
+      };
+    } else this.focusSpot = null;
+    // Blur/dim the cards first; highlights are composited afterward so the
+    // selected element remains readable even for a scene-scope focus effect.
+    if (resolved.focus) this.drawDirectorFocus(resolved.focus, camera, pal);
+    this.drawDirectorHighlights(resolved, pal, alpha);
+    // Keep this argument meaningful to TypeScript and to future editor hooks;
+    // local is already represented by resolved.time.
+    void local;
+  }
+
+  private drawDirectorHighlights(resolved: ResolvedSceneFrame, pal: Palette, alpha: number): void {
+    const ctx = this.ctx;
+    const camera = resolved.camera;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.translate(camera.cx, camera.cy);
+    ctx.rotate((camera.rotation * Math.PI) / 180);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.cx, -camera.cy);
+    // Resolver bounds include card/block/subpart transforms and scrolling;
+    // the camera transform is applied once here, not baked into the bounds.
+    for (const highlight of resolved.highlights) {
+      const rect = highlight.rect;
+      const style = highlight.cue.style;
+      const color = style?.color || pal.accent;
+      const marker = style?.style ?? 'band';
+      ctx.save();
+      ctx.globalAlpha *= highlight.opacity * (style?.opacity ?? 0.42);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, style?.thickness ?? 2);
+      ctx.lineJoin = 'round';
+      if (highlight.quads?.length) {
+        for (const quad of highlight.quads) {
+          if (highlight.progress <= 0.001 || quad.length !== 4) continue;
+          if (marker === 'underline') {
+            const [nw, ne, se, sw] = quad;
+            const mix = (a: { x: number; y: number }, b: { x: number; y: number }, amount: number) => ({
+              x: a.x + (b.x - a.x) * amount,
+              y: a.y + (b.y - a.y) * amount,
+            });
+            const left = mix(nw, sw, 0.82);
+            const right = mix(ne, se, 0.82);
+            const end = mix(left, right, highlight.progress);
+            ctx.beginPath(); ctx.moveTo(left.x, left.y); ctx.lineTo(end.x, end.y); ctx.stroke();
+          } else {
+            traceQuad(ctx, revealQuad(quad, highlight.progress));
+            if (marker === 'outline') ctx.stroke();
+            else ctx.fill();
+          }
+        }
+      } else if (marker === 'underline') {
+        ctx.beginPath();
+        ctx.moveTo(rect.x, rect.y + rect.height * 0.82);
+        ctx.lineTo(rect.x + rect.width * highlight.progress, rect.y + rect.height * 0.82);
+        ctx.stroke();
+      } else if (marker === 'outline') {
+        rr(ctx, rect.x, rect.y, rect.width * highlight.progress, rect.height, style?.radius ?? 4);
+        ctx.stroke();
+      } else {
+        rr(ctx, rect.x, rect.y, rect.width * highlight.progress, rect.height, style?.radius ?? 4);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private drawDirectorFocus(
+    focus: NonNullable<ResolvedSceneFrame['focus']>,
+    camera: ResolvedSceneFrame['camera'],
+    pal: Palette,
+  ): void {
+    const ctx = this.ctx;
+    const rect = focus.rect;
+    const sourcePoints = focus.quad ?? [
+      { x: rect.x, y: rect.y },
+      { x: rect.x + rect.width, y: rect.y },
+      { x: rect.x + rect.width, y: rect.y + rect.height },
+      { x: rect.x, y: rect.y + rect.height },
+    ];
+    const points = sourcePoints.map((point) => {
+      const dx = (point.x - camera.cx) * camera.zoom;
+      const dy = (point.y - camera.cy) * camera.zoom;
+      const angle = (camera.rotation * Math.PI) / 180;
+      return {
+        x: camera.cx + dx * Math.cos(angle) - dy * Math.sin(angle),
+        y: camera.cy + dx * Math.sin(angle) + dy * Math.cos(angle),
+      };
+    });
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    const width = Math.max(1, Math.max(...xs) - x);
+    const height = Math.max(1, Math.max(...ys) - y);
+    const cx = x + width / 2;
+    const cy = y + height / 2;
+    const rx = Math.max(12, width / 2);
+    const ry = Math.max(10, height / 2);
+    if (focus.mode === 'blur') {
+      const blurred = this.blurOutside({
+        cx,
+        cy,
+        rx,
+        ry,
+        strength: focus.strength,
+        full: focus.scope === 'scene',
+        shape: 'rect',
+        ...(focus.scope !== 'scene' ? { polygon: points } : {}),
+      });
+      if (blurred) return;
+    }
+    const color = pal.dark ? '#02050a' : '#0b1118';
+    ctx.save();
+    ctx.fillStyle = hexToRgba(color, focus.strength);
+    if (focus.scope === 'scene') {
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+    } else {
+      // Even-odd mask: dim everything except the exact transformed focus
+      // outline. If blur is unavailable, this is the readable fallback.
+      ctx.beginPath();
+      ctx.rect(0, 0, STAGE_W, STAGE_H);
+      points.forEach((point, index) => {
+        if (index === 0) ctx.moveTo(point.x, point.y);
+        else ctx.lineTo(point.x, point.y);
+      });
+      ctx.closePath();
+      ctx.fill('evenodd');
+    }
+    ctx.restore();
+  }
+
   /**
    * فوکس سینمایی (۱٫۹۴٫۰): یک ناحیه شارپ می‌ماند و بقیه‌ی صحنه محو می‌شود.
    *
@@ -14715,6 +15140,8 @@ export class StageRenderer {
     full?: boolean;
     /** شکلِ ناحیه‌ی تیز؛ `rect` = مستطیلِ گرد با لبه‌ی دقیق (۲٫۰٫۵۶) */
     shape?: 'ellipse' | 'rect';
+    /** Exact transformed outline for Scene Director; logical scene coordinates. */
+    polygon?: Array<{ x: number; y: number }>;
   }): boolean {
     const strength = clamp(area.strength);
     if (strength <= 0.01) return true;
@@ -14765,6 +15192,10 @@ export class StageRenderer {
     const devRX = Math.max(12, m.a * area.rx);
     const devRY = Math.max(10, m.d * area.ry);
     const squash = Math.max(0.05, devRY / devRX);
+    const polygon = area.polygon?.map((point) => ({
+      x: m.a * point.x + m.c * point.y + m.e,
+      y: m.b * point.x + m.d * point.y + m.f,
+    }));
 
     // ماسک بیضوی بلور: مرکز شفاف (ناحیه‌ی فوکس) و بیرون مات، با لبه‌ی نرم.
     // با یک مقیاس عمودی، گرادیان دایره‌ای به بیضی تبدیل می‌شود.
@@ -14788,16 +15219,28 @@ export class StageRenderer {
       target.quadraticCurveTo(x, y, x + radius, y);
       target.closePath();
     };
+    const focusPath = (target: CanvasRenderingContext2D): void => {
+      if (!polygon?.length) {
+        rectPath(target);
+        return;
+      }
+      target.beginPath();
+      polygon.forEach((point, index) => {
+        if (index === 0) target.moveTo(point.x, point.y);
+        else target.lineTo(point.x, point.y);
+      });
+      target.closePath();
+    };
     const maskFor = (target: CanvasRenderingContext2D, inside: boolean): void => {
       /**
        * مستطیل (۲٫۰٫۵۶): لبه‌ی دقیق، بدونِ گرادیان. `inside` = ناحیه را نگه دار،
        * `!inside` = ناحیه را از لایه‌ی بلور پاک کن تا تصویرِ تیزِ زیرش دیده شود.
        */
-      if (isRect) {
+      if (isRect || polygon?.length) {
         target.save();
         target.setTransform(1, 0, 0, 1, 0, 0);
         target.globalCompositeOperation = inside ? 'destination-in' : 'destination-out';
-        rectPath(target);
+        focusPath(target);
         target.fillStyle = '#000';
         target.fill();
         target.restore();

@@ -31,6 +31,7 @@ import { Select } from './primitives';
 import { OVERLAY_ENTER, OVERLAY_EXIT } from '../lib/overlays';
 import { normalizeSpatial, SPATIAL_ITEM_MOVE } from '../lib/spatial';
 import { toFa } from '../lib/timeline';
+import { bulletIdsOf, editBulletById } from '../lib/bulletCollections';
 
 /**
  * ردیف‌های تایم‌لاینِ «یک صحنه» (از ۲٫۰٫۰).
@@ -600,7 +601,7 @@ export function LayerEditor({
             جای خودکار
           </button>
         ) : null}
-        {layer.kind === 'item' ? (
+        {layer.kind === 'item' && (MOVABLE_ITEM_KINDS.has(scene.kind) || scene.kind === 'spatial') ? (
           <button
             type="button"
             className={`link-btn${isItemLocked(scene, layer.index) ? ' is-on' : ''}`}
@@ -613,6 +614,12 @@ export function LayerEditor({
       </div>
 
       <div className="layer-editor-grid">
+        {!MOVABLE_ITEM_KINDS.has(scene.kind) && scene.kind !== 'spatial' ? (
+          <span className="layer-editor-note">
+            جابه‌جایی مستقل این آیتم ثابت است؛ برای جابه‌جایی کل محتوا از «همهٔ تنظیماتِ صحنه»
+            → چیدمانِ صحنه → بدنه استفاده کن.
+          </span>
+        ) : null}
         {MOVABLE_ITEM_KINDS.has(scene.kind) ? (
           <span className="layer-editor-note">
             جای روی صحنه: {toFa(layerOffset(scene, layer.index).x)} /{' '}
@@ -723,17 +730,15 @@ export function ItemFields({
   onChange: (scene: Scene) => void;
 }) {
   if (scene.kind === 'bullets') {
+    const id = bulletIdsOf(scene)[index];
+    if (!id) return null;
     return (
       <label className="layer-editor-field is-wide">
         <span>متن سطر</span>
         <textarea
           rows={2}
           value={scene.bullets[index] ?? ''}
-          onChange={(event) => {
-            const bullets = scene.bullets.slice();
-            bullets[index] = event.target.value;
-            onChange({ ...scene, bullets });
-          }}
+          onChange={(event) => onChange(editBulletById(scene, id, event.target.value))}
         />
       </label>
     );

@@ -207,7 +207,9 @@ export async function recordPresentation(options: RecordOptions): Promise<Blob> 
             const master = ctx.createGain();
             master.gain.value = audioGain;
             master.connect(destination);
-            const startAt = ctx.currentTime + 0.2;
+            // ضبط و صدا باید از یک مبدا زمانی شروع شوند. تاخیر ثابتِ ۲۰۰
+            // میلی‌ثانیه‌ای باعث می‌شد نریشن پس از تصویر شروع شود.
+            const startAt = ctx.currentTime;
             if (audioBuffers.some(Boolean)) {
               audioOrigin = { startAt, buffers: audioBuffers };
             }
