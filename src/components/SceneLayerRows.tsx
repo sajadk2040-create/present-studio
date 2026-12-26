@@ -601,7 +601,7 @@ export function LayerEditor({
             جای خودکار
           </button>
         ) : null}
-        {layer.kind === 'item' ? (
+        {layer.kind === 'item' && (MOVABLE_ITEM_KINDS.has(scene.kind) || scene.kind === 'spatial') ? (
           <button
             type="button"
             className={`link-btn${isItemLocked(scene, layer.index) ? ' is-on' : ''}`}
@@ -614,6 +614,12 @@ export function LayerEditor({
       </div>
 
       <div className="layer-editor-grid">
+        {!MOVABLE_ITEM_KINDS.has(scene.kind) && scene.kind !== 'spatial' ? (
+          <span className="layer-editor-note">
+            جابه‌جایی مستقل این آیتم ثابت است؛ برای جابه‌جایی کل محتوا از «همهٔ تنظیماتِ صحنه»
+            → چیدمانِ صحنه → بدنه استفاده کن.
+          </span>
+        ) : null}
         {MOVABLE_ITEM_KINDS.has(scene.kind) ? (
           <span className="layer-editor-note">
             جای روی صحنه: {toFa(layerOffset(scene, layer.index).x)} /{' '}

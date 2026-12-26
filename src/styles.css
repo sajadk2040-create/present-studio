@@ -13179,18 +13179,30 @@ body.is-scene-dragging * {
 .card-canvas-empty strong { color: var(--text); }
 
 .card-canvas-inspector {
-  position: absolute;
+  position: relative;
   z-index: 5;
-  top: 12px;
-  left: 12px;
-  width: 238px;
+  top: auto;
+  left: auto;
+  flex: 0 0 260px;
+  width: 260px;
   max-height: calc(100% - 24px);
+  margin: 12px;
   overflow-y: auto;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   background: color-mix(in srgb, var(--surface-sunk) 94%, transparent);
   box-shadow: 0 10px 28px color-mix(in srgb, var(--shadow, #000) 20%, transparent);
   backdrop-filter: blur(12px);
+}
+
+.card-canvas-inspector.is-overlay {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  left: auto;
+  width: min(260px, calc(100% - 24px));
+  flex-basis: auto;
+  margin: 0;
 }
 
 .card-canvas-inspector-head {
@@ -13495,6 +13507,41 @@ body.is-scene-dragging * {
 .card-canvas-recipe-rail > .chip-btn { flex: none; }
 .card-canvas-recipe-rail > .select { flex: none; width: 145px; }
 
+.card-canvas-motion-drawer,
+.card-canvas-director-drawer {
+  flex: none;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunk);
+}
+
+.card-canvas-motion-drawer > summary,
+.card-canvas-director-drawer > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.card-canvas-motion-drawer > summary span {
+  margin-inline-start: 6px;
+  color: var(--faint);
+}
+
+.card-canvas-motion-drawer[open] > summary,
+.card-canvas-director-drawer[open] > summary {
+  margin-bottom: 7px;
+}
+
+.card-canvas-director-drawer .scene-director-panel {
+  margin: 0;
+}
+
+.card-canvas-advanced-toggle.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .card-canvas-library {
   flex: none;
   padding: 5px 7px;
@@ -13514,6 +13561,43 @@ body.is-scene-dragging * {
 
 .card-canvas-library-row > .select { min-width: 190px; }
 .card-canvas-library-row > span { color: var(--muted); font-size: var(--fs-xs); }
+
+.card-canvas-reusable-warnings {
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  color: var(--warning, var(--text));
+}
+
+.card-canvas-reusable-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface-1);
+}
+
+.card-canvas-reusable-item > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  color: var(--text);
+}
+
+.card-canvas-reusable-item > summary small {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-canvas-reusable-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px 8px;
+  border-top: 1px solid var(--border);
+}
 
 .card-canvas-template-list,
 .card-canvas-example-list {
@@ -13585,10 +13669,31 @@ body.is-scene-dragging * {
   .stage-column.is-card-canvas { padding: 7px; }
   .card-canvas-toolbar > .select { width: 145px; }
   .card-canvas-title { display: none; }
-  .card-canvas-inspector { top: 7px; left: 7px; width: 190px; max-height: calc(100% - 14px); }
+  .card-canvas-inspector { top: 7px; right: 7px; left: auto; width: 190px; max-height: calc(100% - 14px); }
   .card-canvas-subtoolbar .segmented { display: none; }
   .card-canvas-track-tools > .select { max-width: 120px; }
   .card-canvas-track-row { grid-template-columns: 82px minmax(0, 1fr); }
+}
+
+/* In the single-column shell the workspace scrolls as a whole.  Give the
+   card canvas a definite height instead of letting the inspector collapse
+   the stage (or clip it behind the sidebar) at tablet widths. */
+@media (max-width: 980px) {
+  .stage-column.is-card-canvas {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .stage-column.is-card-canvas .card-canvas-editor {
+    flex: none;
+    overflow: visible;
+  }
+
+  .stage-column.is-card-canvas .card-canvas-workspace {
+    flex: none;
+    height: clamp(300px, 52vh, 560px);
+    min-height: 300px;
+  }
 }
 
 /* Scene Director: shared model editor, deliberately compact and collapsible. */
@@ -13635,3 +13740,320 @@ body.is-scene-dragging * {
 .scene-director-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .scene-director-preview-canvas { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 4px; background: #04070c; }
 .scene-director-preview .range { width: 100%; }
+
+/* ---------- Shared canvas-first interaction chrome ---------- */
+.canvas-popover {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.canvas-popover-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-1);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.canvas-popover-trigger:hover:not(:disabled),
+.canvas-popover-trigger.is-active {
+  border-color: var(--accent-a35);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.canvas-popover-trigger:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.canvas-popover-chevron {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.canvas-popover-panel {
+  position: absolute;
+  z-index: 1200;
+  top: calc(100% + 8px);
+  inset-inline-start: 0;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(560px, calc(100vw - 32px));
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--chrome-solid);
+  color: var(--text);
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--shadow, #000) 35%, transparent);
+  direction: rtl;
+}
+
+.canvas-element-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(150px, 1fr));
+  gap: 8px;
+  min-width: min(420px, calc(100vw - 52px));
+}
+
+.canvas-element-choice {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunk);
+  cursor: pointer;
+  outline: none;
+}
+
+.canvas-element-choice:hover,
+.canvas-element-choice:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.canvas-element-choice-preview {
+  overflow: hidden;
+  width: 100%;
+  border-radius: 6px;
+  background: var(--bg-soft);
+}
+
+.canvas-element-choice-meta {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.canvas-element-choice-meta strong {
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.canvas-element-choice-meta small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.card-block-preview-canvas,
+.element-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+.canvas-context-menu {
+  min-width: 210px;
+}
+
+.canvas-context-menu button {
+  width: 100%;
+}
+
+.canvas-context-menu button > span {
+  flex: 1;
+}
+
+.canvas-context-menu kbd {
+  color: var(--muted);
+  font: 10px/1.4 monospace;
+  direction: ltr;
+}
+
+.card-canvas-recipe-picker .canvas-popover-panel {
+  width: min(360px, calc(100vw - 32px));
+}
+
+.card-canvas-recipe-popover {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  overflow: visible;
+}
+
+.card-canvas-recipe-popover > .chip-btn,
+.card-canvas-recipe-popover > .select {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+/* Card mode uses the whole workspace for the design canvas.  The inspector
+   is the right-hand properties panel, while the old navigation sidebar is
+   intentionally collapsed; the editor's back button remains available. */
+.workspace.is-card-canvas-mode {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace.is-card-canvas-mode > .sidebar,
+.workspace.is-card-canvas-mode > .panel-handle {
+  display: none;
+}
+
+.workspace.is-card-canvas-mode .stage-column.is-card-canvas {
+  height: 100%;
+  padding: 10px;
+  overflow: hidden;
+}
+
+.workspace.is-card-canvas-mode .card-canvas-editor {
+  overflow: hidden;
+}
+
+.workspace.is-card-canvas-mode .card-canvas-workspace {
+  direction: ltr;
+  min-height: 240px;
+}
+
+.workspace.is-card-canvas-mode .card-canvas-stage {
+  order: 1;
+  direction: rtl;
+}
+
+.workspace.is-card-canvas-mode .card-canvas-inspector {
+  order: 2;
+  direction: rtl;
+}
+
+.workspace.is-card-canvas-mode .card-canvas-inspector.is-overlay {
+  right: 12px;
+  left: auto;
+}
+
+@media (max-width: 620px) {
+  .workspace.is-card-canvas-mode .card-canvas-inspector.is-overlay {
+    right: 7px;
+    left: auto;
+  }
+
+  .canvas-element-grid {
+    grid-template-columns: 1fr;
+    min-width: min(260px, calc(100vw - 52px));
+  }
+}
+
+.canvas-align-menu {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(76px, 1fr));
+  gap: 6px;
+  min-width: 260px;
+}
+
+.canvas-align-menu .chip-btn {
+  justify-content: center;
+}
+
+.canvas-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+.canvas-context-menu button > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.canvas-context-menu button:hover > svg {
+  color: var(--accent);
+}
+
+.canvas-tool-rail {
+  position: absolute;
+  z-index: 30;
+  bottom: 18px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 32px);
+  padding: 5px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--chrome-solid) 94%, transparent);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow, #000) 28%, transparent);
+  backdrop-filter: blur(14px);
+  direction: ltr;
+}
+
+.canvas-tool-button,
+.canvas-tool-rail > .canvas-popover > .canvas-popover-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.canvas-tool-button:hover:not(:disabled),
+.canvas-tool-button.is-active,
+.canvas-tool-rail > .canvas-popover > .canvas-popover-trigger:hover:not(:disabled),
+.canvas-tool-rail > .canvas-popover > .canvas-popover-trigger.is-active {
+  border-color: var(--accent-a28);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.canvas-tool-button:disabled,
+.canvas-tool-rail > .canvas-popover > .canvas-popover-trigger:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.canvas-tool-rail > .canvas-popover > .canvas-popover-trigger > span:not(.canvas-popover-chevron) {
+  display: none;
+}
+
+.canvas-tool-rail > .canvas-popover > .canvas-popover-trigger > .canvas-popover-chevron {
+  display: none;
+}
+
+.canvas-tool-rail .canvas-popover-panel {
+  bottom: calc(100% + 10px);
+  top: auto;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+
+.card-canvas-floating-tools {
+  pointer-events: auto;
+}
+
+.card-canvas-stage:has(.card-canvas-floating-tools) .card-canvas-frame {
+  padding-bottom: 0;
+}
+
+/* SceneLayers lives inside the narrow settings sidebar, not the full window.
+   A viewport media query cannot detect that container; keep its rows in one
+   column so the name button never gets squeezed to a few pixels. */
+.scene-layers-body {
+  grid-template-columns: minmax(0, 1fr);
+}

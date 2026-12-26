@@ -11,7 +11,7 @@
     "dev": "vite --host 0.0.0.0",
     "prebuild": "node scripts/shell-audit.mjs && node scripts/ui-audit.mjs",
     "build": "tsc -b && vite build",
-    "check": "npm run typecheck && npm run ui:audit && npm run shell:audit && npm run kit:check && npm run card:check && npm run element-packages:check && npm run element-motion:check && npm run bullet-collections:check && npm run scene-director:check && npm run motion:check && npm run tour:check && npm run ci:lint && npm run ci:guard:test",
+    "check": "npm run typecheck && npm run ui:audit && npm run shell:audit && npm run kit:check && npm run card:check && npm run element-packages:check && npm run element-motion:check && npm run bullet-collections:check && npm run scene-director:check && npm run motion:check && npm run tour:check && npm run ci:lint && npm run ci:guard:test && npm run persian:check",
     "preview": "vite preview --host 0.0.0.0",
     "map:build": "node scripts/build-map.mjs",
     "tiles:build": "node scripts/build-city-tiles.mjs",
@@ -33,6 +33,8 @@
     "tts:phonem": "node scripts/phonem-audit.mjs",
     "tts:quality": "node scripts/voice-quality-check.mjs",
     "tts:text": "node scripts/speech-text-check.mjs",
+    "persian:check": "node scripts/persian-rtl-check.mjs",
+    "browser:check": "node scripts/browser-qa.mjs",
     "tts:assets": "node scripts/model-asset-check.mjs",
     "tts:chain": "node scripts/speech-chain-check.mjs",
     "motion:check": "node scripts/motion-library-check.mjs",
@@ -58,6 +60,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^5.0.0",
     "iran-geojson": "^1.0.0",
+    "playwright-core": "^1.66.1",
     "typescript": "^5.6.3",
     "vite": "^7.1.0"
   }

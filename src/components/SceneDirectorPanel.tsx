@@ -9,7 +9,7 @@ import type {
   Project,
   Scene,
 } from '../types';
-import { cardId, normalizeTrack, normalizeTransform } from '../lib/cardMotion';
+import { cardId, normalizeTrack, normalizeTransform, resolveCardBlock } from '../lib/cardMotion';
 import { LOOP_RECIPES, tracksForLoopRecipe, type LoopRecipeId } from '../lib/loopRecipes';
 import { elementRecipeTracks } from '../lib/elementRecipes';
 import { buildPalette } from '../lib/themes';
@@ -129,7 +129,10 @@ export function SceneDirectorPanel({ project, scene, onChangeScene, onNotify, sc
   const cueBlock = cueCard?.blocks.find((entry) => entry.id === selectedCue?.cue.blockId);
   const cueSubparts = cueBlock ? subpartIds(cueBlock) : [];
   const reusableCard = instance ? project.cardBuilder?.cards.find((entry) => entry.id === instance.cardId) : undefined;
-  const reusableBlock = reusableCard?.blocks.find((entry) => entry.id === selectedBlock?.id);
+  const reusableSourceBlock = reusableCard?.blocks.find((entry) => entry.id === selectedBlock?.id);
+  const reusableBlock = reusableSourceBlock
+    ? resolveCardBlock(reusableSourceBlock, project.cardBuilder?.reusableItems ?? [])
+    : undefined;
   const selectedPackage = selectedBlock ? elementPackageForBlock(selectedBlock) : undefined;
   const instanceTracks = instance?.motion?.tracks ?? [];
   const selectedMotionTrack = instanceTracks.find((track) => track.id === motionTrackId) ?? instanceTracks[0] ?? null;

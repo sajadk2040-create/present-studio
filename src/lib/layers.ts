@@ -421,7 +421,7 @@ export function sceneItemStart(scene: Scene, index: number, options?: LayerOptio
  * آیتم‌هایی که می‌شود جایشان را روی صحنه کشید. ردیف جدول داخل کارت جدول
  * چیده می‌شود و جابه‌جایی آزاد قاب را می‌شکند، پس عمداً این‌جا نیست.
  */
-export const MOVABLE_ITEM_KINDS = new Set<Scene['kind']>(['bullets', 'stats']);
+export const MOVABLE_ITEM_KINDS = new Set<Scene['kind']>(['bullets', 'stats', 'board']);
 
 const EDITABLE_ITEM_KINDS = new Set<Scene['kind']>([
   'bullets',

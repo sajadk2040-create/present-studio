@@ -16,8 +16,9 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/cardRecipes.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/loopRecipes.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/cardDirect.ts'))};`,
-    `export { normalizeProject } from ${JSON.stringify(path.resolve('src/lib/timeline.ts'))};`,
+    `export { normalizeProject, serializeProject } from ${JSON.stringify(path.resolve('src/lib/timeline.ts'))};`,
     `export { createDemoProject } from ${JSON.stringify(path.resolve('src/data/demo.ts'))};`,
+    `export { effectiveCard } from ${JSON.stringify(path.resolve('src/lib/sceneDirector.ts'))};`,
   ].join('\n'),
 );
 await build({ entryPoints: [entry], outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' });
@@ -197,6 +198,15 @@ add(
   JSON.stringify({ closed: closedSample.current.frame, mid: midSample.current.frame, open: openSample.current.frame }),
 );
 add('ترک بلوک قبل از start حالت پایه را عوض نمی‌کند و در میانه interpolate می‌کند', closedSample.blocks[0].opacity === 1 && near(model.sampleCard(card, [blockTrack], 1.5).blocks[0].opacity, 0.5), String(model.sampleCard(card, [blockTrack], 1.5).blocks[0].opacity));
+const editorOpenSample = model.sampleCard(card, [], 0, { baseState: 'open' });
+const editorClosedSample = model.sampleCard({ ...card, initial: 'open' }, [], 0, { baseState: 'closed' });
+add(
+  'editor baseState بدون تغییر initial، همان حالت را برای preview و inspector برمی‌گرداند',
+  near(editorOpenSample.current.contentOpacity, card.open.contentOpacity) &&
+    near(editorClosedSample.current.contentOpacity, card.closed.contentOpacity) &&
+    near(model.sampleCard({ ...card, initial: 'open' }, [], 0).current.contentOpacity, card.open.contentOpacity),
+  JSON.stringify({ open: editorOpenSample.current.contentOpacity, closed: editorClosedSample.current.contentOpacity }),
+);
 
 /* ۵. شناسه‌های پایدار و عملیات بلوک */
 const duplicated = model.duplicateBlock(card, card.blocks[0].id);
@@ -205,6 +215,96 @@ const moved = model.moveBlock(duplicated, duplicated.blocks[0].id, 1);
 add('reorder با شناسه انجام می‌شود نه با indexِ قدیمی', moved.blocks[1].id === 'block-0' && moved.blocks[0].id === duplicated.blocks[1].id);
 const deleted = model.deleteBlock(card, card.blocks[0].id);
 add('delete فقط بلوک هدف را حذف می‌کند', deleted.blocks.length === card.blocks.length - 1 && !deleted.blocks.some((block) => block.id === 'block-0'));
+
+const placementPixelRatio = (card, rect, aspect) => {
+  const frame = model.aspectSize(aspect);
+  return (rect.width * card.open.frame.width * frame.width)
+    / (rect.height * card.open.frame.height * frame.height);
+};
+const placementInsideCard = (rect) => rect.x >= 0 && rect.y >= 0
+  && rect.x + rect.width <= 1 && rect.y + rect.height <= 1;
+const placementCard = model.defaultCard('wide', 'placement');
+const placementSourceShape = placementCard.blocks.find((block) => block.kind === 'shape');
+const placementShape = model.addBlock(placementCard, 'shape').blocks.at(-1);
+add('بلوک تازه نسبت authored خود را حفظ می‌کند و داخل کارت می‌ماند', near(
+  placementPixelRatio(placementCard, placementShape.rect, 'wide'),
+  placementPixelRatio(placementCard, placementSourceShape.rect, 'wide'),
+) && placementInsideCard(placementShape.rect));
+const verticalCard = model.defaultCard('vertical');
+const verticalSourceIcon = model.defaultBlock('icon');
+const verticalPlacement = model.addBlock(verticalCard, 'icon').blocks.at(-1);
+add('آیکون در کارت عمودی هم نسبت پیکسلی authored را حفظ می‌کند', near(
+  placementPixelRatio(verticalCard, verticalPlacement.rect, 'vertical'),
+  placementPixelRatio(verticalCard, verticalSourceIcon.rect, 'vertical'),
+) && placementInsideCard(verticalPlacement.rect));
+const preserveSizeCard = model.defaultCard('wide', 'preserve-size');
+const preserveSizeAuthored = model.defaultBlock('progress');
+const preserveSizeAdded = model.addBlock(
+  preserveSizeCard,
+  'progress',
+  undefined,
+  model.aspectSize('wide'),
+  { preserveSize: true },
+).blocks.at(-1);
+add('ورود عادی بلوک ابعاد authored را کوچک نمی‌کند', near(
+  preserveSizeAdded.rect.width,
+  preserveSizeAuthored.rect.width,
+) && near(preserveSizeAdded.rect.height, preserveSizeAuthored.rect.height) && preserveSizeAdded.opacity === 1);
+add('حالت طراحی کارت پیش‌فرض آیتم‌های محو ندارد و حالت پخش دست‌نخورده می‌ماند', preserveSizeCard.blocks.every((block) => block.opacity === 1) && preserveSizeCard.initial === 'closed');
+const placementOverlap = (a, b) => {
+  const width = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
+  const height = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+  return width * height;
+};
+let repeatedRadioCard = model.defaultCard('wide', 'repeated-radio');
+for (let index = 0; index < 2; index += 1) {
+  repeatedRadioCard = model.addBlock(
+    repeatedRadioCard,
+    'radio',
+    undefined,
+    model.aspectSize('wide'),
+    { preserveSize: true },
+  );
+}
+const repeatedRadios = repeatedRadioCard.blocks.filter((block) => block.kind === 'radio');
+const radioAuthored = model.defaultBlock('radio');
+add('دو رادیو پیش‌فرض با ابعاد حفظ‌شده و بدون هم‌پوشانی درج می‌شوند', repeatedRadios.length === 2 && repeatedRadios.every((block) => near(block.rect.width, radioAuthored.rect.width) && near(block.rect.height, radioAuthored.rect.height)) && placementOverlap(repeatedRadios[0].rect, repeatedRadios[1].rect) === 0);
+const crowdedPreserveResults = ['wide', 'vertical', 'square'].map((aspect) => {
+  let chartCard = model.defaultCard(aspect, `repeated-chart-${aspect}`);
+  let radioCard = model.defaultCard(aspect, `third-radio-${aspect}`);
+  const chartStart = chartCard.blocks.length;
+  const radioStart = radioCard.blocks.length;
+  for (let index = 0; index < 3; index += 1) {
+    chartCard = model.addBlock(chartCard, 'chart', undefined, model.aspectSize(aspect), { preserveSize: true });
+    radioCard = model.addBlock(radioCard, 'radio', undefined, model.aspectSize(aspect), { preserveSize: true });
+  }
+  const charts = chartCard.blocks.filter((block) => block.kind === 'chart');
+  const radios = radioCard.blocks.filter((block) => block.kind === 'radio');
+  const noNewOverlap = (card, start) => card.blocks.slice(start).every((block, index) =>
+    card.blocks.slice(0, start + index).every((other) => placementOverlap(block.rect, other.rect) === 0));
+  return {
+    aspect,
+    charts: charts.length === 3 && noNewOverlap(chartCard, chartStart),
+    radios: radios.length === 3 && noNewOverlap(radioCard, radioStart),
+  };
+});
+add('درج پی‌درپی نمودار با preserveSize از هم‌پوشانی جلوگیری می‌کند', crowdedPreserveResults.every((result) => result.charts), JSON.stringify(crowdedPreserveResults));
+add('درج سومین رادیو با preserveSize از هم‌پوشانی جلوگیری می‌کند', crowdedPreserveResults.every((result) => result.radios), JSON.stringify(crowdedPreserveResults));
+const placementKinds = ['text', 'shape', 'chart', 'radio', 'toggle', 'progress', 'table', 'image', 'icon', 'title'];
+for (const aspect of ['wide', 'vertical', 'square']) {
+  let crowdedCard = model.defaultCard(aspect, `crowded ${aspect}`);
+  const originalCount = crowdedCard.blocks.length;
+  for (const kind of placementKinds) crowdedCard = model.addBlock(crowdedCard, kind);
+  const overlaps = [];
+  for (let index = originalCount; index < crowdedCard.blocks.length; index += 1) {
+    for (let previous = 0; previous < index; previous += 1) {
+      if (placementOverlap(crowdedCard.blocks[index].rect, crowdedCard.blocks[previous].rect) > 0.00000001) {
+        overlaps.push([index, previous]);
+      }
+    }
+  }
+  add(`درج پی‌درپی بلوک‌های بزرگ در کارت ${aspect} هم‌پوشانی تازه نمی‌سازد`, overlaps.length === 0, JSON.stringify(overlaps));
+}
 
 /* ۶. template و retarget ترک */
 const template = model.saveTemplate(card, [openTrack, blockTrack], 'قالب آزمون');
@@ -269,6 +369,13 @@ add('ترانسفورم خنثی هندسهٔ تخت را حفظ می‌کند',
 /* ۹. نرمال‌سازی امن و idempotence */
 const unsafe = model.normalizeCardBuilder({ cards: [{ id: 'unsafe', blocks: [{ id: 'same' }, { id: 'same' }] }], tracks: [{ property: 'opacity', keys: [] }] });
 add('normalizer IDs تکراری و keys خالی را امن می‌کند', unsafe.cards[0].blocks[0].id !== unsafe.cards[0].blocks[1].id && unsafe.tracks[0].keys.length === 2 && unsafe.cards[0].blocks.every((block) => block.opacity >= 0 && block.opacity <= 1));
+const reusableIdCollisions = model.normalizeCardBuilder({
+  cards: [], tracks: [],
+  reusableItems: ['dup', 'dup', 'dup-3', 'dup'].map((id) => ({
+    id, name: id, savedAt: 0, definition: { id, kind: 'text', text: id },
+  })),
+});
+add('شناسهٔ reusable در برخورد suffixهای از پیش موجود هم یکتا و terminate می‌شود', new Set(reusableIdCollisions.reusableItems?.map((item) => item.id)).size === 4);
 const roundTrip = model.normalizeCardBuilder(legacy);
 add('normalize بعد از migration پایدار است', JSON.stringify(roundTrip) === JSON.stringify(legacy));
 const multiCard = model.normalizeCardBuilder({
@@ -544,6 +651,285 @@ add(
   migratedAgain.cardBuilder.cards.find((entry) => entry.id === 'legacy-theme-card')?.open.color === migratedPalette.surface &&
     migratedAgain.cardBuilder.cards.find((entry) => entry.id === 'custom-theme-card')?.open.color === '#102030',
 );
+
+const alphaSample = {
+  current: { opacity: 0.5, contentOpacity: 0.4 },
+  blocks: [{ id: 'alpha-block', opacity: 0.5 }],
+  subparts: { 'alpha-block': { 'alpha-part': { opacity: 0.25 } } },
+};
+add(
+  'شفافیت مؤثر کارت، محتوا، بلوک و زیربخش به‌صورت ضربی و جدا از فوکوس محاسبه می‌شود',
+  near(model.effectiveCardContentOpacity(alphaSample), 0.2) &&
+    near(model.effectiveCardBlockOpacity(alphaSample, 'alpha-block'), 0.1) &&
+    near(model.effectiveCardBlockOpacity(alphaSample, 'alpha-block', 'alpha-part'), 0.025),
+);
+
+/* ۹. reusable source definitions و instance overrides */
+const reusableSource = model.normalizeBlock({
+  id: 'source-definition', kind: 'text', text: 'Source', color: '#112233', opacity: 0.8,
+  rect: { x: 0.1, y: 0.2, width: 0.5, height: 0.3 },
+});
+const reusableItem = model.createReusableItem(reusableSource, 'Shared text');
+const reusablePlacement = (id, overrides = {}) => model.normalizeBlock({
+  ...reusableSource, id, sourceId: reusableItem.id, overrides,
+});
+const reusableFirst = model.defaultCard('wide', 'first');
+reusableFirst.id = 'reusable-first';
+reusableFirst.blocks = [reusablePlacement('instance-a')];
+const reusableSecond = model.defaultCard('wide', 'second');
+reusableSecond.id = 'reusable-second';
+reusableSecond.blocks = [reusablePlacement('instance-b', { opacity: 0.4, rect: { x: 0.3 } })];
+let reusableData = model.normalizeCardBuilder({
+  cards: [reusableFirst, reusableSecond], reusableItems: [reusableItem],
+});
+add(
+  'reusable item با شناسهٔ پایدار resolve می‌شود و overrideها فقط فیلدهای محلی را می‌گیرند',
+  reusableData.reusableItems?.[0].id === reusableItem.id &&
+    reusableData.cards[0].blocks[0].sourceId === reusableItem.id &&
+    reusableData.cards[0].blocks[0].text === 'Source' &&
+    reusableData.cards[1].blocks[0].opacity === 0.4 &&
+    reusableData.cards[1].blocks[0].rect.x === 0.3 &&
+    reusableData.cards[1].blocks[0].rect.y === 0.2 &&
+    reusableData.cards[1].blocks[0].overrides?.rect?.y === undefined,
+  JSON.stringify(reusableData.cards.map((entry) => entry.blocks[0])),
+);
+const reusablePlacementCard = model.defaultCard('wide', 'reusable placement');
+reusablePlacementCard.blocks = [reusablePlacement('existing-placement')];
+const insertedReusablePlacement = model.insertReusableItem(reusablePlacementCard, reusableItem, [reusableItem]);
+const insertedReusableRoundTrip = model.normalizeCardBuilder({
+  cards: [insertedReusablePlacement.card], reusableItems: [reusableItem],
+});
+add('درج مرجع جای بلوک را محلی جابه‌جا می‌کند ولی تعریف منبع را عوض نمی‌کند',
+  insertedReusablePlacement.block.sourceId === reusableItem.id
+    && JSON.stringify(insertedReusablePlacement.block.rect) !== JSON.stringify(reusableItem.definition.rect)
+    && JSON.stringify(insertedReusableRoundTrip.cards[0].blocks[1].rect) === JSON.stringify(insertedReusablePlacement.block.rect)
+    && JSON.stringify(reusableItem.definition.rect) === JSON.stringify(reusableSource.rect),
+);
+const insertedOpenSample = model.sampleCard(insertedReusablePlacement.card, [], 0, { baseState: 'open' });
+const insertedClosedSample = model.sampleCard(insertedReusablePlacement.card, [], 0, { baseState: 'closed' });
+add('درج مرجع شفافیت منبع و شفافیت محتوا را در حالت‌های باز و بسته حفظ می‌کند',
+  near(model.effectiveCardBlockOpacity(insertedOpenSample, insertedReusablePlacement.block.id), reusableSource.opacity)
+    && near(
+      model.effectiveCardBlockOpacity(insertedClosedSample, insertedReusablePlacement.block.id),
+      reusableSource.opacity * insertedReusablePlacement.card.closed.contentOpacity,
+    ),
+);
+const framedShape = model.normalizeBlock({ ...placementSourceShape, id: 'framed-shape' });
+const widePlacementFrame = model.aspectSize('wide');
+const framedItem = model.createReusableItem(framedShape, 'Framed shape', {
+  width: placementCard.open.frame.width * widePlacementFrame.width,
+  height: placementCard.open.frame.height * widePlacementFrame.height,
+});
+const framedTarget = model.defaultCard('vertical', 'framed target');
+framedTarget.blocks = [];
+const framedInsertion = model.insertReusableItem(framedTarget, framedItem, [framedItem]);
+const framedRoundTrip = model.normalizeCardBuilder({
+  cards: [framedInsertion.card], reusableItems: [framedItem],
+});
+add('sourceFrame نسبت پیکسلی منبع را در کارت عمودی حفظ و در JSON نگه می‌دارد',
+  near(
+    placementPixelRatio(framedTarget, framedInsertion.block.rect, 'vertical'),
+    placementPixelRatio(placementCard, framedShape.rect, 'wide'),
+  )
+    && JSON.stringify(framedRoundTrip.reusableItems[0].sourceFrame) === JSON.stringify(framedItem.sourceFrame)
+    && JSON.stringify(framedRoundTrip.cards[0].blocks[0].rect) === JSON.stringify(framedInsertion.block.rect),
+);
+const largeReusableSource = model.normalizeBlock({
+  id: 'large-reusable-source', kind: 'text', text: 'Large reusable text',
+  rect: { x: 0.05, y: 0.05, width: 0.9, height: 0.8 }, fontSize: 0.09,
+});
+const largeReusableItem = model.createReusableItem(largeReusableSource, 'Large reusable');
+for (const aspect of ['wide', 'vertical', 'square']) {
+  let largeCard = model.defaultCard(aspect, `large reusable ${aspect}`);
+  largeCard.blocks = [];
+  for (let index = 0; index < 5; index += 1) {
+    largeCard = model.insertReusableItem(largeCard, largeReusableItem, [largeReusableItem]).card;
+  }
+  const overlaps = [];
+  for (let index = 0; index < largeCard.blocks.length; index += 1) {
+    for (let previous = 0; previous < index; previous += 1) {
+      if (placementOverlap(largeCard.blocks[index].rect, largeCard.blocks[previous].rect) > 0.00000001) {
+        overlaps.push([index, previous]);
+      }
+    }
+  }
+  const largeRoundTrip = model.normalizeCardBuilder({
+    cards: [largeCard], reusableItems: [largeReusableItem],
+  });
+  add(`درج پی‌درپی منبع بزرگ در ${aspect} هم هندسهٔ محلی و هم عدم هم‌پوشانی را حفظ می‌کند`,
+    overlaps.length === 0
+      && JSON.stringify(largeReusableItem.definition.rect) === JSON.stringify(largeReusableSource.rect)
+      && JSON.stringify(largeRoundTrip.cards[0].blocks.map((block) => block.rect))
+        === JSON.stringify(largeCard.blocks.map((block) => block.rect)),
+    JSON.stringify(overlaps),
+  );
+}
+const reusableSample = model.sampleCard(
+  { ...reusableFirst, blocks: [reusablePlacement('raw-instance')] },
+  [], 0, { reusableItems: [reusableItem] },
+);
+add('sampleCard با reusableItems قبل از موشن، تعریف منبع را resolve می‌کند', reusableSample.blocks[0].text === 'Source' && reusableSample.blocks[0].sourceId === reusableItem.id);
+reusableData = model.updateReusableItem(reusableData, reusableItem.id, {
+  definition: { text: 'Updated', color: '#445566' },
+});
+add(
+  'ویرایش منبع روی نمونه‌های بدون override اثر می‌گذارد و override محلی را حفظ می‌کند',
+  reusableData.cards[0].blocks[0].text === 'Updated' &&
+    reusableData.cards[0].blocks[0].color === '#445566' &&
+    reusableData.cards[1].blocks[0].text === 'Updated' &&
+    reusableData.cards[1].blocks[0].opacity === 0.4,
+);
+const reusableLocal = model.updateBlock(reusableData.cards[0], 'instance-a', { text: 'Local' });
+const reusableWithLocal = model.normalizeCardBuilder({
+  ...reusableData,
+  cards: [reusableLocal, reusableData.cards[1]],
+});
+add(
+  'ویرایش instance override را می‌سازد بدون اینکه تعریف منبع یا نمونهٔ دیگر تغییر کند',
+  reusableWithLocal.cards[0].blocks[0].text === 'Local' &&
+    reusableWithLocal.cards[0].blocks[0].overrides?.text === 'Local' &&
+    reusableWithLocal.reusableItems[0].definition.text === 'Updated' &&
+    reusableWithLocal.cards[1].blocks[0].text === 'Updated',
+);
+const reusableReset = model.resetBlockOverrides(reusableWithLocal.cards[0], 'instance-a', reusableWithLocal.reusableItems);
+add('بازنشانی overrideها مقدار منبع را برمی‌گرداند', reusableReset.blocks[0].text === 'Updated' && reusableReset.blocks[0].overrides === undefined);
+const reusableRoundTrip = model.normalizeProject({ ...fallback, cardBuilder: reusableWithLocal }, fallback);
+add(
+  'normalizeProject reusableItems و sourceId را در JSON پروژه حفظ می‌کند',
+  reusableRoundTrip.cardBuilder?.reusableItems?.[0]?.id === reusableItem.id &&
+    reusableRoundTrip.cardBuilder.cards[0].blocks[0].sourceId === reusableItem.id &&
+    reusableRoundTrip.cardBuilder.cards[0].blocks[0].overrides?.text === 'Local',
+);
+const compactReusableJson = JSON.parse(model.serializeProject({ ...fallback, cardBuilder: reusableWithLocal }));
+const compactPlacement = compactReusableJson.cardBuilder.cards[0].blocks[0];
+add(
+  'JSON پروژه مرجع را بدون کپیِ snapshot ذخیره می‌کند و override محلی را نگه می‌دارد',
+  compactPlacement.sourceId === reusableItem.id && compactPlacement.text === undefined &&
+    compactPlacement.rect === undefined && compactPlacement.overrides?.text === 'Local' &&
+    compactReusableJson.cardBuilder.reusableItems[0].definition.text === 'Updated',
+  JSON.stringify(compactPlacement),
+);
+const compactRoundTrip = model.normalizeCardBuilder(compactReusableJson.cardBuilder);
+const compactSourceUpdate = model.updateReusableItem(compactRoundTrip, reusableItem.id, {
+  definition: { text: 'After JSON' },
+});
+add(
+  'بارگذاری JSON فشرده همان ارجاع را resolve می‌کند و منبع جدید روی نمونهٔ بدون override اثر می‌گذارد',
+  compactRoundTrip.cards[0].blocks[0].text === 'Local' &&
+    compactRoundTrip.cards[1].blocks[0].text === 'Updated' &&
+    compactSourceUpdate.cards[0].blocks[0].text === 'Local' &&
+    compactSourceUpdate.cards[1].blocks[0].text === 'After JSON',
+);
+const reusableScene = model.effectiveCard(
+  { ...fallback, cardBuilder: reusableWithLocal },
+  {
+    id: 'scene-reusable-instance', cardId: 'reusable-first',
+    rect: { x: 0, y: 0, width: 1, height: 1 },
+    overrides: { blocks: { 'instance-a': { text: 'Scene', opacity: 0.25 } } },
+  },
+);
+add('Scene Director override صحنه را روی نمونهٔ resolve‌شده اعمال می‌کند', reusableScene?.card.blocks[0].text === 'Scene' && reusableScene.card.blocks[0].opacity === 0.25 && reusableScene.card.blocks[0].sourceId === reusableItem.id);
+
+const chartSource = model.normalizeBlock({
+  id: 'chart-source', kind: 'chart',
+  chart: { kind: 'bar', points: [{ id: 'point-a', label: 'A', value: 2 }], showLegend: true },
+});
+const chartItem = model.createReusableItem(chartSource, 'Chart');
+const chartData = model.normalizeCardBuilder({
+  cards: [{
+    ...model.defaultCard('wide'), id: 'chart-card',
+    blocks: [model.normalizeBlock({ ...chartSource, id: 'chart-instance', sourceId: chartItem.id, overrides: { chart: { showLegend: false } } })],
+  }],
+  reusableItems: [chartItem],
+});
+add(
+  'override جزئی دادهٔ chart نقاط منبع را حفظ می‌کند',
+  chartData.cards[0].blocks[0].chart?.points.length === 1 &&
+    chartData.cards[0].blocks[0].chart.showLegend === false &&
+    chartData.cards[0].blocks[0].overrides?.chart?.showLegend === false &&
+    chartData.cards[0].blocks[0].overrides?.chart?.points === undefined,
+  JSON.stringify(chartData.cards[0].blocks[0]),
+);
+const aliasBaseItem = reusableWithLocal.reusableItems[0];
+const aliasItem = {
+  id: 'alias-source', name: 'Alias', savedAt: 0,
+  definition: model.normalizeBlock({ id: 'alias-source', kind: 'text', sourceId: aliasBaseItem.id, text: 'Alias fallback' }),
+};
+const aliasData = model.normalizeCardBuilder({
+  cards: [{ ...model.defaultCard('wide'), id: 'alias-card', blocks: [model.normalizeBlock({
+    ...reusableSource, id: 'alias-instance', sourceId: aliasItem.id, overrides: { opacity: 0.35 },
+  })] }],
+  reusableItems: [aliasBaseItem, aliasItem],
+});
+const aliasCompact = model.compactCardBuilder(aliasData);
+const aliasRoundTrip = model.normalizeCardBuilder(JSON.parse(JSON.stringify(aliasCompact)));
+const aliasReset = model.resetBlockOverrides(aliasRoundTrip.cards[0], 'alias-instance', aliasRoundTrip.reusableItems);
+const aliasEdited = model.updateReusableItem(aliasRoundTrip, aliasItem.id, { definition: { text: 'Alias local' } });
+add(
+  'alias سلسله‌مراتبی در JSON فشرده می‌ماند، reset و ویرایش تعریف محلی را درست انجام می‌دهد',
+  aliasCompact.cards[0].blocks[0].text === undefined &&
+    aliasCompact.reusableItems[1].definition.sourceId === reusableItem.id &&
+    aliasRoundTrip.cards[0].blocks[0].text === 'Updated' &&
+    aliasReset.blocks[0].text === 'Updated' && aliasReset.blocks[0].opacity === 0.8 &&
+    aliasEdited.reusableItems[1].definition.sourceId === reusableItem.id &&
+    aliasEdited.reusableItems[1].definition.overrides?.text === 'Alias local' &&
+    aliasEdited.cards[0].blocks[0].text === 'Alias local',
+);
+const aliasTarget = model.createReusableItem(model.normalizeBlock({
+  ...reusableSource, id: 'alias-target', text: 'Target', color: '#223344',
+}), 'Target');
+const createdAlias = model.aliasReusableItem(aliasBaseItem, aliasTarget, [aliasBaseItem, aliasTarget]);
+add(
+  'ساخت alias ظاهر فعلی را حفظ می‌کند و چرخهٔ جدید را رد می‌کند',
+  createdAlias?.definition.sourceId === aliasTarget.id &&
+    model.resolveCardBlock(createdAlias.definition, [aliasBaseItem, aliasTarget, createdAlias]).text === 'Updated' &&
+    model.aliasReusableItem(aliasTarget, createdAlias, [aliasTarget, createdAlias]) === null,
+);
+const removedSource = model.removeReusableItem(aliasRoundTrip, aliasBaseItem.id);
+add(
+  'حذف منبع وابستهٔ alias و نمونه‌ها را به snapshot ظاهر فعلی detach می‌کند',
+  removedSource.reusableItems[0].definition.sourceId === undefined &&
+    removedSource.cards[0].blocks[0].sourceId === undefined &&
+    removedSource.cards[0].blocks[0].text === 'Updated' &&
+    removedSource.cards[0].blocks[0].opacity === 0.35 &&
+    !model.reusableItemProblems(removedSource).some((message) => message.includes(aliasBaseItem.id)),
+);
+const transformSource = model.createReusableItem(model.normalizeBlock({
+  id: 'transform-source', kind: 'text', text: 'Transform',
+  transform: { x: 10, y: 20, pivot: { x: 0.2, y: 0.3, z: 0.4 } },
+}), 'Transform');
+const transformData = model.normalizeCardBuilder({
+  cards: [{ ...model.defaultCard('wide'), blocks: [model.normalizeBlock({
+    ...transformSource.definition, id: 'transform-instance', sourceId: transformSource.id,
+    overrides: { transform: { x: 99 } },
+  })] }],
+  reusableItems: [transformSource],
+});
+add(
+  'override جزئی transform فیلدهای منبع را به پیش‌فرض تبدیل نمی‌کند',
+  transformData.cards[0].blocks[0].transform.x === 99 &&
+    transformData.cards[0].blocks[0].transform.y === 20 &&
+    transformData.cards[0].blocks[0].transform.pivot.x === 0.2 &&
+    transformData.cards[0].blocks[0].overrides?.transform?.y === undefined,
+);
+const missingData = model.normalizeCardBuilder({
+  cards: [{ ...model.defaultCard('wide'), blocks: [model.normalizeBlock({ ...reusableSource, id: 'missing-instance', sourceId: 'missing-source' })] }],
+  reusableItems: [],
+});
+add('ارجاع گمشده fallback امن می‌ماند و validation گزارش می‌دهد', missingData.cards[0].blocks[0].sourceId === 'missing-source' && model.reusableItemProblems(missingData).some((message) => message.includes('missing-source')));
+const referenceOnlyFallback = model.resolveCardBlock({
+  id: 'reference-only', kind: 'text', sourceId: 'not-in-library', overrides: { opacity: 0.4 },
+}, []);
+add('reference-only با منبع گمشده هم geometry و override محلی امن می‌ماند', referenceOnlyFallback.opacity === 0.4 && referenceOnlyFallback.rect.width > 0 && referenceOnlyFallback.overrides?.opacity === 0.4);
+const cycleItems = [
+  { id: 'cycle-a', name: 'A', savedAt: 0, definition: model.normalizeBlock({ id: 'cycle-a', kind: 'text', sourceId: 'cycle-b', text: 'A' }) },
+  { id: 'cycle-b', name: 'B', savedAt: 0, definition: model.normalizeBlock({ id: 'cycle-b', kind: 'text', sourceId: 'cycle-a', text: 'B' }) },
+];
+const cycleData = model.normalizeCardBuilder({
+  cards: [{ ...model.defaultCard('wide'), blocks: [model.normalizeBlock({ ...reusableSource, id: 'cycle-instance', sourceId: 'cycle-a' })] }],
+  reusableItems: cycleItems,
+});
+add('چرخهٔ ارجاع بدون recursion بی‌نهایت حل می‌شود و گزارش می‌دهد', Number.isFinite(cycleData.cards[0].blocks[0].opacity) && model.reusableItemProblems(cycleData).some((message) => message.includes('چرخه')));
 
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);

@@ -14,6 +14,24 @@
 
 ---
 
+## نقشه راه و مهارت‌های عامل
+
+- [نقشه راه مهارت‌ها، بررسی تناسب و توصیه‌ها](docs/ROADMAP.md)
+- راهنمای محلی اقتباس‌شده: `.agents/skills/` (`frontend-design`، `presentation-qa` و `persian-copy`).
+
+### آزمون اختیاری مرورگر
+
+`browser:check` برای بازبینی رندر کارت‌های reusable و alias، overrideهای محلی، نسبت‌های افقی/عمودی، فریم‌های native و خطاهای مرورگر است. این آزمون عمداً در `npm run check` و CI آفلاین نیست؛ فقط `playwright-core` نصب شده و binary کروم باید جداگانه در دسترس باشد.
+
+```bash
+npm run dev -- --port 5201
+BASE_URL=http://127.0.0.1:5201 \
+CHROMIUM_EXECUTABLE_PATH=/path/to/chromium \
+npm run browser:check
+```
+
+`BASE_URL` باید آدرس سرور Vite باشد تا فریم‌های native هم اجرا شوند. `SCREENSHOT_DIR` اختیاری است؛ پیش‌فرض `proof/browser-qa/` است که در `.gitignore` قرار دارد. screenshots، PNG فریم‌ها و `report.json` در همان مسیر می‌مانند. خطاهای محلی console/page/request باعث شکست می‌شوند؛ خطاهای شناخته‌شده‌ی دارایی‌های خارجی نقشه/TTS جدا گزارش می‌شوند. اگر کروم کتابخانهٔ shared library پیدا نکند، مسیر runtime آن را با `LD_LIBRARY_PATH` به command بدهید.
+
 ## ایرادهایی که رفع شد
 
 ### ۱) پرش تصویر در پخش نقشه و انیمیشن مبدأ → مقصد

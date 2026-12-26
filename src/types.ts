@@ -250,9 +250,42 @@ export interface BulletCollectionTransition {
   afterIds?: string[];
 }
 
+/** Partial transform patch used by a reusable placement.  Unspecified nested
+ * vectors inherit from the source definition instead of becoming defaults. */
+export type CardTransformOverride = Partial<Omit<CardTransform3D, 'axisVector' | 'pivot'>> & {
+  axisVector?: Partial<CardVec3>;
+  pivot?: Partial<CardVec3>;
+};
+
+/** Local changes on one placement of a reusable card item. */
+export interface CardBlockOverride {
+  rect?: Partial<CardRect>;
+  color?: string;
+  opacity?: number;
+  feather?: number;
+  radius?: number;
+  shape?: CardShapeValue;
+  transform?: CardTransformOverride;
+  text?: string;
+  mediaId?: string | null;
+  icon?: GlyphName;
+  fontSize?: number;
+  weight?: number;
+  chart?: Partial<CardChartData>;
+  table?: Partial<CardTableData>;
+  radio?: Partial<CardRadioData>;
+  toggle?: Partial<CardToggleData>;
+  progress?: Partial<CardProgressData>;
+  collectionTransitions?: CardCollectionTransition[];
+}
+
 export interface CardBlock {
   /** شناسهٔ پایدار؛ جابه‌جایی بلوک این مقدار را عوض نمی‌کند */
   id: string;
+  /** Stable id of a project-level reusable item, when this is a placement. */
+  sourceId?: string;
+  /** Only fields explicitly changed on this placement; source owns the rest. */
+  overrides?: CardBlockOverride;
   kind: CardBlockKind;
   /** جای و اندازه نسبت به کارت */
   rect: CardRect;
@@ -278,6 +311,16 @@ export interface CardBlock {
   progress?: CardProgressData;
   /** Serializable enter/exit history used to reconstruct collection scrubbing. */
   collectionTransitions?: CardCollectionTransition[];
+}
+
+/** A canonical, project-owned card item. Placements reference this by id. */
+export interface CardReusableItem {
+  id: string;
+  name: string;
+  definition: CardBlock;
+  savedAt: number;
+  /** Pixel size of the card on which this definition was authored. */
+  sourceFrame?: { width: number; height: number };
 }
 
 export interface CardFrame extends CardRect {
@@ -383,6 +426,8 @@ export interface CardBuilderData {
   version: 1;
   cards: BuilderCard[];
   tracks: CardMotionTrack[];
+  /** Canonical reusable items shared by card placements in this project. */
+  reusableItems?: CardReusableItem[];
   /** اندازهٔ قابِ دلخواه؛ فقط وقتی `aspect: 'custom'` استفاده شود. */
   customAspect?: { width: number; height: number };
 }

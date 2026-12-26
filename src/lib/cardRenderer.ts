@@ -15,6 +15,7 @@ import type {
   CardMotionTrack,
   CardPoint,
   CardRect,
+  CardReusableItem,
   CardSceneImageRegion,
   CardSceneTextRange,
   CardShapeSpec,
@@ -74,6 +75,10 @@ export interface CardRenderOptions {
    * driven by the shared scene-frame resolver, not by phrase guessing. */
   textRanges?: CardSceneTextRange[];
   imageRegions?: CardSceneImageRegion[];
+  /** Editor preview can inspect a base state without changing playback initial. */
+  baseState?: 'closed' | 'open';
+  /** Resolve project-level reusable placements before drawing. */
+  reusableItems?: readonly CardReusableItem[];
 }
 
 interface Surface {
@@ -492,8 +497,8 @@ function drawRadioBlock(
   const data = normalizeRadioData(block.radio);
   if (!data.options.length) return;
   ctx.save();
-  ctx.fillStyle = hexToRgba(palette.panel, 0.55);
-  ctx.fillRect(0, 0, width, height);
+  // Radio options inherit the card surface instead of painting a second
+  // panel; otherwise a light card gets an unrelated gray rectangle.
   data.options.forEach((option, index) => {
     const fallback = radioOptionRect(data, index);
     if (!fallback) return;
@@ -537,7 +542,10 @@ function drawRadioBlock(
         surfaceCtx.globalAlpha *= labelState.opacity * labelState.progress;
         const labelCx = radius * 2 + 10 + Math.max(0, surfaceWidth - radius * 2 - 14) / 2;
         applySubpart2DTransform(surfaceCtx, labelState, labelCx, cy);
-        drawSingleLine(surfaceCtx, option.label, radius * 2 + 10, cy + radius * 0.35, surfaceWidth - radius * 2 - 14, Math.max(9, Math.min(15, surfaceHeight * 0.34)), 500, labelState.color ?? palette.ink, 'left');
+        // Radio labels are drawn in a preview surface that is later scaled
+        // with the card.  A fixed 15px cap makes them unreadable in a compact
+        // block, so let the option height determine the type size instead.
+        drawSingleLine(surfaceCtx, option.label, radius * 2 + 10, cy + radius * 0.35, surfaceWidth - radius * 2 - 14, Math.max(9, Math.min(30, surfaceHeight * 0.34)), 500, labelState.color ?? palette.ink, 'left');
         surfaceCtx.restore();
       }
       surfaceCtx.restore();
@@ -641,8 +649,18 @@ function drawProgressBlock(
   const thumbCenter = rtl ? fillX : fillX + fillWidth;
   const thumbFallback = { x: (thumbCenter / Math.max(1, width)) - 0.09, y: 0.25, width: 0.18, height: 0.5 };
   const thumbRect = thumbState.rect ?? thumbFallback;
-  const thumbCx = (thumbRect.x + thumbRect.width / 2) * width;
-  const thumbCy = (thumbRect.y + thumbRect.height / 2) * height;
+  // The old 18% × 50% fallback became a large ellipse on a wide progress
+  // block.  Keep its normalized center for motion/hit testing, but draw a
+  // small pixel-circle whose size follows the track rather than the block's
+  // aspect ratio.
+  const thumbDiameter = Math.max(6, Math.min(trackHeight * 1.25, trackWidth * 0.08));
+  const thumbRadius = thumbDiameter / 2;
+  const rawThumbCx = (thumbRect.x + thumbRect.width / 2) * width;
+  const rawThumbCy = (thumbRect.y + thumbRect.height / 2) * height;
+  const thumbCx = thumbState.rect
+    ? rawThumbCx
+    : clamp(rawThumbCx, Math.min(thumbRadius, width / 2), Math.max(width - thumbRadius, width / 2));
+  const thumbCy = rawThumbCy;
   const labelRect = labelState.rect ?? subpartRect(block, 'label') ?? { x: 0, y: 0, width: 1, height: 0.3 };
   const valueRect = valueState.rect ?? subpartRect(block, 'valueLabel') ?? { x: 0, y: 0.7, width: 1, height: 0.3 };
   const trackCx = trackX + trackWidth / 2;
@@ -664,18 +682,17 @@ function drawProgressBlock(
   }
   ctx.restore();
   ctx.save();
-  ctx.globalAlpha *= thumbState.opacity;
-  ctx.fillStyle = thumbState.color ?? palette.panel;
+  ctx.globalAlpha *= thumbState.opacity * thumbState.progress;
+  ctx.fillStyle = thumbState.color ?? block.color ?? palette.accent;
+  // Keep the knob border dark in both shells; a white ring reads as a stray
+  // selection handle rather than part of the progress bar.
+  ctx.strokeStyle = palette.dark ? palette.panelStrong : palette.ink;
+  ctx.lineWidth = Math.max(1, thumbDiameter * 0.06);
   applySubpart2DTransform(ctx, thumbState, thumbCx, thumbCy);
   ctx.beginPath();
-  ctx.ellipse(
-    thumbCx,
-    thumbCy,
-    Math.max(2, (thumbRect.width * width) / 2),
-    Math.max(2, (thumbRect.height * height) / 2),
-    0, 0, Math.PI * 2,
-  );
+  ctx.arc(thumbCx, thumbCy, thumbRadius, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
   ctx.restore();
   if (data.label) {
     ctx.save();
@@ -715,8 +732,7 @@ function drawChartBlock(
   const plotWidth = Math.max(1, plot.width * width);
   const plotHeight = Math.max(1, plot.height * height);
   ctx.save();
-  ctx.fillStyle = hexToRgba(palette.panel, 0.72);
-  ctx.fillRect(0, 0, width, height);
+  // Keep charts transparent so the card theme remains the background.
   ctx.strokeStyle = hexToRgba(palette.ink, 0.12);
   ctx.lineWidth = 1;
   for (let i = 0; i <= 3; i += 1) {
@@ -726,7 +742,7 @@ function drawChartBlock(
   if (chart.kind === 'bar') {
     points.forEach((point) => {
       const state = subpartState(states, point.id);
-      const fallback = subpartRect(block, point.id);
+      const fallback = subpartRect(block, point.id, { width, height });
       if (!fallback) return;
       drawSubpartSurface(ctx, state, fallback, width, height, (surfaceCtx, surfaceWidth, surfaceHeight) => {
         const barHeight = surfaceHeight * state.progress;
@@ -744,7 +760,7 @@ function drawChartBlock(
   } else if (chart.kind === 'line') {
     const coords = points.map((point) => {
       const state = subpartState(states, point.id);
-      const fallback = subpartRect(block, point.id) ?? { x: 0, y: 0, width: 0.11, height: 0.11 };
+      const fallback = subpartRect(block, point.id, { width, height }) ?? { x: 0, y: 0, width: 0.11, height: 0.11 };
       return { point, state, fallback, center: projectedSubpartCenter(state, fallback, width, height) };
     });
     ctx.save();
@@ -778,7 +794,7 @@ function drawChartBlock(
       }
     });
   } else {
-    const slices = chartSliceGeometry(block);
+    const slices = chartSliceGeometry(block, { width, height });
     const total = points.reduce((sum, point) => sum + Math.max(0, point.value), 0);
     const cx = (slices[0]?.cx ?? plot.x + plot.width / 2) * width;
     const cy = (slices[0]?.cy ?? plot.y + plot.height / 2) * height;
@@ -791,7 +807,7 @@ function drawChartBlock(
     slices.forEach((slice, index) => {
       const { point, start, sweep } = slice;
       const state = subpartState(states, point.id);
-      const fallback = subpartRect(block, point.id);
+      const fallback = subpartRect(block, point.id, { width, height });
       const visibleSweep = sweep * state.progress;
       if (fallback && Math.abs(visibleSweep) > 0.0001 && state.opacity > 0.001) {
         drawSubpartSurface(ctx, state, fallback, width, height, (surfaceCtx) => {
@@ -865,8 +881,8 @@ function drawTableBlock(
   const headerHeight = metrics.headerHeight * height;
   const columnWidth = width / columns;
   ctx.save();
-  ctx.fillStyle = hexToRgba(palette.panel, 0.78);
-  ctx.fillRect(0, 0, width, height);
+  // The table header may use the accent, but the table body must not add an
+  // unrelated opaque panel over the card.
   ctx.fillStyle = hexToRgba(palette.accent, 0.14);
   ctx.fillRect(0, 0, width, headerHeight);
   table.columns.forEach((column, index) => {
@@ -1163,12 +1179,16 @@ export function renderCardFrame(
   options: CardRenderOptions = {},
 ): void {
   const palette = buildPalette(options.theme, options.accent);
-  const sampled = sampleCard(card, tracks, time);
-  ctx.save();
   const placement = options.placement;
   const renderFrame: CardFrameSize = placement
     ? { width: Math.max(1, frame.width * placement.width), height: Math.max(1, frame.height * placement.height) }
     : frame;
+  const sampled = sampleCard(card, tracks, time, {
+    baseState: options.baseState,
+    reusableItems: options.reusableItems,
+    frame: renderFrame,
+  });
+  ctx.save();
   if (placement) ctx.translate(placement.x * frame.width, placement.y * frame.height);
   if (options.background !== false) drawBackground(ctx, renderFrame, palette);
   const current = sampled.current;

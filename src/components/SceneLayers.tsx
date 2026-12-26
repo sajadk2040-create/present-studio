@@ -119,6 +119,7 @@ export function SceneLayers({
   const [galleryOpen, setGalleryOpen] = useState(false);
   const selectedSet = useMemo(() => new Set(selectedLayers), [selectedLayers]);
   const pickedItems = layers.filter((layer) => layer.kind === 'item' && selectedSet.has(layer.id));
+  const freeItemLayout = MOVABLE_ITEM_KINDS.has(scene.kind);
   // اگر الگوی انتخاب‌شده از فهرست حذف شد یا نوع صحنه عوض شد، انتخاب پاک شود
   const pickedPreset = presets?.find((entry) => entry.id === presetId) ?? null;
   useEffect(() => {
@@ -141,7 +142,7 @@ export function SceneLayers({
           <span className="scene-layers-count">{toFa(layers.length)} لایه</span>
         </button>
         <div className="scene-layers-actions">
-          {pickedItems.length > 1 ? (
+          {pickedItems.length > 1 && freeItemLayout ? (
             <>
               <span className="scene-layers-count">{toFa(pickedItems.length)} لایه انتخاب شده</span>
               <button
@@ -212,7 +213,7 @@ export function SceneLayers({
               </button>
             </>
           ) : null}
-          {onSavePreset ? (
+          {onSavePreset && freeItemLayout ? (
             <div className="scene-presets">
               {presets && presets.length ? (
                 <select
@@ -291,7 +292,14 @@ export function SceneLayers({
               ) : null}
             </div>
           ) : null}
-          {hasCustomOffset(scene) ? (
+          {!freeItemLayout ? (
+            <span className="scene-layers-hint">
+              {scene.kind === 'spatial'
+                ? 'جابه‌جایی مستقل با x/y/z همین آیتم انجام می‌شود؛ تراز گروهی با itemOffset فعال نیست.'
+                : 'جابه‌جایی مستقل آیتم در این صحنه ثابت است؛ برای کل محتوا از چیدمانِ صحنه → بدنه استفاده کن.'}
+            </span>
+          ) : null}
+          {freeItemLayout && hasCustomOffset(scene) ? (
             <button
               type="button"
               className="link-btn"
@@ -322,7 +330,7 @@ export function SceneLayers({
             پیش‌نمایش روی بوم: «{previewPresetName}» — برای ماندن، «اعمال» را بزن
           </span>
         ) : null}
-        {saveOpen && onSavePreset ? (
+        {freeItemLayout && saveOpen && onSavePreset ? (
           <div className="scene-presets-form">
             <input
               value={presetName}
@@ -380,7 +388,7 @@ export function SceneLayers({
 
       {open ? (
         <div className="scene-layers-shell">
-          {galleryOpen && project && presets && presets.length ? (
+          {freeItemLayout && galleryOpen && project && presets && presets.length ? (
             <div className="scene-layers-gallery">
               <LayoutPresetGallery
                 scene={scene}

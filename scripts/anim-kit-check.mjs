@@ -1892,7 +1892,7 @@ add(
   'y=700 · بی‌عنوان · y=null → null',
 );
 
-/* ---------- ۳۲. کوچک‌ترین ناحیه برنده است (۲٫۳۲٫۰) ---------- */
+/* ---------- ۳۲. لایهٔ رویی و فضای مختصاتی ناحیه‌ها ---------- */
 const boxHits = [
   { id: 'heading', x: 200, y: 60, w: 1120, h: 96 },
   { id: 'item-0', x: 180, y: 120, w: 500, h: 220 },
@@ -1910,6 +1910,30 @@ add(
   'بالای کارت‌ها (بدونِ هم‌پوشانی) عنوان برنده است',
   kit.pickHit(boxHits, { x: 700, y: 80 })?.id === 'heading',
   'y=80 → heading',
+);
+
+add(
+  'روی هم‌پوشانی، آخرین ناحیهٔ ثبت‌شده برنده است نه کوچک‌ترین',
+  kit.pickHit(
+    [
+      { id: 'item-0', x: 100, y: 100, w: 200, h: 100 },
+      { id: 'overlay-ov', x: 0, y: 0, w: 1600, h: 900 },
+    ],
+    { x: 150, y: 150 },
+  )?.id === 'overlay-ov',
+  'لایهٔ رویی بزرگ، حتی با ناحیهٔ بزرگ‌تر',
+);
+
+add(
+  'هر ناحیه با تبدیلِ مختصاتِ خودش سنجیده می‌شود',
+  kit.pickHit(
+    [
+      { id: 'item-0', x: 100, y: 100, w: 100, h: 100 },
+      { id: 'overlay-ov', x: 400, y: 400, w: 100, h: 100 },
+    ],
+    (hit) => hit.id === 'item-0' ? { x: 150, y: 150 } : { x: 450, y: 450 },
+  )?.id === 'overlay-ov',
+  'دو فضای مختصاتی متفاوت',
 );
 
 add(
@@ -1984,6 +2008,31 @@ add(
     near(resizedScaledBox.x + resizedScaledBox.w, scaledBox.x + scaledBox.w * 1.2),
   JSON.stringify({ scaledBox, resizedScaledBox }),
 );
+const frameSource = { x: 104, y: 244, w: 1392, h: 430 };
+const wideFrameBox = kit.sceneBoxToFramePercent(frameSource, 'wide');
+const verticalFrameBox = kit.sceneBoxToFramePercent(frameSource, 'vertical');
+const squareFrameBox = kit.sceneBoxToFramePercent(frameSource, 'square');
+add(
+  'نگاشت wideِ کادر انتخاب همان درصدِ قبلی می‌ماند',
+  near(wideFrameBox.left, 6.5) && near(wideFrameBox.top, (244 / 900) * 100) &&
+    near(wideFrameBox.width, 87) && near(wideFrameBox.height, (430 / 900) * 100),
+  JSON.stringify(wideFrameBox),
+);
+add(
+  'نگاشت vertical و square کادر انتخاب داخل باندِ محتوای ۱۶:۹ می‌نشیند',
+  (() => {
+    const verticalHeight = 1600 / (9 / 16);
+    const verticalY = (verticalHeight - 900) / 2;
+    const expectedVerticalTop = ((verticalY + 244) / verticalHeight) * 100;
+    const expectedVerticalHeight = (430 / verticalHeight) * 100;
+    return near(verticalFrameBox.left, 6.5) && near(verticalFrameBox.width, 87) &&
+      near(verticalFrameBox.top, expectedVerticalTop) && near(verticalFrameBox.height, expectedVerticalHeight) &&
+      near(squareFrameBox.top, ((350 + 244) / 1600) * 100) &&
+      near(squareFrameBox.height, (430 / 1600) * 100);
+  })(),
+  JSON.stringify({ verticalFrameBox, squareFrameBox }),
+);
+
 const offsetScene = kit.withItemOffset(
   { kind: 'bullets', bullets: ['a', 'b'], itemOffset: [{ x: 10, y: 20 }, null] },
   0,

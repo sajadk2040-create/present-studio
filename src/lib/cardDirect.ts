@@ -197,13 +197,13 @@ export function subpartTargetQuad(
   const block = sampled.blocks.find((entry) => entry.id === target.blockId);
   if (!block) return null;
   const state = sampled.subparts[block.id]?.[target.subpartId];
-  const rect = state?.rect ?? subpartRect(block, target.subpartId);
-  if (!rect) return null;
   const current = sampled.current;
   const cardWidth = Math.max(1, current.frame.width * frame.width);
   const cardHeight = Math.max(1, current.frame.height * frame.height);
   const blockWidth = Math.max(1, block.rect.width * cardWidth);
   const blockHeight = Math.max(1, block.rect.height * cardHeight);
+  const rect = state?.rect ?? subpartRect(block, target.subpartId, { width: blockWidth, height: blockHeight });
+  if (!rect) return null;
   const localQuad = projectCardRect(
     rect,
     state?.transform ?? normalizeTransform({}),

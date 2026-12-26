@@ -8,6 +8,8 @@ import {
   type SceneLayout,
 } from '../lib/layout';
 import { toFa } from '../lib/timeline';
+import type { AspectId } from '../lib/aspect';
+import { scenePointToFramePercent } from '../lib/stageDirect';
 
 const BLOCK_LABEL: Record<LayoutBlock, string> = {
   heading: 'عنوان',
@@ -39,12 +41,14 @@ export function LayoutHandles({
   onReset,
   onToggleLock,
   onClose,
+  aspect = 'wide',
 }: {
   layout: SceneLayout;
   onChange: (block: LayoutBlock, offset: Offset) => void;
   onReset: () => void;
   onToggleLock?: (block: LayoutBlock) => void;
   onClose: () => void;
+  aspect?: AspectId;
 }) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -67,14 +71,15 @@ export function LayoutHandles({
 
   const move = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!drag) return;
-    const scaleX = 1600 / drag.rect.width;
-    const scaleY = 900 / drag.rect.height;
+    // محتوای ۱۶۰۰×۹۰۰ با عرضِ کاملِ قاب رسم می‌شود؛ در wide و vertical/square
+    // هر دو محور باید با همین مقیاس یکسان به پیکسل صحنه برگردند.
+    const scale = 1600 / drag.rect.width;
     const limit = LAYOUT_LIMITS[drag.block];
     const clamp = (value: number, range: { min: number; max: number }) =>
       Math.max(range.min, Math.min(range.max, value));
     const offset = {
-      x: clamp(drag.base.x + (event.clientX - drag.startX) * scaleX, limit.x),
-      y: clamp(drag.base.y + (event.clientY - drag.startY) * scaleY, limit.y),
+      x: clamp(drag.base.x + (event.clientX - drag.startX) * scale, limit.x),
+      y: clamp(drag.base.y + (event.clientY - drag.startY) * scale, limit.y),
     };
     onChange(drag.block, offset);
   };
@@ -123,8 +128,13 @@ export function LayoutHandles({
 
       {(['heading', 'body'] as LayoutBlock[]).map((block) => {
         const anchor = ANCHOR[block];
-        const left = anchor.left + (layout[block].x / 1600) * 100;
-        const top = anchor.top + (layout[block].y / 900) * 100;
+        const { left, top } = scenePointToFramePercent(
+          {
+            x: (anchor.left / 100) * 1600 + layout[block].x,
+            y: (anchor.top / 100) * 900 + layout[block].y,
+          },
+          aspect,
+        );
         const active = drag?.block === block;
         const locked = isBlockLocked(layout, block);
         return (

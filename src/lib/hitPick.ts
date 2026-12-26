@@ -1,15 +1,14 @@
 /**
- * «کدام عنصر زیرِ اشاره‌گر است؟» (۲٫۳۲٫۰)
+ * «کدام عنصر زیرِ اشاره‌گر است؟»
  *
- * تا ۲٫۳۱٫۰ رندرر ناحیه‌ها را از آخر به اول می‌گشت و **اولین** ناحیه‌ای که
- * نقطه در آن بود برنده می‌شد؛ برای عنوان/زیرعنوان هم مختصاتِ خامِ صحنه به کار
- * می‌رفت در حالی که بقیه در فضای مدل سنجیده می‌شدند. نتیجه: با کمی زوم، ناحیهٔ
- * بزرگِ عنوان روی کارت‌های دیگر می‌افتاد و کلیک، «موردِ دیگر» را باز می‌کرد.
+ * ناحیه‌ها به ترتیب رسم ثبت می‌شوند؛ آخرین ناحیه‌ای که نقطه در آن باشد،
+ * همان چیزی است که روی بقیه دیده می‌شود. این قانون برای انتخاب، شروع
+ * drag، منوی context و دوبارکلیک یکسان است تا دو مسیر روی یک نقطه دو شیء
+ * متفاوت انتخاب نکنند.
  *
- * این تابع تصمیم را یک‌جا و آزمون‌پذیر می‌کند:
- *  ۱) همهٔ نقطه‌ها در **یک** فضا (مدل) سنجیده می‌شوند.
- *  ۲) وقتی چند ناحیه روی هم افتاد، **کوچک‌ترین** برنده است — خاص‌ترین ناحیه.
- *  ۳) `skip` برای مسیرِ «ویرایشِ متن» است تا ناحیهٔ تصویر کنار برود.
+ * `point` می‌تواند یک نقطهٔ واحد یا تابعی باشد که برای هر ناحیه، نقطه را در
+ * فضای رسمِ همان ناحیه برگرداند (مدل، بدنه یا صحنه). `skip` برای مسیر ویرایش
+ * متن است تا ناحیهٔ `media` کنار برود و کارت/متن زیرش پیدا شود.
  */
 export interface HitBox {
   id: string;
@@ -25,35 +24,27 @@ export interface HitPoint {
   y: number;
 }
 
-/**
- * کوچک‌ترین ناحیه‌ای که نقطه داخلش است؛ اگر هیچ ناحیه‌ای نبود `null`
- * (یعنی کلیک روی جای خالی هیچ‌چیز را باز نمی‌کند).
- */
+/** آخرین ناحیهٔ ثبت‌شده‌ای که نقطه داخلش است؛ بدون ناحیه `null`. */
 export function pickHit(
   hits: readonly HitBox[],
-  point: HitPoint,
+  point: HitPoint | ((hit: HitBox) => HitPoint),
   skip?: string,
 ): HitBox | null {
-  let best: HitBox | null = null;
-  let bestArea = Infinity;
-  for (const hit of hits) {
+  for (let index = hits.length - 1; index >= 0; index -= 1) {
+    const hit = hits[index];
     if (skip && hit.id === skip) continue;
+    const current = typeof point === 'function' ? point(hit) : point;
     if (
-      point.x < hit.x ||
-      point.x > hit.x + hit.w ||
-      point.y < hit.y ||
-      point.y > hit.y + hit.h
+      current.x < hit.x ||
+      current.x > hit.x + hit.w ||
+      current.y < hit.y ||
+      current.y > hit.y + hit.h
     ) {
       continue;
     }
-    const area = Math.max(1, hit.w) * Math.max(1, hit.h);
-    /** `<=` تا در ناحیه‌های هم‌اندازه، دیرتر ثبت‌شده (رویِ تصویر) برنده شود */
-    if (area <= bestArea) {
-      best = hit;
-      bestArea = area;
-    }
+    return { ...hit };
   }
-  return best ? { ...best } : null;
+  return null;
 }
 
 /**

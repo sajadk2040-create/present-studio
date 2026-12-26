@@ -39,8 +39,10 @@ interface StageProps {
    * برمی‌گرداند تا کلیک به پخش/توقف تبدیل نشود.
    */
   onPickItem?: (clientX: number, clientY: number, shiftKey: boolean) => boolean;
+  /** منوی راست‌کلیکِ همان انتخاب؛ مختصات خامِ پنجره برای Portal منو. */
+  onContextMenu?: (clientX: number, clientY: number) => void;
   /** شروع/پایان کشیدن یک آیتم روی بوم (۱٫۹۹٫۱) */
-  onPointerDownStage?: (clientX: number, clientY: number) => void;
+  onPointerDownStage?: (clientX: number, clientY: number, shiftKey: boolean) => void;
   onPointerUpStage?: (clientX: number, clientY: number) => void;
   /**
    * ژست نقشه روی بوم (از ۱٫۹۹٫۱۵): چرخ ماوس و دو انگشت. فقط وقتی صحنه‌ی
@@ -111,6 +113,7 @@ export function Stage({
   onToggleLayerLock,
   onPointerStage,
   onPickItem,
+  onContextMenu,
   onPointerDownStage,
   onPointerUpStage,
   mapGestures = false,
@@ -267,8 +270,14 @@ export function Stage({
         }
         onMapResetView?.();
       }}
+      onContextMenu={(event) => {
+        if (present) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onContextMenu?.(event.clientX, event.clientY);
+      }}
       onPointerDown={(event) => {
-        if (mapGestures) trackPointer(event, true);
+        if (mapGestures && event.button === 0) trackPointer(event, true);
         const rect = frameRef.current?.getBoundingClientRect();
         if (
           rect &&
@@ -287,7 +296,7 @@ export function Stage({
             additive: event.shiftKey,
           };
         }
-        onPointerDownStage?.(event.clientX, event.clientY);
+        if (event.button === 0) onPointerDownStage?.(event.clientX, event.clientY, event.shiftKey);
       }}
       onPointerUp={(event) => {
         const marqueeState = marqueeRef.current;
@@ -426,6 +435,7 @@ export function Stage({
       {editingLayout && canEditLayout && layout && onMoveLayoutBlock && onResetLayout ? (
         <LayoutHandles
           layout={layout}
+          aspect={aspect}
           onChange={onMoveLayoutBlock}
           onReset={onResetLayout}
           onToggleLock={onToggleLayerLock}
@@ -444,7 +454,7 @@ export function Stage({
           </span>
         </div>
       ) : null}
-      <StageSelection boxes={selection ?? []} onResize={onResizeItem} />
+      <StageSelection boxes={selection ?? []} onResize={onResizeItem} aspect={aspect} />
       {children}
     </div>
   );

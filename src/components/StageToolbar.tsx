@@ -1,10 +1,13 @@
 import { toFa } from '../lib/timeline';
+import { CanvasPopover } from './CanvasUi';
 
 export interface StageToolbarProps {
   /** شناسه‌ی آیتم انتخاب‌شده، برای متن راهنما */
   selectedLabel?: string | null;
-  /** تعداد المان‌های انتخاب‌شده؛ از ۲ به بالا نوارِ تراز می‌آید (۲٫۱٫۲) */
+  /** تعداد آیتم‌های movable انتخاب‌شده؛ از ۲ به بالا نوارِ تراز می‌آید (۲٫۱٫۲) */
   selectionCount?: number;
+  /** آیا حداقل یک المانِ انتخاب‌شده واقعاً روی بوم جابه‌جا می‌شود؟ */
+  selectionCanDrag?: boolean;
   onAlign?: (mode: 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY') => void;
   onDistribute?: (axis: 'x' | 'y') => void;
 }
@@ -32,6 +35,7 @@ const ALIGN_MODES = [
 export function StageToolbar({
   selectedLabel,
   selectionCount = 0,
+  selectionCanDrag = true,
   onAlign,
   onDistribute,
 }: StageToolbarProps) {
@@ -51,44 +55,54 @@ export function StageToolbar({
       {onAlign && selectionCount >= 2 ? (
         <div className="align-bar" role="group" aria-label="تراز المان‌های انتخاب‌شده">
           <span className="align-bar-title">{toFa(selectionCount)} المان</span>
-          {ALIGN_MODES.map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              className="chip-btn"
-              onClick={() => onAlign(mode)}
-              title={`همهٔ المان‌های انتخاب‌شده از «${label}» هم‌تراز می‌شوند`}
-            >
-              {label}
-            </button>
-          ))}
-          {onDistribute && selectionCount >= 3 ? (
-            <>
-              <button
-                type="button"
-                className="chip-btn"
-                onClick={() => onDistribute('x')}
-                title="دو سر ثابت می‌مانند و فاصلهٔ افقیِ بین کارت‌ها یکسان می‌شود"
-              >
-                فاصلهٔ افقی
-              </button>
-              <button
-                type="button"
-                className="chip-btn"
-                onClick={() => onDistribute('y')}
-                title="دو سر ثابت می‌مانند و فاصلهٔ عمودیِ بین کارت‌ها یکسان می‌شود"
-              >
-                فاصلهٔ عمودی
-              </button>
-            </>
-          ) : null}
+          <CanvasPopover label="تراز و توزیع">
+            {(close) => (
+              <div className="canvas-align-menu">
+                {ALIGN_MODES.map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className="chip-btn"
+                    onClick={() => { onAlign(mode); close(); }}
+                    title={`همهٔ المان‌های انتخاب‌شده از «${label}» هم‌تراز می‌شوند`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {onDistribute && selectionCount >= 3 ? (
+                  <>
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => { onDistribute('x'); close(); }}
+                      title="دو سر ثابت می‌مانند و فاصلهٔ افقیِ بین کارت‌ها یکسان می‌شود"
+                    >
+                      فاصلهٔ افقی
+                    </button>
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => { onDistribute('y'); close(); }}
+                      title="دو سر ثابت می‌مانند و فاصلهٔ عمودیِ بین کارت‌ها یکسان می‌شود"
+                    >
+                      فاصلهٔ عمودی
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            )}
+          </CanvasPopover>
         </div>
       ) : null}
 
       <span className="stage-toolbar-hint">
         {selectedLabel
-          ? `انتخاب‌شده: ${selectedLabel} — بگیر و بکش تا جابه‌جا شود`
-          : 'کلیک روی المان = انتخاب · بگیر و بکش تا جابه‌جا شود'}
+          ? selectionCanDrag
+            ? `انتخاب‌شده: ${selectedLabel} — بگیر و بکش تا جابه‌جا شود`
+            : `انتخاب‌شده: ${selectedLabel} — جابه‌جایی آزاد برای این انتخاب فعال نیست`
+          : selectionCanDrag
+            ? 'کلیک روی المان = انتخاب · بگیر و بکش تا جابه‌جا شود'
+            : 'کلیک روی المان = انتخاب و بازکردن تنظیماتش'}
       </span>
     </div>
   );

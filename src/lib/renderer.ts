@@ -1913,25 +1913,79 @@ export class StageRenderer {
    * (فهرست و آمار). خالی = بدون زوم (۱٫۹۹٫۲).
    */
   private contentMap: { scale: number; px: number; py: number; ox: number; oy: number } | null = null;
+  /**
+   * جابه‌جاییِ بدنهٔ صحنه در آخرین فریم. hit boxها در مختصات مدل ثبت می‌شوند،
+   * ولی بدنه قبل از دوربینِ محتوا روی canvas کشیده می‌شود؛ این offset باید در
+   * هر دو جهت hit-testing و کادرِ انتخاب حساب شود.
+   */
+  private layoutBody: { x: number; y: number } = { x: 0, y: 0 };
 
-  /** مختصات صفحه را به مختصات مدل (قبل از زوم دوربین) برمی‌گرداند */
+  /** مختصات صفحه را به مختصات مدل (قبل از جابه‌جایی بدنه و زوم دوربین) برمی‌گرداند */
   private toModel(point: { x: number; y: number }): { x: number; y: number } {
+    const shifted = {
+      x: point.x - this.layoutBody.x,
+      y: point.y - this.layoutBody.y,
+    };
     const map = this.contentMap;
-    if (!map || Math.abs(map.scale - 1) < 1e-4) return point;
+    if (!map || Math.abs(map.scale - 1) < 1e-4) return shifted;
     return {
-      x: map.ox + (point.x - map.px) / map.scale,
-      y: map.oy + (point.y - map.py) / map.scale,
+      x: map.ox + (shifted.x - map.px) / map.scale,
+      y: map.oy + (shifted.y - map.py) / map.scale,
     };
   }
 
-  /** معکوس نگاشت مدل→صفحه (برای تست و راهنما) */
+  /** معکوس نگاشت مدل→صفحه (برای تست، کادر انتخاب و راهنما) */
   modelToScenePoint(point: { x: number; y: number }): { x: number; y: number } {
     const map = this.contentMap;
-    if (!map || Math.abs(map.scale - 1) < 1e-4) return point;
+    const cameraPoint = !map || Math.abs(map.scale - 1) < 1e-4
+      ? point
+      : {
+          x: map.px + (point.x - map.ox) * map.scale,
+          y: map.py + (point.y - map.oy) * map.scale,
+        };
     return {
-      x: map.px + (point.x - map.ox) * map.scale,
-      y: map.py + (point.y - map.oy) * map.scale,
+      x: cameraPoint.x + this.layoutBody.x,
+      y: cameraPoint.y + this.layoutBody.y,
     };
+  }
+
+  /** عنوان/زیرعنوان قبل از دوربینِ محتوا رسم می‌شوند؛ فقط offset بدنه را برمی‌گردانند. */
+  private bodyFreeScenePoint(point: { x: number; y: number }): { x: number; y: number } {
+    return { x: point.x - this.layoutBody.x, y: point.y - this.layoutBody.y };
+  }
+
+  /** نقطهٔ مقایسه برای هر ناحیه؛ overlay و caption بعد از transformِ بدنه رسم شده‌اند. */
+  private hitPointFor(
+    hit: HitBox,
+    scene: { x: number; y: number },
+    model: { x: number; y: number },
+  ): { x: number; y: number } {
+    if (hit.id.startsWith('overlay-') || hit.id === 'caption') return scene;
+    if (hit.id === 'heading' || hit.id === 'subtitle') return this.bodyFreeScenePoint(scene);
+    return model;
+  }
+
+  /** همان ناحیه در مختصات صحنه؛ برای کادر انتخاب، marquee و ویرایشگر متن. */
+  private sceneHitBox(hit: HitBox): HitBox {
+    if (hit.id.startsWith('overlay-') || hit.id === 'caption') return { ...hit };
+    if (hit.id === 'heading' || hit.id === 'subtitle') {
+      return {
+        ...hit,
+        x: hit.x + this.layoutBody.x,
+        y: hit.y + this.layoutBody.y,
+      };
+    }
+    const corners = [
+      { x: hit.x, y: hit.y },
+      { x: hit.x + hit.w, y: hit.y },
+      { x: hit.x + hit.w, y: hit.y + hit.h },
+      { x: hit.x, y: hit.y + hit.h },
+    ].map((point) => this.modelToScenePoint(point));
+    const left = Math.min(...corners.map((point) => point.x));
+    const right = Math.max(...corners.map((point) => point.x));
+    const top = Math.min(...corners.map((point) => point.y));
+    const bottom = Math.max(...corners.map((point) => point.y));
+    return { ...hit, x: left, y: top, w: right - left, h: bottom - top };
   }
 
   /** بزرگ‌نمایی دوربین محتوا در آخرین فریم (۱ = بدون زوم) */
@@ -2319,106 +2373,74 @@ export class StageRenderer {
   }
 
   /**
+   * همان تصمیمِ hit-testing برای انتخاب، drag و ویرایش. آخرین ناحیهٔ ثبت‌شده
+   * روی بقیه رسم شده است؛ هر ناحیه هم با فضای رسمِ خودش سنجیده می‌شود.
+   */
+  private pickHitAt(
+    clientX: number,
+    clientY: number,
+    exclude?: string | null,
+  ): { hit: HitBox; point: { x: number; y: number } } | null {
+    const scene = this.pointerToScene(clientX, clientY);
+    if (!scene) return null;
+    const model = this.toModel(scene);
+    const hit = pickHit(
+      this.hits,
+      (entry) => this.hitPointFor(entry, scene, model),
+      exclude ?? undefined,
+    );
+    if (!hit) return null;
+    return { hit, point: this.hitPointFor(hit, scene, model) };
+  }
+
+  /**
    * شناسهٔ المانی که نقطهٔ صفحه داخلش است، به‌جز یک شناسه (۲٫۱٫۴):
    * برای «انداختنِ کارت روی کارت» و عوض‌کردنِ ترتیب نمایش استفاده می‌شود.
    */
   hitBoxAt(clientX: number, clientY: number, exclude?: string | null): string | null {
-    const scene = this.pointerToScene(clientX, clientY);
-    if (!scene) return null;
-    const model = this.toModel(scene);
-    for (let i = this.hits.length - 1; i >= 0; i -= 1) {
-      const hit = this.hits[i];
-      if (exclude && hit.id === exclude) continue;
-      /**
-       * همهٔ ناحیه‌ها در فضای مدل سنجیده می‌شوند (۲٫۳۴٫۰)؛ پیش‌تر عنوان با
-       * مختصاتِ خامِ صحنه سنجیده می‌شد و با زوم، ناحیه‌اش جابه‌جا می‌شد.
-       */
-      const point = model;
-      if (
-        point.x >= hit.x &&
-        point.x <= hit.x + hit.w &&
-        point.y >= hit.y &&
-        point.y <= hit.y + hit.h
-      ) {
-        return hit.id;
-      }
-    }
-    return null;
+    return this.pickHitAt(clientX, clientY, exclude)?.hit.id ?? null;
   }
 
-  /**
-   * آیتم زیر اشاره‌گر (شناسه‌ی لایه یا null). آخرین ناحیه‌ی ثبت‌شده اول
-   * بررسی می‌شود، چون همان چیزی است که روی بقیه کشیده شده.
-   */
+  /** آیتم زیر اشاره‌گر؛ همان لایه‌ای که روی بقیه رسم شده است. */
   hitTest(clientX: number, clientY: number): string | null {
-    const scene = this.pointerToScene(clientX, clientY);
-    if (!scene) return null;
-    /**
-     * سرصفحه (۲٫۱٫۶) بیرونِ زومِ دوربینِ محتوا رسم می‌شود، پس ناحیه‌اش در
-     * مختصاتِ صحنه ثبت شده است؛ بقیهٔ المان‌ها داخلِ همان زوم‌اند و با نقطهٔ
-     * «مدل» سنجیده می‌شوند.
-     */
-    const model = this.toModel(scene);
-    for (let i = this.hits.length - 1; i >= 0; i -= 1) {
-      const hit = this.hits[i];
-      const point = hit.id === 'heading' || hit.id === 'subtitle' ? scene : model;
-      if (
-        point.x >= hit.x &&
-        point.x <= hit.x + hit.w &&
-        point.y >= hit.y &&
-        point.y <= hit.y + hit.h
-      ) {
-        return hit.id;
-      }
-    }
-    return null;
+    return this.pickHitAt(clientX, clientY)?.hit.id ?? null;
   }
 
   /**
-   * ناحیهٔ زیرِ اشاره‌گر به‌همراهِ جای عمودیِ کلیک داخلِ آن (۲٫۱٫۷).
+   * ناحیهٔ زیرِ اشاره‌گر به‌همراهِ جای عمودیِ کلیک داخلِ آن.
    *
-   * برای «دوبار کلیک روی هر قسمت» لازم است بدانیم کاربر روی کدام خط از کارت
-   * کلیک کرده است؛ `ratio` = ۰ بالای کادر، ۱ پایینِ آن. نسبت با همان نقطه‌ای
-   * حساب می‌شود که `hitTest` با آن مقایسه می‌کند (سرصفحه در مختصاتِ صحنه،
-   * بقیه در مختصاتِ مدل)، پس با زومِ دوربین هم درست می‌ماند.
-   */
-  /**
-   * ناحیهٔ زیرِ اشاره‌گر (۲٫۳۲٫۰)
+   * `ratio` = ۰ بالای کادر، ۱ پایینِ آن و از همان نقطه‌ای حساب می‌شود که
+   * `hitTest` با آن مقایسه کرده است. بنابراین انتخاب و دوبارکلیک همیشه روی
+   * یک شیء واحد تصمیم می‌گیرند و با زوم/چیدمان بدنه هم‌خوان می‌مانند.
    *
-   * دو تغییرِ ریشه‌ای نسبت به ۲٫۳۱٫۰:
-   *  ۱) **همهٔ** ناحیه‌ها در یک فضای مختصاتی (مدل) سنجیده می‌شوند. پیش‌تر
-   *     عنوان/زیرعنوان با مختصاتِ خامِ `scene` سنجیده می‌شد؛ با زومِ دوربین
-   *     آن دو فضا فرق می‌کردند و ناحیهٔ عنوان روی کارت‌های دیگر می‌افتاد —
-   *     نتیجه: «با کلیک، مواردِ دیگر باز می‌شوند».
-   *  ۲) وقتی چند ناحیه روی هم می‌افتند، **کوچک‌ترین** برنده است (خاص‌ترین
-   *     ناحیه)، نه آن‌که دیرتر ثبت شده. الگوی رایج در ویرایشگرها همین است.
-   *
-   * `skip` برای مسیرهای «ویرایشِ متن» است: آن‌جا ناحیهٔ `media` کنار می‌رود
-   * تا کارت یا متنِ زیرِ تصویر پیدا شود.
+   * `skip` برای مسیر «ویرایشِ متن» است: ناحیهٔ `media` کنار می‌رود تا کارت یا
+   * متنِ زیرِ تصویر پیدا شود.
    */
   pickAt(
     clientX: number,
     clientY: number,
     skip?: string,
   ): { id: string; x: number; y: number; w: number; h: number; ratio: number } | null {
-    const scene = this.pointerToScene(clientX, clientY);
-    if (!scene) return null;
-    const model = this.toModel(scene);
-    const found = pickHit(this.hits, model, skip);
-    if (found) return { ...found, ratio: found.ratio ?? 0.5 };
-    return null;
+    const found = this.pickHitAt(clientX, clientY, skip);
+    if (!found) return null;
+    const { hit, point } = found;
+    const ratio = clamp((point.y - hit.y) / Math.max(1, hit.h), 0, 1);
+    return { ...this.sceneHitBox(hit), ratio };
   }
 
-  /** همه‌ی ناحیه‌های کلیک آخرین فریم (برای تست) */
+  /** همه‌ی ناحیه‌های کلیک آخرین فریم در مختصات صحنه (برای کادر انتخاب و marquee) */
   hitBoxes(): Array<{ id: string; x: number; y: number; w: number; h: number }> {
-    return this.hits.map((hit) => ({ ...hit }));
+    return this.hits.map((hit) => this.sceneHitBox(hit));
   }
 
   /** مرکز ناحیه‌ی کلیک یک آیتم در آخرین فریم (برای تست و راهنما) */
   hitCenter(id: string): { x: number; y: number } | null {
     for (let i = this.hits.length - 1; i >= 0; i -= 1) {
       const hit = this.hits[i];
-      if (hit.id === id) return { x: hit.x + hit.w / 2, y: hit.y + hit.h / 2 };
+      if (hit.id === id) {
+        const box = this.sceneHitBox(hit);
+        return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+      }
     }
     return null;
   }
@@ -2737,6 +2759,7 @@ export class StageRenderer {
     this.hits.length = 0;
     this.spatialBasis = [];
     this.contentMap = null;
+    this.layoutBody = { x: 0, y: 0 };
     this.zoomState = null;
     this.zoomFlow = null;
     this.zoomHighlight = null;
@@ -2891,6 +2914,7 @@ export class StageRenderer {
     // چیدمان دستی: بدنه‌ی محتوا (همه‌ی رسم صحنه) جابه‌جا می‌شود؛ سرصفحه
     // بعدتر با اختلاف خودش برمی‌گردد تا هر بلوک مستقل بماند.
     const layout = normalizeSceneLayout(span.scene.layout, span.scene.kind);
+    this.layoutBody = { x: layout.body.x, y: layout.body.y };
     const bodyShift = Boolean(layout.body.x || layout.body.y);
     if (bodyShift) {
       ctx.save();
@@ -8018,8 +8042,8 @@ export class StageRenderer {
      * «تصویر» اول بیاید و کلیکِ ساده تنظیماتِ تصویر را بدهد؛ برای ویرایشِ متن،
      * App همان «تصویر» را کنار می‌گذارد.
      */
-    this.markHit(`item-${index}`, x, y + offset, w, h);
-    this.markHit('media', x, y + offset, w, h);
+    this.markScaledHit(`item-${index}`, x, y + offset, w, h, scaleIn);
+    this.markScaledHit('media', x, y + offset, w, h, scaleIn);
 
     rr(ctx, -w / 2, -h / 2, w, h, frame.radius);
     ctx.fillStyle = pal.panelStrong;
@@ -12895,9 +12919,123 @@ export class StageRenderer {
         exit,
         age: Math.max(0, local - start),
         fx: stack,
+        hitId: `overlay-${item.id}`,
       });
     });
     ctx.restore();
+  }
+
+  /**
+   * bounds محلیِ المان رویدادی؛ همین هندسه برای hit testing و کادر انتخاب
+   * استفاده می‌شود تا کلیک روی خودِ المان، متنِ زیرش را انتخاب نکند.
+   */
+  private overlayLocalBounds(item: OverlayItem): { x: number; y: number; w: number; h: number } {
+    const ctx = this.ctx;
+    switch (item.kind) {
+      case 'callout': {
+        const boxW = 262;
+        const padX = 15;
+        const padY = 12;
+        const bodyLines = item.body
+          ? wrapText(ctx, item.body, boxW - padX * 2, 12.5, 500).slice(0, 3)
+          : [];
+        const titleSize = 16.5;
+        const boxH =
+          padY * 2 +
+          titleSize +
+          8 +
+          (item.value ? 22 : 0) +
+          (bodyLines.length ? bodyLines.length * 18 + 6 : 0);
+        const gap = 58;
+        const side = item.side ?? 'end';
+        let bx = 0;
+        let by = 0;
+        if (side === 'end') {
+          bx = gap;
+          by = -boxH / 2;
+        } else if (side === 'start') {
+          bx = -gap - boxW;
+          by = -boxH / 2;
+        } else if (side === 'top') {
+          bx = -boxW / 2;
+          by = -gap - boxH;
+        } else {
+          bx = -boxW / 2;
+          by = gap;
+        }
+        // خط راهنما و نقطهٔ لنگر هم بخشی از همین المان هستند.
+        const left = Math.min(-14, bx);
+        const right = Math.max(14, bx + boxW);
+        const top = Math.min(-14, by);
+        const bottom = Math.max(14, by + boxH);
+        return { x: left, y: top, w: right - left, h: bottom - top };
+      }
+      case 'chart': {
+        const rowCount = item.rows?.length ? Math.min(5, item.rows.length) : 3;
+        const boxW = 300;
+        const boxH = 46 + rowCount * 34 + 14;
+        return { x: -boxW / 2, y: -boxH / 2, w: boxW, h: boxH };
+      }
+      case 'rings': {
+        const rowCount = item.rows?.length || 3;
+        const totalW = rowCount * 250 + (rowCount - 1) * 26;
+        return { x: -totalW / 2, y: -110, w: totalW, h: 300 };
+      }
+      case 'chat': {
+        const rows = item.rows?.length
+          ? item.rows
+          : [
+              { label: 'این شنبه وقت داری؟', value: '۰۹:۳۹', side: 'them' as const },
+              { label: 'آره، برنامه‌ای ندارم. چه خبر؟', value: '۰۹:۴۱', side: 'me' as const },
+            ];
+        let cursorY = 0;
+        rows.forEach((row) => {
+          const lines = wrapText(ctx, row.label, 380 - 28, 14.5, 500).slice(0, 3);
+          cursorY += 16 + lines.length * 20 + 26;
+        });
+        return { x: -230, y: -20, w: 480, h: Math.max(80, cursorY + 20) };
+      }
+      case 'timer': {
+        const rowCount = item.rows?.length || 2;
+        const totalW = rowCount * 300 + (rowCount - 1) * 34;
+        return { x: -totalW / 2, y: -115, w: totalW, h: 240 };
+      }
+      case 'people':
+      default: {
+        const rowCount = item.rows?.length || 2;
+        const totalW = 82 * 10;
+        return { x: -totalW / 2, y: -145, w: totalW, h: rowCount * 150 + 140 };
+      }
+    }
+  }
+
+  /** همان تبدیلِ canvas را روی چهار گوشهٔ bounds اعمال می‌کند. */
+  private markOverlayHit(
+    id: string,
+    box: { x: number; y: number; w: number; h: number },
+    tx: number,
+    ty: number,
+    sx: number,
+    sy: number,
+    rotation: number,
+  ): void {
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    const points = [
+      [box.x, box.y],
+      [box.x + box.w, box.y],
+      [box.x + box.w, box.y + box.h],
+      [box.x, box.y + box.h],
+    ].map(([x, y]) => {
+      const px = x * sx;
+      const py = y * sy;
+      return { x: tx + px * cos - py * sin, y: ty + px * sin + py * cos };
+    });
+    const left = Math.min(...points.map((point) => point.x));
+    const right = Math.max(...points.map((point) => point.x));
+    const top = Math.min(...points.map((point) => point.y));
+    const bottom = Math.max(...points.map((point) => point.y));
+    this.markHit(id, left, top, right - left, bottom - top);
   }
 
   private drawOverlayItem(
@@ -12905,7 +13043,7 @@ export class StageRenderer {
     t: number,
     pal: Palette,
     accent: string,
-    options: { alpha?: number; age?: number; exit?: number; fx?: FxPose } = {},
+    options: { alpha?: number; age?: number; exit?: number; fx?: FxPose; hitId?: string } = {},
   ): void {
     const ctx = this.ctx;
     const cx = clamp(item.x ?? 0.5, 0, 1) * STAGE_W;
@@ -12922,13 +13060,27 @@ export class StageRenderer {
     const exit = overlayExitPose(item.animOut, options.exit ?? 0, fromRight);
     const rotate = clamp(item.rotate ?? 0, -45, 45) * (Math.PI / 180);
     const stack = options.fx ?? NEUTRAL_FX;
+    const uniform = scale * enter.scale * exit.scale * stack.scale;
+    const scaleX = uniform * enter.squash * exit.squash * stack.squash;
+    const tx = cx + enter.dx + exit.dx + stack.dx;
+    const ty = cy + enter.dy + exit.dy + stack.dy;
+    if (options.hitId && t > 0.2 && alpha > 0.01) {
+      this.markOverlayHit(
+        options.hitId,
+        this.overlayLocalBounds(item),
+        tx,
+        ty,
+        scaleX,
+        uniform,
+        rotate + stack.rotate,
+      );
+    }
     ctx.save();
     ctx.globalAlpha *= clamp(alpha * enter.alpha * exit.alpha * stack.alpha, 0, 1);
     if (stack.blur > 0.05) ctx.filter = `blur(${stack.blur.toFixed(2)}px)`;
-    ctx.translate(cx + enter.dx + exit.dx + stack.dx, cy + enter.dy + exit.dy + stack.dy);
+    ctx.translate(tx, ty);
     if (rotate || stack.rotate) ctx.rotate(rotate + stack.rotate);
-    const uniform = scale * enter.scale * exit.scale * stack.scale;
-    ctx.scale(uniform * enter.squash * exit.squash * stack.squash, uniform);
+    ctx.scale(scaleX, uniform);
     if (stack.band) {
       this.drawFxBand(stack.band, { x: -150, y: -40, w: 300, h: 80 }, accent);
     }
@@ -13624,7 +13776,9 @@ export class StageRenderer {
     widgets.forEach((widget, index) => {
       const col = index % grid.cols;
       const row = Math.floor(index / grid.cols);
-      const x = grid.right - grid.w - col * (grid.w + grid.gapX);
+      const off = layerOffset(scene, index);
+      const itemScale = sceneItemScale(scene, index);
+      const x = grid.right - grid.w - col * (grid.w + grid.gapX) + off.x;
       const y = grid.top + row * (grid.h + grid.gapY);
       const appear = this.ease(clamp((local - sceneItemStart(scene, index)) / 0.55));
       /** افکتِ کاتالوگِ همین کارت (۲٫۰٫۵۳) — با «زوم کارت» و بزرگ‌نماییِ کارتِ فعال جمع می‌شود */
@@ -13632,19 +13786,24 @@ export class StageRenderer {
       if (fade <= 0.001) return;
       const fxRaw = this.itemFxAt(scene, index, appear, fade, local);
       const fx = still ? { ...fxRaw, scale: 1, squash: 1 } : fxRaw;
-      const lift = (fx.hasEnter ? 0 : (1 - appear) * 26) + fx.dy;
+      const lift = (fx.hasEnter ? 0 : (1 - appear) * 26) + fx.dy + off.y;
       const active = index === activeIndex ? clamp(local / 1.2) : 0;
-      const hovered = this.hovering(x, y + lift, grid.w, grid.h);
+      // کارت فعال کمی بزرگ‌تر می‌شود تا فوکس فقط به بلور وابسته نباشد
+      const bump = still ? 1 : 1 + 0.028 * active;
+      const hitScale = this.cardScale(appear, still) * bump * fx.scale * itemScale;
+      const hitX = x + fx.dx;
+      const hovered = this.hoveringScaled(hitX, y + lift, grid.w, grid.h, hitScale);
+      if (appear > 0.4 && hitScale > 0.01) {
+        this.markScaledHit(`item-${index}`, hitX, y + lift, grid.w, grid.h, hitScale);
+      }
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : fade) * fx.alpha;
       /* بلورِ پشتهٔ افکت (۲٫۸٫۰) — با save/restore خودِ آیتم برمی‌گردد */
       if (fx.blur > 0.05) ctx.filter = `blur(${fx.blur.toFixed(2)}px)`;
-      // کارت فعال کمی بزرگ‌تر می‌شود تا فوکس فقط به بلور وابسته نباشد
-      const bump = still ? 1 : 1 + 0.028 * active;
       this.scaleAbout(
         x + grid.w / 2,
         y + grid.h / 2 + lift,
-        this.cardScale(appear, still) * bump * fx.scale,
+        hitScale,
       );
       if (fx.squash !== 1) this.scaleAboutXY(x + grid.w / 2, y + grid.h / 2 + lift, fx.squash, 1);
       if (fx.dx) ctx.translate(fx.dx, 0);

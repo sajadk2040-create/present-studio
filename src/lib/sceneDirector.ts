@@ -37,6 +37,7 @@ import {
   normalizeTransform,
   projectCardPoint,
   projectCardRect,
+  resolveCardBlock,
   sampleCard,
   tracksForCard,
   type SampledCard,
@@ -426,6 +427,7 @@ export function effectiveCard(project: Project, instance: CardSceneInstance): { 
   const source = data?.cards.find((card) => card.id === instance.cardId);
   if (!source) return null;
   const card = clone(source);
+  card.blocks = card.blocks.map((block) => resolveCardBlock(block, data?.reusableItems ?? []));
   const overrides = instance.overrides;
   const withFrameOverride = (
     state: BuilderCard['open'],
@@ -704,9 +706,9 @@ export function resolveSceneFrame(options: SceneDirectorResolveOptions): Resolve
       continue;
     }
     const { localTime, beat } = contentTime(instance, beats, time);
-    const sampled = sampleCard(effective.card, effective.tracks, localTime);
-    const scroll = scrollAt(instance, beat, time);
     const renderFrame = { width: Math.max(1, frame.width * instance.rect.width), height: Math.max(1, frame.height * instance.rect.height) };
+    const sampled = sampleCard(effective.card, effective.tracks, localTime, { frame: renderFrame });
+    const scroll = scrollAt(instance, beat, time);
     const current = sampled.current;
     const cardPoints = projectCardRect(current.frame, current.transform, renderFrame).map((point) => outerPoint(instance, point));
     const cardQuad = cardPoints.map((point) => ({ x: point.x, y: point.y }));
@@ -740,7 +742,7 @@ export function resolveSceneFrame(options: SceneDirectorResolveOptions): Resolve
       if (ids.length) {
         for (const subpartId of ids) {
           const state = resolved.sampled.subparts[block.id]?.[subpartId];
-          const rect = state?.rect ?? subpartRect(block, subpartId);
+          const rect = state?.rect ?? subpartRect(block, subpartId, { width: blockWidth, height: blockHeight });
           let parent: { rect: CardRect; state?: SampledSubpart } | undefined;
           const table = block.kind === 'table' ? block.table : undefined;
           if (table) {

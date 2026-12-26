@@ -9,7 +9,7 @@ import {
   recordPresentation,
   snapshotFrame,
 } from '../lib/exporter';
-import { faNumber, splitSentences, toFa } from '../lib/timeline';
+import { faNumber, serializeProject, splitSentences, toFa } from '../lib/timeline';
 import { routing } from '../lib/routing';
 import {
   CameraIcon,
@@ -461,7 +461,7 @@ export function ExportModal({
                 className="export-tile"
                 onClick={() => {
                   downloadBlob(
-                    new Blob([JSON.stringify(project, null, 2)], {
+                    new Blob([serializeProject(project, 2)], {
                       type: 'application/json;charset=utf-8',
                     }),
                     `${safeName(project.title)}.json`,

@@ -41,7 +41,7 @@ import type {
 } from '../types';
 import { makeOrgNode, normalizeOrg } from './org';
 import { normalizeCardChoreo } from './cardChoreo';
-import { normalizeCardBuilder, normalizeCardTemplates } from './cardMotion';
+import { compactCardBuilder, normalizeCardBuilder, normalizeCardTemplates } from './cardMotion';
 import { normalizeCardDirector } from './sceneDirector';
 import { normalizeBulletScene } from './bulletCollections';
 import { migrateLegacyCardTheme } from './projectTheme';
@@ -1589,9 +1589,19 @@ export function loadStoredProject(fallback: Project): { project: Project; restor
   }
 }
 
+/** Serialize a project with reusable placements stored as references rather
+ * than duplicated effective block snapshots.  Import normalization expands
+ * those references again, so old and new JSON remain interoperable. */
+export function serializeProject(project: Project, space?: string | number): string {
+  return JSON.stringify({
+    ...project,
+    ...(project.cardBuilder ? { cardBuilder: compactCardBuilder(project.cardBuilder) } : {}),
+  }, null, space);
+}
+
 export function storeProject(project: Project): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+    localStorage.setItem(STORAGE_KEY, serializeProject(project));
   } catch {
     /* حافظه پر است یا دسترسی نداریم */
   }

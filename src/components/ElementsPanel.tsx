@@ -27,7 +27,8 @@ import {
 import { widgetId } from '../lib/widgets';
 import { overlayId } from '../lib/overlays';
 import { Field, IconButton, Segmented, Slider, TextInput, Toggle } from './primitives';
-import { DownIcon, PlusIcon, SaveIcon, TrashIcon, UpIcon } from './icons';
+import { ChartIcon, CubeIcon, DownIcon, FileIcon, PlusIcon, SaveIcon, TrashIcon, UpIcon } from './icons';
+import { CanvasElementPicker } from './CanvasUi';
 
 /** همه‌ی نمونه‌ها یک‌بار ساخته می‌شوند تا پیش‌نمایش‌ها ثابت بمانند */
 const WIDGET_DEMOS: Record<WidgetKind, Widget> = WIDGET_KINDS.reduce(
@@ -55,6 +56,13 @@ const OVERLAY_DEMOS: Record<OverlayKind, OverlayItem> = OVERLAY_KINDS.reduce(
 export const WIDGET_MIME = 'application/x-present-widget';
 export const OVERLAY_MIME = 'application/x-present-overlay';
 export const TEMPLATE_MIME = 'application/x-present-template';
+
+const elementDragHandler =
+  (mime: string, value: string) => (event: React.DragEvent<HTMLDivElement>) => {
+    event.dataTransfer.setData(mime, value);
+    event.dataTransfer.setData('text/plain', value);
+    event.dataTransfer.effectAllowed = 'copy';
+  };
 
 function usePreviewCanvas() {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -130,6 +138,82 @@ function SceneTemplatePreview({
     }
   });
   return <canvas ref={ref} className="element-preview" aria-hidden="true" />;
+}
+
+/** The same visual galleries are available in the sidebar and on the canvas. */
+export function OverlayElementPicker({
+  project,
+  progress,
+  onAdd,
+}: {
+  project: Project;
+  progress: number;
+  onAdd: (kind: OverlayKind) => void;
+}) {
+  return (
+    <CanvasElementPicker
+      label="المان‌های رویدادی"
+      icon={<ChartIcon size={16} />}
+      choices={OVERLAY_KINDS.map((kind) => ({
+        id: kind,
+        label: OVERLAY_LABEL[kind],
+        description: OVERLAY_NOTE[kind],
+        preview: <OverlayPreview kind={kind} project={project} progress={progress} />,
+        onSelect: () => onAdd(kind),
+        onDragStart: elementDragHandler(OVERLAY_MIME, kind),
+      }))}
+    />
+  );
+}
+
+export function WidgetElementPicker({
+  project,
+  progress,
+  onAdd,
+}: {
+  project: Project;
+  progress: number;
+  onAdd: (kind: WidgetKind) => void;
+}) {
+  return (
+    <CanvasElementPicker
+      label="کارت‌های داشبورد"
+      icon={<CubeIcon size={16} />}
+      choices={WIDGET_KINDS.map((kind) => ({
+        id: kind,
+        label: WIDGET_LABEL[kind],
+        description: WIDGET_NOTE[kind],
+        preview: <WidgetPreview kind={kind} project={project} progress={progress} />,
+        onSelect: () => onAdd(kind),
+        onDragStart: elementDragHandler(WIDGET_MIME, kind),
+      }))}
+    />
+  );
+}
+
+export function SceneTemplateElementPicker({
+  project,
+  progress,
+  onAdd,
+}: {
+  project: Project;
+  progress: number;
+  onAdd: (id: SceneTemplateId) => void;
+}) {
+  return (
+    <CanvasElementPicker
+      label="قالب‌های صحنه"
+      icon={<FileIcon size={16} />}
+      choices={SCENE_TEMPLATES.map((template) => ({
+        id: template.id,
+        label: template.name,
+        description: template.note,
+        preview: <SceneTemplatePreview id={template.id} project={project} progress={progress} />,
+        onSelect: () => onAdd(template.id),
+        onDragStart: elementDragHandler(TEMPLATE_MIME, template.id),
+      }))}
+    />
+  );
 }
 
 /** کارت قابل کشیدن پنل؛ دوبار کلیک هم همان کار افزودن را می‌کند */
@@ -279,39 +363,15 @@ export function ElementsPanel({
     patchOverlays(next);
   };
 
-  const dragHandler =
-    (mime: string, value: string) => (event: React.DragEvent<HTMLDivElement>) => {
-      event.dataTransfer.setData(mime, value);
-      event.dataTransfer.setData('text/plain', value);
-      event.dataTransfer.effectAllowed = 'copy';
-    };
-
   return (
     <div className="elements-panel">
       <p className="elements-lead">
-        المان را انتخاب کنید. <strong>دوبار کلیک</strong> یا{' '}
-        <strong>کشیدن روی صحنه</strong> آن را اضافه می‌کند؛ هر المان انیمیشن ورود و
-        تنظیمات پیش‌فرض خودش را دارد.
+        از بازشوی هر گروه، المان را با پیش‌نمایش انتخاب کنید یا آن را{' '}
+        <strong>روی صحنه بکشید</strong>. هر المان انیمیشن ورود و تنظیمات پیش‌فرض
+        خودش را دارد.
       </p>
 
-      <div className="elements-head">
-        <span>المان‌های رویدادی</span>
-        <span className="elements-count">روی صحنه‌ی انتخاب‌شده</span>
-      </div>
-      <div className="element-grid">
-        {OVERLAY_KINDS.map((kind) => (
-          <ElementCard
-            key={kind}
-            name={OVERLAY_LABEL[kind]}
-            note={OVERLAY_NOTE[kind]}
-            active={false}
-            onAdd={() => onAddOverlay(kind)}
-            onDragStart={dragHandler(OVERLAY_MIME, kind)}
-          >
-            <OverlayPreview kind={kind} project={project} progress={progress} />
-          </ElementCard>
-        ))}
-      </div>
+      <OverlayElementPicker project={project} progress={progress} onAdd={onAddOverlay} />
 
       <div className="divider" />
 
@@ -536,24 +596,7 @@ export function ElementsPanel({
 
       <div className="divider" />
 
-      <div className="elements-head">
-        <span>کارت‌های داشبورد</span>
-        <span className="elements-count">تخته‌ی چندکارتی</span>
-      </div>
-      <div className="element-grid">
-        {WIDGET_KINDS.map((kind) => (
-          <ElementCard
-            key={kind}
-            name={WIDGET_LABEL[kind]}
-            note={WIDGET_NOTE[kind]}
-            active={false}
-            onAdd={() => onAddWidget(kind)}
-            onDragStart={dragHandler(WIDGET_MIME, kind)}
-          >
-            <WidgetPreview kind={kind} project={project} progress={progress} />
-          </ElementCard>
-        ))}
-      </div>
+      <WidgetElementPicker project={project} progress={progress} onAdd={onAddWidget} />
 
       <div className="divider" />
 
@@ -695,24 +738,7 @@ export function ElementsPanel({
 
       <div className="divider" />
 
-      <div className="elements-head">
-        <span>قالب‌های صحنه</span>
-        <span className="elements-count">صحنه‌ی کامل</span>
-      </div>
-      <div className="element-grid">
-        {SCENE_TEMPLATES.map((template) => (
-          <ElementCard
-            key={template.id}
-            name={template.name}
-            note={template.note}
-            active={false}
-            onAdd={() => onAddSceneTemplate(template.id)}
-            onDragStart={dragHandler(TEMPLATE_MIME, template.id)}
-          >
-            <SceneTemplatePreview id={template.id} project={project} progress={progress} />
-          </ElementCard>
-        ))}
-      </div>
+      <SceneTemplateElementPicker project={project} progress={progress} onAdd={onAddSceneTemplate} />
 
       <p className="elements-foot">
         میان‌بر: کارت را بگیرید و روی صحنه رها کنید. المان رویدادی روی همان صحنه

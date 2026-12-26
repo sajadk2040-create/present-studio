@@ -218,10 +218,18 @@ export interface ChartSliceGeometry {
 }
 
 /** Shared pie/donut arc geometry; angles are radians at render time. */
-export function chartSliceGeometry(block: CardBlock): ChartSliceGeometry[] {
+export function chartSliceGeometry(
+  block: CardBlock,
+  blockSize?: { width: number; height: number },
+): ChartSliceGeometry[] {
   if (block.kind !== 'chart' || !block.chart || (block.chart.kind !== 'pie' && block.chart.kind !== 'donut')) return [];
   const chart = block.chart;
   const plot = chartPlotRect(block);
+  const plotPixelWidth = blockSize ? plot.width * Math.max(1, blockSize.width) : null;
+  const plotPixelHeight = blockSize ? plot.height * Math.max(1, blockSize.height) : null;
+  const radialRadius = plotPixelWidth !== null && plotPixelHeight !== null && blockSize
+    ? Math.min(plotPixelWidth, plotPixelHeight) * 0.42
+    : null;
   const total = chart.points.reduce((sum, point) => sum + Math.max(0, point.value), 0);
   const direction = chart.clockwise === false ? -1 : 1;
   const startAngle = (chart.startAngle ?? -90) * Math.PI / 180;
@@ -241,8 +249,8 @@ export function chartSliceGeometry(block: CardBlock): ChartSliceGeometry[] {
       fullSweep,
       cx: (plot.x + plot.width / 2),
       cy: (plot.y + plot.height / 2),
-      rx: plot.width * 0.42,
-      ry: plot.height * 0.42,
+      rx: radialRadius !== null && blockSize ? radialRadius / Math.max(1, blockSize.width) : plot.width * 0.42,
+      ry: radialRadius !== null && blockSize ? radialRadius / Math.max(1, blockSize.height) : plot.height * 0.42,
     };
   });
 }
@@ -384,7 +392,11 @@ function rectBounds(xs: number[], ys: number[]): CardRect {
 }
 
 /** Normalized rectangle of one chart point, including its visible sector. */
-export function chartPointRect(block: CardBlock, index: number): CardRect | null {
+export function chartPointRect(
+  block: CardBlock,
+  index: number,
+  blockSize?: { width: number; height: number },
+): CardRect | null {
   if (block.kind !== 'chart' || !block.chart) return null;
   const points = block.chart.points;
   if (index < 0 || index >= points.length) return null;
@@ -408,7 +420,7 @@ export function chartPointRect(block: CardBlock, index: number): CardRect | null
     return { x: x - 0.055, y: y - 0.055, width: 0.11, height: 0.11 };
   }
 
-  const geometry = chartSliceGeometry(block).find((entry) => entry.index === index);
+  const geometry = chartSliceGeometry(block, blockSize).find((entry) => entry.index === index);
   if (!geometry) return null;
   const { start, sweep, cx, cy, rx, ry } = geometry;
   const xs: number[] = [];
@@ -469,10 +481,14 @@ export function tableCellRect(table: CardTableData, row: number, column: number)
 }
 
 /** Normalized block-local geometry used by both camera following and highlights. */
-export function subpartRect(block: CardBlock, id: string): CardRect | null {
+export function subpartRect(
+  block: CardBlock,
+  id: string,
+  blockSize?: { width: number; height: number },
+): CardRect | null {
   if (block.kind === 'chart' && block.chart) {
     const index = block.chart.points.findIndex((point) => point.id === id);
-    return index < 0 ? null : chartPointRect(block, index);
+    return index < 0 ? null : chartPointRect(block, index, blockSize);
   }
   if (block.kind === 'table' && block.table) {
     const table = block.table;
