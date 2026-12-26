@@ -1023,6 +1023,84 @@ async function crossAspectScenario(browser) {
   }
 }
 
+async function workspaceLayoutScenario(browser) {
+  const { context, page } = await makePage(browser);
+  try {
+    await page.waitForFunction(() => localStorage.getItem('present-studio:project:v2'));
+    await page.evaluate(() => document.fonts.ready);
+    const rect = async (selector) => {
+      const box = await page.locator(selector).boundingBox();
+      if (!box) throw new Error(`missing rect: ${selector}`);
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    };
+    const sameRect = (a, b) => Boolean(a && b) &&
+      near(a.x, b.x, 1) && near(a.y, b.y, 1) &&
+      near(a.width, b.width, 1) && near(a.height, b.height, 1);
+    const snapshot = async () => ({
+      workspaceClass: await page.locator('.workspace').getAttribute('class'),
+      grid: await page.locator('.workspace').evaluate((element) => getComputedStyle(element).gridTemplateColumns),
+      sidebar: await rect('.sidebar'),
+      frame: await rect('.stage-frame'),
+      canvas: await rect('.stage-canvas'),
+      stored: await page.evaluate(() => localStorage.getItem('present-studio.workspace-layout.v1')),
+    });
+    const dragHandle = async (dx) => {
+      const handle = await page.locator('.panel-resize-handle').boundingBox();
+      if (!handle) throw new Error('panel resize handle is missing');
+      const x = handle.x + handle.width / 2;
+      const y = handle.y + Math.min(100, handle.height / 2);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y, { steps: 5 });
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+    };
+
+    const initial = await snapshot();
+    check(near(initial.sidebar.width, 372), 'workspace layout starts with the default panel width');
+    check((await page.locator('.panel-resize-handle').count()) === 1, 'workspace layout exposes a dedicated panel resize handle');
+
+    await dragHandle(-90);
+    const docked = await snapshot();
+    check(near(docked.sidebar.width, 462), 'docked panel can be resized by dragging its edge');
+    check(docked.grid.startsWith('462px'), 'docked resize updates the workspace grid from the shared layout state');
+    check(docked.stored?.includes('"panelWidth":462') && docked.stored?.includes('"panelWidthCustom":true'), 'custom panel width is persisted');
+
+    await page.locator('.panel-handle').click();
+    await page.waitForTimeout(300);
+    const collapsed = await snapshot();
+    check(collapsed.grid.startsWith('0px'), 'custom panel width does not override collapsed layout');
+
+    const collapsedFrame = await page.locator('.stage-frame').boundingBox();
+    if (!collapsedFrame) throw new Error('collapsed stage frame is missing');
+    await page.mouse.dblclick(
+      collapsedFrame.x + collapsedFrame.width * 0.72,
+      collapsedFrame.y + collapsedFrame.height * 0.38,
+      { delay: 0 },
+    );
+    await page.waitForTimeout(300);
+    const floating = await snapshot();
+    check(floating.workspaceClass?.includes('is-panel-floating'), 'double-click opens the floating workspace drawer');
+
+    const floatingFrame = floating.frame;
+    const floatingCanvas = floating.canvas;
+    const floatingWidth = floating.sidebar.width;
+    await dragHandle(-60);
+    const floatingResized = await snapshot();
+    check(near(floatingResized.sidebar.width, floatingWidth + 60), 'floating panel can also be resized manually');
+    check(sameRect(floatingResized.frame, floatingFrame) && sameRect(floatingResized.canvas, floatingCanvas), 'floating panel resize keeps stage and canvas fixed');
+
+    await page.locator('.panel-resize-handle').focus();
+    await page.keyboard.press('Home');
+    await page.waitForTimeout(300);
+    const reset = await snapshot();
+    check(near(reset.sidebar.width, 372) && reset.stored?.includes('"panelWidthCustom":false'), 'Home resets panel width and restores the responsive default');
+    metrics.workspaceLayout = { initial, docked, collapsed, floating, floatingResized, reset };
+  } finally {
+    await context.close();
+  }
+}
+
 let browser;
 let browserVersion = 'unknown';
 try {
@@ -1040,6 +1118,7 @@ try {
   ];
   check(new Set(stageLayoutSides).size === 2, 'stage layout scenarios cover both drawer sides');
   await timelineLayoutScenario(browser);
+  await workspaceLayoutScenario(browser);
   await cardInspectorLayoutScenario(browser, { width: 1440, height: 1000 });
   await cardInspectorLayoutScenario(browser, { width: 390, height: 844 });
   await nativeFrameScenario(browser);

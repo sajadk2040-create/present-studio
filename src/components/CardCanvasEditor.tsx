@@ -110,6 +110,7 @@ import {
   type CardQuadPoint,
 } from '../lib/cardDirect';
 import { cardFrameSize, renderCardFrame } from '../lib/cardRenderer';
+import { createDirectEditController } from '../lib/directEdit';
 import { normalizeChartData, normalizeProgressData, subpartIds } from '../lib/cardData';
 import { CanvasContextMenu, CanvasElementPicker, CanvasPopover, CanvasToolRail } from './CanvasUi';
 import { CardBlockPreview } from './CardBlockPreview';
@@ -1212,11 +1213,15 @@ export function CardBuilderPanel({
       const frame = frameRef.current;
       if (!frame) return null;
       const rect = frame.getBoundingClientRect();
-      if (!rect.width || !rect.height) return null;
-      return {
-        x: ((clientX - rect.left) / rect.width) * logicalFrame.width,
-        y: ((clientY - rect.top) / rect.height) * logicalFrame.height,
-      };
+      const controller = createDirectEditController({
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        logicalWidth: logicalFrame.width,
+        logicalHeight: logicalFrame.height,
+      });
+      return controller.point(clientX, clientY);
     },
     [logicalFrame.width, logicalFrame.height],
   );
