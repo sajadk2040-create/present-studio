@@ -92,9 +92,9 @@ function builderOf(json) {
 function cardWithSource(builder, sourceId) {
   return builder?.cards?.find((card) => card.blocks?.some((block) => block.sourceId === sourceId));
 }
-async function makePage(browser) {
+async function makePage(browser, viewport = { width: 1440, height: 1000 }) {
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 1000 },
+    viewport,
     acceptDownloads: true,
   });
   await context.route('**/*', async (route) => {
@@ -646,6 +646,132 @@ async function timelineLayoutScenario(browser) {
   }
 }
 
+async function cardInspectorLayoutScenario(browser, viewport) {
+  const { context, page } = await makePage(browser, viewport);
+  const label = `${viewport.width}x${viewport.height}`;
+  try {
+    await page.waitForFunction(() => localStorage.getItem('present-studio:project:v2'));
+    await openCardsEditor(page);
+    await addCardBlock(page, 'متن');
+    const outline = page.locator('.card-canvas-selection-outline').first();
+    await outline.waitFor({ state: 'visible', timeout: 5000 });
+    if (await page.locator('.card-canvas-inspector').count()) {
+      await page.getByRole('button', { name: 'بستن تنظیمات انتخاب', exact: true }).click();
+      await page.waitForTimeout(150);
+    }
+    // Put the canvas in its final scroll position before measuring.  The
+    // double-click itself must not need Playwright's locator auto-scroll.
+    await page.evaluate(() => {
+      document.querySelector('.stage-column')?.scrollTo({ top: 0, behavior: 'instant' });
+      document.querySelector('.card-canvas-editor')?.scrollTo({ top: 0, behavior: 'instant' });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+    await page.waitForTimeout(300);
+
+    const rect = async (selector) => {
+      const box = await page.locator(selector).boundingBox();
+      if (!box) throw new Error(`missing rect: ${selector}`);
+      return box;
+    };
+    const frameBefore = await rect('.card-canvas-frame');
+    const stageBefore = await rect('.card-canvas-stage');
+    const canvasBefore = await rect('.card-canvas-canvas');
+    const outlineBox = await outline.boundingBox();
+    if (!outlineBox) throw new Error('card selection outline is missing');
+    const point = {
+      x: outlineBox.x + outlineBox.width / 2,
+      y: outlineBox.y + outlineBox.height / 2,
+    };
+    const canvasAttrBefore = await page.locator('.card-canvas-canvas').evaluate((canvas) => [canvas.width, canvas.height]);
+    const scrollBefore = await page.evaluate(() => ({
+      page: window.scrollY,
+      workspace: document.querySelector('.workspace')?.scrollTop ?? 0,
+      column: document.querySelector('.stage-column')?.scrollTop ?? 0,
+      editor: document.querySelector('.card-canvas-editor')?.scrollTop ?? 0,
+    }));
+    const capture = async (name) => {
+      const file = path.join(outputDir, `${name}-${label}.png`);
+      await page.screenshot({ path: file, animations: 'allow' });
+      screenshots.push(file);
+      return file;
+    };
+    const beforeCapture = await capture('card-inspector-before');
+
+    await page.evaluate(() => {
+      const samples = [];
+      const start = performance.now();
+      const rect = (selector) => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const box = element.getBoundingClientRect();
+        return { x: box.x, y: box.y, width: box.width, height: box.height };
+      };
+      window.__cardInspectorStop = false;
+      window.__cardInspectorSamples = samples;
+      const tick = (now) => {
+        const canvas = document.querySelector('.card-canvas-canvas');
+        samples.push({
+          time: now - start,
+          frame: rect('.card-canvas-frame'),
+          stage: rect('.card-canvas-stage'),
+          canvas: rect('.card-canvas-canvas'),
+          editor: rect('.card-canvas-inline-text'),
+          canvasAttr: canvas ? [canvas.width, canvas.height] : null,
+          scroll: {
+            page: window.scrollY,
+            workspace: document.querySelector('.workspace')?.scrollTop ?? 0,
+            column: document.querySelector('.stage-column')?.scrollTop ?? 0,
+            editor: document.querySelector('.card-canvas-editor')?.scrollTop ?? 0,
+          },
+        });
+        if (!window.__cardInspectorStop && now - start < 1400) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+
+    // Use the browser's real double-click event sequence, not a locator click
+    // that could scroll the canvas and conceal a layout jump.
+    await page.mouse.dblclick(point.x, point.y, { delay: 0 });
+    await page.locator('.card-canvas-inspector').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('.card-canvas-inline-text').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(90);
+    const duringCapture = await capture('card-inspector-during');
+    await page.waitForTimeout(400);
+    const frameAfter = await rect('.card-canvas-frame');
+    const stageAfter = await rect('.card-canvas-stage');
+    const canvasAfter = await rect('.card-canvas-canvas');
+    const editorAfter = await rect('.card-canvas-inline-text');
+    const afterCapture = await capture('card-inspector-after');
+    const samples = await page.evaluate(() => {
+      window.__cardInspectorStop = true;
+      return window.__cardInspectorSamples;
+    });
+
+    const sameRect = (a, b) => Boolean(a && b) &&
+      near(a.x, b.x, 1) && near(a.y, b.y, 1) &&
+      near(a.width, b.width, 1) && near(a.height, b.height, 1);
+    const stable = samples.length > 5 && samples.every((sample) =>
+      sameRect(sample.frame, frameBefore) &&
+      sameRect(sample.stage, stageBefore) &&
+      sameRect(sample.canvas, canvasBefore) &&
+      JSON.stringify(sample.canvasAttr) === JSON.stringify(canvasAttrBefore) &&
+      JSON.stringify(sample.scroll) === JSON.stringify(scrollBefore));
+    check(stable, `card inspector keeps frame, stage, canvas and scroll fixed in every rendered frame (${label})`);
+    const editorSamples = samples.filter((sample) => sample.editor);
+    check(editorSamples.length > 0 && editorSamples.every((sample) => sameRect(sample.editor, editorAfter)), `card inline editor stays fixed after the inspector opens (${label})`);
+    check(sameRect(frameBefore, frameAfter) && sameRect(stageBefore, stageAfter) && sameRect(canvasBefore, canvasAfter), `card inspector does not change the settled canvas geometry (${label})`);
+    check(await page.locator('.card-canvas-inspector').getAttribute('aria-label') === 'تنظیمات انتخاب روی بوم', `double-click opens the intended card inspector (${label})`);
+    check(await page.locator('.card-canvas-inline-text').count() === 1, `double-click still opens the inline card editor (${label})`);
+    metrics.cardInspectorLayout = [...(metrics.cardInspectorLayout ?? []), {
+      label, point, frameBefore, frameAfter, stageBefore, stageAfter,
+      canvasBefore, canvasAfter, canvasAttrBefore, editorAfter,
+      scrollBefore, beforeCapture, duringCapture, afterCapture, samples,
+    }];
+  } finally {
+    await context.close();
+  }
+}
+
 async function nativeFrameScenario(browser) {
   const { context, page } = await makePage(browser);
   try {
@@ -914,6 +1040,8 @@ try {
   ];
   check(new Set(stageLayoutSides).size === 2, 'stage layout scenarios cover both drawer sides');
   await timelineLayoutScenario(browser);
+  await cardInspectorLayoutScenario(browser, { width: 1440, height: 1000 });
+  await cardInspectorLayoutScenario(browser, { width: 390, height: 844 });
   await nativeFrameScenario(browser);
   await crossAspectScenario(browser);
   const localErrorSummary = browserErrorCount === 0

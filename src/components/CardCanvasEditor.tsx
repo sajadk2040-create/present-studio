@@ -1753,11 +1753,11 @@ export function CardBuilderPanel({
     window.addEventListener('pointercancel', end);
   };
 
-  // On wide screens the inspector is a dock beside the canvas, not an
-  // overlay.  On narrow screens it floats again so the card keeps its space.
-  const inspectorIsOverlay = stageSize.width < 860;
-  const inspectorDockWidth = inspectorOpen && !inspectorIsOverlay ? 284 : 0;
-  const availableWidth = Math.max(1, stageSize.width - 32 - inspectorDockWidth);
+  // Keep the inspector as an overlay at every width.  Docking it beside the
+  // canvas would shrink .card-canvas-stage and resize the card in the same
+  // render that opens the inspector, which makes the image jump under the
+  // pointer.  The stage keeps its full width; the inspector floats above it.
+  const availableWidth = Math.max(1, stageSize.width - 32);
   const availableHeight = Math.max(1, stageSize.height - 32);
   const frameScale = Math.min(availableWidth / logicalFrame.width, availableHeight / logicalFrame.height);
   const frameStyle = {
@@ -2061,7 +2061,7 @@ export function CardBuilderPanel({
           ) : null}
         </div>
         {inspectorOpen && card ? (
-          <aside className={`card-canvas-inspector${inspectorIsOverlay ? ' is-overlay' : ''}`} aria-label="تنظیمات انتخاب روی بوم">
+          <aside className="card-canvas-inspector is-overlay" aria-label="تنظیمات انتخاب روی بوم">
               <header className="card-canvas-inspector-head">
                 <strong>{selectedKey && selectedTrack ? 'مقدار keyframe' : selectedTarget.kind === 'card' ? 'تنظیمات کارت' : `بلوک · ${selectedBlock ? blockLabel(selectedBlock.kind) : ''}`}</strong>
                 <button type="button" className="icon-btn" aria-label="بستن تنظیمات انتخاب" onClick={() => setInspectorOpen(false)}>✕</button>
