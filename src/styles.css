@@ -475,7 +475,7 @@ button {
   grid-template-columns: var(--sidebar-w, 372px) 24px minmax(0, 1fr);
   /* باز/جمع‌شدنِ پنل، نرم و فقط روی همین ستون (۲٫۰٫۶۱) */
   transition: grid-template-columns 0.18s ease;
-  --sidebar-w: 372px;
+  --sidebar-w: var(--panel-width, 372px);
 }
 
 .workspace.is-panel-hidden {
@@ -1106,6 +1106,59 @@ html[dir='rtl'] .timeline-playhead {
   background: var(--accent);
   transform: translateX(-50%);
   box-shadow: 0 0 10px var(--accent-a90);
+}
+
+/* دستگیرهٔ جدا برای تغییر عرض؛ کلیکِ باز/بسته با این ناحیه قاطی نمی‌شود. */
+.panel-resize-handle {
+  position: absolute;
+  z-index: 44;
+  top: 0;
+  bottom: 0;
+  right: calc(var(--sidebar-w) - 4px);
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.panel-resize-handle::after {
+  content: '';
+  position: absolute;
+  inset-block: 12%;
+  left: 3px;
+  width: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--border-strong);
+  opacity: 0;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.panel-resize-handle:hover::after,
+.panel-resize-handle:focus-visible::after {
+  opacity: 1;
+  background: var(--accent);
+}
+
+.panel-resize-handle:focus-visible {
+  outline: 2px solid var(--accent-a70);
+  outline-offset: -2px;
+}
+
+.workspace.is-panel-floating-left .panel-resize-handle {
+  right: auto;
+  left: calc(var(--sidebar-w) - 4px);
+}
+
+.workspace.is-panel-hidden .panel-resize-handle,
+.workspace.is-card-canvas-mode .panel-resize-handle {
+  display: none;
+}
+
+.workspace.is-panel-resizing {
+  transition: none;
+}
+
+.workspace.is-panel-resizing .sidebar {
+  transition: none;
 }
 
 /* فلشِ چسبیده به لبهٔ پنل: تنها کلیدِ باز/بسته (۲٫۰٫۶۱) */
@@ -2941,7 +2994,7 @@ kbd {
 
 @media (max-width: 1180px) {
   .workspace {
-    --sidebar-w: 330px;
+    --sidebar-w: var(--panel-width, 330px);
     grid-template-columns: var(--sidebar-w, 330px) 24px minmax(0, 1fr);
   }
 
@@ -2955,6 +3008,10 @@ kbd {
   .workspace {
     grid-template-columns: 1fr;
     overflow-y: auto;
+  }
+
+  .panel-resize-handle {
+    display: none;
   }
 
   .sidebar {
@@ -11227,14 +11284,27 @@ body.is-scene-dragging * {
  * کاربر باید ببیند مدل در حال آمدن است؛ پیش‌تر تا ورود به تب نریشن و زدنِ
  * دکمه، هیچ نشانه‌ای نبود و به نظر می‌رسید برنامه کار نمی‌کند.
  * ==================================================================== */
+.model-warm-slot {
+  /* Reserve the status row even when the model is ready.  Showing, hiding,
+     or changing this transient status must never move the stage or editor. */
+  display: flex;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: 54px;
+  margin-bottom: 6px;
+}
+
 .model-warm-chip {
   display: flex;
   align-items: center;
   gap: 8px;
   align-self: center;
+  width: fit-content;
+  height: 54px;
   max-width: min(620px, 100%);
+  overflow: auto;
   padding: 6px 12px;
-  margin-bottom: 6px;
+  margin-bottom: 0;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 8%, var(--panel));

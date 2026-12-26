@@ -41,6 +41,7 @@ import {
 } from './lib/narration';
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
+import { useWorkspaceLayout } from './hooks/useWorkspaceLayout';
 import {
   dropLegacyShared,
   learnPatterns,
@@ -291,15 +292,26 @@ export default function App() {
   /** کشیدن یک المان روی صحنه (۱٫۹۴٫۰) */
   const [widgetDrop, setWidgetDrop] = useState(false);
   const [present, setPresent] = useState(false);
-  /** پنلِ تنظیمات (سمتِ راست) — قابلِ نمایش/پنهان‌کردن (۲٫۰٫۵۸) */
-  const [panelOpen, setPanelOpen] = useState(true);
+  /** Layout is deliberately independent from selection and inline editing. */
+  const {
+    panelOpen,
+    panelFloating,
+    panelFloatingSide,
+    panelWidth,
+    isResizing,
+    workspaceStyle,
+    setPanelOpen,
+    setPanelFloating,
+    setPanelFloatingSide,
+    beginPanelResize,
+    resizePanelBy,
+    resetPanelWidth,
+  } = useWorkspaceLayout();
   /**
-   * وقتی انتخابِ روی بوم پنلِ جمع‌شده را باز می‌کند، پنل روی بوم شناور می‌شود.
+   * وقتی انتخاب، پنلِ جمع‌شده را باز می‌کند، پنل روی لبه شناور می‌شود.
    * اگر پنل در جریانِ grid قرار می‌گرفت، عرضِ بوم و قابِ نمایش تغییر می‌کرد و
    * دوبار کلیک قبل از کامل‌شدن، زیرِ اشاره‌گر جابه‌جا می‌شد.
    */
-  const [panelFloating, setPanelFloating] = useState(false);
-  const [panelFloatingSide, setPanelFloatingSide] = useState<'right' | 'left'>('right');
   const panelOpenRef = useRef(panelOpen);
   panelOpenRef.current = panelOpen;
   /** نقطهٔ کلیکِ بوم برای اینکه پنلِ شناور روی همان نقطه نبشیند. */
@@ -426,26 +438,24 @@ export default function App() {
   const openFloatingPanel = useCallback(() => {
     const clientX = stageSelectionClientX.current;
     const viewportWidth = document.documentElement.clientWidth;
-    const sidebarWidth = viewportWidth <= 1180 ? 330 : 372;
     setPanelFloatingSide(
-      clientX !== null && clientX >= viewportWidth - sidebarWidth ? 'left' : 'right',
+      clientX !== null && clientX >= viewportWidth - panelWidth ? 'left' : 'right',
     );
     setPanelFloating(true);
     setPanelOpen(true);
     setTab('scene');
-  }, []);
+  }, [panelWidth, setPanelFloatingSide, setPanelFloating, setPanelOpen]);
   useEffect(() => {
     if (lastSelectionPanelKey.current === selectionPanelKey) return;
     lastSelectionPanelKey.current = selectionPanelKey;
     if (present || tab === 'cards' || !selectedLayers.length) return;
-    if (!panelOpen && stageSelectionClientX.current !== null) {
+    if (!panelOpen) {
+      // همهٔ انتخاب‌ها (بوم، تایم‌لاین و درگ ردیف) باید بدون تغییر دادن
+      // عرضِ grid، پنل را شناور باز کنند. مختصاتِ بوم فقط جهتِ پنل را تعیین
+      // می‌کند و نباید تعیین کند که آیا بوم بزرگ/کوچک شود.
       openFloatingPanel();
-    } else {
-      if (!panelOpen) {
-        setPanelFloating(false);
-        setPanelOpen(true);
-      }
-      if (tab !== 'scene') setTab('scene');
+    } else if (tab !== 'scene') {
+      setTab('scene');
     }
   }, [selectionPanelKey, selectedLayers.length, present, tab, panelOpen, openFloatingPanel]);
 
@@ -3472,7 +3482,10 @@ export default function App() {
         </div>
       </header>
 
-      <div className={`workspace${panelOpen ? '' : ' is-panel-hidden'}${panelOpen && panelFloating && !present && tab !== 'cards' ? ` is-panel-floating${panelFloatingSide === 'left' ? ' is-panel-floating-left' : ''}` : ''}${tab === 'cards' && !present ? ' is-card-canvas-mode' : ''}`}>
+      <div
+        className={`workspace${panelOpen ? '' : ' is-panel-hidden'}${panelOpen && panelFloating && !present && tab !== 'cards' ? ` is-panel-floating${panelFloatingSide === 'left' ? ' is-panel-floating-left' : ''}` : ''}${tab === 'cards' && !present ? ' is-card-canvas-mode' : ''}${isResizing ? ' is-panel-resizing' : ''}`}
+        style={workspaceStyle}
+      >
         <main
           className={`stage-column${widgetDrop ? ' is-widget-drop' : ''}${tab === 'cards' && !present ? ' is-card-canvas' : ''}`}
           ref={stageColumnRef}
@@ -3518,9 +3531,10 @@ export default function App() {
             آمدن است، نه اینکه فکر کند برنامه گیر کرده؛ و اگر خطا بود، راهِ
             تلاشِ دوباره دمِ دست باشد.
           */}
-          {!present && tab !== 'cards' &&
-          (localModel.busy || localModel.loading || localModel.error || localModel.readFailed) ? (
-            <div className={`model-warm-chip${localModel.error ? ' is-error' : ''}`} role="status">
+          {!present && tab !== 'cards' ? (
+            <div className="model-warm-slot">
+              {(localModel.busy || localModel.loading || localModel.error || localModel.readFailed) ? (
+                <div className={`model-warm-chip${localModel.error ? ' is-error' : ''}`} role="status">
               {localModel.busy ? (
                 <>
                   <span className="model-warm-label">
@@ -3608,6 +3622,8 @@ export default function App() {
                   </button>
                 </>
               )}
+                </div>
+              ) : null}
             </div>
           ) : null}
           {tab === 'cards' && !present ? (
@@ -3939,7 +3955,8 @@ export default function App() {
               );
             }}
             onContextMenu={(clientX, clientY) => {
-              stageSelectionClientX.current = null;
+              // منوی راست‌کلیک هم همان نقطه را برای جهتِ پنل شناور نگه می‌دارد.
+              stageSelectionClientX.current = clientX;
               const hit = rendererRef.current?.hitTest(clientX, clientY) ?? null;
               if (hit) setSelectedLayers([hit]);
               setStageMenu({ x: clientX, y: clientY, hit });
@@ -4311,8 +4328,14 @@ export default function App() {
                * نمی‌شود، انتخاب می‌شد ولی چیزی روی بوم دیده نمی‌شد.
                */
               focusLayers([layerId]);
-              setPanelOpen(true);
-              setTab('scene');
+              if (!panelOpenRef.current) {
+                // ردیفِ تایم‌لاین هم مانند انتخابِ بوم، پنل را روی لبه باز
+                // می‌کند؛ بازگشت به ستونِ grid بوم و canvas را جابه‌جا می‌کند.
+                openFloatingPanel();
+              } else {
+                setPanelOpen(true);
+                setTab('scene');
+              }
             }}
           />
             </>
@@ -4339,6 +4362,31 @@ export default function App() {
         >
           <span className="panel-handle-arrow" aria-hidden="true" />
         </button>
+
+        <div
+          className="panel-resize-handle"
+          role="separator"
+          aria-label="تغییر اندازهٔ دستی پنل"
+          aria-orientation="vertical"
+          aria-controls="settings-panel"
+          aria-valuenow={Math.round(panelWidth)}
+          aria-valuetext={`${panelWidth} پیکسل`}
+          tabIndex={panelOpen ? 0 : -1}
+          title="برای تغییر عرض بکشید؛ Home برای عرض پیش‌فرض"
+          onPointerDown={beginPanelResize}
+          onDoubleClick={resetPanelWidth}
+          onKeyDown={(event) => {
+            if (event.key === 'Home') {
+              event.preventDefault();
+              resetPanelWidth();
+              return;
+            }
+            const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+            if (!direction) return;
+            event.preventDefault();
+            resizePanelBy(direction * 24);
+          }}
+        />
 
         <aside className="sidebar" id="settings-panel" aria-hidden={!panelOpen}>
           <nav className="tabs">
@@ -4661,8 +4709,11 @@ export default function App() {
               icon: <TypeIcon size={13} />,
               onSelect: () => {
                 if (stageMenuHit) setSelectedLayers([stageMenuHit]);
-                setPanelOpen(true);
-                setTab('scene');
+                if (!panelOpenRef.current) openFloatingPanel();
+                else {
+                  setPanelOpen(true);
+                  setTab('scene');
+                }
               },
             },
             {
