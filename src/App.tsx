@@ -3517,9 +3517,10 @@ export default function App() {
             آمدن است، نه اینکه فکر کند برنامه گیر کرده؛ و اگر خطا بود، راهِ
             تلاشِ دوباره دمِ دست باشد.
           */}
-          {!present && tab !== 'cards' &&
-          (localModel.busy || localModel.loading || localModel.error || localModel.readFailed) ? (
-            <div className={`model-warm-chip${localModel.error ? ' is-error' : ''}`} role="status">
+          {!present && tab !== 'cards' ? (
+            <div className="model-warm-slot">
+              {(localModel.busy || localModel.loading || localModel.error || localModel.readFailed) ? (
+                <div className={`model-warm-chip${localModel.error ? ' is-error' : ''}`} role="status">
               {localModel.busy ? (
                 <>
                   <span className="model-warm-label">
@@ -3607,6 +3608,8 @@ export default function App() {
                   </button>
                 </>
               )}
+                </div>
+              ) : null}
             </div>
           ) : null}
           {tab === 'cards' && !present ? (

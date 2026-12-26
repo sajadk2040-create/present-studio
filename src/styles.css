@@ -11227,17 +11227,27 @@ body.is-scene-dragging * {
  * کاربر باید ببیند مدل در حال آمدن است؛ پیش‌تر تا ورود به تب نریشن و زدنِ
  * دکمه، هیچ نشانه‌ای نبود و به نظر می‌رسید برنامه کار نمی‌کند.
  * ==================================================================== */
+.model-warm-slot {
+  /* Reserve the status row even when the model is ready.  Showing, hiding,
+     or changing this transient status must never move the stage or editor. */
+  display: flex;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: 54px;
+  margin-bottom: 6px;
+}
+
 .model-warm-chip {
   display: flex;
   align-items: center;
   gap: 8px;
   align-self: center;
-  /* Keep the stage below the status row fixed while busy/error content
-     changes height; otherwise an inline editor moves with the canvas. */
-  min-height: 54px;
+  width: fit-content;
+  height: 54px;
   max-width: min(620px, 100%);
+  overflow: auto;
   padding: 6px 12px;
-  margin-bottom: 6px;
+  margin-bottom: 0;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 8%, var(--panel));
