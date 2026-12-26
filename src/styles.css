@@ -1182,6 +1182,80 @@ html[dir='rtl'] .timeline-playhead {
   min-height: 92px;
 }
 
+/*
+ * بازکردنِ خودکارِ پنل با انتخابِ بوم، حالتِ جمع‌شده و باز را از نظرِ عرض،
+ * padding و نوارِ زمان یکسان نگه می‌دارد؛ بنابراین قابِ نمایش قبل و بعد از
+ * بازشدن جابه‌جا نمی‌شود. این قواعد در همهٔ عرض‌ها لازم‌اند، چون در موبایل
+ * هم پنل زیرِ بوم قرار می‌گیرد.
+ */
+.workspace.is-panel-floating .stage-column {
+  padding: 14px 18px;
+}
+
+.workspace.is-panel-floating .stage-frame {
+  max-width: calc(max(320px, 100dvh - 330px) * var(--stage-scale, 1.7778));
+}
+
+.workspace.is-panel-floating .timeline {
+  padding: 8px 12px 10px;
+}
+
+.workspace.is-panel-floating .schedule-row {
+  padding: 4px;
+}
+
+.workspace.is-panel-floating .schedule-bar {
+  min-height: 26px;
+}
+
+.workspace.is-panel-floating .timeline-track {
+  min-height: 92px;
+}
+
+/* در دسکتاپ پنلِ خودکار روی لبهٔ بوم شناور می‌شود؛ در موبایل همان جریانِ
+   عمودیِ موجود حفظ می‌شود و فقط قواعدِ بالاِ یکسان اعمال می‌گردد. */
+@media (min-width: 981px) {
+  .workspace.is-panel-floating {
+    grid-template-columns: 0px 24px minmax(0, 1fr);
+  }
+
+  .workspace.is-panel-floating .stage-column {
+    grid-column: 3;
+  }
+
+  .workspace.is-panel-floating .panel-handle {
+    position: absolute;
+    top: 50%;
+    right: 1px;
+    transform: translateY(-50%);
+  }
+
+  .workspace.is-panel-floating .sidebar {
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    left: auto;
+    z-index: 40;
+    width: var(--sidebar-w);
+    max-width: 100%;
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    box-shadow: -24px 0 60px -36px rgba(0, 0, 0, 0.9);
+  }
+
+  .workspace.is-panel-floating-left .sidebar {
+    right: auto;
+    left: 0;
+    box-shadow: 24px 0 60px -36px rgba(0, 0, 0, 0.9);
+  }
+
+  .workspace.is-panel-floating-left .panel-handle {
+    right: auto;
+    left: 1px;
+  }
+}
+
 .sidebar {
   order: -2;
   min-width: 0;
@@ -11057,9 +11131,14 @@ body.is-scene-dragging * {
 @keyframes text-edit-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
 }
+
+/*
+ * کارتِ ویرایش در حالت «بالای المان» با transform جابه‌جا می‌شود تا دقیقاً
+ * بالای ناحیه بنشیند. انیمیشن فقط opacity را تغییر می‌دهد؛ بازنویسی transform
+ * در پایان انیمیشن باعث پرش کارت به جای اصلی‌اش می‌شود.
+ */
 
 .stage-text-editor-head {
   display: flex;

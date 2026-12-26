@@ -302,6 +302,142 @@ async function aliasUiScenario(browser) {
   }
 }
 
+async function stageLayoutScenario(browser, targetIndex) {
+  const { context, page } = await makePage(browser);
+  try {
+    await page.waitForFunction(() => localStorage.getItem('present-studio:project:v2'));
+    const sceneInfo = await page.evaluate(() => {
+      const project = JSON.parse(localStorage.getItem('present-studio:project:v2'));
+      const scene = project.scenes.find((entry) => entry.kind === 'stats');
+      if (!scene) throw new Error('stats demo scene is missing');
+      return { title: scene.title, duration: scene.duration };
+    });
+    await page.waitForTimeout(450);
+    await page.locator('.scene-list').getByText(sceneInfo.title, { exact: false }).first().click();
+    await page.waitForTimeout(200);
+
+    // Use the real inspector to put the demo cards in their classic, unzoomed
+    // layout.  This gives the two targets on opposite sides without changing
+    // localStorage or reloading the page (and its in-flight asset requests).
+    await page.locator('.schedule-row.kind-item').first().click();
+    await page.waitForTimeout(150);
+    await page.locator('.sel-insp').getByText('همهٔ تنظیماتِ صحنه', { exact: true }).click();
+    const cardTourToggle = page.locator('.toggle')
+      .filter({ hasText: 'دوربینِ کارت‌به‌کارت' })
+      .getByRole('switch');
+    if (await cardTourToggle.count() && await cardTourToggle.getAttribute('aria-checked') === 'true') {
+      await cardTourToggle.click();
+      await page.waitForTimeout(150);
+    }
+
+    const ruler = page.locator('.schedule-ruler');
+    const seekToCards = async () => {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const box = await ruler.boundingBox();
+        if (!box) throw new Error('timeline ruler is missing');
+        await page.mouse.click(
+          box.x + box.width * (1 - 3 / sceneInfo.duration),
+          box.y + box.height / 2,
+        );
+        await page.waitForTimeout(350);
+        if (Number(await ruler.getAttribute('aria-valuenow')) === 3) return;
+      }
+      throw new Error('could not seek to the stats cards');
+    };
+    await seekToCards();
+
+    const logicalBoxes = [];
+    for (let index = 0; index < 2; index += 1) {
+      await page.locator('.schedule-row.kind-item').nth(index).click();
+      await page.waitForTimeout(150);
+      await seekToCards();
+      const selection = page.locator('.stage-selection-box').first();
+      await selection.waitFor({ state: 'visible', timeout: 5000 });
+      await page.waitForTimeout(150);
+      logicalBoxes.push(await selection.evaluate((element) => ({
+        left: parseFloat(element.style.left),
+        top: parseFloat(element.style.top),
+        width: parseFloat(element.style.width),
+        height: parseFloat(element.style.height),
+        title: document.querySelector('.sel-insp-title')?.textContent,
+      })));
+    }
+
+    // Select the other card before collapsing the panel.  The first click on
+    // the target must open a floating drawer without moving the stage or
+    // covering the pointer for the second click.
+    await page.locator('.schedule-row.kind-item').nth(1 - targetIndex).click();
+    await page.waitForTimeout(150);
+    await seekToCards();
+    if (await page.locator('.panel-handle').getAttribute('aria-expanded') === 'true') {
+      await page.locator('.panel-handle').click();
+      await page.waitForTimeout(350);
+    }
+    const frameBefore = await page.locator('.stage-frame').boundingBox();
+    if (!frameBefore) throw new Error('stage frame is missing');
+    const handleBefore = await page.locator('.panel-handle').boundingBox();
+    if (!handleBefore) throw new Error('panel handle is missing');
+    const target = logicalBoxes[targetIndex];
+    if (!target) throw new Error(`stage target ${targetIndex} is missing`);
+    const point = {
+      x: frameBefore.x + ((target.left + target.width / 2) / 100) * frameBefore.width,
+      y: frameBefore.y + ((target.top + target.height / 2) / 100) * frameBefore.height,
+    };
+    const viewportWidth = page.viewportSize()?.width ?? 1440;
+    const drawerSide = point.x >= viewportWidth - 372 ? 'left' : 'right';
+    const rect = async (selector) => {
+      const box = await page.locator(selector).boundingBox();
+      if (!box) throw new Error(`missing rect: ${selector}`);
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    };
+    const sameRect = (a, b, epsilon = 1) => near(a.x, b.x, epsilon) &&
+      near(a.y, b.y, epsilon) && near(a.width, b.width, epsilon) &&
+      near(a.height, b.height, epsilon);
+    const handleClearsTarget = (box) => {
+      const outside = point.x < box.x || point.x > box.x + box.width ||
+        point.y < box.y || point.y > box.y + box.height;
+      const onDrawerSide = drawerSide === 'left'
+        ? box.x < viewportWidth / 2
+        : box.x >= viewportWidth / 2;
+      return outside && onDrawerSide;
+    };
+
+    await page.mouse.click(point.x, point.y, { clickCount: 1 });
+    await page.waitForTimeout(120);
+    const frameAfterFirstClick = await rect('.stage-frame');
+    const handleAfterFirstClick = await rect('.panel-handle');
+    const sidebarAfterFirstClick = await rect('.sidebar');
+    check(sameRect(frameBefore, frameAfterFirstClick), `first click keeps the stage fixed (${drawerSide} drawer)`);
+    check(handleClearsTarget(handleAfterFirstClick), `first click keeps the panel toggle clear of the target (${drawerSide} drawer)`);
+    const drawerClearsPointer = drawerSide === 'left'
+      ? sidebarAfterFirstClick.x + sidebarAfterFirstClick.width <= point.x + 1
+      : sidebarAfterFirstClick.x >= point.x - 1;
+    check(drawerClearsPointer, `automatically opened ${drawerSide} drawer does not cover the second click`);
+
+    await page.mouse.click(point.x, point.y, { clickCount: 2 });
+    await page.locator('.stage-text-editor').waitFor({ state: 'visible', timeout: 5000 });
+    const editorBefore = await rect('.stage-text-editor');
+    await page.waitForTimeout(400);
+    const frameAfter = await rect('.stage-frame');
+    const editorAfter = await rect('.stage-text-editor');
+    const handleAfter = await rect('.panel-handle');
+    check(sameRect(frameBefore, frameAfter), `collapsed-panel double-click keeps the stage rectangle fixed (${drawerSide} drawer)`);
+    check(sameRect(editorBefore, editorAfter), `inline editor does not jump when its entrance animation ends (${drawerSide} drawer)`);
+    check(handleClearsTarget(handleAfter), `automatic settings opening keeps the panel toggle clear of the target (${drawerSide} drawer)`);
+    check(await page.locator('.sidebar').getAttribute('aria-hidden') === 'false', `double-click still opens selection settings (${drawerSide} drawer)`);
+    check(await page.locator('.sel-insp').count() > 0, `double-click still opens the inline text editor and selection inspector (${drawerSide} drawer)`);
+    check(await page.locator('.sel-insp-title').textContent() === target.title, `double-click selects the intended card (${drawerSide} drawer)`);
+    metrics.stageLayout = [...(metrics.stageLayout ?? []), {
+      drawerSide, targetIndex, frameBefore, frameAfterFirstClick, frameAfter,
+      editorBefore, editorAfter, handleBefore, handleAfterFirstClick, handleAfter,
+      sidebarAfterFirstClick, point,
+    }];
+    return drawerSide;
+  } finally {
+    await context.close();
+  }
+}
+
 async function nativeFrameScenario(browser) {
   const { context, page } = await makePage(browser);
   try {
@@ -564,6 +700,11 @@ try {
   browserVersion = browser.version();
   await reusableTextScenario(browser);
   await aliasUiScenario(browser);
+  const stageLayoutSides = [
+    await stageLayoutScenario(browser, 0),
+    await stageLayoutScenario(browser, 1),
+  ];
+  check(new Set(stageLayoutSides).size === 2, 'stage layout scenarios cover both drawer sides');
   await nativeFrameScenario(browser);
   await crossAspectScenario(browser);
   const localErrorSummary = browserErrorCount === 0

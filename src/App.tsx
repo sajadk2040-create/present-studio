@@ -293,6 +293,17 @@ export default function App() {
   const [present, setPresent] = useState(false);
   /** پنلِ تنظیمات (سمتِ راست) — قابلِ نمایش/پنهان‌کردن (۲٫۰٫۵۸) */
   const [panelOpen, setPanelOpen] = useState(true);
+  /**
+   * وقتی انتخابِ روی بوم پنلِ جمع‌شده را باز می‌کند، پنل روی بوم شناور می‌شود.
+   * اگر پنل در جریانِ grid قرار می‌گرفت، عرضِ بوم و قابِ نمایش تغییر می‌کرد و
+   * دوبار کلیک قبل از کامل‌شدن، زیرِ اشاره‌گر جابه‌جا می‌شد.
+   */
+  const [panelFloating, setPanelFloating] = useState(false);
+  const [panelFloatingSide, setPanelFloatingSide] = useState<'right' | 'left'>('right');
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
+  /** نقطهٔ کلیکِ بوم برای اینکه پنلِ شناور روی همان نقطه نبشیند. */
+  const stageSelectionClientX = useRef<number | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
@@ -411,13 +422,32 @@ export default function App() {
    */
   const selectionPanelKey = selectedLayers.join('|');
   const lastSelectionPanelKey = useRef(selectionPanelKey);
+  /** پنلِ خودکار را روی لبه‌ای باز کن که نقطهٔ دوبار کلیک را نپوشاند. */
+  const openFloatingPanel = useCallback(() => {
+    const clientX = stageSelectionClientX.current;
+    const viewportWidth = document.documentElement.clientWidth;
+    const sidebarWidth = viewportWidth <= 1180 ? 330 : 372;
+    setPanelFloatingSide(
+      clientX !== null && clientX >= viewportWidth - sidebarWidth ? 'left' : 'right',
+    );
+    setPanelFloating(true);
+    setPanelOpen(true);
+    setTab('scene');
+  }, []);
   useEffect(() => {
     if (lastSelectionPanelKey.current === selectionPanelKey) return;
     lastSelectionPanelKey.current = selectionPanelKey;
     if (present || tab === 'cards' || !selectedLayers.length) return;
-    setPanelOpen(true);
-    if (tab !== 'scene') setTab('scene');
-  }, [selectionPanelKey, selectedLayers.length, present, tab]);
+    if (!panelOpen && stageSelectionClientX.current !== null) {
+      openFloatingPanel();
+    } else {
+      if (!panelOpen) {
+        setPanelFloating(false);
+        setPanelOpen(true);
+      }
+      if (tab !== 'scene') setTab('scene');
+    }
+  }, [selectionPanelKey, selectedLayers.length, present, tab, panelOpen, openFloatingPanel]);
 
   // با عوض شدن صحنه، انتخاب لایه هم پاک می‌شود (هر صحنه لایه‌های خودش را دارد)
   useEffect(() => {
@@ -483,6 +513,7 @@ export default function App() {
     (clientX: number, clientY: number) => {
       const renderer = rendererRef.current;
       if (!renderer || !selectedScene) return;
+      stageSelectionClientX.current = clientX;
       /** برای متن، ناحیهٔ کلیکِ «تصویر» کنار می‌رود تا کارت/متن زیرش بیاید */
       const rawPick = renderer.pickAt(clientX, clientY, 'media');
       /**
@@ -498,6 +529,14 @@ export default function App() {
         selectedLayers,
       );
       const target = textTargetAt(selectedScene, pick?.id ?? null, pick?.ratio ?? 0.5);
+      if (!target && !rawPick) {
+        showToast('این بخش متنی برای ویرایش ندارد — روی عنوان، زیرعنوان یا یک کارت دوبار کلیک کن.');
+        return;
+      }
+      if (!present && tab !== 'cards') {
+        if (!panelOpenRef.current) openFloatingPanel();
+        else if (tab !== 'scene') setTab('scene');
+      }
       if (!target) {
         showToast('این بخش متنی برای ویرایش ندارد — روی عنوان، زیرعنوان یا یک کارت دوبار کلیک کن.');
         return;
@@ -516,7 +555,7 @@ export default function App() {
       });
       if (target.id !== 'scene') setSelectedLayers([target.id]);
     },
-    [selectedScene, selectedLayers, showToast],
+    [selectedScene, selectedLayers, showToast, present, tab, openFloatingPanel],
   );
 
   const handleSceneChange = useCallback(
@@ -1795,6 +1834,7 @@ export default function App() {
    */
   const focusLayers = useCallback(
     (ids: string[]) => {
+      stageSelectionClientX.current = null;
       setSelectedLayers(ids);
       if (!ids.length || !selectedScene) return;
       /**
@@ -3432,7 +3472,7 @@ export default function App() {
         </div>
       </header>
 
-      <div className={`workspace${panelOpen ? '' : ' is-panel-hidden'}${tab === 'cards' && !present ? ' is-card-canvas-mode' : ''}`}>
+      <div className={`workspace${panelOpen ? '' : ' is-panel-hidden'}${panelOpen && panelFloating && !present && tab !== 'cards' ? ` is-panel-floating${panelFloatingSide === 'left' ? ' is-panel-floating-left' : ''}` : ''}${tab === 'cards' && !present ? ' is-card-canvas-mode' : ''}`}>
         <main
           className={`stage-column${widgetDrop ? ' is-widget-drop' : ''}${tab === 'cards' && !present ? ' is-card-canvas' : ''}`}
           ref={stageColumnRef}
@@ -3711,6 +3751,7 @@ export default function App() {
             onEditText={openTextEditorAt}
             onPointerDownStage={(clientX, clientY, shiftKey) => {
               stagePointerShift.current = shiftKey;
+              stageSelectionClientX.current = clientX;
               /** کلیک روی جای دیگرِ بوم، کارتِ ویرایشِ متن را می‌بندد (۲٫۱٫۷) */
               setTextEdit((current) => (current ? null : current));
               itemDragStart.current = { x: clientX, y: clientY };
@@ -3898,6 +3939,7 @@ export default function App() {
               );
             }}
             onContextMenu={(clientX, clientY) => {
+              stageSelectionClientX.current = null;
               const hit = rendererRef.current?.hitTest(clientX, clientY) ?? null;
               if (hit) setSelectedLayers([hit]);
               setStageMenu({ x: clientX, y: clientY, hit });
@@ -3920,6 +3962,7 @@ export default function App() {
                * برمی‌دارد (حس «بوم ویرایشگر»، ۲٫۰٫۰) نه اینکه پخش را عوض کند.
                */
               if (!hit) {
+                stageSelectionClientX.current = null;
                 if (!player.playing && selectedLayers.length && !shiftKey) {
                   setSelectedLayers([]);
                 }
@@ -4285,7 +4328,11 @@ export default function App() {
         <button
           type="button"
           className={`panel-handle${panelOpen ? '' : ' is-collapsed'}`}
-          onClick={() => setPanelOpen((open) => !open)}
+          onClick={() => {
+            // بازکردنِ دستی، پنل را دوباره به ستونِ کناری برمی‌گرداند.
+            setPanelFloating(false);
+            setPanelOpen((open) => !open);
+          }}
           aria-expanded={panelOpen}
           aria-controls="settings-panel"
           title={panelOpen ? 'جمع‌کردنِ پنلِ تنظیمات' : 'بازکردنِ پنلِ تنظیمات'}
