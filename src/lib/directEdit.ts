@@ -12,11 +12,22 @@ export interface DirectEditPoint {
   y: number;
 }
 
+export type DirectEditCommand =
+  | {
+      type: 'move' | 'resize' | 'rotate' | 'corner';
+      target: string;
+      property: string;
+      value: unknown;
+    }
+  | { type: 'edit-text'; target: string; value: string };
+
 export interface DirectEditController {
   /** Convert a browser pointer position into the canvas logical coordinate system. */
   point(clientX: number, clientY: number): DirectEditPoint | null;
   /** Convert a CSS-pixel delta into the same logical coordinate system. */
   delta(dx: number, dy: number): DirectEditPoint;
+  /** Dispatch one direct-manipulation command to the document editor. */
+  dispatch(command: DirectEditCommand): void;
 }
 
 /**
@@ -27,6 +38,7 @@ export interface DirectEditController {
  */
 export function createDirectEditController(
   frame: DirectEditFrame,
+  onCommand: (command: DirectEditCommand) => void = () => undefined,
 ): DirectEditController {
   const usable = () =>
     frame.width > 0 &&
@@ -47,6 +59,9 @@ export function createDirectEditController(
         x: (dx / frame.width) * frame.logicalWidth,
         y: (dy / frame.height) * frame.logicalHeight,
       };
+    },
+    dispatch(command) {
+      onCommand(command);
     },
   };
 }

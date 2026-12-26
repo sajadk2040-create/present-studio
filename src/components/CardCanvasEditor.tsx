@@ -110,7 +110,7 @@ import {
   type CardQuadPoint,
 } from '../lib/cardDirect';
 import { cardFrameSize, renderCardFrame } from '../lib/cardRenderer';
-import { createDirectEditController } from '../lib/directEdit';
+import { createDirectEditController, type DirectEditCommand } from '../lib/directEdit';
 import { normalizeChartData, normalizeProgressData, subpartIds } from '../lib/cardData';
 import { CanvasContextMenu, CanvasElementPicker, CanvasPopover, CanvasToolRail } from './CanvasUi';
 import { CardBlockPreview } from './CardBlockPreview';
@@ -1208,22 +1208,30 @@ export function CardBuilderPanel({
     });
   }, [card, selectedTracks, project.media, project.accent, project.theme, time, duration, logicalFrame.width, logicalFrame.height, revision, onImageLoad, previewState, data.reusableItems]);
 
-  const pointerPoint = useCallback(
-    (clientX: number, clientY: number): CardQuadPoint | null => {
+  const makeDirectEditController = useCallback(
+    (onCommand?: (command: DirectEditCommand) => void) => {
       const frame = frameRef.current;
       if (!frame) return null;
       const rect = frame.getBoundingClientRect();
-      const controller = createDirectEditController({
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-        height: rect.height,
-        logicalWidth: logicalFrame.width,
-        logicalHeight: logicalFrame.height,
-      });
-      return controller.point(clientX, clientY);
+      return createDirectEditController(
+        {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          logicalWidth: logicalFrame.width,
+          logicalHeight: logicalFrame.height,
+        },
+        onCommand,
+      );
     },
     [logicalFrame.width, logicalFrame.height],
+  );
+
+  const pointerPoint = useCallback(
+    (clientX: number, clientY: number): CardQuadPoint | null =>
+      makeDirectEditController()?.point(clientX, clientY) ?? null,
+    [makeDirectEditController],
   );
 
   const deltaScale = (sample: SampledCard): { x: number; y: number } => {
@@ -1299,6 +1307,21 @@ export function CardBuilderPanel({
       keyId,
       moved: false,
     };
+    const controller = makeDirectEditController((command) => {
+      if (command.type === 'edit-text') return;
+      const result = applyDirectValue({
+        card: drag.card,
+        tracks: drag.tracks,
+        target: drag.target,
+        property: command.property as CardMotionProperty,
+        value: command.value as CardMotionValue,
+        state: drag.state,
+        time,
+        keyId: drag.keyId,
+      });
+      drag.keyId = result.keyId ?? drag.keyId;
+      commitCard(result.card, result.tracks);
+    });
     canvasDragRef.current = drag;
     const move = (moveEvent: PointerEvent) => {
       if (canvasDragRef.current !== drag) return;
@@ -1349,19 +1372,13 @@ export function CardBuilderPanel({
           }
         }
       }
-      if (value === null) return;
-      const result = applyDirectValue({
-        card: drag.card,
-        tracks: drag.tracks,
-        target: drag.target,
+      if (value === null || !controller) return;
+      controller.dispatch({
+        type: drag.mode,
+        target: drag.target.id,
         property,
         value,
-        state: drag.state,
-        time,
-        keyId: drag.keyId,
       });
-      drag.keyId = result.keyId ?? drag.keyId;
-      commitCard(result.card, result.tracks);
     };
     const end = () => {
       window.removeEventListener('pointermove', move);
@@ -1558,7 +1575,16 @@ export function CardBuilderPanel({
       return;
     }
     if (block.kind === 'title' || block.kind === 'text') {
-      setEditingText({ cardId: card.id, blockId: block.id, initial: block.text ?? '', value: block.text ?? '' });
+      const controller = makeDirectEditController((command) => {
+        if (command.type !== 'edit-text') return;
+        setEditingText({
+          cardId: card.id,
+          blockId: command.target,
+          initial: command.value,
+          value: command.value,
+        });
+      });
+      controller?.dispatch({ type: 'edit-text', target: block.id, value: block.text ?? '' });
     }
   };
 
