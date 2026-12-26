@@ -402,6 +402,45 @@ async function stageLayoutScenario(browser, targetIndex) {
       return outside && onDrawerSide;
     };
 
+    const canvasBefore = await rect('.stage-canvas');
+    const canvasBeforeAttr = await page.locator('.stage-canvas').evaluate((canvas) => [canvas.width, canvas.height]);
+    const scrollBefore = await page.evaluate(() => ({
+      page: window.scrollY,
+      workspace: document.querySelector('.workspace')?.scrollTop ?? 0,
+      column: document.querySelector('.stage-column')?.scrollTop ?? 0,
+    }));
+    await page.evaluate(() => {
+      const samples = [];
+      const start = performance.now();
+      const rect = (selector) => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const box = element.getBoundingClientRect();
+        return { x: box.x, y: box.y, width: box.width, height: box.height };
+      };
+      window.__stageLayoutStop = false;
+      window.__stageLayoutSamples = samples;
+      const tick = (now) => {
+        samples.push({
+          time: now - start,
+          frame: rect('.stage-frame'),
+          canvas: rect('.stage-canvas'),
+          editor: rect('.stage-text-editor'),
+          canvasAttr: (() => {
+            const canvas = document.querySelector('.stage-canvas');
+            return canvas ? [canvas.width, canvas.height] : null;
+          })(),
+          scroll: {
+            page: window.scrollY,
+            workspace: document.querySelector('.workspace')?.scrollTop ?? 0,
+            column: document.querySelector('.stage-column')?.scrollTop ?? 0,
+          },
+        });
+        if (!window.__stageLayoutStop && now - start < 1200) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+
     await page.mouse.click(point.x, point.y, { clickCount: 1 });
     await page.waitForTimeout(120);
     const frameAfterFirstClick = await rect('.stage-frame');
@@ -421,6 +460,18 @@ async function stageLayoutScenario(browser, targetIndex) {
     const frameAfter = await rect('.stage-frame');
     const editorAfter = await rect('.stage-text-editor');
     const handleAfter = await rect('.panel-handle');
+    const geometrySamples = await page.evaluate(() => {
+      window.__stageLayoutStop = true;
+      return window.__stageLayoutSamples;
+    });
+    const stableStage = geometrySamples.length > 5 && geometrySamples.every((sample) =>
+      sameRect(sample.frame, frameBefore) &&
+      sameRect(sample.canvas, canvasBefore) &&
+      JSON.stringify(sample.canvasAttr) === JSON.stringify(canvasBeforeAttr) &&
+      JSON.stringify(sample.scroll) === JSON.stringify(scrollBefore));
+    const editorSamples = geometrySamples.filter((sample) => sample.editor);
+    check(stableStage, `every rendered frame keeps the stage and canvas fixed (${drawerSide} drawer)`);
+    check(editorSamples.length > 0 && editorSamples.every((sample) => sameRect(sample.editor, editorBefore)), `inline editor stays fixed in every rendered frame (${drawerSide} drawer)`);
     check(sameRect(frameBefore, frameAfter), `collapsed-panel double-click keeps the stage rectangle fixed (${drawerSide} drawer)`);
     check(sameRect(editorBefore, editorAfter), `inline editor does not jump when its entrance animation ends (${drawerSide} drawer)`);
     check(handleClearsTarget(handleAfter), `automatic settings opening keeps the panel toggle clear of the target (${drawerSide} drawer)`);
@@ -430,9 +481,166 @@ async function stageLayoutScenario(browser, targetIndex) {
     metrics.stageLayout = [...(metrics.stageLayout ?? []), {
       drawerSide, targetIndex, frameBefore, frameAfterFirstClick, frameAfter,
       editorBefore, editorAfter, handleBefore, handleAfterFirstClick, handleAfter,
-      sidebarAfterFirstClick, point,
+      sidebarAfterFirstClick, point, canvasBefore, canvasBeforeAttr, scrollBefore, geometrySamples,
     }];
     return drawerSide;
+  } finally {
+    await context.close();
+  }
+}
+
+async function timelineLayoutScenario(browser) {
+  const { context, page } = await makePage(browser);
+  try {
+    await page.waitForFunction(() => localStorage.getItem('present-studio:project:v2'));
+    const sceneInfo = await page.evaluate(() => {
+      const project = JSON.parse(localStorage.getItem('present-studio:project:v2'));
+      const scene = project.scenes.find((entry) => entry.kind === 'stats');
+      if (!scene) throw new Error('stats demo scene is missing');
+      return { title: scene.title, duration: scene.duration };
+    });
+    await page.waitForTimeout(450);
+    await page.locator('.scene-list').getByText(sceneInfo.title, { exact: false }).first().click();
+    await page.waitForTimeout(200);
+
+    const ruler = page.locator('.schedule-ruler');
+    const seekToCards = async () => {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        // Center the ruler before using raw mouse coordinates.  In particular,
+        // do not let a locator click scroll the stage while the layout is being
+        // measured; that would be a test artifact rather than an app jump.
+        await ruler.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await page.waitForTimeout(100);
+        const box = await ruler.boundingBox();
+        if (!box) throw new Error('timeline ruler is missing');
+        await page.mouse.click(
+          box.x + box.width * (1 - 3 / sceneInfo.duration),
+          box.y + box.height / 2,
+        );
+        await page.waitForTimeout(350);
+        if (Number(await ruler.getAttribute('aria-valuenow')) === 3) return;
+      }
+      throw new Error('could not seek to the stats cards');
+    };
+    await seekToCards();
+
+    const row = page.locator('.schedule-row.kind-item').first();
+    await row.evaluate((element) => element.scrollIntoView({ block: 'nearest', behavior: 'instant' }));
+    await page.waitForTimeout(100);
+    let rowBox = await row.boundingBox();
+    if (!rowBox) throw new Error('timeline row is missing');
+    await page.mouse.click(rowBox.x + rowBox.width / 2, rowBox.y + rowBox.height / 2);
+    await page.waitForTimeout(150);
+    await seekToCards();
+    const expectedTitle = await page.locator('.sel-insp-title').textContent();
+
+    if (await page.locator('.panel-handle').getAttribute('aria-expanded') === 'true') {
+      await page.locator('.panel-handle').click();
+      await page.waitForTimeout(350);
+    }
+    await row.evaluate((element) => element.scrollIntoView({ block: 'nearest', behavior: 'instant' }));
+    await page.waitForTimeout(250);
+    rowBox = await row.boundingBox();
+    if (!rowBox) throw new Error('collapsed timeline row is missing');
+
+    const snapshot = async (label) => page.evaluate((label) => {
+      const rect = (selector) => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const box = element.getBoundingClientRect();
+        return { x: box.x, y: box.y, width: box.width, height: box.height };
+      };
+      const workspace = document.querySelector('.workspace');
+      const column = document.querySelector('.stage-column');
+      const canvas = document.querySelector('.stage-canvas');
+      return {
+        label,
+        frame: rect('.stage-frame'),
+        canvas: rect('.stage-canvas'),
+        editor: rect('.stage-text-editor'),
+        canvasAttr: canvas ? [canvas.width, canvas.height] : null,
+        grid: workspace ? getComputedStyle(workspace).gridTemplateColumns : null,
+        scroll: {
+          page: window.scrollY,
+          workspace: workspace?.scrollTop ?? 0,
+          column: column?.scrollTop ?? 0,
+        },
+        floating: workspace?.classList.contains('is-panel-floating') ?? false,
+        panelHidden: document.querySelector('.sidebar')?.getAttribute('aria-hidden') ?? null,
+        title: document.querySelector('.sel-insp-title')?.textContent ?? null,
+      };
+    }, label);
+    const capture = async (name) => {
+      const file = path.join(outputDir, name);
+      await page.screenshot({ path: file, animations: 'allow' });
+      screenshots.push(file);
+      return file;
+    };
+    const before = await snapshot('before');
+    const captures = [await capture('stage-timeline-before.png')];
+
+    // Record actual rendered frames, not just the settled state.  The row has
+    // already been scrolled into view, so this raw mouse click cannot scroll it
+    // into view a second time and conceal a layout jump.
+    await page.evaluate(() => {
+      const samples = [];
+      const start = performance.now();
+      const sample = (time) => {
+        const rect = (selector) => {
+          const element = document.querySelector(selector);
+          if (!element) return null;
+          const box = element.getBoundingClientRect();
+          return { x: box.x, y: box.y, width: box.width, height: box.height };
+        };
+        const workspace = document.querySelector('.workspace');
+        const column = document.querySelector('.stage-column');
+        const canvas = document.querySelector('.stage-canvas');
+        samples.push({
+          time,
+          frame: rect('.stage-frame'),
+          canvas: rect('.stage-canvas'),
+          editor: rect('.stage-text-editor'),
+          canvasAttr: canvas ? [canvas.width, canvas.height] : null,
+          grid: workspace ? getComputedStyle(workspace).gridTemplateColumns : null,
+          scroll: {
+            page: window.scrollY,
+            workspace: workspace?.scrollTop ?? 0,
+            column: column?.scrollTop ?? 0,
+          },
+        });
+      };
+      window.__timelineGeometryStop = false;
+      window.__timelineGeometrySamples = samples;
+      const tick = (now) => {
+        sample(now - start);
+        if (!window.__timelineGeometryStop && now - start < 1200) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await page.mouse.click(rowBox.x + rowBox.width / 2, rowBox.y + rowBox.height / 2);
+    await page.waitForTimeout(90);
+    captures.push(await capture('stage-timeline-during.png'));
+    await page.waitForTimeout(450);
+    const samples = await page.evaluate(() => {
+      window.__timelineGeometryStop = true;
+      return window.__timelineGeometrySamples;
+    });
+    const after = await snapshot('after');
+    captures.push(await capture('stage-timeline-after.png'));
+
+    const sameRect = (a, b) => Boolean(a && b) &&
+      near(a.x, b.x, 1) && near(a.y, b.y, 1) &&
+      near(a.width, b.width, 1) && near(a.height, b.height, 1);
+    const stable = samples.length > 5 && samples.every((sample) =>
+      sameRect(sample.frame, before.frame) &&
+      sameRect(sample.canvas, before.canvas) &&
+      JSON.stringify(sample.canvasAttr) === JSON.stringify(before.canvasAttr) &&
+      sample.grid === before.grid &&
+      JSON.stringify(sample.scroll) === JSON.stringify(before.scroll));
+    check(stable, 'timeline selection keeps stage, canvas, grid and scroll fixed in every rendered frame');
+    check(after.floating && after.panelHidden === 'false', 'timeline selection opens floating selection settings');
+    check(after.title === expectedTitle, 'timeline selection opens the intended layer inspector');
+    metrics.timelineLayout = { before, after, samples, captures };
   } finally {
     await context.close();
   }
@@ -705,6 +913,7 @@ try {
     await stageLayoutScenario(browser, 1),
   ];
   check(new Set(stageLayoutSides).size === 2, 'stage layout scenarios cover both drawer sides');
+  await timelineLayoutScenario(browser);
   await nativeFrameScenario(browser);
   await crossAspectScenario(browser);
   const localErrorSummary = browserErrorCount === 0

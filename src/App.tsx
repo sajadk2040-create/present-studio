@@ -294,7 +294,7 @@ export default function App() {
   /** پنلِ تنظیمات (سمتِ راست) — قابلِ نمایش/پنهان‌کردن (۲٫۰٫۵۸) */
   const [panelOpen, setPanelOpen] = useState(true);
   /**
-   * وقتی انتخابِ روی بوم پنلِ جمع‌شده را باز می‌کند، پنل روی بوم شناور می‌شود.
+   * وقتی انتخاب، پنلِ جمع‌شده را باز می‌کند، پنل روی لبه شناور می‌شود.
    * اگر پنل در جریانِ grid قرار می‌گرفت، عرضِ بوم و قابِ نمایش تغییر می‌کرد و
    * دوبار کلیک قبل از کامل‌شدن، زیرِ اشاره‌گر جابه‌جا می‌شد.
    */
@@ -438,14 +438,13 @@ export default function App() {
     if (lastSelectionPanelKey.current === selectionPanelKey) return;
     lastSelectionPanelKey.current = selectionPanelKey;
     if (present || tab === 'cards' || !selectedLayers.length) return;
-    if (!panelOpen && stageSelectionClientX.current !== null) {
+    if (!panelOpen) {
+      // همهٔ انتخاب‌ها (بوم، تایم‌لاین و درگ ردیف) باید بدون تغییر دادن
+      // عرضِ grid، پنل را شناور باز کنند. مختصاتِ بوم فقط جهتِ پنل را تعیین
+      // می‌کند و نباید تعیین کند که آیا بوم بزرگ/کوچک شود.
       openFloatingPanel();
-    } else {
-      if (!panelOpen) {
-        setPanelFloating(false);
-        setPanelOpen(true);
-      }
-      if (tab !== 'scene') setTab('scene');
+    } else if (tab !== 'scene') {
+      setTab('scene');
     }
   }, [selectionPanelKey, selectedLayers.length, present, tab, panelOpen, openFloatingPanel]);
 
@@ -3939,7 +3938,8 @@ export default function App() {
               );
             }}
             onContextMenu={(clientX, clientY) => {
-              stageSelectionClientX.current = null;
+              // منوی راست‌کلیک هم همان نقطه را برای جهتِ پنل شناور نگه می‌دارد.
+              stageSelectionClientX.current = clientX;
               const hit = rendererRef.current?.hitTest(clientX, clientY) ?? null;
               if (hit) setSelectedLayers([hit]);
               setStageMenu({ x: clientX, y: clientY, hit });
@@ -4311,8 +4311,14 @@ export default function App() {
                * نمی‌شود، انتخاب می‌شد ولی چیزی روی بوم دیده نمی‌شد.
                */
               focusLayers([layerId]);
-              setPanelOpen(true);
-              setTab('scene');
+              if (!panelOpenRef.current) {
+                // ردیفِ تایم‌لاین هم مانند انتخابِ بوم، پنل را روی لبه باز
+                // می‌کند؛ بازگشت به ستونِ grid بوم و canvas را جابه‌جا می‌کند.
+                openFloatingPanel();
+              } else {
+                setPanelOpen(true);
+                setTab('scene');
+              }
             }}
           />
             </>
@@ -4661,8 +4667,11 @@ export default function App() {
               icon: <TypeIcon size={13} />,
               onSelect: () => {
                 if (stageMenuHit) setSelectedLayers([stageMenuHit]);
-                setPanelOpen(true);
-                setTab('scene');
+                if (!panelOpenRef.current) openFloatingPanel();
+                else {
+                  setPanelOpen(true);
+                  setTab('scene');
+                }
               },
             },
             {
