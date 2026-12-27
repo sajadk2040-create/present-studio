@@ -1439,10 +1439,13 @@ export function normalizeTable(value: unknown): TableData {
       while (cells.length < columns.length) cells.push('');
       return cells;
     })
-    // ردیف کاملاً خالی نگه داشته نمی‌شود
-    .filter((row) => row.some((cell) => cell.length > 0))
+    // An explicitly supplied blank row is still a row while the user is
+    // editing.  Dropping it here made the inspector's "+ row" button a no-op
+    // and lost partially pasted/empty rows on reload.
     .slice(0, 12);
-  const emphasize = Number(input.emphasizeRow);
+  const emphasize = input.emphasizeRow === null || input.emphasizeRow === undefined
+    ? Number.NaN
+    : Number(input.emphasizeRow);
   const caption = String(input.caption ?? '').trim().slice(0, 120);
   return {
     columns,

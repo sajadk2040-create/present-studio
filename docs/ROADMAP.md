@@ -10,7 +10,7 @@
 - هدف کاربر: یک Design Surface یکپارچه برای صحنه و کارت؛ جابه‌جایی، تغییر اندازه، چرخش، تراز و توزیع، ویرایش inline متن، undo/redo و کار بدون بازکردن اجباری menu یا inspector.
 - پایداری چیدمان: باز شدن editor/inspector و تغییر نسبت تصویر نباید stage، canvas، grid یا scroll را جابه‌جا کند؛ معیار مشخص `1440×1000` است.
 - مدل و خروجی: تغییر مستقیم باید روی همان مدل ذخیره‌شده و خروجی اثر کند؛ source/alias و overrideهای reusable card حفظ شوند.
-- تصمیم کاری پیشنهادشده توسط عامل برای ادامه: چندانتخابی کارت فقط روی **block** باشد و با `Shift+click` افزوده/حذف شود؛ align/distribute از مقادیر نمونهٔ همان playhead استفاده کند و همهٔ تغییرات در یک transaction تاریخچه ثبت شود. این تصمیم هنوز به‌عنوان پذیرش نهایی کاربر ثبت نشده است.
+- تصمیم کاری پیشنهادشده توسط عامل برای ادامه: چندانتخابی کارت فقط روی **block** باشد و با `Shift+click` افزوده/حذف شود؛ align/distribute از مقادیر نمونهٔ همان playhead استفاده کند و همهٔ تغییرات در یک transaction تاریخچه ثبت شود. این تصمیم و نتایج اعتبارسنجی فاز ۲ با انتخاب صریح کاربر در این جلسه پذیرفته شد.
 - هندسهٔ پیاده‌شده: hit-testing چرخانده در مختصات model باقی می‌ماند؛ تبدیل مختصات صحنه فقط برای boxهای قابل‌دیدن اعمال می‌شود و چرخش هنگام بازکردن inline editor دقیقاً یک‌بار معکوس می‌شود. pointer-up/pointer-leave و suppressionِ click پس از handle drag نیز در probe واقعی بررسی شد.
 - محدودیت موجود: تبدیل خودکار `mp4` به کد انجام نمی‌شود؛ inspector به‌صورت overlay باقی می‌ماند تا stage تغییر اندازه ندهد.
 
@@ -19,8 +19,8 @@
 | فاز | issue | وضعیت فعلی | معیار خروج |
 | --- | --- | --- | --- |
 | ۱ — پایه و چیدمان | SAJ-6 | **Done در Linear؛ کد و آزمون‌های قبلی سبز، اما PR #9 هنوز باز است** | layout مستقل، resize پنل با min/max/reset/persistence، DirectEditController و عدم پرش stage |
-| ۲ — طراحی مستقیم و inline | SAJ-5 | **Validated و منتشرشده در PR #9؛ پذیرش کاربر هنوز ثبت نشده** | انتخاب، move/resize/rotate، گروه و تراز/توزیع برای صحنه و کارت، inline متن، undo/redo، نسبت‌های افقی/عمودی/مربع و persistence |
-| ۳ — جدول مستقیم روی بوم | SAJ-7 | **Todo / پیاده‌سازی نشده** | ویرایش content و عنوان ستون، افزودن/حذف row/column، Tab/Shift+Tab، Enter/Esc، paste، undo/redo و یکسان‌شدن scene/card/export |
+| ۲ — طراحی مستقیم و inline | SAJ-5 | **Done / پذیرش صریح کاربر؛ منتشرشده در PR #9** | انتخاب، move/resize/rotate، گروه و تراز/توزیع برای صحنه و کارت، inline متن، undo/redo، نسبت‌های افقی/عمودی/مربع و persistence |
+| ۳ — جدول مستقیم روی بوم | SAJ-7 | **In Progress / پیاده‌سازی و targeted validation انجام شد؛ منتظر پذیرش نهایی کاربر** | ویرایش content و عنوان ستون، افزودن/حذف row/column، Tab/Shift+Tab، Enter/Esc، paste، undo/redo و یکسان‌شدن scene/card/export |
 
 ### ۳. کارهای انجام‌شده و ثبت‌شده
 
@@ -28,24 +28,27 @@
 - PR #9: تثبیت layout و اضافهٔ `WorkspaceLayout`، `useWorkspaceLayout` و `DirectEditController` با commitهای `de53538` و `1c83064`.
 - فاز ۱: resize پنل با drag/reset/persistence و command shared برای move/resize/rotate/corner/edit-text؛ گزارش قبلی Browser QA `80/80` و check/build سبز بوده است.
 - فاز ۲ — پیاده‌سازی و ثبت در PR #9: `useProjectHistory` با transaction و حد ۸۰ entry، مدل `itemRotation`، مقیاس/چرخش spatial، دستگیرهٔ rotate، حرکت کیبورد، کنترل‌های history/aspect، multi-selection و align/distribute روی sampled card blocks.
+- پذیرش فاز ۲ با انتخاب صریح کاربر ثبت شد؛ SAJ-5 به `Done` و SAJ-7 به `In Progress` در Linear منتقل شد. PR #9 همچنان باز است.
 - هندسه و interact: rotated hit-testing و selection overlay، inverse drag basis برای spatial، suppressionِ click پس از resize/rotate و حذف handles از item قفل در probeها بررسی شد.
 - اعتبارسنجی نهایی: `npm run check` exit 0 و `card:check` نتیجهٔ `110/110`؛ Browser QA `80/80` در `/tmp/browser-qa-phase2-final/report.json`؛ `npm run build` exit 0؛ CI مربوط به PR #9 نیز `pass` شد.
 - probeهای واقعی Chromium: card multi-select/group/inline/history/aspect/reload؛ spatial rotated hit/drag/lock/history/reload؛ scene inline/resize/rotate/history/reload. این نتایج acceptance کاربر را جایگزین نمی‌کند.
 - regression pointer-leave برای resize/rotate دستگیره: drag با خروج از stage هنوز یک undo entry می‌سازد؛ `/tmp/scene-resize-leave-probe.mjs` و `/tmp/scene-rotate-leave-probe.mjs` سبز هستند.
+- فاز ۳ — جدول مستقیم روی بوم: `CanvasTableEditor` برای scene و reusable card، عملیات مشترک `tableEditing`، ویرایش سرستون/خانه، افزودن و حذف row/column، Tab/Shift+Tab، Enter/Esc، paste، undo/redo و persistence. `TableData` و `CardTableData` جدا می‌مانند و row/cell IDs کارت حفظ می‌شوند؛ ویرایش instance منبع reusable را تغییر نمی‌دهد.
+- اعتبارسنجی فاز ۳: `npm run table:check`، `npm run check` و `npm run build` سبز؛ probeهای واقعی Chromium برای scene/card editing، keyboard، paste، undo/redo، reload، rotated/scaled geometry و reusable override سبز. `snapshotFrame` نیز edited header/cell را در خروجی واقعی می‌سازد.
+- ردیف‌های مخفی: renderer intentionally فقط هشت ردیف اول را رسم و باقی را می‌شمرد؛ همهٔ ردیف‌ها در model، inspector و canvas editor باقی می‌مانند و خروجی از همان renderer استفاده می‌کند. این محدودیت طراحی مستند است، نه حذف داده.
 - محدودیت نریشن: model محلی آفلاین با `Failed to fetch` متوقف شد؛ mocked browser speech فقط transport را ثابت می‌کند و real audio یا full pause/resume تأیید نشده است.
 
 ### ۴. باقی‌مانده و ترتیب اجرا
 
-1. **پذیرش کاربر فاز ۲:** بررسی working tree و ثبت تصمیم نهایی؛ تا این پذیرش ثبت نشود، فاز ۲ Done نیست.
+1. **پذیرش نهایی فاز ۳:** working tree و نتایج validation را با کاربر مرور کنید؛ بعد از پذیرش صریح، SAJ-7 را Done و PR #9 را برای merge آماده کنید.
 2. **نریشن، جدا از Design Surface:** در صورت نیاز، model شبکهٔ واقعی یا voice واقعی مرورگر و audio pause/resume را جداگانه آزمون کنید؛ نتیجهٔ offline/mocked را به عنوان audio pass ثبت نکنید.
-3. **فاز ۳ پس از پذیرش فاز ۲:** ویرایش مستقیم جدول روی canvas و یکپارچه‌سازی همان model با inspector، scene، card و export.
 
 ### ۵. invariants و پذیرش
 
 - هر drag چندین update می‌شود، ولی یک undo entry می‌سازد؛ cancel نباید تاریخچهٔ اضافه بسازد.
 - مقدار align/distribute باید از همان مقدار نمونهٔ نمایش‌داده‌شده در playhead فعلی باشد، نه base یا keyframe نامرتبط.
 - هیچ تغییر ناخواسته در geometry، opacity، timing یا alias/override نباید رخ دهد.
-- نتیجهٔ تست اجرا‌نشده ادعا نمی‌شود. فاز ۲ از نظر فنی و targeted browser QA اعتبارسنجی شده، اما تا پذیرش کاربر Done نیست؛ فاز ۳ تا بعد از آن در Todo می‌ماند.
+- نتیجهٔ تست اجرا‌نشده ادعا نمی‌شود. فاز ۲ با پذیرش صریح کاربر Done است؛ فاز ۳ از نظر فنی و targeted browser QA اعتبارسنجی شده، اما تا پذیرش نهایی کاربر در Linear Done نمی‌شود. نریشن همچنان جدا و تأییدنشده است.
 
 ---
 

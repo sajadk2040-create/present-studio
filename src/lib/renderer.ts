@@ -316,6 +316,20 @@ export { hexToRgba };
 export const STAGE_W = 1600;
 export const STAGE_H = 900;
 
+/** Geometry exposed to the React direct-table editor. */
+export interface TableEditorBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface TableEditorCell extends TableEditorBox {
+  row: number;
+  column: number;
+  header: boolean;
+}
+
 /**
  * نواحی‌ای که برچسب نقشه نباید رویشان بنشیند (کارت مسیر، عنوان صحنه،
  * نوار زیرنویس و نشانگر فصل). از ۲٫۰٫۱ به لایه‌ی نام‌ها داده می‌شود تا نام
@@ -1910,6 +1924,9 @@ export class StageRenderer {
    */
   /** ناحیه‌های کلیک‌پذیر آیتم‌های همین فریم (۱٫۹۹٫۰) */
   private hits: HitBox[] = [];
+  /** آخرین هندسهٔ جدول صحنه برای قرارگرفتن ویرایشگر درجای React. */
+  private tableEditBox: TableEditorBox | null = null;
+  private tableEditCells: TableEditorCell[] = [];
   /**
    * نگاشت مختصات مدل به صفحه برای صحنه‌هایی که دوربین روی محتوا زوم می‌کند
    * (فهرست و آمار). خالی = بدون زوم (۱٫۹۹٫۲).
@@ -2013,6 +2030,41 @@ export class StageRenderer {
   pointerToItem(clientX: number, clientY: number): { x: number; y: number } | null {
     const point = this.pointerToScene(clientX, clientY);
     return point ? this.toModel(point) : null;
+  }
+
+  /** کادرِ کاملِ جدول در مختصاتِ قابِ Stage؛ برای لنگرِ ویرایشگر درجای React. */
+  tableEditorBox(): TableEditorBox | null {
+    if (!this.tableEditBox) return null;
+    const box = this.sceneHitBox({ id: 'item-0', ...this.tableEditBox });
+    return { x: box.x, y: box.y, w: box.w, h: box.h };
+  }
+
+  /**
+   * خانه یا سرستونِ زیر اشاره‌گر. بر خلاف hitهای عمومی، این ناحیه‌ها انتخابِ
+   * لایه را عوض نمی‌کنند؛ فقط هدفِ ویرایشِ مستقیم جدول را مشخص می‌کنند.
+   */
+  tableCellAt(clientX: number, clientY: number): TableEditorCell | null {
+    const scene = this.pointerToScene(clientX, clientY);
+    if (!scene) return null;
+    const model = this.toModel(scene);
+    for (let index = this.tableEditCells.length - 1; index >= 0; index -= 1) {
+      const cell = this.tableEditCells[index];
+      if (
+        model.x < cell.x || model.x > cell.x + cell.w ||
+        model.y < cell.y || model.y > cell.y + cell.h
+      ) continue;
+      const box = this.sceneHitBox({ id: 'item-0', x: cell.x, y: cell.y, w: cell.w, h: cell.h });
+      return {
+        row: cell.row,
+        column: cell.column,
+        header: cell.header,
+        x: box.x,
+        y: box.y,
+        w: box.w,
+        h: box.h,
+      };
+    }
+    return null;
   }
 
   /** دوربین و بردارهای صفحه‌ی هر آیتم سه‌بعدی در آخرین فریم (۱٫۹۹٫۱) */
@@ -2790,6 +2842,8 @@ export class StageRenderer {
     this.drainState();
     // ناحیه‌های کلیک‌پذیر آیتم‌ها برای انتخاب روی صحنه (۱٫۹۹٫۰)
     this.hits.length = 0;
+    this.tableEditBox = null;
+    this.tableEditCells = [];
     this.spatialBasis = [];
     this.contentMap = null;
     this.layoutBody = { x: 0, y: 0 };
@@ -10963,6 +11017,42 @@ export class StageRenderer {
     widths.forEach((width, index) => {
       columnX[index] = cursor;
       cursor -= width;
+    });
+
+    // Keep the React editor anchored to the actual drawn table, including
+    // body layout/camera conversion in tableEditorBox/tableCellAt.  Only the
+    // eight visible rows have canvas hit geometry; the editor itself still
+    // exposes all persisted rows (including the counted hidden ones).
+    this.tableEditBox = {
+      x: cardX,
+      y: cardTop,
+      w: cardW,
+      h: cardH + (table.caption || hidden > 0 ? 44 : 0),
+    };
+    this.tableEditCells = [];
+    columns.forEach((_, columnIndex) => {
+      this.tableEditCells.push({
+        row: 0,
+        column: columnIndex,
+        header: true,
+        x: columnX[columnIndex] - widths[columnIndex],
+        y: cardTop,
+        w: widths[columnIndex],
+        h: headerH,
+      });
+    });
+    rows.forEach((_, rowIndex) => {
+      columns.forEach((__, columnIndex) => {
+        this.tableEditCells.push({
+          row: rowIndex,
+          column: columnIndex,
+          header: false,
+          x: columnX[columnIndex] - widths[columnIndex],
+          y: cardTop + headerH + rowIndex * rowH,
+          w: widths[columnIndex],
+          h: rowH,
+        });
+      });
     });
 
     /* سرستون */

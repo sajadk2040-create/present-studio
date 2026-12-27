@@ -8,9 +8,10 @@
  */
 import type { TableData } from '../types';
 import { normalizeTable } from './timeline';
+import { pasteTableData, SCENE_TABLE_LIMITS, type TableEditLimits } from './tableEditing';
 
-export const MAX_PASTE_COLUMNS = 6;
-export const MAX_PASTE_ROWS = 12;
+export const MAX_PASTE_COLUMNS = SCENE_TABLE_LIMITS.maxColumns;
+export const MAX_PASTE_ROWS = SCENE_TABLE_LIMITS.maxRows;
 const MAX_CELL = 80;
 
 const cleanCell = (value: string): string => {
@@ -40,7 +41,11 @@ export function pasteDelimiter(text: string): '\t' | ',' | ';' | null {
  * متن را به شبکه تبدیل می‌کند. سطرهای خالی انتهایی حذف می‌شوند و اگر ستون‌ها
  * ناهم‌اندازه باشند، به اندازه‌ی بزرگ‌ترین سطر پر می‌شوند.
  */
-export function parseTablePaste(text: string): string[][] {
+export function parseTablePaste(text: string, limits?: TableEditLimits): string[][] {
+  const resolved = {
+    maxColumns: Math.max(1, Math.floor(limits?.maxColumns ?? MAX_PASTE_COLUMNS)),
+    maxRows: Math.max(0, Math.floor(limits?.maxRows ?? MAX_PASTE_ROWS)),
+  };
   const raw = String(text ?? '').replace(/\r\n?/g, '\n');
   if (!raw.trim()) return [];
   const delimiter = pasteDelimiter(raw);
@@ -51,9 +56,9 @@ export function parseTablePaste(text: string): string[][] {
     .map((line) =>
       (delimiter ? line.split(delimiter) : [line]).map(cleanCell),
     )
-    .slice(0, MAX_PASTE_ROWS);
+    .slice(0, resolved.maxRows);
   const width = Math.min(
-    MAX_PASTE_COLUMNS,
+    resolved.maxColumns,
     grid.reduce((max, row) => Math.max(max, row.length), 0),
   );
   if (!width) return [];
@@ -77,33 +82,7 @@ export function applyTablePaste(
 ): TableData {
   const base = normalizeTable(table);
   if (!grid.length) return base;
-  const startRow = Math.max(0, Math.min(MAX_PASTE_ROWS - 1, Math.floor(atRow)));
-  const startColumn = Math.max(0, Math.min(MAX_PASTE_COLUMNS - 1, Math.floor(atColumn)));
-  const width = Math.max(base.columns.length, Math.min(MAX_PASTE_COLUMNS, startColumn + grid[0].length));
-  const rows = base.rows.map((row) => [...row]);
-
-  grid.forEach((sourceRow, rowOffset) => {
-    const targetRow = startRow + rowOffset;
-    if (targetRow >= MAX_PASTE_ROWS) return;
-    while (rows.length <= targetRow) rows.push([]);
-    const row = [...rows[targetRow]];
-    while (row.length < width) row.push('');
-    sourceRow.forEach((cell, columnOffset) => {
-      const targetColumn = startColumn + columnOffset;
-      if (targetColumn >= MAX_PASTE_COLUMNS) return;
-      row[targetColumn] = cell;
-    });
-    rows[targetRow] = row;
-  });
-
-  const columns = [...base.columns];
-  while (columns.length < width) columns.push(`ستون ${columns.length + 1}`);
-
-  return normalizeTable({
-    ...base,
-    columns: columns.slice(0, width),
-    rows: rows.slice(0, MAX_PASTE_ROWS),
-  });
+  return normalizeTable(pasteTableData(base, grid, atRow, atColumn, SCENE_TABLE_LIMITS));
 }
 
 /** جدول به متن تب‌دار (برای رونوشت و چسباندن در اکسل) */

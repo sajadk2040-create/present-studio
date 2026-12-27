@@ -19,12 +19,14 @@ import type {
   CardMotionValue,
   CardRect,
   CardReusableItem,
+  CardTableData,
   CardShapeKind,
   CardShapeValue,
   CardTemplate,
   CardTransform3D,
   Project,
   Scene,
+  TableData,
 } from '../types';
 import {
   CARD_BLOCK_KINDS,
@@ -114,7 +116,16 @@ import {
 } from '../lib/cardDirect';
 import { cardFrameSize, renderCardFrame } from '../lib/cardRenderer';
 import { createDirectEditController, type DirectEditCommand } from '../lib/directEdit';
-import { normalizeChartData, normalizeProgressData, subpartIds } from '../lib/cardData';
+import {
+  normalizeChartData,
+  normalizeProgressData,
+  normalizeTableData,
+  subpartIds,
+  tableCellSubpartId,
+  tableLayout,
+  tableRowSubpartId,
+} from '../lib/cardData';
+import { CanvasTableEditor } from './CanvasTableEditor';
 import { CanvasContextMenu, CanvasElementPicker, CanvasPopover, CanvasToolRail } from './CanvasUi';
 import { CardBlockPreview } from './CardBlockPreview';
 import { withCollectionTransitions } from '../lib/elementMotion';
@@ -532,6 +543,13 @@ export function CardBuilderPanel({
   const [advancedHandles, setAdvancedHandles] = useState(false);
   const [cardMenu, setCardMenu] = useState<{ target: CardEditTarget; x: number; y: number } | null>(null);
   const [editingText, setEditingText] = useState<{ cardId: string; blockId: string; initial: string; value: string } | null>(null);
+  const [editingTable, setEditingTable] = useState<{
+    cardId: string;
+    blockId: string;
+    row: number;
+    column: number;
+    header: boolean;
+  } | null>(null);
   const [textSelection, setTextSelection] = useState({ start: 0, end: 0 });
   const [userKits] = useState(() => readUserKits());
   const fxKits = useMemo(() => [...BUILTIN_FX_KITS, ...userKits], [userKits]);
@@ -572,6 +590,7 @@ export function CardBuilderPanel({
     setSelectedTrackId('');
     setSelectedKeyId('');
     setEditingText(null);
+    setEditingTable(null);
     // The design canvas starts in the fully readable open state.  Playback
     // still uses card.initial, including its intentional closed-state fade.
     setEditState('open');
@@ -611,6 +630,13 @@ export function CardBuilderPanel({
   const editingBlock = editingText && card?.id === editingText.cardId
     ? card.blocks.find((block) => block.id === editingText.blockId) ?? null
     : null;
+  const editingTableBlock = editingTable && card?.id === editingTable.cardId
+    ? card.blocks.find((block) => block.id === editingTable.blockId && block.kind === 'table') ?? null
+    : null;
+  const editingTableValue = useMemo(
+    () => editingTableBlock?.kind === 'table' ? normalizeTableData(editingTableBlock.table) : null,
+    [editingTableBlock],
+  );
   const selectedTracks = useMemo(() => (card ? tracksForCard(data, card.id) : []), [data, card]);
   const selectedTrack = selectedTracks.find((track) => track.id === selectedTrackId) ?? null;
   const selectedKey = selectedTrack?.keys.find((key) => key.id === selectedKeyId) ?? null;
@@ -640,6 +666,10 @@ export function CardBuilderPanel({
     ? cardTargetQuad(sampled, { kind: 'block', id: editingBlock.id }, logicalFrame)
     : null;
   const editingBounds = editingQuad ? quadBounds(editingQuad) : null;
+  const editingTableQuad = sampled && editingTableBlock
+    ? cardTargetQuad(sampled, { kind: 'block', id: editingTableBlock.id }, logicalFrame)
+    : null;
+  const editingTableBounds = editingTableQuad ? quadBounds(editingTableQuad) : null;
 
   useEffect(() => {
     if (time > duration) setTime(0);
@@ -762,6 +792,7 @@ export function CardBuilderPanel({
     setPlaying(false);
     onEndHistory?.();
     setEditingText(null);
+    setEditingTable(null);
   };
 
   const openCardMenu = (target: CardEditTarget, x: number, y: number) => {
@@ -1486,6 +1517,7 @@ export function CardBuilderPanel({
     setEditState(dragState);
     onEndHistory?.();
     setEditingText(null);
+    setEditingTable(null);
     selectCanvasTarget(target, event.shiftKey);
     setSelectedTrackId('');
     setSelectedKeyId('');
@@ -1713,6 +1745,10 @@ export function CardBuilderPanel({
 
   const onCanvasPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !card || !sampled) return;
+    if (editingTable) {
+      onEndHistory?.();
+      setEditingTable(null);
+    }
     const point = pointerPoint(event.clientX, event.clientY);
     if (!point) return;
     const picked = pickCardTarget(sampled, logicalFrame, point);
@@ -1816,6 +1852,42 @@ export function CardBuilderPanel({
     openCardMenu(picked ?? { kind: 'card', id: card.id }, event.clientX, event.clientY);
   };
 
+  const pickTableEditorTarget = (block: CardBlock, point: CardQuadPoint) => {
+    if (!sampled || block.kind !== 'table') return null;
+    const table = normalizeTableData(block.table);
+    const quad = cardTargetQuad(sampled, { kind: 'block', id: block.id }, logicalFrame);
+    const bounds = quad ? quadBounds(quad) : null;
+    if (!bounds?.width || !bounds?.height) return null;
+    const relativeX = clamp((point.x - bounds.x) / bounds.width, 0, 0.999999);
+    const relativeY = clamp((point.y - bounds.y) / bounds.height, 0, 0.999999);
+    const column = Math.min(
+      table.columns.length - 1,
+      Math.max(0, Math.floor(relativeX * table.columns.length)),
+    );
+    const subpart = pickCardSubpartTarget(sampled, logicalFrame, point);
+    if (subpart?.blockId === block.id) {
+      for (let row = 0; row < table.rows.length; row += 1) {
+        for (let col = 0; col < table.columns.length; col += 1) {
+          if (tableCellSubpartId(table, row, col) === subpart.subpartId) {
+            return { row, column: col, header: false };
+          }
+        }
+        if (tableRowSubpartId(table, row) === subpart.subpartId) {
+          return { row, column, header: false };
+        }
+      }
+    }
+    const metrics = tableLayout(table);
+    const header = relativeY < metrics.headerHeight || !table.rows.length;
+    const row = header
+      ? 0
+      : Math.min(
+          table.rows.length - 1,
+          Math.max(0, Math.floor((relativeY - metrics.headerHeight) / metrics.rowHeight)),
+        );
+    return { row: Math.max(0, row), column, header };
+  };
+
   const onCanvasDoubleClick = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!card || !sampled) return;
     event.preventDefault();
@@ -1824,13 +1896,29 @@ export function CardBuilderPanel({
     if (!point) return;
     const picked = pickCardTarget(sampled, logicalFrame, point);
     if (!picked || picked.kind !== 'block') return;
-    setInspectorOpen(true);
     const block = card.blocks.find((entry) => entry.id === picked.id);
     if (!block) return;
     selectCanvasTarget(picked, event.shiftKey);
     setSelectedTrackId('');
     setSelectedKeyId('');
     setPlaying(false);
+    setEditState('open');
+    if (block.kind === 'table') {
+      const target = pickTableEditorTarget(block, point) ?? { row: 0, column: 0, header: false };
+      setInspectorOpen(false);
+      setEditingText(null);
+      onEndHistory?.();
+      onBeginHistory?.();
+      setEditingTable({
+        cardId: card.id,
+        blockId: block.id,
+        row: target.row,
+        column: target.column,
+        header: target.header,
+      });
+      return;
+    }
+    setInspectorOpen(true);
     // Radio, toggle and progress widgets are handled by the single-click /
     // drag pointer path above.  Keeping double-click for them would apply a
     // second toggle or progress edit after the first click.
@@ -1841,6 +1929,7 @@ export function CardBuilderPanel({
       return;
     }
     if (block.kind === 'title' || block.kind === 'text') {
+      setEditingTable(null);
       const controller = makeDirectEditController((command) => {
         if (command.type !== 'edit-text') return;
         setEditingText({
@@ -1880,6 +1969,21 @@ export function CardBuilderPanel({
         ),
       });
     }
+  };
+
+  const updateEditingTable = (next: TableData) => {
+    if (!editingTable || !card) return;
+    const storedTargetCard = data.cards.find((entry) => entry.id === editingTable.cardId);
+    const targetCard = storedTargetCard ? resolveEditorCard(storedTargetCard, data.reusableItems ?? []) : null;
+    if (!targetCard) return;
+    const nextCard = updateBlockModel(targetCard, editingTable.blockId, { table: next as CardTableData });
+    commitCard(nextCard, tracksForCard(data, targetCard.id));
+  };
+
+  const closeEditingTable = (reason: 'done' | 'cancel') => {
+    onEndHistory?.();
+    setEditingTable(null);
+    if (reason === 'done') onNotify('جدول کارت روی بوم به‌روز شد.');
   };
 
   const createTextRangeFromSelection = () => {
@@ -2122,7 +2226,7 @@ export function CardBuilderPanel({
         <button type="button" className="icon-btn" title="دوباره (Ctrl/Cmd+Shift+Z)" aria-label="دوباره کارت" disabled={!canRedo || !onRedo} onClick={onRedo}><RedoIcon size={15} /></button>
         <span className="card-canvas-toolbar-spacer" />
         <button type="button" className="soft-btn" disabled={!card || !selectedScene} onClick={() => card && onUseInScene(card.id)}>استفاده در صحنه</button>
-        <button type="button" className="icon-btn" title={playing ? 'توقف پیش‌نمایش' : 'پخش پیش‌نمایش'} aria-label={playing ? 'توقف پیش‌نمایش' : 'پخش پیش‌نمایش'} disabled={!card} onClick={() => { setPlaying((value) => !value); onEndHistory?.(); setEditingText(null); }}>{playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}</button>
+        <button type="button" className="icon-btn" title={playing ? 'توقف پیش‌نمایش' : 'پخش پیش‌نمایش'} aria-label={playing ? 'توقف پیش‌نمایش' : 'پخش پیش‌نمایش'} disabled={!card} onClick={() => { setPlaying((value) => !value); onEndHistory?.(); setEditingText(null); setEditingTable(null); }}>{playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}</button>
         <button type="button" className={`chip-btn${inspectorOpen ? ' is-active' : ''}`} onClick={() => setInspectorOpen((value) => !value)}>تنظیمات انتخاب</button>
       </header>
 
@@ -2314,6 +2418,26 @@ export function CardBuilderPanel({
                   onClick={createTextRangeFromSelection}
                 ><PlusIcon size={12} /> هایلایت انتخاب به‌عنوان TextRange</button>
                 </>
+              ) : null}
+              {editingTable && editingTableBlock && editingTableValue && editingTableBounds ? (
+                <CanvasTableEditor
+                  key={`${editingTable.cardId}:${editingTable.blockId}:${editingTable.row}:${editingTable.column}:${editingTable.header}`}
+                  variant="card"
+                  table={editingTableValue}
+                  anchor={{
+                    left: (editingTableBounds.x / logicalFrame.width) * 100,
+                    top: (editingTableBounds.y / logicalFrame.height) * 100,
+                    width: (editingTableBounds.width / logicalFrame.width) * 100,
+                    height: (editingTableBounds.height / logicalFrame.height) * 100,
+                  }}
+                  initialRow={editingTable.row}
+                  initialColumn={editingTable.column}
+                  initialHeader={editingTable.header}
+                  onChange={updateEditingTable}
+                  onClose={closeEditingTable}
+                  onUndo={onUndo}
+                  onRedo={onRedo}
+                />
               ) : null}
             </div>
           ) : (

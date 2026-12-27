@@ -11298,6 +11298,224 @@ body.is-scene-dragging * {
 }
 
 /* ====================================================================
+ * ویرایش مستقیم جدول روی بوم (فاز ۳)
+ * ==================================================================== */
+.canvas-table-editor {
+  position: absolute;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 86%;
+  padding: 9px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--panel) 94%, #000);
+  box-shadow: 0 18px 44px rgba(2, 8, 14, 0.62);
+  color: var(--text);
+  direction: rtl;
+  cursor: default;
+}
+
+.canvas-table-editor-card {
+  z-index: 9;
+  background: color-mix(in srgb, var(--chrome-solid) 96%, transparent);
+}
+
+.canvas-table-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+}
+
+.canvas-table-editor-head strong {
+  color: var(--text);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.canvas-table-editor-head > span {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.canvas-table-editor-close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.canvas-table-editor-close:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.canvas-table-editor-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.canvas-table-editor-grid {
+  display: grid;
+  min-width: max-content;
+  gap: 3px;
+}
+
+.canvas-table-editor-corner {
+  min-height: 25px;
+}
+
+.canvas-table-editor-header-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.canvas-table-editor-header-cell input,
+.canvas-table-editor-row input {
+  width: 100%;
+  min-width: 0;
+  height: 27px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  outline: none;
+  background: var(--bg-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.canvas-table-editor-header-cell input {
+  padding-inline-end: 22px;
+  border-color: var(--accent-a50);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.canvas-table-editor-header-cell input:focus,
+.canvas-table-editor-row input:focus,
+.canvas-table-editor-caption:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.canvas-table-editor-row {
+  display: grid;
+  gap: 3px;
+  align-items: center;
+}
+
+.canvas-table-editor-index {
+  display: grid;
+  place-items: center;
+  min-height: 27px;
+  color: var(--faint);
+  font-size: var(--fs-2xs);
+}
+
+.canvas-table-editor-remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--faint);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.canvas-table-editor-remove:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.canvas-table-editor-remove:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+.canvas-table-editor-header-cell .canvas-table-editor-remove {
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  font-size: 13px;
+}
+
+.canvas-table-editor-row-handle {
+  justify-self: center;
+}
+
+.canvas-table-editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.canvas-table-editor-tools .soft-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.canvas-table-editor-caption {
+  flex: 1 1 150px;
+  min-width: 100px;
+  height: 28px;
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  outline: none;
+  background: var(--bg-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-xs);
+}
+
+.canvas-table-editor-notice {
+  margin: 0;
+  color: var(--accent);
+  font-size: var(--fs-2xs);
+}
+
+.canvas-table-editor-note {
+  color: var(--faint);
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+}
+
+@media (max-width: 700px) {
+  .canvas-table-editor {
+    padding: 7px;
+  }
+
+  .canvas-table-editor-head > span,
+  .canvas-table-editor-note {
+    display: none;
+  }
+}
+
+/* ====================================================================
  * نوارِ آماده‌سازیِ خودکارِ مدل گفتار (۲٫۱٫۸)
  *
  * کاربر باید ببیند مدل در حال آمدن است؛ پیش‌تر تا ورود به تب نریشن و زدنِ
@@ -13906,6 +14124,10 @@ body.is-scene-dragging * {
 .card-data-table { display: grid; gap: 4px; }
 .card-data-table-row { display: grid; grid-template-columns: minmax(70px, .7fr) repeat(auto-fit, minmax(70px, 1fr)) 26px; gap: 4px; align-items: center; }
 .card-data-table-row > span { overflow: hidden; text-overflow: ellipsis; font: 9px monospace; }
+.card-data-table-header-cell { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: visible !important; }
+.card-data-table-header-cell .input { min-width: 0; }
+.card-data-table-header-cell .icon-btn { flex: none; }
+.card-data-table-header > span:first-child { color: var(--muted); font: var(--fs-2xs) inherit; }
 .card-data-actions { display: flex; gap: 6px; }
 .card-data-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 

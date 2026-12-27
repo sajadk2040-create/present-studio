@@ -107,6 +107,7 @@ import { CanvasContextMenu, CanvasToolRail } from './components/CanvasUi';
 import type { StageSelectionBox } from './components/StageSelection';
 import { fixedEdgeResizeOffset, sceneBoxToFramePercent, type StageDirectBox, type StageDirectHandle } from './lib/stageDirect';
 import { InlineTextEditor } from './components/InlineTextEditor';
+import { CanvasTableEditor } from './components/CanvasTableEditor';
 import { textTargetAt, type TextField } from './lib/textFields';
 import { resolveTextHit } from './lib/textPick';
 import { SceneList } from './components/SceneList';
@@ -122,7 +123,7 @@ import {
 import { widgetDemo } from './lib/widgets';
 import { normalizeOverlays, overlayAt, overlayId } from './lib/overlays';
 import { buildSceneTemplate, type SceneTemplateId } from './lib/sceneTemplates';
-import type { BoardScene, OverlayKind, WidgetKind } from './types';
+import type { BoardScene, OverlayKind, TableData, WidgetKind } from './types';
 import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { CardBuilderPanel, CardBuilderSidebar } from './components/CardBuilderPanel';
@@ -437,6 +438,13 @@ export default function App() {
     box: { x: number; y: number; w: number; h: number };
     sceneId: string;
   } | null>(null);
+  const [tableEdit, setTableEdit] = useState<{
+    sceneId: string;
+    row: number;
+    column: number;
+    header: boolean;
+    box: StageDirectBox;
+  } | null>(null);
   const focusDragHint = useRef(false);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
@@ -482,6 +490,7 @@ export default function App() {
   // با عوض شدن صحنه، انتخاب لایه هم پاک می‌شود (هر صحنه لایه‌های خودش را دارد)
   useEffect(() => {
     setSelectedLayers([]);
+    setTableEdit(null);
   }, [selectedScene?.id]);
 
   const showToast = useCallback((message: string) => {
@@ -517,6 +526,53 @@ export default function App() {
     return textTargetAt(selectedScene, textEdit.id === 'scene' ? null : textEdit.id);
   }, [textEdit, selectedScene]);
 
+  const tableEditScene = tableEdit && tableEdit.sceneId === selectedScene?.id && selectedScene.kind === 'table'
+    ? selectedScene
+    : null;
+
+  const closeTableEditor = useCallback((reason: 'done' | 'cancel') => {
+    endProjectTransaction();
+    setTableEdit(null);
+    if (reason === 'done') showToast('جدول به‌روز شد.');
+  }, [endProjectTransaction, showToast]);
+
+  const changeTableEdit = useCallback((next: TableData) => {
+    const sceneId = tableEdit?.sceneId;
+    if (!sceneId) return;
+    setProject((current) => ({
+      ...current,
+      scenes: current.scenes.map((scene) =>
+        scene.id === sceneId && scene.kind === 'table'
+          ? { ...scene, table: next }
+          : scene,
+      ),
+    }));
+  }, [tableEdit?.sceneId, setProject]);
+
+  /** Open the canvas table editor instead of the generic row text card. */
+  const openTableEditorAt = useCallback((clientX: number, clientY: number): boolean => {
+    const renderer = rendererRef.current;
+    if (!renderer || selectedScene?.kind !== 'table') return false;
+    const cell = renderer.tableCellAt(clientX, clientY);
+    const rawPick = renderer.pickAt(clientX, clientY, 'media');
+    const itemMatch = /^item-([0-9]+)$/.exec(rawPick?.id ?? '');
+    const row = cell?.row ?? (itemMatch ? Number(itemMatch[1]) : null);
+    if (row === null) return false;
+    const box = renderer.tableEditorBox() ?? cell ?? rawPick;
+    if (!box) return false;
+    beginProjectTransaction();
+    setTextEdit(null);
+    setTableEdit({
+      sceneId: selectedScene.id,
+      row,
+      column: cell?.column ?? 0,
+      header: cell?.header ?? false,
+      box: { x: box.x, y: box.y, w: box.w, h: box.h },
+    });
+    setSelectedLayers(cell?.header ? [] : [`item-${row}`]);
+    return true;
+  }, [selectedScene, beginProjectTransaction]);
+
   const closeTextEditor = useCallback(
     (reason: 'done' | 'cancel') => {
       endProjectTransaction();
@@ -545,6 +601,9 @@ export default function App() {
       const renderer = rendererRef.current;
       if (!renderer || !selectedScene) return;
       stageSelectionClientX.current = clientX;
+      // Table cells and headings have their own grid editor.  Keep the old
+      // inline text card for titles and other scene items.
+      if (selectedScene.kind === 'table' && openTableEditorAt(clientX, clientY)) return;
       /** برای متن، ناحیهٔ کلیکِ «تصویر» کنار می‌رود تا کارت/متن زیرش بیاید */
       const rawPick = renderer.pickAt(clientX, clientY, 'media');
       /**
@@ -587,7 +646,7 @@ export default function App() {
       });
       if (target.id !== 'scene') setSelectedLayers([target.id]);
     },
-    [selectedScene, selectedLayers, showToast, present, tab, openFloatingPanel, beginProjectTransaction],
+    [selectedScene, selectedLayers, showToast, present, tab, openFloatingPanel, beginProjectTransaction, openTableEditorAt],
   );
 
   /** ابزارِ شناور، همان متنِ انتخاب‌شده را بدون حدس زدن باز می‌کند. */
@@ -4030,9 +4089,12 @@ export default function App() {
             onPointerDownStage={(clientX, clientY, shiftKey) => {
               stagePointerShift.current = shiftKey;
               stageSelectionClientX.current = clientX;
-              /** کلیک روی جای دیگرِ بوم، کارتِ ویرایشِ متن را می‌بندد (۲٫۱٫۷) */
-              endProjectTransaction();
-              setTextEdit((current) => (current ? null : current));
+              /** کلیک روی جای دیگرِ بوم، کارتِ ویرایشِ درجای متن/جدول را می‌بندد. */
+              if (tableEdit) closeTableEditor('done');
+              else {
+                endProjectTransaction();
+                setTextEdit((current) => (current ? null : current));
+              }
               itemDragStart.current = { x: clientX, y: clientY };
               /**
                * اگر روی یک کارت سه‌بعدی کلیک شده باشد، کشیدن شروع می‌شود و
@@ -4256,6 +4318,16 @@ export default function App() {
                * پخش/توقف باشد.
                */
               const renderer = rendererRef.current;
+              // A table is edited as a grid, not as a movable row.  Clicking
+              // a cell still selects its row for the layer inspector, while a
+              // header click clears the row selection without starting playback.
+              if (!present && selectedScene.kind === 'table') {
+                const cell = renderer?.tableCellAt(clientX, clientY) ?? null;
+                if (cell) {
+                  setSelectedLayers(cell.header ? [] : [`item-${cell.row}`]);
+                  return true;
+                }
+              }
               const hit = renderer?.hitTest(clientX, clientY) ?? null;
               const active = selectedLayers[selectedLayers.length - 1] ?? null;
               /**
@@ -4442,6 +4514,20 @@ export default function App() {
                 anchor={sceneBoxToFramePercent(textEdit.box, aspect)}
                 onChange={applyTextField}
                 onClose={closeTextEditor}
+              />
+            ) : null}
+            {tableEditScene && tableEdit ? (
+              <CanvasTableEditor
+                key={`${tableEdit.sceneId}:${tableEdit.row}:${tableEdit.column}:${tableEdit.header}`}
+                table={tableEditScene.table}
+                anchor={sceneBoxToFramePercent(tableEdit.box, aspect)}
+                initialRow={tableEdit.row}
+                initialColumn={tableEdit.column}
+                initialHeader={tableEdit.header}
+                onChange={changeTableEdit}
+                onClose={closeTableEditor}
+                onUndo={undoProject}
+                onRedo={redoProject}
               />
             ) : null}
           </Stage>

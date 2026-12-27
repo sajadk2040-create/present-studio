@@ -1,3 +1,4 @@
+import type { ClipboardEvent } from 'react';
 import type {
   CardBlock,
   CardChartData,
@@ -21,6 +22,17 @@ import {
 } from '../lib/cardData';
 import { Field, Select, TextInput } from './primitives';
 import { PlusIcon, TrashIcon } from './icons';
+import {
+  addTableColumn,
+  addTableRow,
+  CARD_TABLE_LIMITS,
+  pasteTableData,
+  removeTableColumn,
+  removeTableRow,
+  updateTableCell,
+  updateTableColumn,
+} from '../lib/tableEditing';
+import { parseTablePaste } from '../lib/tablePaste';
 
 function SmallNumber({ value, onChange, label, step = 0.1, min, max }: { value: number; onChange: (value: number) => void; label: string; step?: number; min?: number; max?: number }) {
   return <TextInput aria-label={label} type="number" step={step} min={min} max={max} dir="ltr" value={value} onChange={(event) => { const next = Number(event.target.value); if (Number.isFinite(next)) onChange(next); }} />;
@@ -176,35 +188,47 @@ export function CardDataFields({ block, onChange }: { block: CardBlock; onChange
   }
 
   if (block.kind === 'table') {
-    const table: CardTableData = block.table ? normalizeTableData(block.table) : { columns: [], rows: [] };
+    const table: CardTableData = block.table ? normalizeTableData(block.table) : normalizeTableData(undefined);
     const patch = (next: CardTableData) => onChange({ table: next });
-    const updateCell = (row: number, column: number, value: string) => patch({
-      ...table,
-      rows: table.rows.map((entry, r) => r === row ? entry.map((cell, c) => c === column ? value : cell) : entry),
-    });
+    const updateCell = (row: number, column: number, value: string) => patch(updateTableCell(table, row, column, value));
+    const paste = (event: ClipboardEvent<HTMLInputElement>, row: number, column: number, header = false) => {
+      const text = event.clipboardData.getData('text/plain');
+      const grid = parseTablePaste(text, CARD_TABLE_LIMITS);
+      if (!grid.length) return;
+      if (grid.length === 1 && grid[0].length === 1 && !/[\t\n]/.test(text)) return;
+      event.preventDefault();
+      patch(pasteTableData(table, grid, header ? 0 : row, column, CARD_TABLE_LIMITS));
+    };
     return (
       <div className="card-data-fields">
         <Field label="caption"><TextInput value={table.caption ?? ''} onChange={(event) => patch({ ...table, caption: event.target.value })} /></Field>
         <label className="card-data-check"><input type="checkbox" checked={table.zebra !== false} onChange={(event) => patch({ ...table, zebra: event.target.checked })} /> ردیف‌های شطرنجی</label>
-        <Field label="ستون‌ها (با ویرگول جدا کنید)"><TextInput value={table.columns.join('، ')} onChange={(event) => {
-          const columns = event.target.value.split(/[,،]/).map((entry) => entry.trim());
-          patch({ ...table, columns, rows: table.rows.map((row) => Array.from({ length: columns.length }, (_, index) => row[index] ?? '')), cellIds: table.rows.map((_, rowIndex) => Array.from({ length: columns.length }, (_, index) => table.cellIds?.[rowIndex]?.[index] ?? `table-cell-${rowIndex + 1}-${index + 1}`)) });
-        }} /></Field>
         <div className="card-data-table" dir="rtl">
+          <div className="card-data-table-row card-data-table-header">
+            <span aria-hidden="true">سرستون</span>
+            {table.columns.map((column, columnIndex) => (
+              <span className="card-data-table-header-cell" key={`header-${table.columns.length}-${columnIndex}`}>
+                <TextInput
+                  aria-label={`column ${columnIndex + 1} header`}
+                  value={column}
+                  onChange={(event) => patch(updateTableColumn(table, columnIndex, event.target.value))}
+                  onPaste={(event) => paste(event, 0, columnIndex, true)}
+                />
+                <button type="button" className="icon-btn icon-btn-danger" aria-label={`حذف ستون ${columnIndex + 1}`} disabled={table.columns.length <= CARD_TABLE_LIMITS.minColumns} onClick={() => patch(removeTableColumn(table, columnIndex, CARD_TABLE_LIMITS))}><TrashIcon size={12} /></button>
+              </span>
+            ))}
+          </div>
           {table.rows.map((row, rowIndex) => (
             <div className="card-data-table-row" key={table.rowIds?.[rowIndex] ?? rowIndex}>
               <span title={table.rowIds?.[rowIndex]}>{table.rowIds?.[rowIndex] ?? `row ${rowIndex + 1}`}</span>
-              {row.map((cell, columnIndex) => <TextInput key={table.cellIds?.[rowIndex]?.[columnIndex] ?? columnIndex} aria-label={`row ${rowIndex + 1} column ${columnIndex + 1}`} value={cell} onChange={(event) => updateCell(rowIndex, columnIndex, event.target.value)} />)}
-              <button type="button" className="icon-btn icon-btn-danger" aria-label={`حذف ردیف ${rowIndex + 1}`} onClick={() => patch({ ...table, rows: table.rows.filter((_, index) => index !== rowIndex), rowIds: table.rowIds?.filter((_, index) => index !== rowIndex), cellIds: table.cellIds?.filter((_, index) => index !== rowIndex) })}><TrashIcon size={12} /></button>
+              {row.map((cell, columnIndex) => <TextInput key={table.cellIds?.[rowIndex]?.[columnIndex] ?? columnIndex} aria-label={`row ${rowIndex + 1} column ${columnIndex + 1}`} value={cell} onChange={(event) => updateCell(rowIndex, columnIndex, event.target.value)} onPaste={(event) => paste(event, rowIndex, columnIndex)} />)}
+              <button type="button" className="icon-btn icon-btn-danger" aria-label={`حذف ردیف ${rowIndex + 1}`} onClick={() => patch(removeTableRow(table, rowIndex))}><TrashIcon size={12} /></button>
             </div>
           ))}
         </div>
         <div className="card-data-actions">
-          <button type="button" className="soft-btn" onClick={() => patch({ ...table, rows: [...table.rows, Array.from({ length: table.columns.length }, () => '')], rowIds: [...(table.rowIds ?? []), cardId('table-row')], cellIds: [...(table.cellIds ?? []), Array.from({ length: table.columns.length }, () => cardId('table-cell'))] })}><PlusIcon size={12} /> ردیف</button>
-          <button type="button" className="soft-btn" onClick={() => {
-            const columns = [...table.columns, `ستون ${table.columns.length + 1}`];
-            patch({ ...table, columns, rows: table.rows.map((row) => [...row, '']), cellIds: table.rows.map((row, index) => [...(table.cellIds?.[index] ?? []), cardId('table-cell')]) });
-          }}><PlusIcon size={12} /> ستون</button>
+          <button type="button" className="soft-btn" onClick={() => patch(addTableRow(table, CARD_TABLE_LIMITS))} disabled={table.rows.length >= CARD_TABLE_LIMITS.maxRows}><PlusIcon size={12} /> ردیف</button>
+          <button type="button" className="soft-btn" onClick={() => patch(addTableColumn(table, CARD_TABLE_LIMITS))} disabled={table.columns.length >= CARD_TABLE_LIMITS.maxColumns}><PlusIcon size={12} /> ستون</button>
         </div>
       </div>
     );
