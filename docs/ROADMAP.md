@@ -31,6 +31,7 @@
 - هندسه و interact: rotated hit-testing و selection overlay، inverse drag basis برای spatial، suppressionِ click پس از resize/rotate و حذف handles از item قفل در probeها بررسی شد.
 - اعتبارسنجی نهایی: `npm run check` exit 0 و `card:check` نتیجهٔ `110/110`؛ Browser QA `80/80` در `/tmp/browser-qa-phase2-final/report.json`؛ `npm run build` exit 0؛ CI مربوط به PR #9 نیز `pass` شد.
 - probeهای واقعی Chromium: card multi-select/group/inline/history/aspect/reload؛ spatial rotated hit/drag/lock/history/reload؛ scene inline/resize/rotate/history/reload. این نتایج acceptance کاربر را جایگزین نمی‌کند.
+- regression pointer-leave برای resize/rotate دستگیره: drag با خروج از stage هنوز یک undo entry می‌سازد؛ `/tmp/scene-resize-leave-probe.mjs` و `/tmp/scene-rotate-leave-probe.mjs` سبز هستند.
 - محدودیت نریشن: model محلی آفلاین با `Failed to fetch` متوقف شد؛ mocked browser speech فقط transport را ثابت می‌کند و real audio یا full pause/resume تأیید نشده است.
 
 ### ۴. باقی‌مانده و ترتیب اجرا

@@ -4229,7 +4229,13 @@ export default function App() {
                 `کارت به جای ${toFa(to + 1)} رفت — ترتیبِ نمایشِ کارت‌ها عوض شد.`,
               );
               } finally {
-                endProjectTransaction();
+                // pointer-leave also calls this callback while a selection
+                // handle gesture is still active.  Its window pointerup/cancel
+                // listener owns the transaction end; ending it here would
+                // split one handle drag into several undo entries.
+                if (!resizeRef.current && !rotateRef.current) {
+                  endProjectTransaction();
+                }
               }
             }}
             onContextMenu={(clientX, clientY) => {
