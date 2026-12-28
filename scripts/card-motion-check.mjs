@@ -16,6 +16,8 @@ await writeFile(
     `export * from ${JSON.stringify(path.resolve('src/lib/cardRecipes.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/loopRecipes.ts'))};`,
     `export * from ${JSON.stringify(path.resolve('src/lib/cardDirect.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/hitPick.ts'))};`,
+    `export * from ${JSON.stringify(path.resolve('src/lib/spatial.ts'))};`,
     `export { normalizeProject, serializeProject } from ${JSON.stringify(path.resolve('src/lib/timeline.ts'))};`,
     `export { createDemoProject } from ${JSON.stringify(path.resolve('src/data/demo.ts'))};`,
     `export { effectiveCard } from ${JSON.stringify(path.resolve('src/lib/sceneDirector.ts'))};`,
@@ -930,6 +932,116 @@ const cycleData = model.normalizeCardBuilder({
   reusableItems: cycleItems,
 });
 add('چرخهٔ ارجاع بدون recursion بی‌نهایت حل می‌شود و گزارش می‌دهد', Number.isFinite(cycleData.cards[0].blocks[0].opacity) && model.reusableItemProblems(cycleData).some((message) => message.includes('چرخه')));
+
+/* ۹. Design Surface: sampled align/distribute و rotated hit-testing */
+const alignBase = model.defaultCard('wide', 'align');
+alignBase.id = 'align-card';
+alignBase.blocks = [
+  model.normalizeBlock({ id: 'align-a', kind: 'text', text: 'A', rect: { x: 0.1, y: 0.1, width: 0.2, height: 0.1 } }),
+  model.normalizeBlock({ id: 'align-b', kind: 'text', text: 'B', rect: { x: 0.4, y: 0.4, width: 0.2, height: 0.1 } }),
+];
+const alignTrack = model.normalizeTrack({
+  id: 'align-track', target: 'block', targetId: 'align-b', property: 'rect', start: 0, duration: 2, easing: 'linear',
+  keys: [
+    { at: 0, value: { x: 0.4, y: 0.4, width: 0.2, height: 0.1 } },
+    { at: 1, value: { x: 0.8, y: 0.4, width: 0.2, height: 0.1 } },
+  ],
+});
+const alignSampled = model.sampleCard(alignBase, [alignTrack], 1, { baseState: 'open' });
+const alignDeltas = model.alignSampledCardBlocks(alignSampled, ['align-a', 'align-b'], 'left');
+add(
+  'align کارت از sampled rect در playhead فعلی استفاده می‌کند نه base rect',
+  alignDeltas.length === 1 && alignDeltas[0].id === 'align-b' && near(alignDeltas[0].dx, -0.5),
+  JSON.stringify({ sampledB: alignSampled.blocks.find((block) => block.id === 'align-b')?.rect, deltas: alignDeltas }),
+);
+const alignWrite = model.applyDirectValue({
+  card: alignBase,
+  tracks: [alignTrack],
+  target: { kind: 'block', id: 'align-b' },
+  property: 'rect',
+  value: { x: 0.1, y: 0.4, width: 0.2, height: 0.1 },
+  state: 'open',
+  time: 1,
+});
+add(
+  'نوشتن تراز روی track فعال همان keyframe فعلی را می‌سازد و base را عوض نمی‌کند',
+  alignBase.blocks.find((block) => block.id === 'align-b')?.rect.x === 0.4 &&
+    alignWrite.tracks.find((track) => track.id === 'align-track')?.keys.some((key) => near(key.at, 0.5) && near(key.value.x, 0.1)),
+);
+const distributeBase = model.defaultCard('wide', 'distribute');
+distributeBase.id = 'distribute-card';
+distributeBase.blocks = [
+  model.normalizeBlock({ id: 'dist-a', kind: 'text', text: 'A', rect: { x: 0.1, y: 0.1, width: 0.2, height: 0.1 } }),
+  model.normalizeBlock({ id: 'dist-b', kind: 'text', text: 'B', rect: { x: 0.4, y: 0.4, width: 0.2, height: 0.1 } }),
+  model.normalizeBlock({ id: 'dist-c', kind: 'text', text: 'C', rect: { x: 0.9, y: 0.7, width: 0.2, height: 0.1 } }),
+];
+const distributeSampled = model.sampleCard(distributeBase, [], 0, { baseState: 'open' });
+const distributeDeltas = model.distributeSampledCardBlocks(distributeSampled, ['dist-a', 'dist-b', 'dist-c'], 'x');
+add(
+  'distribute کارت دو سر را ثابت نگه می‌دارد و فقط فاصلهٔ میانی را برابر می‌کند',
+  distributeDeltas.length === 1 && distributeDeltas[0].id === 'dist-b' && near(distributeDeltas[0].dx, 0.1),
+  JSON.stringify(distributeDeltas),
+);
+const rotatedHit = { id: 'rotated', x: 0, y: 0, w: 100, h: 50, rotation: 90 };
+add(
+  'hit-testing چرخانده نقطهٔ داخل چهارگوش چرخانده را انتخاب می‌کند',
+  Boolean(model.pickHit([rotatedHit], { x: 50, y: 70 })) && !model.pickHit([rotatedHit], { x: 90, y: 70 }),
+);
+
+const spatialData = model.normalizeSpatial({
+  layout: 'stack',
+  stackFan: 0,
+  centerFocus: false,
+  items: [
+    { id: 'sp-a', title: 'A', x: -0.5, y: 0 },
+    { id: 'sp-b', title: 'B', x: 0, y: 0 },
+    { id: 'sp-c', title: 'C', x: 0.5, y: 0 },
+  ],
+});
+const spatialAligned = model.alignSpatialItems(spatialData, [0, 1, 2], 'left');
+add(
+  'align spatial روی مدل x/y لبه‌ها را هم‌تراز می‌کند و y را عوض نمی‌کند',
+  spatialAligned.items.every((item) => near(item.x, -0.5) && near(item.y, 0)),
+  JSON.stringify(spatialAligned.items.map((item) => ({ id: item.id, x: item.x, y: item.y }))),
+);
+const spatialSpread = model.normalizeSpatial({
+  layout: 'stack',
+  stackFan: 0,
+  centerFocus: false,
+  items: [
+    { id: 'sp-a', title: 'A', x: -1, y: 0 },
+    { id: 'sp-b', title: 'B', x: 0.2, y: 0 },
+    { id: 'sp-c', title: 'C', x: 1, y: 0 },
+  ],
+});
+const spatialDistributed = model.distributeSpatialItems(spatialSpread, [0, 1, 2], 'x');
+add(
+  'distribute spatial دو سر را ثابت نگه می‌دارد و فاصلهٔ میانی را برابر می‌کند',
+  near(spatialDistributed.items[0].x, -1) && near(spatialDistributed.items[2].x, 1) && near(spatialDistributed.items[1].x, 0),
+  JSON.stringify(spatialDistributed.items.map((item) => ({ id: item.id, x: item.x }))),
+);
+const spatialGrid = model.normalizeSpatial({
+  layout: 'grid', spread: 1, depth: 0, centerFocus: false,
+  items: [
+    { id: 'sp-a', title: 'A', x: 0.6, y: 0 },
+    { id: 'sp-b', title: 'B', x: -0.6, y: 0 },
+    { id: 'sp-c', title: 'C', x: 0, y: 0 },
+  ],
+});
+const spatialGridAligned = model.alignSpatialItems(spatialGrid, [0, 1, 2], 'left');
+const spatialGridWorlds = model.spatialPositions(spatialGridAligned.items, spatialGridAligned);
+add(
+  'align spatial base grid را هم در نظر می‌گیرد، نه فقط offsetهای x/y',
+  spatialGridWorlds.every((world) => near(world.x, spatialGridWorlds[0].x)),
+  JSON.stringify(spatialGridWorlds.map((world) => Number(world.x.toFixed(3)))),
+);
+const spatialNullScale = model.normalizeSpatial({
+  items: [{ id: 'sp-null-scale', title: 'Null scale', scale: null }],
+});
+add(
+  'scale null در spatial به اندازهٔ پیش‌فرض برمی‌گردد نه کوچک‌ترین مقدار',
+  spatialNullScale.items[0]?.scale === undefined,
+);
 
 const failed = checks.filter((check) => !check.ok);
 for (const check of checks) console.log(`${check.ok ? '✓' : '✗'} ${check.name}${check.detail ? `\n    ← ${check.detail}` : ''}`);

@@ -17,6 +17,10 @@ export interface StageSelectionBox extends StageDirectBox {
    * جابه‌جا می‌شوند، نه بزرگ/کوچک؛ پس کادرشان دستگیره ندارد.
    */
   resizable?: boolean;
+  /** زاویهٔ چرخشِ واقعیِ آیتم، بر حسب درجه */
+  rotation?: number;
+  /** دستگیرهٔ چرخش حتی اگر resize در این مدل متفاوت باشد. */
+  rotatable?: boolean;
 }
 
 const HANDLES: readonly StageDirectHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -37,6 +41,8 @@ const HANDLE_SIGN: Record<SelectionHandle, { x: number; y: number }> = {
 export function StageSelection({
   boxes,
   onResize,
+  onRotate,
+  onGestureStart,
   aspect = 'wide',
 }: {
   boxes: StageSelectionBox[];
@@ -52,6 +58,10 @@ export function StageSelection({
     handle?: StageDirectHandle,
     box?: StageDirectBox,
   ) => void;
+  /** `angle` نسبت به شروعِ کشیدنِ دستگیرهٔ چرخش است. */
+  onRotate?: (id: string, angle: number, done: boolean) => void;
+  /** Prevent the click generated after a handle drag from changing selection. */
+  onGestureStart?: () => void;
 }) {
   if (boxes.length === 0) return null;
   return (
@@ -73,6 +83,7 @@ export function StageSelection({
           const boxEl = event.currentTarget.parentElement as HTMLElement | null;
           const rect = boxEl?.getBoundingClientRect();
           if (!rect || !rect.width || !rect.height) return;
+          onGestureStart?.();
           const initialBox = { x: box.x, y: box.y, w: box.w, h: box.h };
           const sign = HANDLE_SIGN[handle];
           const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -98,15 +109,44 @@ export function StageSelection({
           window.addEventListener('pointerup', end);
           window.addEventListener('pointercancel', end);
         };
+        const beginRotate = (event: React.PointerEvent<HTMLSpanElement>) => {
+          if (!onRotate) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const boxEl = event.currentTarget.parentElement as HTMLElement | null;
+          const rect = boxEl?.getBoundingClientRect();
+          if (!rect || !rect.width || !rect.height) return;
+          onGestureStart?.();
+          const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+          const startAngle = Math.atan2(event.clientY - center.y, event.clientX - center.x);
+          const move = (moveEvent: PointerEvent) => {
+            const angle = Math.atan2(moveEvent.clientY - center.y, moveEvent.clientX - center.x);
+            let delta = ((angle - startAngle) * 180) / Math.PI;
+            if (delta > 180) delta -= 360;
+            if (delta < -180) delta += 360;
+            onRotate(box.id, Number(delta.toFixed(2)), false);
+          };
+          const end = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', end);
+            window.removeEventListener('pointercancel', end);
+            onRotate(box.id, 0, true);
+          };
+          window.addEventListener('pointermove', move);
+          window.addEventListener('pointerup', end);
+          window.addEventListener('pointercancel', end);
+        };
         return (
           <div
             key={box.id}
-            className={`stage-selection-box${box.resizable === false ? ' is-plain' : ''}`}
+            className={`stage-selection-box${box.resizable === false ? ' is-plain' : ''}${box.rotation ? ' is-rotated' : ''}`}
             style={{
               left: `${frameBox.left}%`,
               top: `${frameBox.top}%`,
               width: `${frameBox.width}%`,
               height: `${frameBox.height}%`,
+              transform: box.rotation ? `rotate(${box.rotation}deg)` : undefined,
+              transformOrigin: 'center',
             }}
           >
             {(box.resizable === false ? [] : HANDLES).map((handle) => (
@@ -117,6 +157,19 @@ export function StageSelection({
                 onPointerDown={(event) => beginResize(handle, event)}
               />
             ))}
+            {(box.rotatable ?? box.resizable !== false) && onRotate ? (
+              <span
+                className="stage-selection-rotate-handle"
+                role="button"
+                tabIndex={0}
+                aria-label={`چرخش ${box.id}`}
+                title="کشیدن برای چرخش حول مرکز"
+                onPointerDown={beginRotate}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+                }}
+              />
+            ) : null}
           </div>
         );
       })}

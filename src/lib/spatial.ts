@@ -48,6 +48,10 @@ export interface SpatialItem {
   x?: number;
   /** جابه‌جایی عمودی همین آیتم در فضای سه‌بعدی (‎−۱ تا ۱، مثبت = پایین) */
   y?: number;
+  /** چرخش مستقیم کارت حول مرکز، بر حسب درجه */
+  rotation?: number;
+  /** بزرگیِ مستقیم همین کارت؛ ۱ یعنی اندازهٔ عادی */
+  scale?: number;
 }
 
 /**
@@ -191,6 +195,8 @@ export function normalizeSpatial(input: unknown): SpatialData {
         z: clampNumber(item?.z, 0, -1, 1),
         x: clampNumber(item?.x, 0, -1, 1),
         y: clampNumber(item?.y, 0, -1, 1),
+        rotation: clampNumber(item?.rotation, 0, -180, 180) || undefined,
+        scale: item?.scale == null ? undefined : clampNumber(item.scale, 1, 0.3, 3),
       } satisfies SpatialItem;
     })
     .filter((item) => item.title.length > 0);
@@ -475,18 +481,27 @@ export function spatialCard(
   width: number,
   height: number,
   grow = 1,
+  rotation = 0,
 ): SpatialCard {
   const halfW = (width * grow) / 2;
   const halfH = (height * grow) / 2;
+  const angle = (rotation * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
   const plane: Array<[number, number]> = [
     [-halfW, -halfH],
     [halfW, -halfH],
     [halfW, halfH],
     [-halfW, halfH],
   ];
-  const projected = plane.map(([u, v]) =>
-    spatialProject({ x: world.x + u, y: world.y + v, z: world.z }, camera),
-  );
+  const projected = plane.map(([u, v]) => {
+    const rotatedU = u * cos - v * sin;
+    const rotatedV = u * sin + v * cos;
+    return spatialProject(
+      { x: world.x + rotatedU, y: world.y + rotatedV, z: world.z },
+      camera,
+    );
+  });
   const center = spatialProject(world, camera);
   const origin = { x: projected[0].x, y: projected[0].y };
   const ex = {
@@ -511,4 +526,154 @@ export function spatialCard(
     scale: center.scale,
     z: center.z,
   };
+}
+
+/** اندازهٔ پایهٔ کارت spatial در واحدِ جهانِ مدل (همان ۳۳۶×۲۰۰ رندرر). */
+export const SPATIAL_CARD_SIZE = { width: 336, height: 200 } as const;
+
+export type SpatialAlignMode = 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY';
+
+interface SpatialWorldRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * جعبهٔ کارت در فضای جهانِ مدل، نه در پروجکشن دوربین. تراز/توزیع spatial با
+ * همین جعبه انجام می‌شود تا با حرکتِ دوربینِ فوکوس، deltaها دوباره محاسبه
+ * نشوند و یک operation چند فریم ناپایدار نشود.
+ */
+function spatialWorldRect(item: SpatialItem, world: SpatialWorldPoint): SpatialWorldRect {
+  const scale = Math.max(0.05, item.scale ?? 1);
+  // x/y آیتم یک offset روی چیدمان خودکار grid/stack است؛ برای تراز واقعی
+  // باید مرکزِ همین world point را ملاک بگیریم، نه فقط offset را.
+  const cx = world.x;
+  const cy = world.y;
+  const width = SPATIAL_CARD_SIZE.width * scale;
+  const height = SPATIAL_CARD_SIZE.height * scale;
+  return {
+    left: cx - width / 2,
+    right: cx + width / 2,
+    top: cy - height / 2,
+    bottom: cy + height / 2,
+    cx,
+    cy,
+    width,
+    height,
+  };
+}
+
+function spatialEntries(data: SpatialData, indices: readonly number[]) {
+  const worlds = spatialPositions(data.items, data);
+  return indices
+    .map((index) => ({
+      index,
+      item: data.items[index],
+      rect: data.items[index] && worlds[index] ? spatialWorldRect(data.items[index], worlds[index]) : null,
+    }))
+    .filter((entry): entry is { index: number; item: SpatialItem; rect: SpatialWorldRect } => Boolean(entry.item && entry.rect));
+}
+
+function applySpatialDeltas(
+  data: SpatialData,
+  deltas: ReadonlyMap<number, { dx: number; dy: number }>,
+): SpatialData {
+  return {
+    ...data,
+    items: data.items.map((item, index) => {
+      const delta = deltas.get(index);
+      if (!delta) return item;
+      return {
+        ...item,
+        // world فعلی = base grid/stack + offset فعلی؛ پس deltaِ جهان
+        // مستقیماً به offset فعلی اضافه می‌شود.
+        x: Math.min(1, Math.max(-1, (item.x ?? 0) + delta.dx / SPATIAL_ITEM_MOVE.x)),
+        y: Math.min(1, Math.max(-1, (item.y ?? 0) + delta.dy / SPATIAL_ITEM_MOVE.y)),
+      };
+    }),
+  };
+}
+
+/** ترازِ spatial روی همان مدل x/y؛ مستقل از زوم و پنِ دوربین در هر فریم. */
+export function alignSpatialItems(
+  data: SpatialData,
+  indices: readonly number[],
+  mode: SpatialAlignMode,
+): SpatialData {
+  const entries = spatialEntries(data, indices);
+  if (entries.length < 2) return data;
+  const horizontal = mode === 'right' || mode === 'left' || mode === 'centerX';
+  const target = horizontal
+    ? mode === 'right'
+      ? Math.max(...entries.map((entry) => entry.rect.right))
+      : mode === 'left'
+        ? Math.min(...entries.map((entry) => entry.rect.left))
+        : entries.reduce((sum, entry) => sum + entry.rect.cx, 0) / entries.length
+    : mode === 'bottom'
+      ? Math.max(...entries.map((entry) => entry.rect.bottom))
+      : mode === 'top'
+        ? Math.min(...entries.map((entry) => entry.rect.top))
+        : entries.reduce((sum, entry) => sum + entry.rect.cy, 0) / entries.length;
+  const deltas = new Map<number, { dx: number; dy: number }>();
+  entries.forEach((entry) => {
+    const current = horizontal
+      ? mode === 'centerX'
+        ? entry.rect.cx
+        : mode === 'right'
+          ? entry.rect.right
+          : entry.rect.left
+      : mode === 'centerY'
+        ? entry.rect.cy
+        : mode === 'bottom'
+          ? entry.rect.bottom
+          : entry.rect.top;
+    const delta = target - current;
+    deltas.set(entry.index, horizontal ? { dx: delta, dy: 0 } : { dx: 0, dy: delta });
+  });
+  return applySpatialDeltas(data, deltas);
+}
+
+/** فاصلهٔ برابر spatial با دو سر ثابت، روی همان مدل x/y و اندازهٔ scale هر کارت. */
+export function distributeSpatialItems(
+  data: SpatialData,
+  indices: readonly number[],
+  axis: 'x' | 'y',
+): SpatialData {
+  const entries = spatialEntries(data, indices).sort((a, b) =>
+    axis === 'x' ? a.rect.left - b.rect.left : a.rect.top - b.rect.top,
+  );
+  if (entries.length < 3) return data;
+  const start = (rect: SpatialWorldRect) => axis === 'x' ? rect.left : rect.top;
+  const size = (rect: SpatialWorldRect) => axis === 'x' ? rect.width : rect.height;
+  const center = (rect: SpatialWorldRect) => axis === 'x' ? rect.cx : rect.cy;
+  const first = entries[0];
+  const last = entries[entries.length - 1];
+  const span = start(last.rect) + size(last.rect) - start(first.rect);
+  const totalSize = entries.reduce((sum, entry) => sum + size(entry.rect), 0);
+  const gap = (span - totalSize) / (entries.length - 1);
+  const deltas = new Map<number, { dx: number; dy: number }>();
+  if (gap < -0.5) {
+    const from = center(first.rect);
+    const step = (center(last.rect) - from) / (entries.length - 1);
+    entries.forEach((entry, position) => {
+      if (position === 0 || position === entries.length - 1) return;
+      const delta = from + step * position - center(entry.rect);
+      deltas.set(entry.index, axis === 'x' ? { dx: delta, dy: 0 } : { dx: 0, dy: delta });
+    });
+  } else {
+    let cursor = start(first.rect) + size(first.rect) + gap;
+    entries.forEach((entry, position) => {
+      if (position === 0 || position === entries.length - 1) return;
+      const delta = cursor - start(entry.rect);
+      deltas.set(entry.index, axis === 'x' ? { dx: delta, dy: 0 } : { dx: 0, dy: delta });
+      cursor += size(entry.rect) + gap;
+    });
+  }
+  return applySpatialDeltas(data, deltas);
 }

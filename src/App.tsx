@@ -41,6 +41,8 @@ import {
 } from './lib/narration';
 import { routing } from './lib/routing';
 import { usePlayer } from './hooks/usePlayer';
+import { useWorkspaceLayout } from './hooks/useWorkspaceLayout';
+import { useProjectHistory } from './hooks/useProjectHistory';
 import {
   dropLegacyShared,
   learnPatterns,
@@ -56,7 +58,12 @@ import { Timeline } from './components/Timeline';
 import { LayerEditor } from './components/SceneLayerRows';
 import { useSceneThumbs } from './components/SceneThumbs';
 import { SceneLayers } from './components/SceneLayers';
-import { normalizeSpatial } from './lib/spatial';
+import {
+  alignSpatialItems,
+  distributeSpatialItems,
+  normalizeSpatial,
+  SPATIAL_ITEM_MOVE,
+} from './lib/spatial';
 import {
   applyLayoutPreset,
   applyPresetToProject,
@@ -82,12 +89,14 @@ import {
 } from './lib/layoutPresets';
 import {
   isItemLocked,
+  itemRotationOf,
   layerOffset,
   MOVABLE_ITEM_KINDS,
   reorderSceneItems,
   sceneLayers,
   withItemLock,
   withItemOffset,
+  withItemRotation,
   withItemScale,
   withLayerOffset,
   withOverlayPatch,
@@ -98,6 +107,7 @@ import { CanvasContextMenu, CanvasToolRail } from './components/CanvasUi';
 import type { StageSelectionBox } from './components/StageSelection';
 import { fixedEdgeResizeOffset, sceneBoxToFramePercent, type StageDirectBox, type StageDirectHandle } from './lib/stageDirect';
 import { InlineTextEditor } from './components/InlineTextEditor';
+import { CanvasTableEditor } from './components/CanvasTableEditor';
 import { textTargetAt, type TextField } from './lib/textFields';
 import { resolveTextHit } from './lib/textPick';
 import { SceneList } from './components/SceneList';
@@ -113,7 +123,7 @@ import {
 import { widgetDemo } from './lib/widgets';
 import { normalizeOverlays, overlayAt, overlayId } from './lib/overlays';
 import { buildSceneTemplate, type SceneTemplateId } from './lib/sceneTemplates';
-import type { BoardScene, OverlayKind, WidgetKind } from './types';
+import type { BoardScene, OverlayKind, TableData, WidgetKind } from './types';
 import { Inspector } from './components/Inspector';
 import { NarrationPanel, ProjectPanel } from './components/SidePanels';
 import { CardBuilderPanel, CardBuilderSidebar } from './components/CardBuilderPanel';
@@ -216,6 +226,9 @@ import {
   TrashIcon,
   UnlockIcon,
   WarningIcon,
+  UndoIcon,
+  RedoIcon,
+  RestartIcon,
 } from './components/icons';
 
 /**
@@ -282,7 +295,16 @@ export default function App() {
     if (!legacy.length) return loaded;
     return { ...loaded, project: { ...loaded.project, layoutPresets: legacy } };
   });
-  const [project, setProject] = useState<Project>(initial.project);
+  const {
+    project,
+    setProject,
+    beginTransaction: beginProjectTransaction,
+    endTransaction: endProjectTransaction,
+    undo: undoProject,
+    redo: redoProject,
+    canUndo: canUndoProject,
+    canRedo: canRedoProject,
+  } = useProjectHistory(initial.project);
   const [restored] = useState(initial.restored);
   const [selectedId, setSelectedId] = useState(
     initial.project.scenes[0]?.id ?? '',
@@ -291,15 +313,26 @@ export default function App() {
   /** کشیدن یک المان روی صحنه (۱٫۹۴٫۰) */
   const [widgetDrop, setWidgetDrop] = useState(false);
   const [present, setPresent] = useState(false);
-  /** پنلِ تنظیمات (سمتِ راست) — قابلِ نمایش/پنهان‌کردن (۲٫۰٫۵۸) */
-  const [panelOpen, setPanelOpen] = useState(true);
+  /** Layout is deliberately independent from selection and inline editing. */
+  const {
+    panelOpen,
+    panelFloating,
+    panelFloatingSide,
+    panelWidth,
+    isResizing,
+    workspaceStyle,
+    setPanelOpen,
+    setPanelFloating,
+    setPanelFloatingSide,
+    beginPanelResize,
+    resizePanelBy,
+    resetPanelWidth,
+  } = useWorkspaceLayout();
   /**
-   * وقتی انتخابِ روی بوم پنلِ جمع‌شده را باز می‌کند، پنل روی بوم شناور می‌شود.
+   * وقتی انتخاب، پنلِ جمع‌شده را باز می‌کند، پنل روی لبه شناور می‌شود.
    * اگر پنل در جریانِ grid قرار می‌گرفت، عرضِ بوم و قابِ نمایش تغییر می‌کرد و
    * دوبار کلیک قبل از کامل‌شدن، زیرِ اشاره‌گر جابه‌جا می‌شد.
    */
-  const [panelFloating, setPanelFloating] = useState(false);
-  const [panelFloatingSide, setPanelFloatingSide] = useState<'right' | 'left'>('right');
   const panelOpenRef = useRef(panelOpen);
   panelOpenRef.current = panelOpen;
   /** نقطهٔ کلیکِ بوم برای اینکه پنلِ شناور روی همان نقطه نبشیند. */
@@ -405,6 +438,13 @@ export default function App() {
     box: { x: number; y: number; w: number; h: number };
     sceneId: string;
   } | null>(null);
+  const [tableEdit, setTableEdit] = useState<{
+    sceneId: string;
+    row: number;
+    column: number;
+    header: boolean;
+    box: StageDirectBox;
+  } | null>(null);
   const focusDragHint = useRef(false);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
@@ -426,32 +466,31 @@ export default function App() {
   const openFloatingPanel = useCallback(() => {
     const clientX = stageSelectionClientX.current;
     const viewportWidth = document.documentElement.clientWidth;
-    const sidebarWidth = viewportWidth <= 1180 ? 330 : 372;
     setPanelFloatingSide(
-      clientX !== null && clientX >= viewportWidth - sidebarWidth ? 'left' : 'right',
+      clientX !== null && clientX >= viewportWidth - panelWidth ? 'left' : 'right',
     );
     setPanelFloating(true);
     setPanelOpen(true);
     setTab('scene');
-  }, []);
+  }, [panelWidth, setPanelFloatingSide, setPanelFloating, setPanelOpen]);
   useEffect(() => {
     if (lastSelectionPanelKey.current === selectionPanelKey) return;
     lastSelectionPanelKey.current = selectionPanelKey;
     if (present || tab === 'cards' || !selectedLayers.length) return;
-    if (!panelOpen && stageSelectionClientX.current !== null) {
+    if (!panelOpen) {
+      // همهٔ انتخاب‌ها (بوم، تایم‌لاین و درگ ردیف) باید بدون تغییر دادن
+      // عرضِ grid، پنل را شناور باز کنند. مختصاتِ بوم فقط جهتِ پنل را تعیین
+      // می‌کند و نباید تعیین کند که آیا بوم بزرگ/کوچک شود.
       openFloatingPanel();
-    } else {
-      if (!panelOpen) {
-        setPanelFloating(false);
-        setPanelOpen(true);
-      }
-      if (tab !== 'scene') setTab('scene');
+    } else if (tab !== 'scene') {
+      setTab('scene');
     }
   }, [selectionPanelKey, selectedLayers.length, present, tab, panelOpen, openFloatingPanel]);
 
   // با عوض شدن صحنه، انتخاب لایه هم پاک می‌شود (هر صحنه لایه‌های خودش را دارد)
   useEffect(() => {
     setSelectedLayers([]);
+    setTableEdit(null);
   }, [selectedScene?.id]);
 
   const showToast = useCallback((message: string) => {
@@ -487,12 +526,60 @@ export default function App() {
     return textTargetAt(selectedScene, textEdit.id === 'scene' ? null : textEdit.id);
   }, [textEdit, selectedScene]);
 
+  const tableEditScene = tableEdit && tableEdit.sceneId === selectedScene?.id && selectedScene.kind === 'table'
+    ? selectedScene
+    : null;
+
+  const closeTableEditor = useCallback((reason: 'done' | 'cancel') => {
+    endProjectTransaction();
+    setTableEdit(null);
+    if (reason === 'done') showToast('جدول به‌روز شد.');
+  }, [endProjectTransaction, showToast]);
+
+  const changeTableEdit = useCallback((next: TableData) => {
+    const sceneId = tableEdit?.sceneId;
+    if (!sceneId) return;
+    setProject((current) => ({
+      ...current,
+      scenes: current.scenes.map((scene) =>
+        scene.id === sceneId && scene.kind === 'table'
+          ? { ...scene, table: next }
+          : scene,
+      ),
+    }));
+  }, [tableEdit?.sceneId, setProject]);
+
+  /** Open the canvas table editor instead of the generic row text card. */
+  const openTableEditorAt = useCallback((clientX: number, clientY: number): boolean => {
+    const renderer = rendererRef.current;
+    if (!renderer || selectedScene?.kind !== 'table') return false;
+    const cell = renderer.tableCellAt(clientX, clientY);
+    const rawPick = renderer.pickAt(clientX, clientY, 'media');
+    const itemMatch = /^item-([0-9]+)$/.exec(rawPick?.id ?? '');
+    const row = cell?.row ?? (itemMatch ? Number(itemMatch[1]) : null);
+    if (row === null) return false;
+    const box = renderer.tableEditorBox() ?? cell ?? rawPick;
+    if (!box) return false;
+    beginProjectTransaction();
+    setTextEdit(null);
+    setTableEdit({
+      sceneId: selectedScene.id,
+      row,
+      column: cell?.column ?? 0,
+      header: cell?.header ?? false,
+      box: { x: box.x, y: box.y, w: box.w, h: box.h },
+    });
+    setSelectedLayers(cell?.header ? [] : [`item-${row}`]);
+    return true;
+  }, [selectedScene, beginProjectTransaction]);
+
   const closeTextEditor = useCallback(
     (reason: 'done' | 'cancel') => {
+      endProjectTransaction();
       setTextEdit(null);
       if (reason === 'done') showToast('متن به‌روز شد.');
     },
-    [showToast],
+    [showToast, endProjectTransaction],
   );
 
   /** یک فیلدِ کارتِ ویرایش را روی همان صحنه می‌نویسد (اثرِ فوری در رندر) */
@@ -514,6 +601,9 @@ export default function App() {
       const renderer = rendererRef.current;
       if (!renderer || !selectedScene) return;
       stageSelectionClientX.current = clientX;
+      // Table cells and headings have their own grid editor.  Keep the old
+      // inline text card for titles and other scene items.
+      if (selectedScene.kind === 'table' && openTableEditorAt(clientX, clientY)) return;
       /** برای متن، ناحیهٔ کلیکِ «تصویر» کنار می‌رود تا کارت/متن زیرش بیاید */
       const rawPick = renderer.pickAt(clientX, clientY, 'media');
       /**
@@ -547,6 +637,7 @@ export default function App() {
         boxSrc && boxSrc.w > 0 && boxSrc.h > 0
           ? { x: boxSrc.x, y: boxSrc.y, w: boxSrc.w, h: boxSrc.h }
           : { x: point?.x ?? 0, y: point?.y ?? 0, w: 1, h: 1 };
+      beginProjectTransaction();
       setTextEdit({
         id: target.id,
         focusKey: target.focusKey,
@@ -555,8 +646,19 @@ export default function App() {
       });
       if (target.id !== 'scene') setSelectedLayers([target.id]);
     },
-    [selectedScene, selectedLayers, showToast, present, tab, openFloatingPanel],
+    [selectedScene, selectedLayers, showToast, present, tab, openFloatingPanel, beginProjectTransaction, openTableEditorAt],
   );
+
+  /** ابزارِ شناور، همان متنِ انتخاب‌شده را بدون حدس زدن باز می‌کند. */
+  const editSelectedText = useCallback(() => {
+    const id = selectedLayers[selectedLayers.length - 1];
+    if (!id) return;
+    const renderer = rendererRef.current;
+    const center = renderer?.hitCenter(id);
+    if (!renderer || !center) return;
+    const client = renderer.sceneToClient(center);
+    if (client) openTextEditorAt(client.x, client.y);
+  }, [selectedLayers, openTextEditorAt]);
 
   const handleSceneChange = useCallback(
     (index: number) => {
@@ -597,8 +699,9 @@ export default function App() {
 
   /** کارتِ ویرایشِ متن با شروعِ پخش یا حالتِ ارائه بسته می‌شود (۲٫۱٫۷) */
   useEffect(() => {
+    endProjectTransaction();
     setTextEdit((current) => (current ? null : current));
-  }, [player.playing, present]);
+  }, [player.playing, present, endProjectTransaction]);
 
   /** دسترسی پایدار به API پخش برای افکت‌های وابسته به پروژه (۲٫۰۱۶) */
   const previewApiRef = useRef<any>(null);
@@ -925,10 +1028,32 @@ export default function App() {
       scenes: current.scenes.map((scene) => {
         if (scene.id !== selectedIdRef.current || scene.kind !== 'spatial') return scene;
         const data = normalizeSpatial(scene.spatial);
-        if (!data.items[index]) return scene;
+        if (isItemLocked(scene, index) || !data.items[index]) return scene;
         const items = data.items.map((item, cursor) =>
           cursor === index ? { ...item, ...patch } : item,
         );
+        return { ...scene, spatial: { ...data, items } };
+      }),
+    }));
+  }, []);
+
+  /** جابه‌جایی گروهیِ آیتم‌های spatial؛ همین delta روی همهٔ انتخاب اعمال می‌شود. */
+  const moveSpatialItems = useCallback((patches: Array<{ index: number; x: number; y: number }>) => {
+    setProject((current) => ({
+      ...current,
+      scenes: current.scenes.map((scene) => {
+        if (scene.id !== selectedIdRef.current || scene.kind !== 'spatial') return scene;
+        const data = normalizeSpatial(scene.spatial);
+        const byIndex = new Map(patches.map((patch) => [patch.index, patch]));
+        const items = data.items.map((item, index) => {
+          const patch = byIndex.get(index);
+          if (!patch || isItemLocked(scene, index)) return item;
+          return {
+            ...item,
+            x: Math.min(1, Math.max(-1, patch.x)),
+            y: Math.min(1, Math.max(-1, patch.y)),
+          };
+        });
         return { ...scene, spatial: { ...data, items } };
       }),
     }));
@@ -972,36 +1097,52 @@ export default function App() {
     [],
   );
 
-  /** هم‌ترازکردن آیتم‌های انتخاب‌شده (۱٫۹۹٫۴) */
-  const alignItems = useCallback(
-    (mode: 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY') => {
-      const renderer = rendererRef.current;
-      if (!renderer) return;
-      const indices = selectedLayers
-        .map((id) => Number(id.replace('item-', '')))
-        .filter((value) => Number.isInteger(value));
-      if (indices.length < 2) return;
-      const deltas = renderer.alignDeltas(indices, mode);
-      if (!deltas.length) return;
+  /** جابه‌جایی/چرخش با کیبورد روی همان انتخابِ بوم. */
+  const nudgeSelectedItems = useCallback(
+    (dx: number, dy: number, rotation = 0) => {
+      const indices = Array.from(new Set(
+        selectedLayers
+          .map((id) => Number(id.replace('item-', '')))
+          .filter((value) => Number.isInteger(value) && value >= 0),
+      ));
+      if (!indices.length) return;
       setProject((current) => ({
         ...current,
         scenes: current.scenes.map((scene) => {
           if (scene.id !== selectedIdRef.current) return scene;
-          let next = scene;
-          deltas.forEach((delta) => {
-            const base = layerOffset(next, delta.index);
-            next = withLayerOffset(
-              next,
-              {
-                id: `item-${delta.index}`,
-                kind: 'item',
-                index: delta.index,
-                label: '',
-                start: 0,
-                editable: true,
+          if (scene.kind === 'spatial') {
+            const data = normalizeSpatial(scene.spatial);
+            return {
+              ...scene,
+              spatial: {
+                ...data,
+                items: data.items.map((item, index) => {
+                  if (!indices.includes(index) || isItemLocked(scene, index)) return item;
+                  const rotationValue = Math.min(180, Math.max(-180, (item.rotation ?? 0) + rotation));
+                  return {
+                    ...item,
+                    x: Math.min(1, Math.max(-1, (item.x ?? 0) + dx / SPATIAL_ITEM_MOVE.x)),
+                    y: Math.min(1, Math.max(-1, (item.y ?? 0) + dy / SPATIAL_ITEM_MOVE.y)),
+                    rotation: Math.abs(rotationValue) < 0.001 ? undefined : rotationValue,
+                  };
+                }),
               },
-              { x: base.x + delta.dx, y: base.y + delta.dy },
-            );
+            };
+          }
+          let next: Scene = scene;
+          indices.forEach((index) => {
+            if (isItemLocked(next, index)) return;
+            const base = layerOffset(next, index);
+            const layer: SceneLayer = {
+              id: `item-${index}`,
+              kind: 'item',
+              index,
+              label: '',
+              start: 0,
+              editable: true,
+            };
+            next = withLayerOffset(next, layer, { x: base.x + dx, y: base.y + dy });
+            if (rotation) next = withItemRotation(next, index, itemRotationOf(next, index) + rotation);
           });
           return next;
         }),
@@ -1010,23 +1151,36 @@ export default function App() {
     [selectedLayers],
   );
 
-  /** فاصله‌ی برابر بین آیتم‌های انتخاب‌شده (۱٫۹۹٫۵) */
-  const distributeItems = useCallback(
-    (axis: 'x' | 'y') => {
+  /** هم‌ترازکردن آیتم‌های انتخاب‌شده (۱٫۹۹٫۴) */
+  const alignItems = useCallback(
+    (mode: 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY') => {
       const renderer = rendererRef.current;
-      if (!renderer) return;
-      const indices = selectedLayers
+      if (!renderer || !selectedScene) return;
+      const indices = Array.from(new Set(selectedLayers
         .map((id) => Number(id.replace('item-', '')))
-        .filter((value) => Number.isInteger(value));
-      if (indices.length < 3) return;
-      const deltas = renderer.distributeDeltas(indices, axis);
-      if (!deltas.length) return;
+        .filter((value) => Number.isInteger(value) && value >= 0)));
+      if (indices.length < 2) return;
+      const spatial = selectedScene.kind === 'spatial';
+      const deltas = spatial ? [] : renderer.alignDeltas(indices, mode);
+      if (!spatial && !deltas.length) return;
       setProject((current) => ({
         ...current,
         scenes: current.scenes.map((scene) => {
           if (scene.id !== selectedIdRef.current) return scene;
-          let next = scene;
+          if (scene.kind === 'spatial') {
+            const data = normalizeSpatial(scene.spatial);
+            const aligned = alignSpatialItems(data, indices, mode);
+            return {
+              ...scene,
+              spatial: {
+                ...aligned,
+                items: aligned.items.map((item, index) => isItemLocked(scene, index) ? data.items[index] ?? item : item),
+              },
+            };
+          }
+          let next: Scene = scene;
           deltas.forEach((delta) => {
+            if (isItemLocked(next, delta.index)) return;
             const base = layerOffset(next, delta.index);
             next = withLayerOffset(
               next,
@@ -1045,7 +1199,58 @@ export default function App() {
         }),
       }));
     },
-    [selectedLayers],
+    [selectedLayers, selectedScene],
+  );
+
+  /** فاصله‌ی برابر بین آیتم‌های انتخاب‌شده (۱٫۹۹٫۵) */
+  const distributeItems = useCallback(
+    (axis: 'x' | 'y') => {
+      const renderer = rendererRef.current;
+      if (!renderer || !selectedScene) return;
+      const indices = Array.from(new Set(selectedLayers
+        .map((id) => Number(id.replace('item-', '')))
+        .filter((value) => Number.isInteger(value) && value >= 0)));
+      if (indices.length < 3) return;
+      const spatial = selectedScene.kind === 'spatial';
+      const deltas = spatial ? [] : renderer.distributeDeltas(indices, axis);
+      if (!spatial && !deltas.length) return;
+      setProject((current) => ({
+        ...current,
+        scenes: current.scenes.map((scene) => {
+          if (scene.id !== selectedIdRef.current) return scene;
+          if (scene.kind === 'spatial') {
+            const data = normalizeSpatial(scene.spatial);
+            const distributed = distributeSpatialItems(data, indices, axis);
+            return {
+              ...scene,
+              spatial: {
+                ...distributed,
+                items: distributed.items.map((item, index) => isItemLocked(scene, index) ? data.items[index] ?? item : item),
+              },
+            };
+          }
+          let next: Scene = scene;
+          deltas.forEach((delta) => {
+            if (isItemLocked(next, delta.index)) return;
+            const base = layerOffset(next, delta.index);
+            next = withLayerOffset(
+              next,
+              {
+                id: `item-${delta.index}`,
+                kind: 'item',
+                index: delta.index,
+                label: '',
+                start: 0,
+                editable: true,
+              },
+              { x: base.x + delta.dx, y: base.y + delta.dy },
+            );
+          });
+          return next;
+        }),
+      }));
+    },
+    [selectedLayers, selectedScene],
   );
 
   const updateScene = useCallback((scene: Scene) => {
@@ -1886,7 +2091,7 @@ export default function App() {
     return selectedSceneLayers.find((layer) => layer.id === id)?.label ?? null;
   }, [selectedLayers, selectedSceneLayers]);
 
-  const selectedItemCount = MOVABLE_ITEM_KINDS.has(selectedScene.kind)
+  const selectedItemCount = MOVABLE_ITEM_KINDS.has(selectedScene.kind) || selectedScene.kind === 'spatial'
     ? selectedLayers.filter((id) => /^item-[0-9]+$/.test(id)).length
     : 0;
   const selectionCanDrag = selectedLayers.some((id) => {
@@ -1911,6 +2116,12 @@ export default function App() {
     offset: { x: number; y: number };
     box: StageDirectBox;
     handle: StageDirectHandle;
+    historyStarted?: boolean;
+  } | null>(null);
+  const rotateRef = useRef<{
+    id: string;
+    base: number;
+    historyStarted?: boolean;
   } | null>(null);
   const selectionKey = selectedItemIds.join('|');
 
@@ -1930,17 +2141,31 @@ export default function App() {
       ids.forEach((id) => {
         const hit = hits.find((entry) => entry.id === id);
         if (!hit) return;
+        const itemIndex = /^item-([0-9]+)$/.exec(id)?.[1];
+        const index = itemIndex === undefined ? null : Number(itemIndex);
+        const locked = index !== null && isItemLocked(selectedScene, index);
+        const canTransform = index !== null && !locked &&
+          (MOVABLE_ITEM_KINDS.has(selectedScene.kind) || selectedScene.kind === 'spatial');
+        const storedRotation = index !== null && selectedScene.kind === 'spatial'
+          ? normalizeSpatial(selectedScene.spatial).items[index]?.rotation ?? 0
+          : index !== null
+            ? itemRotationOf(selectedScene, index)
+            : 0;
         boxes.push({
           id,
           x: Math.round(hit.x),
           y: Math.round(hit.y),
           w: Math.round(hit.w),
           h: Math.round(hit.h),
-          /** فقط انواعی که renderer واقعاً itemScale می‌خواند دستگیره می‌گیرند */
-          resizable: /^item-[0-9]+$/.test(id) && MOVABLE_ITEM_KINDS.has(selectedScene.kind),
+          /** قفل، دستگیرهٔ resize و rotate را هم از روی بوم برمی‌دارد. */
+          resizable: canTransform,
+          rotatable: canTransform,
+          rotation: index !== null ? hit.rotation ?? storedRotation : undefined,
         });
       });
-      const key = boxes.map((box) => `${box.id}:${box.x},${box.y},${box.w},${box.h}`).join(';');
+      const key = boxes.map((box) =>
+        `${box.id}:${box.x},${box.y},${box.w},${box.h}:${box.rotation ?? 0}:${box.resizable ? 1 : 0}:${box.rotatable ? 1 : 0}`,
+      ).join(';');
       if (key !== last) {
         last = key;
         setSelectionBoxes(boxes);
@@ -1952,7 +2177,7 @@ export default function App() {
       alive = false;
       window.cancelAnimationFrame(frame);
     };
-  }, [selectionKey, selectedScene.id, selectedScene.kind]);
+  }, [selectionKey, selectedScene]);
 
   const moveLayoutBlock = useCallback(
     (block: LayoutBlock, offset: Offset) => {
@@ -3158,6 +3383,29 @@ export default function App() {
 
     const onKey = (event: KeyboardEvent) => {
       if (isTyping(event.target)) return;
+      const command = event.ctrlKey || event.metaKey;
+      if (command && (event.key === 'z' || event.key === 'Z' || event.key === 'y' || event.key === 'Y')) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.key === 'y' || event.key === 'Y' || event.shiftKey) redoProject();
+        else undoProject();
+        return;
+      }
+      const hasCanvasItem = selectedLayers.some((id) => /^item-[0-9]+$/.test(id));
+      if (hasCanvasItem && !present && tab !== 'cards' && event.key.startsWith('Arrow')) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const step = event.shiftKey ? 24 : 8;
+        if (event.altKey) {
+          const angle = event.key === 'ArrowLeft' ? -5 : event.key === 'ArrowRight' ? 5 : 0;
+          if (angle) nudgeSelectedItems(0, 0, angle);
+        } else {
+          const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+          const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+          nudgeSelectedItems(dx, dy);
+        }
+        return;
+      }
       switch (event.key) {
         case ' ':
           event.preventDefault();
@@ -3214,7 +3462,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [player, project.narration.enabled, toggleFullscreen, toggleNarrationAudio, deleteScene, selectedId, tab, present]);
+  }, [player, project.narration.enabled, toggleFullscreen, toggleNarrationAudio, deleteScene, selectedId, tab, present, selectedLayers, nudgeSelectedItems, undoProject, redoProject]);
 
   /* ---------- فایل ---------- */
   const exportJson = useCallback(() => {
@@ -3472,7 +3720,10 @@ export default function App() {
         </div>
       </header>
 
-      <div className={`workspace${panelOpen ? '' : ' is-panel-hidden'}${panelOpen && panelFloating && !present && tab !== 'cards' ? ` is-panel-floating${panelFloatingSide === 'left' ? ' is-panel-floating-left' : ''}` : ''}${tab === 'cards' && !present ? ' is-card-canvas-mode' : ''}`}>
+      <div
+        className={`workspace${panelOpen ? '' : ' is-panel-hidden'}${panelOpen && panelFloating && !present && tab !== 'cards' ? ` is-panel-floating${panelFloatingSide === 'left' ? ' is-panel-floating-left' : ''}` : ''}${tab === 'cards' && !present ? ' is-card-canvas-mode' : ''}${isResizing ? ' is-panel-resizing' : ''}`}
+        style={workspaceStyle}
+      >
         <main
           className={`stage-column${widgetDrop ? ' is-widget-drop' : ''}${tab === 'cards' && !present ? ' is-card-canvas' : ''}`}
           ref={stageColumnRef}
@@ -3509,8 +3760,14 @@ export default function App() {
               selectedLabel={selectedLayerLabel}
               selectionCount={selectedItemCount}
               selectionCanDrag={selectionCanDrag}
-              onAlign={MOVABLE_ITEM_KINDS.has(selectedScene.kind) ? alignItems : undefined}
-              onDistribute={MOVABLE_ITEM_KINDS.has(selectedScene.kind) ? distributeItems : undefined}
+              onAlign={MOVABLE_ITEM_KINDS.has(selectedScene.kind) || selectedScene.kind === 'spatial' ? alignItems : undefined}
+              onDistribute={MOVABLE_ITEM_KINDS.has(selectedScene.kind) || selectedScene.kind === 'spatial' ? distributeItems : undefined}
+              aspect={aspect}
+              onAspectChange={changeAspect}
+              canUndo={canUndoProject}
+              canRedo={canRedoProject}
+              onUndo={undoProject}
+              onRedo={redoProject}
             />
           ) : null}
           {/*
@@ -3518,9 +3775,10 @@ export default function App() {
             آمدن است، نه اینکه فکر کند برنامه گیر کرده؛ و اگر خطا بود، راهِ
             تلاشِ دوباره دمِ دست باشد.
           */}
-          {!present && tab !== 'cards' &&
-          (localModel.busy || localModel.loading || localModel.error || localModel.readFailed) ? (
-            <div className={`model-warm-chip${localModel.error ? ' is-error' : ''}`} role="status">
+          {!present && tab !== 'cards' ? (
+            <div className="model-warm-slot">
+              {(localModel.busy || localModel.loading || localModel.error || localModel.readFailed) ? (
+                <div className={`model-warm-chip${localModel.error ? ' is-error' : ''}`} role="status">
               {localModel.busy ? (
                 <>
                   <span className="model-warm-label">
@@ -3608,6 +3866,8 @@ export default function App() {
                   </button>
                 </>
               )}
+                </div>
+              ) : null}
             </div>
           ) : null}
           {tab === 'cards' && !present ? (
@@ -3622,6 +3882,12 @@ export default function App() {
               onNotify={showToast}
               onClose={() => setTab('scene')}
               sceneTime={playheadRef.current}
+              onBeginHistory={beginProjectTransaction}
+              onEndHistory={endProjectTransaction}
+              canUndo={canUndoProject}
+              canRedo={canRedoProject}
+              onUndo={undoProject}
+              onRedo={redoProject}
             />
           ) : null}
           {tab !== 'cards' || present ? (
@@ -3668,26 +3934,36 @@ export default function App() {
             selection={selectionBoxes}
             onResizeItem={(id, factor, done, handle = 'se', box) => {
               /** فاکتور نسبت به شروعِ کشیدن است؛ پایه و لبهٔ مقابل همان لحظه قفل می‌شوند. */
-              if (!MOVABLE_ITEM_KINDS.has(selectedScene.kind)) return;
+              const spatial = selectedScene.kind === 'spatial';
+              if (!MOVABLE_ITEM_KINDS.has(selectedScene.kind) && !spatial) return;
               const index = Number(id.replace('item-', ''));
               if (!Number.isInteger(index) || index < 0) return;
               if (done) {
+                if (resizeRef.current?.historyStarted) endProjectTransaction();
                 resizeRef.current = null;
                 return;
               }
+              if (isItemLocked(selectedScene, index)) return;
               const initialBox = box ?? selectionBoxes.find((entry) => entry.id === id);
               if (!initialBox) return;
               if (!resizeRef.current || resizeRef.current.index !== index) {
-                const rawBase = selectedScene.itemScale?.[index];
+                const rawBase = spatial
+                  ? normalizeSpatial(selectedScene.spatial).items[index]?.scale ?? 1
+                  : selectedScene.itemScale?.[index];
                 resizeRef.current = {
                   index,
                   base: Number.isFinite(Number(rawBase)) && Number(rawBase) > 0 ? Number(rawBase) : 1,
                   offset: layerOffset(selectedScene, index),
                   box: { x: initialBox.x, y: initialBox.y, w: initialBox.w, h: initialBox.h },
                   handle,
+                  historyStarted: false,
                 };
               }
               const drag = resizeRef.current;
+              if (!drag.historyStarted) {
+                beginProjectTransaction();
+                drag.historyStarted = true;
+              }
               const next = Math.min(3, Math.max(0.3, drag.base * factor));
               const ratio = next / drag.base;
               const compensation = fixedEdgeResizeOffset(drag.box, drag.handle, ratio);
@@ -3701,11 +3977,72 @@ export default function App() {
                 ...current,
                 scenes: current.scenes.map((scene) => {
                   if (scene.id !== selectedIdRef.current) return scene;
+                  if (scene.kind === 'spatial') {
+                    const data = normalizeSpatial(scene.spatial);
+                    if (isItemLocked(scene, index) || !data.items[index]) return scene;
+                    return {
+                      ...scene,
+                      spatial: {
+                        ...data,
+                        items: data.items.map((item, cursor) =>
+                          cursor === index ? { ...item, scale: next } : item,
+                        ),
+                      },
+                    };
+                  }
+                  if (isItemLocked(scene, index)) return scene;
                   let nextScene = withItemScale(scene, index, next);
                   if (MOVABLE_ITEM_KINDS.has(scene.kind)) {
                     nextScene = withItemOffset(nextScene, index, hasOffset ? offset : null);
                   }
                   return nextScene;
+                }),
+              }));
+            }}
+            onRotateItem={(id, angle, done) => {
+              const index = Number(id.replace('item-', ''));
+              if (!Number.isInteger(index) || index < 0) return;
+              const spatial = selectedScene.kind === 'spatial';
+              if (done) {
+                if (rotateRef.current?.historyStarted) endProjectTransaction();
+                rotateRef.current = null;
+                return;
+              }
+              if (isItemLocked(selectedScene, index)) return;
+              if (!spatial && !MOVABLE_ITEM_KINDS.has(selectedScene.kind)) return;
+              if (!rotateRef.current || rotateRef.current.id !== id) {
+                const base = spatial
+                  ? normalizeSpatial(selectedScene.spatial).items[index]?.rotation ?? 0
+                  : itemRotationOf(selectedScene, index);
+                rotateRef.current = { id, base, historyStarted: false };
+              }
+              const drag = rotateRef.current;
+              if (!drag.historyStarted) {
+                beginProjectTransaction();
+                drag.historyStarted = true;
+              }
+              const next = Math.min(180, Math.max(-180, drag.base + angle));
+              setProject((current) => ({
+                ...current,
+                scenes: current.scenes.map((scene) => {
+                  if (scene.id !== selectedIdRef.current) return scene;
+                  if (scene.kind === 'spatial') {
+                    const data = normalizeSpatial(scene.spatial);
+                    if (isItemLocked(scene, index) || !data.items[index]) return scene;
+                    return {
+                      ...scene,
+                      spatial: {
+                        ...data,
+                        items: data.items.map((item, cursor) =>
+                          cursor === index
+                            ? { ...item, rotation: Math.abs(next) < 0.001 ? undefined : next }
+                            : item,
+                        ),
+                      },
+                    };
+                  }
+                  if (isItemLocked(scene, index)) return scene;
+                  return withItemRotation(scene, index, next);
                 }),
               }));
             }}
@@ -3752,8 +4089,12 @@ export default function App() {
             onPointerDownStage={(clientX, clientY, shiftKey) => {
               stagePointerShift.current = shiftKey;
               stageSelectionClientX.current = clientX;
-              /** کلیک روی جای دیگرِ بوم، کارتِ ویرایشِ متن را می‌بندد (۲٫۱٫۷) */
-              setTextEdit((current) => (current ? null : current));
+              /** کلیک روی جای دیگرِ بوم، کارتِ ویرایشِ درجای متن/جدول را می‌بندد. */
+              if (tableEdit) closeTableEditor('done');
+              else {
+                endProjectTransaction();
+                setTextEdit((current) => (current ? null : current));
+              }
               itemDragStart.current = { x: clientX, y: clientY };
               /**
                * اگر روی یک کارت سه‌بعدی کلیک شده باشد، کشیدن شروع می‌شود و
@@ -3765,6 +4106,7 @@ export default function App() {
               if (!point) return;
               const hit = renderer.hitTest(clientX, clientY);
               if (!hit) return;
+              beginProjectTransaction();
               /**
                * عنوان و زیرعنوان (۲٫۱٫۶): با کلیک انتخاب و با کشیدن جابه‌جا
                * می‌شوند — همان چیزی که کاربر روی بوم انتظار دارد.
@@ -3843,8 +4185,18 @@ export default function App() {
               const item = normalizeSpatial(selectedScene.spatial).items[index];
               if (!item) return;
               if (renderer.beginSpatialDrag(hit, point, item.x ?? 0, item.y ?? 0)) {
-                itemDrag.current = { id: hit, mode: 'spatial', moved: false, frame: 0, group: [] };
-                if (!shiftKey) setSelectedLayers([hit]);
+                const items = normalizeSpatial(selectedScene.spatial).items;
+                const picked = selectedLayers.includes(hit)
+                  ? selectedLayers
+                      .map((id) => Number(id.replace('item-', '')))
+                      .filter((value) => Number.isInteger(value) && Boolean(items[value]) && !isItemLocked(selectedScene, value))
+                  : [index];
+                const group = (picked.length ? picked : [index]).map((value) => ({
+                  index: value,
+                  base: { x: items[value]?.x ?? 0, y: items[value]?.y ?? 0 },
+                }));
+                itemDrag.current = { id: hit, mode: 'spatial', moved: false, frame: 0, group };
+                if (!shiftKey && !selectedLayers.includes(hit)) setSelectedLayers([hit]);
                 /**
                  * کارت فعال را دوربین همیشه وسط قاب نگه می‌دارد؛ یک‌بار
                  * توضیح می‌دهیم تا کاربر فکر نکند کشیدن کار نمی‌کند.
@@ -3858,6 +4210,7 @@ export default function App() {
               }
             }}
             onPointerUpStage={(clientX, clientY) => {
+              try {
               const shiftPointer = stagePointerShift.current;
               stagePointerShift.current = false;
               const overlay = overlayDrag.current;
@@ -3937,9 +4290,19 @@ export default function App() {
               showToast(
                 `کارت به جای ${toFa(to + 1)} رفت — ترتیبِ نمایشِ کارت‌ها عوض شد.`,
               );
+              } finally {
+                // pointer-leave also calls this callback while a selection
+                // handle gesture is still active.  Its window pointerup/cancel
+                // listener owns the transaction end; ending it here would
+                // split one handle drag into several undo entries.
+                if (!resizeRef.current && !rotateRef.current) {
+                  endProjectTransaction();
+                }
+              }
             }}
             onContextMenu={(clientX, clientY) => {
-              stageSelectionClientX.current = null;
+              // منوی راست‌کلیک هم همان نقطه را برای جهتِ پنل شناور نگه می‌دارد.
+              stageSelectionClientX.current = clientX;
               const hit = rendererRef.current?.hitTest(clientX, clientY) ?? null;
               if (hit) setSelectedLayers([hit]);
               setStageMenu({ x: clientX, y: clientY, hit });
@@ -3955,6 +4318,16 @@ export default function App() {
                * پخش/توقف باشد.
                */
               const renderer = rendererRef.current;
+              // A table is edited as a grid, not as a movable row.  Clicking
+              // a cell still selects its row for the layer inspector, while a
+              // header click clears the row selection without starting playback.
+              if (!present && selectedScene.kind === 'table') {
+                const cell = renderer?.tableCellAt(clientX, clientY) ?? null;
+                if (cell) {
+                  setSelectedLayers(cell.header ? [] : [`item-${cell.row}`]);
+                  return true;
+                }
+              }
               const hit = renderer?.hitTest(clientX, clientY) ?? null;
               const active = selectedLayers[selectedLayers.length - 1] ?? null;
               /**
@@ -4027,8 +4400,8 @@ export default function App() {
                     const index = next.index;
                     const mode = drag.mode;
                     // سه‌بعدی در واحد فضا (۰٬۰۱) و روی صحنه در پیکسل (۱)
-                    const x = mode === 'spatial' ? Math.round(next.x * 100) / 100 : Math.round(next.x);
-                    const y = mode === 'spatial' ? Math.round(next.y * 100) / 100 : Math.round(next.y);
+                    const x = mode === 'spatial' ? Math.round(next.x * 10000) / 10000 : Math.round(next.x);
+                    const y = mode === 'spatial' ? Math.round(next.y * 10000) / 10000 : Math.round(next.y);
                     // اختلاف نسبت به جای پایه‌ی همان آیتم، برای همه‌ی گروه
                     const anchor = drag.group.find((entry) => entry.index === index);
                     const gx = anchor ? x - anchor.base.x : 0;
@@ -4040,8 +4413,10 @@ export default function App() {
                     }));
                     if (drag.frame) window.cancelAnimationFrame(drag.frame);
                     drag.frame = window.requestAnimationFrame(() => {
-                      if (mode === 'spatial') moveSpatialItem(index, { x, y });
-                      else if (group.length > 1) moveItemOffsets(group);
+                      if (mode === 'spatial') {
+                        if (group.length > 1) moveSpatialItems(group);
+                        else moveSpatialItem(index, { x, y });
+                      } else if (group.length > 1) moveItemOffsets(group);
                       else moveItemOffset(index, x, y);
                     });
                   }
@@ -4096,6 +4471,34 @@ export default function App() {
                     icon: <CloseIcon size={16} />,
                     onSelect: () => setSelectedLayers([]),
                   },
+                  {
+                    id: 'stage-undo',
+                    label: 'واگرد',
+                    icon: <UndoIcon size={16} />,
+                    onSelect: undoProject,
+                    disabled: !canUndoProject,
+                  },
+                  {
+                    id: 'stage-redo',
+                    label: 'دوباره',
+                    icon: <RedoIcon size={16} />,
+                    onSelect: redoProject,
+                    disabled: !canRedoProject,
+                  },
+                  {
+                    id: 'stage-rotate',
+                    label: 'چرخش ۱۵ درجهٔ انتخاب',
+                    icon: <RestartIcon size={16} />,
+                    onSelect: () => nudgeSelectedItems(0, 0, 15),
+                    disabled: !selectedLayers.some((id) => /^item-[0-9]+$/.test(id)),
+                  },
+                  {
+                    id: 'stage-edit-text',
+                    label: 'ویرایش متن انتخاب‌شده',
+                    icon: <TypeIcon size={16} />,
+                    onSelect: editSelectedText,
+                    disabled: !selectedLayers.length,
+                  },
                 ]}
               >
                 <OverlayElementPicker project={project} progress={1} onAdd={addOverlay} />
@@ -4111,6 +4514,20 @@ export default function App() {
                 anchor={sceneBoxToFramePercent(textEdit.box, aspect)}
                 onChange={applyTextField}
                 onClose={closeTextEditor}
+              />
+            ) : null}
+            {tableEditScene && tableEdit ? (
+              <CanvasTableEditor
+                key={`${tableEdit.sceneId}:${tableEdit.row}:${tableEdit.column}:${tableEdit.header}`}
+                table={tableEditScene.table}
+                anchor={sceneBoxToFramePercent(tableEdit.box, aspect)}
+                initialRow={tableEdit.row}
+                initialColumn={tableEdit.column}
+                initialHeader={tableEdit.header}
+                onChange={changeTableEdit}
+                onClose={closeTableEditor}
+                onUndo={undoProject}
+                onRedo={redoProject}
               />
             ) : null}
           </Stage>
@@ -4311,8 +4728,14 @@ export default function App() {
                * نمی‌شود، انتخاب می‌شد ولی چیزی روی بوم دیده نمی‌شد.
                */
               focusLayers([layerId]);
-              setPanelOpen(true);
-              setTab('scene');
+              if (!panelOpenRef.current) {
+                // ردیفِ تایم‌لاین هم مانند انتخابِ بوم، پنل را روی لبه باز
+                // می‌کند؛ بازگشت به ستونِ grid بوم و canvas را جابه‌جا می‌کند.
+                openFloatingPanel();
+              } else {
+                setPanelOpen(true);
+                setTab('scene');
+              }
             }}
           />
             </>
@@ -4339,6 +4762,31 @@ export default function App() {
         >
           <span className="panel-handle-arrow" aria-hidden="true" />
         </button>
+
+        <div
+          className="panel-resize-handle"
+          role="separator"
+          aria-label="تغییر اندازهٔ دستی پنل"
+          aria-orientation="vertical"
+          aria-controls="settings-panel"
+          aria-valuenow={Math.round(panelWidth)}
+          aria-valuetext={`${panelWidth} پیکسل`}
+          tabIndex={panelOpen ? 0 : -1}
+          title="برای تغییر عرض بکشید؛ Home برای عرض پیش‌فرض"
+          onPointerDown={beginPanelResize}
+          onDoubleClick={resetPanelWidth}
+          onKeyDown={(event) => {
+            if (event.key === 'Home') {
+              event.preventDefault();
+              resetPanelWidth();
+              return;
+            }
+            const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+            if (!direction) return;
+            event.preventDefault();
+            resizePanelBy(direction * 24);
+          }}
+        />
 
         <aside className="sidebar" id="settings-panel" aria-hidden={!panelOpen}>
           <nav className="tabs">
@@ -4661,8 +5109,11 @@ export default function App() {
               icon: <TypeIcon size={13} />,
               onSelect: () => {
                 if (stageMenuHit) setSelectedLayers([stageMenuHit]);
-                setPanelOpen(true);
-                setTab('scene');
+                if (!panelOpenRef.current) openFloatingPanel();
+                else {
+                  setPanelOpen(true);
+                  setTab('scene');
+                }
               },
             },
             {

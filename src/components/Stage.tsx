@@ -69,6 +69,7 @@ interface StageProps {
     handle?: StageDirectHandle,
     box?: StageDirectBox,
   ) => void;
+  onRotateItem?: (id: string, angle: number, done: boolean) => void;
   /**
    * آماده‌سازی نقشه پیش از پخش (۲٫۰٫۳۶): تا کامل نشدن، پخش شروع نمی‌شود و
    * همین قاب نوارِ پیشرفت را نشان می‌دهد.
@@ -122,6 +123,7 @@ export function Stage({
   onMapResetView,
   selection,
   onResizeItem,
+  onRotateItem,
   preparing,
   onMarqueeReady,
   onMarquee,
@@ -277,6 +279,9 @@ export function Stage({
         onContextMenu?.(event.clientX, event.clientY);
       }}
       onPointerDown={(event) => {
+        // A previous handle drag may not have produced a click (for example,
+        // pointer-up outside the frame).  Do not suppress the next real click.
+        gestureRef.current.suppressClick = false;
         if (mapGestures && event.button === 0) trackPointer(event, true);
         const rect = frameRef.current?.getBoundingClientRect();
         if (
@@ -326,6 +331,7 @@ export function Stage({
         marqueeRef.current = null;
         setMarquee(null);
         if (mapGestures) trackPointer(event, false);
+        onPointerUpStage?.(event.clientX, event.clientY);
       }}
       onPointerMove={(event) => {
         const marqueeState = marqueeRef.current;
@@ -454,7 +460,13 @@ export function Stage({
           </span>
         </div>
       ) : null}
-      <StageSelection boxes={selection ?? []} onResize={onResizeItem} aspect={aspect} />
+      <StageSelection
+        boxes={selection ?? []}
+        onResize={onResizeItem}
+        onRotate={onRotateItem}
+        onGestureStart={() => { gestureRef.current.suppressClick = true; }}
+        aspect={aspect}
+      />
       {children}
     </div>
   );

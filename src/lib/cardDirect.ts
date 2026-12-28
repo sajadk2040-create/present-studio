@@ -755,3 +755,109 @@ export function applyDirectValue({
     tracks: [...tracks],
   };
 }
+
+export type CardAlignMode = 'right' | 'left' | 'centerX' | 'top' | 'bottom' | 'centerY';
+
+export interface CardBlockDelta {
+  id: string;
+  /** جابه‌جایی در همان واحدِ normalizedِ rectِ sampled (نه base card). */
+  dx: number;
+  dy: number;
+}
+
+function sampledBlockRects(sampled: SampledCard, blockIds: readonly string[]) {
+  const ids = new Set(blockIds);
+  return sampled.blocks
+    .map((block, index) => ({ block, index }))
+    .filter((entry) => ids.has(entry.block.id))
+    .map((entry) => ({ block: entry.block, index: entry.index, rect: entry.block.rect }));
+}
+
+/**
+ * ترازِ بلوک‌های انتخابی روی همان rectی که sampleCard در playhead فعلی برمی‌گرداند.
+ * خروجی delta است تا editor با `applyDirectValue` همان keyframe/current value را
+ * به‌روز کند؛ تغییر مستقیم base rect برای یک بلاک انیمیشنی کافی نیست.
+ */
+export function alignSampledCardBlocks(
+  sampled: SampledCard,
+  blockIds: readonly string[],
+  mode: CardAlignMode,
+): CardBlockDelta[] {
+  const entries = sampledBlockRects(sampled, blockIds);
+  if (entries.length < 2) return [];
+  const horizontal = mode === 'right' || mode === 'left' || mode === 'centerX';
+  const target = horizontal
+    ? mode === 'right'
+      ? Math.max(...entries.map((entry) => entry.rect.x + entry.rect.width))
+      : mode === 'left'
+        ? Math.min(...entries.map((entry) => entry.rect.x))
+        : entries.reduce((sum, entry) => sum + entry.rect.x + entry.rect.width / 2, 0) / entries.length
+    : mode === 'bottom'
+      ? Math.max(...entries.map((entry) => entry.rect.y + entry.rect.height))
+      : mode === 'top'
+        ? Math.min(...entries.map((entry) => entry.rect.y))
+        : entries.reduce((sum, entry) => sum + entry.rect.y + entry.rect.height / 2, 0) / entries.length;
+  return entries
+    .map((entry) => {
+      const current = horizontal
+        ? mode === 'centerX'
+          ? entry.rect.x + entry.rect.width / 2
+          : mode === 'right'
+            ? entry.rect.x + entry.rect.width
+            : entry.rect.x
+        : mode === 'centerY'
+          ? entry.rect.y + entry.rect.height / 2
+          : mode === 'bottom'
+            ? entry.rect.y + entry.rect.height
+            : entry.rect.y;
+      const delta = target - current;
+      return horizontal
+        ? { id: entry.block.id, dx: delta, dy: 0 }
+        : { id: entry.block.id, dx: 0, dy: delta };
+    })
+    .filter((delta) => Math.abs(delta.dx) > 0.000001 || Math.abs(delta.dy) > 0.000001);
+}
+
+/** Equalize gaps from sampled rects while keeping the first and last blocks fixed. */
+export function distributeSampledCardBlocks(
+  sampled: SampledCard,
+  blockIds: readonly string[],
+  axis: 'x' | 'y',
+): CardBlockDelta[] {
+  const entries = sampledBlockRects(sampled, blockIds).sort((a, b) =>
+    axis === 'x' ? a.rect.x - b.rect.x : a.rect.y - b.rect.y,
+  );
+  if (entries.length < 3) return [];
+  const start = (rect: CardRect) => axis === 'x' ? rect.x : rect.y;
+  const size = (rect: CardRect) => axis === 'x' ? rect.width : rect.height;
+  const first = entries[0];
+  const last = entries[entries.length - 1];
+  const span = start(last.rect) + size(last.rect) - start(first.rect);
+  const totalSize = entries.reduce((sum, entry) => sum + size(entry.rect), 0);
+  const gap = (span - totalSize) / (entries.length - 1);
+  const center = (rect: CardRect) => start(rect) + size(rect) / 2;
+  const positions = new Map<string, number>();
+  if (gap < -0.0001) {
+    const from = center(first.rect);
+    const step = (center(last.rect) - from) / (entries.length - 1);
+    entries.forEach((entry, index) => {
+      if (index === 0 || index === entries.length - 1) return;
+      positions.set(entry.block.id, from + step * index - center(entry.rect));
+    });
+  } else {
+    let cursor = start(first.rect) + size(first.rect) + gap;
+    entries.forEach((entry, index) => {
+      if (index === 0 || index === entries.length - 1) return;
+      positions.set(entry.block.id, cursor - start(entry.rect));
+      cursor += size(entry.rect) + gap;
+    });
+  }
+  return entries
+    .map((entry) => {
+      const delta = positions.get(entry.block.id) ?? 0;
+      return axis === 'x'
+        ? { id: entry.block.id, dx: delta, dy: 0 }
+        : { id: entry.block.id, dx: 0, dy: delta };
+    })
+    .filter((delta) => Math.abs(delta.dx) > 0.000001 || Math.abs(delta.dy) > 0.000001);
+}

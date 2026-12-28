@@ -8,6 +8,15 @@
 import { useState } from 'react';
 import { normalizeTable, toFa } from '../lib/timeline';
 import { applyTablePaste, parseTablePaste, pasteSummary, tableToTsv } from '../lib/tablePaste';
+import {
+  addTableColumn,
+  addTableRow,
+  removeTableColumn,
+  removeTableRow,
+  SCENE_TABLE_LIMITS,
+  updateTableCell,
+  updateTableColumn,
+} from '../lib/tableEditing';
 import type { TableData } from '../types';
 import { CloseIcon, PlusIcon } from './icons';
 import { Field, Select, TextInput, Toggle } from './primitives';
@@ -49,42 +58,27 @@ export function TableEditor({ table, onChange }: TableEditorProps) {
   };
 
   const setCell = (rowIndex: number, columnIndex: number, text: string) => {
-    const rows = value.rows.map((row, index) =>
-      index === rowIndex ? row.map((cell, col) => (col === columnIndex ? text : cell)) : row,
-    );
-    patch({ rows });
+    onChange(normalizeTable(updateTableCell(value, rowIndex, columnIndex, text)));
   };
 
   const setColumn = (columnIndex: number, text: string) => {
-    patch({ columns: value.columns.map((column, index) => (index === columnIndex ? text : column)) });
+    onChange(normalizeTable(updateTableColumn(value, columnIndex, text)));
   };
 
   const addColumn = () => {
-    if (value.columns.length >= MAX_COLUMNS) return;
-    patch({
-      columns: [...value.columns, `ستون ${toFa(value.columns.length + 1)}`],
-      rows: value.rows.map((row) => [...row, '']),
-    });
+    onChange(normalizeTable(addTableColumn(value, SCENE_TABLE_LIMITS)));
   };
 
   const removeColumn = (columnIndex: number) => {
-    if (value.columns.length <= 2) return;
-    patch({
-      columns: value.columns.filter((_, index) => index !== columnIndex),
-      rows: value.rows.map((row) => row.filter((_, index) => index !== columnIndex)),
-    });
+    onChange(normalizeTable(removeTableColumn(value, columnIndex, SCENE_TABLE_LIMITS)));
   };
 
   const addRow = () => {
-    if (value.rows.length >= MAX_ROWS) return;
-    patch({ rows: [...value.rows, value.columns.map(() => '')] });
+    onChange(normalizeTable(addTableRow(value, SCENE_TABLE_LIMITS)));
   };
 
   const removeRow = (rowIndex: number) => {
-    patch({
-      rows: value.rows.filter((_, index) => index !== rowIndex),
-      emphasizeRow: null,
-    });
+    onChange(normalizeTable(removeTableRow(value, rowIndex)));
   };
 
   return (

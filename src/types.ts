@@ -1408,6 +1408,8 @@ export interface BaseScene {
    * عدد را عوض می‌کنند. خالی/`null` = اندازهٔ عادی.
    */
   itemScale?: (number | null)[] | null;
+  /** چرخش درجه‌ای هر آیتم روی بوم؛ خالی یعنی زاویهٔ صفر */
+  itemRotation?: (number | null)[] | null;
   /** فاصله‌ی زمانی ظاهر شدن موردهای فهرست/شاخص‌ها (ثانیه) */
   itemStagger?: number;
   /** انتظار پیش از ظاهر شدن نخستین مورد (ثانیه) */

@@ -257,6 +257,7 @@ export function chartSliceGeometry(
 
 export function normalizeTableData(value: unknown): CardTableData {
   const raw = record(value);
+  const hasSuppliedRows = Array.isArray(raw.rows);
   const sourceRows = (Array.isArray(raw.rows) ? raw.rows : []).slice(0, 64);
   const suppliedColumns = (Array.isArray(raw.columns) ? raw.columns : [])
     .slice(0, 12)
@@ -267,7 +268,7 @@ export function normalizeTableData(value: unknown): CardTableData {
     const sourceRow = Array.isArray(row) ? row : [];
     return Array.from({ length: columnCount }, (_, index) => str(sourceRow[index]));
   });
-  if (!rows.length) {
+  if (!rows.length && !hasSuppliedRows) {
     rows = [
       Array.from({ length: columns.length }, (_, index) => index === 0 ? 'مثال' : '۱۲'),
       Array.from({ length: columns.length }, (_, index) => index === 0 ? 'مثال' : '۲۴'),

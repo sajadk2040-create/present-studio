@@ -843,6 +843,17 @@ function normalizeItemScale(raw: unknown): (number | null)[] | null {
   return list.some((entry) => entry !== null) ? list : null;
 }
 
+/** زاویهٔ مستقیم هر آیتم؛ صفر یعنی مقدار پیش‌فرض و در JSON نوشته نمی‌شود. */
+function normalizeItemRotation(raw: unknown): (number | null)[] | null {
+  if (!Array.isArray(raw)) return null;
+  const list = raw.map((entry) => {
+    const num = Number(entry);
+    if (!Number.isFinite(num) || Math.abs(num) < 0.001) return null;
+    return Math.min(180, Math.max(-180, Number(num.toFixed(2))));
+  });
+  return list.some((entry) => entry !== null) ? list : null;
+}
+
 export function normalizeProject(raw: unknown, fallback: Project): Project {
   if (!raw || typeof raw !== 'object') return fallback;
   const input = raw as Partial<Project>;
@@ -936,6 +947,7 @@ export function normalizeProject(raw: unknown, fallback: Project): Project {
           normalizeLayerTiming((scene as { layerTiming?: unknown }).layerTiming) ?? undefined,
         // بزرگیِ هر آیتم روی صحنه (۲٫۱٫۳): فقط وقتی دستگیره‌ها آن را عوض کرده‌اند
         itemScale: normalizeItemScale(scene.itemScale) ?? undefined,
+        itemRotation: normalizeItemRotation(scene.itemRotation) ?? undefined,
         punch: normalizePunch(scene.punch) ?? undefined,
         zoomFlow: normalizeZoomFlow(scene.zoomFlow) ?? undefined,
         itemAnim: normalizeItemAnim(scene.itemAnim) ?? undefined,
@@ -1427,10 +1439,13 @@ export function normalizeTable(value: unknown): TableData {
       while (cells.length < columns.length) cells.push('');
       return cells;
     })
-    // ردیف کاملاً خالی نگه داشته نمی‌شود
-    .filter((row) => row.some((cell) => cell.length > 0))
+    // An explicitly supplied blank row is still a row while the user is
+    // editing.  Dropping it here made the inspector's "+ row" button a no-op
+    // and lost partially pasted/empty rows on reload.
     .slice(0, 12);
-  const emphasize = Number(input.emphasizeRow);
+  const emphasize = input.emphasizeRow === null || input.emphasizeRow === undefined
+    ? Number.NaN
+    : Number(input.emphasizeRow);
   const caption = String(input.caption ?? '').trim().slice(0, 120);
   return {
     columns,

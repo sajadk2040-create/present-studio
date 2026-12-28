@@ -96,11 +96,12 @@ import { composeFx, fxPoseFor, NEUTRAL_FX, type FxBand, type FxPose } from './fx
 import { itemTitleKey } from './fxParts';
 import { partStyleOf } from './partStyle';
 import { mediaFrameStyle } from './mediaStyle';
-import { pickHit, scaleBoxAbout, type HitBox } from './hitPick';
+import { hitLocalPoint, pickHit, scaleBoxAbout, type HitBox } from './hitPick';
 import { casingFor, ensureContrast, isLightColor, readableInk } from './contrast';
 import {
   itemEnterAt,
   itemExitAt,
+  itemRotationOf,
   layerDurationAt,
   layerOffset,
   layerStartAt,
@@ -213,6 +214,7 @@ import {
 import {
   SPATIAL_FOCAL,
   SPATIAL_LIMITS,
+  SPATIAL_CARD_SIZE,
   badgeFlight,
   itemAppear,
   normalizeSpatial,
@@ -313,6 +315,20 @@ export { hexToRgba };
 
 export const STAGE_W = 1600;
 export const STAGE_H = 900;
+
+/** Geometry exposed to the React direct-table editor. */
+export interface TableEditorBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface TableEditorCell extends TableEditorBox {
+  row: number;
+  column: number;
+  header: boolean;
+}
 
 /**
  * نواحی‌ای که برچسب نقشه نباید رویشان بنشیند (کارت مسیر، عنوان صحنه،
@@ -1908,6 +1924,9 @@ export class StageRenderer {
    */
   /** ناحیه‌های کلیک‌پذیر آیتم‌های همین فریم (۱٫۹۹٫۰) */
   private hits: HitBox[] = [];
+  /** آخرین هندسهٔ جدول صحنه برای قرارگرفتن ویرایشگر درجای React. */
+  private tableEditBox: TableEditorBox | null = null;
+  private tableEditCells: TableEditorCell[] = [];
   /**
    * نگاشت مختصات مدل به صفحه برای صحنه‌هایی که دوربین روی محتوا زوم می‌کند
    * (فهرست و آمار). خالی = بدون زوم (۱٫۹۹٫۲).
@@ -1975,6 +1994,20 @@ export class StageRenderer {
         y: hit.y + this.layoutBody.y,
       };
     }
+    const rotation = Number(hit.rotation ?? 0);
+    if (Number.isFinite(rotation) && Math.abs(rotation) > 0.001) {
+      const center = { x: hit.x + hit.w / 2, y: hit.y + hit.h / 2 };
+      const sceneCenter = this.modelToScenePoint(center);
+      const sceneUnit = this.modelToScenePoint({ x: center.x + 1, y: center.y });
+      const scale = Math.max(0.0001, Math.hypot(sceneUnit.x - sceneCenter.x, sceneUnit.y - sceneCenter.y));
+      return {
+        ...hit,
+        x: sceneCenter.x - (hit.w * scale) / 2,
+        y: sceneCenter.y - (hit.h * scale) / 2,
+        w: hit.w * scale,
+        h: hit.h * scale,
+      };
+    }
     const corners = [
       { x: hit.x, y: hit.y },
       { x: hit.x + hit.w, y: hit.y },
@@ -1997,6 +2030,41 @@ export class StageRenderer {
   pointerToItem(clientX: number, clientY: number): { x: number; y: number } | null {
     const point = this.pointerToScene(clientX, clientY);
     return point ? this.toModel(point) : null;
+  }
+
+  /** کادرِ کاملِ جدول در مختصاتِ قابِ Stage؛ برای لنگرِ ویرایشگر درجای React. */
+  tableEditorBox(): TableEditorBox | null {
+    if (!this.tableEditBox) return null;
+    const box = this.sceneHitBox({ id: 'item-0', ...this.tableEditBox });
+    return { x: box.x, y: box.y, w: box.w, h: box.h };
+  }
+
+  /**
+   * خانه یا سرستونِ زیر اشاره‌گر. بر خلاف hitهای عمومی، این ناحیه‌ها انتخابِ
+   * لایه را عوض نمی‌کنند؛ فقط هدفِ ویرایشِ مستقیم جدول را مشخص می‌کنند.
+   */
+  tableCellAt(clientX: number, clientY: number): TableEditorCell | null {
+    const scene = this.pointerToScene(clientX, clientY);
+    if (!scene) return null;
+    const model = this.toModel(scene);
+    for (let index = this.tableEditCells.length - 1; index >= 0; index -= 1) {
+      const cell = this.tableEditCells[index];
+      if (
+        model.x < cell.x || model.x > cell.x + cell.w ||
+        model.y < cell.y || model.y > cell.y + cell.h
+      ) continue;
+      const box = this.sceneHitBox({ id: 'item-0', x: cell.x, y: cell.y, w: cell.w, h: cell.h });
+      return {
+        row: cell.row,
+        column: cell.column,
+        header: cell.header,
+        x: box.x,
+        y: box.y,
+        w: box.w,
+        h: box.h,
+      };
+    }
+    return null;
   }
 
   /** دوربین و بردارهای صفحه‌ی هر آیتم سه‌بعدی در آخرین فریم (۱٫۹۹٫۱) */
@@ -2296,9 +2364,9 @@ export class StageRenderer {
   }
 
   /** ثبت ناحیه‌ی یک آیتم برای انتخاب با کلیک روی صحنه */
-  private markHit(id: string, x: number, y: number, w: number, h: number): void {
+  private markHit(id: string, x: number, y: number, w: number, h: number, rotation = 0): void {
     if (!(w > 0) || !(h > 0)) return;
-    this.hits.push({ id, x, y, w, h });
+    this.hits.push({ id, x, y, w, h, ...(rotation ? { rotation } : {}) });
   }
 
   /**
@@ -2316,16 +2384,17 @@ export class StageRenderer {
     w: number,
     h: number,
     scale: number,
+    rotation = 0,
   ): void {
     if (!(scale > 0) || Math.abs(scale - 1) < 0.001) {
-      this.markHit(id, x, y, w, h);
+      this.markHit(id, x, y, w, h, rotation);
       return;
     }
     const cx = x + w / 2;
     const cy = y + h / 2;
     const sw = w * scale;
     const sh = h * scale;
-    this.markHit(id, cx - sw / 2, cy - sh / 2, sw, sh);
+    this.markHit(id, cx - sw / 2, cy - sh / 2, sw, sh, rotation);
   }
 
   /**
@@ -2424,12 +2493,13 @@ export class StageRenderer {
     const found = this.pickHitAt(clientX, clientY, skip);
     if (!found) return null;
     const { hit, point } = found;
-    const ratio = clamp((point.y - hit.y) / Math.max(1, hit.h), 0, 1);
+    const localPoint = hitLocalPoint(hit, point);
+    const ratio = clamp((localPoint.y - hit.y) / Math.max(1, hit.h), 0, 1);
     return { ...this.sceneHitBox(hit), ratio };
   }
 
   /** همه‌ی ناحیه‌های کلیک آخرین فریم در مختصات صحنه (برای کادر انتخاب و marquee) */
-  hitBoxes(): Array<{ id: string; x: number; y: number; w: number; h: number }> {
+  hitBoxes(): Array<{ id: string; x: number; y: number; w: number; h: number; rotation?: number }> {
     return this.hits.map((hit) => this.sceneHitBox(hit));
   }
 
@@ -2443,6 +2513,21 @@ export class StageRenderer {
       }
     }
     return null;
+  }
+
+  /** معکوسِ pointerToScene؛ برای بازکردن editor روی مرکز همین آیتم. */
+  sceneToClient(point: { x: number; y: number }): { x: number; y: number } | null {
+    const element = this.canvas as unknown as HTMLElement;
+    if (!element || typeof element.getBoundingClientRect !== 'function') return null;
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const frame = frameLayout(this.canvas.width, this.canvas.height, this.aspect);
+    const px = frame.x + point.x * (frame.k || 1);
+    const py = frame.y + point.y * (frame.k || 1);
+    return {
+      x: rect.left + (px / this.canvas.width) * rect.width,
+      y: rect.top + (py / this.canvas.height) * rect.height,
+    };
   }
 
   pointerToScene(clientX: number, clientY: number): { x: number; y: number } | null {
@@ -2757,6 +2842,8 @@ export class StageRenderer {
     this.drainState();
     // ناحیه‌های کلیک‌پذیر آیتم‌ها برای انتخاب روی صحنه (۱٫۹۹٫۰)
     this.hits.length = 0;
+    this.tableEditBox = null;
+    this.tableEditCells = [];
     this.spatialBasis = [];
     this.contentMap = null;
     this.layoutBody = { x: 0, y: 0 };
@@ -3300,6 +3387,15 @@ export class StageRenderer {
     const ctx = this.ctx;
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
+  }
+
+  /** چرخش حول مرکزِ همان آیتم؛ زاویه در مدل درجه است. */
+  private rotateAbout(cx: number, cy: number, degrees: number): void {
+    if (!Number.isFinite(degrees) || Math.abs(degrees) < 0.001) return;
+    const ctx = this.ctx;
+    ctx.translate(cx, cy);
+    ctx.rotate((degrees * Math.PI) / 180);
     ctx.translate(-cx, -cy);
   }
 
@@ -10923,6 +11019,42 @@ export class StageRenderer {
       cursor -= width;
     });
 
+    // Keep the React editor anchored to the actual drawn table, including
+    // body layout/camera conversion in tableEditorBox/tableCellAt.  Only the
+    // eight visible rows have canvas hit geometry; the editor itself still
+    // exposes all persisted rows (including the counted hidden ones).
+    this.tableEditBox = {
+      x: cardX,
+      y: cardTop,
+      w: cardW,
+      h: cardH + (table.caption || hidden > 0 ? 44 : 0),
+    };
+    this.tableEditCells = [];
+    columns.forEach((_, columnIndex) => {
+      this.tableEditCells.push({
+        row: 0,
+        column: columnIndex,
+        header: true,
+        x: columnX[columnIndex] - widths[columnIndex],
+        y: cardTop,
+        w: widths[columnIndex],
+        h: headerH,
+      });
+    });
+    rows.forEach((_, rowIndex) => {
+      columns.forEach((__, columnIndex) => {
+        this.tableEditCells.push({
+          row: rowIndex,
+          column: columnIndex,
+          header: false,
+          x: columnX[columnIndex] - widths[columnIndex],
+          y: cardTop + headerH + rowIndex * rowH,
+          w: widths[columnIndex],
+          h: rowH,
+        });
+      });
+    });
+
     /* سرستون */
     ctx.save();
     ctx.textAlign = 'right';
@@ -11293,8 +11425,8 @@ export class StageRenderer {
     // عمودی فقط ۵۵٪ لنگر می‌شود؛ وگرنه در زوم نزدیک، کارت‌ها روی سرصفحه می‌افتند
     const panY = (centerY - focusFlat.y) * focusPull * (stackMode ? 1 : 0.8);
 
-    const cardW = 336;
-    const cardH = 200;
+    const cardW = SPATIAL_CARD_SIZE.width;
+    const cardH = SPATIAL_CARD_SIZE.height;
     let camera = { tiltX, tiltY, zoom, panX, panY, centerY };
     let projected = items.map((_, index) => spatialProject(worlds[index], camera));
     /**
@@ -11325,7 +11457,7 @@ export class StageRenderer {
        */
       if (zoom > 1.05) {
         const activeIndex = Math.max(0, Math.min(items.length - 1, focus));
-        let rect = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02).corners;
+        let rect = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02 * (items[activeIndex]?.scale ?? 1), items[activeIndex]?.rotation ?? 0).corners;
         const bounds = () => ({
           minX: Math.min(...rect.map((corner) => corner.x)),
           maxX: Math.max(...rect.map((corner) => corner.x)),
@@ -11342,7 +11474,7 @@ export class StageRenderer {
         if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
           camera = { ...camera, panX: camera.panX + dx, panY: camera.panY + dy };
           projected = items.map((_, index) => spatialProject(worlds[index], camera));
-          rect = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02).corners;
+          rect = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02 * (items[activeIndex]?.scale ?? 1), items[activeIndex]?.rotation ?? 0).corners;
           box = bounds();
         }
       }
@@ -11388,7 +11520,7 @@ export class StageRenderer {
     const sharpness = 1 - endFade;
     if (sharpness > 0.05 && items.length) {
       const activeIndex = Math.max(0, Math.min(items.length - 1, focus));
-      const activeCard = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02);
+      const activeCard = spatialCard(worlds[activeIndex], camera, cardW, cardH, 1.02 * (items[activeIndex]?.scale ?? 1), items[activeIndex]?.rotation ?? 0);
       const xs = activeCard.corners.map((corner) => corner.x);
       const ys = activeCard.corners.map((corner) => corner.y);
       const minX = Math.min(...xs);
@@ -11453,18 +11585,43 @@ export class StageRenderer {
 
       // کارت روی همان صفحه‌ی کج سه‌بعدی می‌نشیند؛ گوشه‌ها و متن با
       // ترانسفورم همان صفحه کشیده می‌شوند تا پرسپکتیو واقعی دیده شود.
-      const card = spatialCard(worlds[index], camera, cardW, cardH, enterScale);
-      this.spatialBasis[index] = { ex: card.ex, ey: card.ey };
+      const card = spatialCard(worlds[index], camera, cardW, cardH, enterScale * (item.scale ?? 1), item.rotation ?? 0);
+      // item.x/item.y are offsets in the unrotated world axes.  Keep the
+      // inverse drag basis unrotated even though the rendered card is turned.
+      const dragCard = Math.abs(item.rotation ?? 0) > 0.001
+        ? spatialCard(worlds[index], camera, cardW, cardH, enterScale * (item.scale ?? 1), 0)
+        : card;
+      this.spatialBasis[index] = { ex: dragCard.ex, ey: dragCard.ey };
       if (appear > 0.5) {
         const xs = card.corners.map((corner) => corner.x);
         const ys = card.corners.map((corner) => corner.y);
-        this.markHit(
-          `item-${index}`,
-          Math.min(...xs),
-          Math.min(...ys),
-          Math.max(...xs) - Math.min(...xs),
-          Math.max(...ys) - Math.min(...ys),
-        );
+        if (Math.abs(item.rotation ?? 0) > 0.001) {
+          // A rotated projected card needs an oriented hit box, not its
+          // axis-aligned bounding box (which selects empty corners too).
+          const center = {
+            x: xs.reduce((sum, value) => sum + value, 0) / xs.length,
+            y: ys.reduce((sum, value) => sum + value, 0) / ys.length,
+          };
+          const width = Math.hypot(card.ex.x, card.ex.y) * cardW;
+          const height = Math.hypot(card.ey.x, card.ey.y) * cardH;
+          const rotation = (Math.atan2(card.ex.y, card.ex.x) * 180) / Math.PI;
+          this.markHit(
+            `item-${index}`,
+            center.x - width / 2,
+            center.y - height / 2,
+            width,
+            height,
+            rotation,
+          );
+        } else {
+          this.markHit(
+            `item-${index}`,
+            Math.min(...xs),
+            Math.min(...ys),
+            Math.max(...xs) - Math.min(...xs),
+            Math.max(...ys) - Math.min(...ys),
+          );
+        }
       }
       ctx.save();
       ctx.globalAlpha *= alpha * appear * itemAlpha;
@@ -12484,6 +12641,7 @@ export class StageRenderer {
       const y = startY + row.slot * rowGap;
       /** بزرگیِ همین ردیف (۲٫۱٫۳): از دستگیره‌های کادرِ انتخاب روی بوم */
       const rowScale = row.current ? sceneItemScale(scene, index) : 1;
+      const rowRotation = row.current ? itemRotationOf(scene, index) : 0;
       // پایانِ مدتِ نمایش (۲٫۰٫۴۷): بعد از این ثانیه‌ها نرم محو می‌شود
       const durationFade = row.current ? this.itemDurationFade(scene, index, from, local) : 1;
       if (durationFade <= 0.001) return;
@@ -12525,6 +12683,7 @@ export class StageRenderer {
           fx.scale * collectionScale,
         );
       }
+      this.rotateAbout(150 + (STAGE_W - 320) / 2, y + 20 - slide, rowRotation);
       ctx.translate(fx.dx + exitX + off.x, fx.dy + off.y);
       const hovered = row.current && this.hovering(150, y - 22 - slide, STAGE_W - 320, 84);
       if (row.current) {
@@ -12535,6 +12694,7 @@ export class StageRenderer {
           STAGE_W - 320,
           84,
           rowScale,
+          rowRotation,
         );
       }
       if (hovered) {
@@ -13778,6 +13938,7 @@ export class StageRenderer {
       const row = Math.floor(index / grid.cols);
       const off = layerOffset(scene, index);
       const itemScale = sceneItemScale(scene, index);
+      const itemRotation = itemRotationOf(scene, index);
       const x = grid.right - grid.w - col * (grid.w + grid.gapX) + off.x;
       const y = grid.top + row * (grid.h + grid.gapY);
       const appear = this.ease(clamp((local - sceneItemStart(scene, index)) / 0.55));
@@ -13794,7 +13955,7 @@ export class StageRenderer {
       const hitX = x + fx.dx;
       const hovered = this.hoveringScaled(hitX, y + lift, grid.w, grid.h, hitScale);
       if (appear > 0.4 && hitScale > 0.01) {
-        this.markScaledHit(`item-${index}`, hitX, y + lift, grid.w, grid.h, hitScale);
+        this.markScaledHit(`item-${index}`, hitX, y + lift, grid.w, grid.h, hitScale, itemRotation);
       }
       ctx.save();
       ctx.globalAlpha *= (fx.hasExit ? 1 : fade) * fx.alpha;
@@ -13805,6 +13966,7 @@ export class StageRenderer {
         y + grid.h / 2 + lift,
         hitScale,
       );
+      this.rotateAbout(x + grid.w / 2, y + grid.h / 2 + lift, itemRotation);
       if (fx.squash !== 1) this.scaleAboutXY(x + grid.w / 2, y + grid.h / 2 + lift, fx.squash, 1);
       if (fx.dx) ctx.translate(fx.dx, 0);
       this.drawBoardWidget(widget, x, y + lift, grid.w, grid.h, appear, active, hovered, scenePal, accent);
@@ -14237,11 +14399,12 @@ export class StageRenderer {
       const lift = (1 - appear) * 24 + off.y;
       /** بزرگیِ همین کارت (از دستگیره‌های کادر) — ۲٫۱٫۳ */
       const itemScale = sceneItemScale(scene, index);
+      const itemRotation = itemRotationOf(scene, index);
       /** اندازهٔ نشستهٔ همین کارت (۲٫۱٫۴): کادرِ انتخاب هم همین‌قدر بزرگ می‌شود */
       const settledScale = (stat.scale ?? 1) * itemScale;
       const hovered = this.hoveringScaled(x, y + lift, cardW, cardH, settledScale);
       if (appear > 0.4) {
-        this.markScaledHit(`item-${index}`, x, y + lift, cardW, cardH, settledScale);
+        this.markScaledHit(`item-${index}`, x, y + lift, cardW, cardH, settledScale, itemRotation);
       }
       const durationFade = this.itemDurationFade(
         scene,
@@ -14266,6 +14429,7 @@ export class StageRenderer {
         y + cardH / 2 + lift,
         this.cardScale(appear, still) * fx.scale * settledScale,
       );
+      this.rotateAbout(x + cardW / 2, y + cardH / 2 + lift, itemRotation);
       if (fx.squash !== 1) this.scaleAboutXY(x + cardW / 2, y + cardH / 2 + lift, fx.squash, 1);
       if (fx.dx || fx.dy) ctx.translate(fx.dx, fx.dy);
       drawPill(
@@ -14503,6 +14667,7 @@ export class StageRenderer {
       const off = layerOffset(scene, index);
       /** بزرگیِ همین کارت (از دستگیره‌های کادر) — ۲٫۱٫۳ */
       const itemScale = sceneItemScale(scene, index);
+      const itemRotation = itemRotationOf(scene, index);
       const x = baseX + slideOut * (cardW + gap) * 1.3 * pose.side + off.x;
       const cardHNow = CLOSED_H + (cardH - CLOSED_H) * pose.open;
       const lift = (1 - appear) * 24 + off.y;
@@ -14510,7 +14675,7 @@ export class StageRenderer {
       const settledScale = (stat.scale ?? 1) * itemScale;
       const hovered = this.hoveringScaled(x, y + lift, cardW, cardHNow, settledScale);
       if (appear > 0.4) {
-        this.markScaledHit(`item-${index}`, x, y + lift, cardW, cardHNow, settledScale);
+        this.markScaledHit(`item-${index}`, x, y + lift, cardW, cardHNow, settledScale, itemRotation);
       }
       const durationFade = this.itemDurationFade(
         scene,
@@ -14532,6 +14697,7 @@ export class StageRenderer {
         y + cardHNow / 2 + lift,
         this.cardScale(appear, still) * fx.scale * settledScale,
       );
+      this.rotateAbout(x + cardW / 2, y + cardHNow / 2 + lift, itemRotation);
       if (fx.squash !== 1) {
         this.scaleAboutXY(x + cardW / 2, y + cardHNow / 2 + lift, fx.squash, 1);
       }
